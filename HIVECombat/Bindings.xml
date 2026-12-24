@@ -1,0 +1,7 @@
+<Bindings>
+    <Binding name="HIVECOMBAT_TRACK" category="ADDONS" header="HIVECOMBAT">
+        if HIVECombat_SwitchTracking then HIVECombat_SwitchTracking() end
+    </Binding>
+    <Binding name="CLICK HIVECombatTrinketSlot13:LeftButton" category="ADDONS" />
+    <Binding name="CLICK HIVECombatTrinketSlot14:LeftButton" category="ADDONS" />
+</Bindings>

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/TradeSkillMaster/wowlua-ls/main/editors/vscode/wowluarc.schema.json",
+  "flavors": [
+    "forever"
+  ],
+  "ignore": [
+    ".tools/",
+    "tests/",
+    "tools/",
+    "dist/"
+  ],
+  "globals": {
+    "read": [
+      "CustomAuraContainerAuraProcessingPolicy"
+    ],
+    "write": [
+      "HIVECombat_OnAddonCompartmentClick",
+      "HIVECombat_OnAddonCompartmentEnter",
+      "HIVECombat_OnAddonCompartmentLeave"
+    ]
+  },
+  "diagnostics": {
+    "severity": {
+      "undefined-field": "hint",
+      "unbalanced-assignments": "hint",
+      "type-mismatch": "hint",
+      "redundant-parameter": "hint",
+      "cannot-call": "hint",
+      "generic-constraint-mismatch": "hint"
+    }
+  }
+}

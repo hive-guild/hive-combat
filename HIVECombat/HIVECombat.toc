@@ -1,0 +1,78 @@
+## Interface: 16001
+## Title: HIVE |cff949dacCombat|r
+## Notes: Proc cards, class tiles and warnings for your class and talents. Settings with /hc.
+## Notes-deDE: Proc-Karten, Klassenkacheln und Warnungen für deine Klasse und deine Talente. Einstellungen mit /hc.
+## Category: Combat
+## Version: 1.5.0
+## Author: HIVE Guild
+## X-License: MIT
+## X-Curse-Project-ID: 1796230
+## IconTexture: Interface\AddOns\HIVECombat\Media\Brand\icon
+## SavedVariables: HIVECombatDB
+## AddonCompartmentFunc: HIVECombat_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: HIVECombat_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: HIVECombat_OnAddonCompartmentLeave
+## X-Flavor: Forever
+
+Core.lua
+AllSeals.lua
+Locale.lua
+Migration.lua
+Media.lua
+UI.lua
+SealLedger.lua
+WindfuryLedger.lua
+Detect.lua
+Display.lua
+Twist.lua
+CreatureDisplay.lua
+Hammer.lua
+Reminders.lua
+Modules.lua
+Options.lua
+Intro.lua
+CheckWindow.lua
+Minimap.lua
+Events.lua
+Specs.lua
+Prot.lua
+RetShock.lua
+TwistJudge.lua
+Tanks.lua
+Plates.lua
+TankCDs.lua
+Hunter.lua
+HunterTrack.lua
+Enhancement.lua
+Elemental.lua
+Mage.lua
+Extra.lua
+Interrupts.lua
+Arms.lua
+Fury.lua
+Feral.lua
+Balance.lua
+Rogue.lua
+Priest.lua
+Warlock.lua
+Healers.lua
+RaidAssist.lua
+PullLight.lua
+PullLightList.lua
+PullLightCard.lua
+PullLightPage.lua
+RealLoot.lua
+TrinketsData.lua
+CombatGuard.lua
+EndgameProcs.lua
+PullOpener.lua
+CombatTimer.lua
+ConsumablesData.lua
+Consumables.lua
+ConsumablesPage.lua
+Trinkets.lua
+TrinketsPage.lua
+RaidDebuffsData.lua
+RaidDebuffs.lua
+RaidDebuffsPage.lua
+ClassGuide.lua

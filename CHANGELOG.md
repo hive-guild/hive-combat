@@ -1,0 +1,471 @@
+# Changelog
+
+## 1.5.0
+
+Every spec gets its own trinkets, and HIVE Combat is now open source.
+
+- **Trinket Menu per spec:** Swap lists, saved pairs, favorites and hidden trinkets now belong to your spec and switch with it. The menu already said so, but until now all your specs shared one set. Each spec starts with a copy of what you had, so nothing is lost.
+- **Set up any spec:** Under **Trinket Menu → Automatic Swaps** you pick the spec you want to edit, also one you're not playing right now. **Copy from** takes over everything from another spec.
+- **After a spec switch** the automatic swap waits three seconds until your new spec is settled. Trinkets you picked yourself still go on right away.
+- **The same for all specs:** keys, look, position and the mount trinket.
+- **Open source:** The code is on [GitHub](https://github.com/hive-guild/hive-combat). WowUp can install it from there, too.
+- **A quick `/reload` is enough** if you're coming from 1.4.4 or newer. From older versions, please restart WoW once.
+
+---
+
+Jeder Spec bekommt seine eigenen Trinkets, und HIVE Combat ist jetzt Open Source.
+
+- **Trinket-Menü pro Spec:** Wechsellisten, gespeicherte Paare, Favoriten und Ausgeblendetes gehören jetzt zu deinem Spec und wechseln mit. Im Menü stand das schon, aber bisher haben sich alle deine Specs einen Satz geteilt. Jeder Spec startet mit einer Kopie von dem, was du hattest, es geht also nichts verloren.
+- **Jeden Spec einrichten:** Unter **Trinket-Menü → Automatisch wechseln** wählst du, welchen Spec du bearbeitest, auch einen, den du gerade nicht spielst. **Kopieren von** übernimmt alles von einem anderen Spec.
+- **Nach einem Specwechsel** wartet die Automatik drei Sekunden, bis dein neuer Spec feststeht. Was du selbst anklickst, wird weiter sofort angelegt.
+- **Für alle Specs gleich:** Tasten, Aussehen, Position und das Reit-Trinket.
+- **Open Source:** Der Code liegt auf [GitHub](https://github.com/hive-guild/hive-combat). Auch WowUp kann das Addon von dort installieren.
+- **Von 1.4.4 oder neuer aus reicht ein kurzes `/reload`.** Kommst du von einer älteren Version, starte WoW bitte einmal neu.
+
+## 1.4.5
+
+Tooltips and trinkets, both a good bit calmer, and a weave tile that knows your build.
+
+- **WoW's own tooltips:** Hover a trinket or something on your consumable bar and you get the normal item tooltip, with one or two lines from HIVE under it. The big card with its badges and key list is gone. What you're wearing no longer pops up beside it, unless you hold **Shift**.
+- **Calmer Trinket Menu:** The boxes on your trinkets are gone, and the gold frame is now a choice. The time stands big on the icon, green while the buff runs, and the key sits in the corner like on your action bars. **Ctrl+D** now reads `C-D`, because `CD` looked like a cooldown. On cooldown the icon stays brighter, so you still see which trinket you're wearing. New installs also get a dark plate behind both. If you already use the menu, you find it under **Background**, and **Mark Ready Trinkets** takes the gold frame off.
+- **Survival Hunter:** The weave tile now goes by your talents. With **Strider Kick** you get the melee rotation, without it the normal weave, so you can switch between two Survival builds without touching the menu. **Weave Style** is set to **Auto** for everybody once; pick **Normal** or **Melee** if you want it fixed. **Max** is gone.
+- **A waiting trinket swap keeps trying:** Sometimes the next trinket was marked but never went on. The menu now tries again on its own, also after the game has turned a swap down or a loot window got in the way. Trinkets you're too low for are skipped.
+
+---
+
+Tooltips und Trinkets, beides ein gutes Stück ruhiger, und eine Weave-Kachel, die deine Skillung kennt.
+
+- **Die normalen WoW-Tooltips:** Fährst du über ein Trinket oder etwas auf deiner Verbrauchsleiste, siehst du den gewohnten Item-Tooltip mit ein, zwei Zeilen von HIVE darunter. Die große Karte mit Schildchen und Tastenliste ist weg. Deine angelegte Ausrüstung klappt daneben nicht mehr auf, außer du hältst **Shift**.
+- **Ruhigeres Trinket-Menü:** Die Kästen auf deinen Trinkets sind weg, und den Goldrahmen gibt es nur noch, wenn du ihn willst. Die Zeit steht groß auf dem Symbol, grün, solange der Buff läuft, und die Taste sitzt in der Ecke wie auf deinen Aktionsleisten. **Strg+D** heißt jetzt `C-D`, denn `CD` sah nach Abklingzeit aus. Klingt ein Trinket ab, bleibt das Symbol heller, du siehst also weiter, welches du trägst. Bei Neuinstallationen liegt eine dunkle Platte dahinter. Nutzt du das Menü schon, schaltest du sie bei **Hintergrund** ein, und mit **Bereite Trinkets markieren** nimmst du den Goldrahmen weg.
+- **Überlebens-Jäger:** Die Weave-Kachel richtet sich jetzt nach deinen Talenten. Mit **Strider Kick** bekommst du die Nahkampf-Rotation, ohne den normalen Weave. Du wechselst also zwischen zwei Überlebens-Skillungen, ohne ins Menü zu müssen. Der **Weave-Modus** steht einmalig bei allen auf **Auto**, mit **Normal** oder **Nahkampf** legst du ihn fest. **Max** gibt es nicht mehr.
+- **Ein vorgemerkter Trinket-Wechsel bleibt dran:** Manchmal war das nächste Trinket vorgemerkt, wurde aber nie angelegt. Das Menü versucht es jetzt von selbst weiter, auch wenn das Spiel einen Wechsel abgelehnt hat oder ein Beutefenster dazwischenkam. Trinkets, für die deine Stufe nicht reicht, überspringt es.
+
+## 1.4.4
+
+The seal bar is back, and the menu is easier to read.
+
+- **Retribution Paladin:** You can put your active seal back on top of the Twist tile, as a slim bar with icon, seconds and a line that runs down. 1.4.0 took it away without a word, and it was missed. Pick **Caption** under **Layout → Tile Look → Seal Display**. If 1.4.0 switched yours to **Label**, please pick it once more. If you never changed anything, nothing changes.
+- **Sharper menu text:** WoW moves small letters to whole pixels, which left little gaps inside words. The menu font is now made for that, so words hold together and the letters are a touch stronger.
+- **Restart WoW once** to see the new menu font. Everything else works after a `/reload`.
+
+---
+
+Die Siegel-Leiste ist wieder da, und das Menü liest sich besser.
+
+- **Vergelter-Paladin:** Dein aktives Siegel kann wieder oben auf der Twist-Kachel stehen, als schmale Leiste mit Symbol, Sekunden und einer Linie, die abläuft. Mit 1.4.0 war sie ohne ein Wort verschwunden, und sie hat gefehlt. Du findest sie unter **Layout → Kachel-Optik → Siegel-Anzeige** als **Kopfzeile**. Hat 1.4.0 deine auf **Schild** umgestellt, wähl sie bitte einmal neu aus. Hast du nie etwas geändert, bleibt alles, wie es ist.
+- **Schärfere Schrift im Menü:** WoW schiebt kleine Buchstaben auf ganze Pixel, dadurch entstanden kleine Lücken mitten im Wort. Die Menüschrift ist jetzt genau dafür gebaut: Wörter halten zusammen, und die Buchstaben sind etwas kräftiger.
+- **Starte WoW einmal neu**, dann siehst du die neue Menüschrift. Alles andere geht mit einem `/reload`.
+
+## 1.4.3
+
+Small cards that stay with their enemy, and an Auto-Queue that keeps its cool on loading screens.
+
+- **Procs on other enemies:** The small cards now sit right next to the nameplate they belong to. They're slimmer, with a line in the proc's color on the side facing the enemy, so you can tell in a pack who got hit.
+- **Execute, Hammer of Wrath and Shadow Word: Death:** On enemies you're not targeting, the icon moves to the other side of the nameplate when it would be in the way of the cards. On your target it stays where it was.
+- **Trinket Menu:** After a loading screen, Auto-Queue could put on a trinket that still had minutes of cooldown left. Now it waits a few seconds and remembers how long each cooldown really has to go. And if a trinket is locked for a moment, it tries again.
+- **Undermine Real:** The coin reminder now sits exactly in the middle of its spot. Until now it hung a little to the left, even at X 0.
+- **Gnomish Battle Chicken:** The 90-second countdown is gone. What you see is the buff that matters, Battle Squawk. Auto-Queue still leaves the trinket on until the buff has run out, or until the chicken is gone without a squawk.
+- **A quick `/reload` is enough** if you're coming from 1.4.0 or newer. From older versions, please restart WoW once.
+
+---
+
+Kleine Karten, die bei ihrem Gegner bleiben, und eine Automatik, die am Ladebildschirm die Nerven behält.
+
+- **Procs an anderen Gegnern:** Die kleinen Karten sitzen jetzt direkt an der Namensplakette, zu der sie gehören. Sie sind flacher und haben zum Gegner hin eine Linie in der Farbe des Procs. So siehst du auch im Pulk, wen es erwischt hat.
+- **Hinrichten, Hammer des Zorns und Schattenwort: Tod:** Bei Gegnern, die du nicht im Ziel hast, rückt das Symbol auf die andere Seite der Plakette, wenn es den Karten sonst im Weg wäre. An deinem Ziel bleibt es, wo es war.
+- **Trinket-Menü:** Nach einem Ladebildschirm konnte die Automatik ein Trinket anlegen, das noch minutenlang Abklingzeit hatte. Jetzt wartet sie ein paar Sekunden und merkt sich, wie lange jede Abklingzeit wirklich noch läuft. Und ist ein Trinket gerade gesperrt, versucht sie es später noch mal.
+- **Undermine Real:** Die Münz-Erinnerung sitzt jetzt genau in der Mitte ihres Platzes. Bisher hing sie etwas zu weit links, auch bei X 0.
+- **Gnomisches Kampfhuhn:** Der Countdown über 90 Sekunden ist weg. Du siehst den Buff, auf den es ankommt: Battle Squawk. Die Automatik lässt das Trinket trotzdem an, bis der Buff ausgelaufen ist oder das Huhn ohne Gegacker verschwindet.
+- **Von 1.4.0 oder neuer aus reicht ein kurzes `/reload`.** Kommst du von einer älteren Version, starte WoW bitte einmal neu.
+
+## 1.4.2
+
+A small one, mostly for hunters.
+
+- **Marksmanship, before the pull:** Pre-Cast now counts down to Sniper Shot instead of Aimed Shot. It takes 4 seconds to cast, so you start a good bit earlier.
+- **Marksmanship, in the fight:** `SNIPER` no longer lights up gold when your target is too close or too far away for it. And when Arcane Shot and Aimed Shot are both ready, you now see `ARCANE` first, because it's instant.
+- **Survival:** If you've set the Weave tile to stay in melee, Pre-Cast no longer asks for Aimed Shot. If you play Survival purely at range, HIVE Combat no longer takes you for a melee.
+- **Arcane Mage:** `TOO LATE` stays visible, even when you're low on mana or saving it. Until now `CONSERVE` could cover it.
+- **Retribution Paladin:** Switch **Judge First** on or off while the Twist preview is running and it no longer gets mixed up.
+- **A quick `/reload` is enough** if you're coming from 1.4.0 or 1.4.1. From older versions, please restart WoW once.
+
+---
+
+Ein kleines Update, vor allem für Jäger.
+
+- **Treffsicherheit, vor dem Pull:** Pre-Cast zählt jetzt auf den Scharfschützenschuss runter statt auf den Gezielten Schuss. Der braucht 4 Sekunden, du fängst also ein gutes Stück früher an.
+- **Treffsicherheit, im Kampf:** `SNIPER` leuchtet nicht mehr golden, wenn dein Ziel dafür zu nah oder zu weit weg ist. Und sind Arkaner Schuss und Gezielter Schuss beide bereit, siehst du jetzt zuerst `ARCANE`, weil der sofort rausgeht.
+- **Überleben:** Hast du die Weave-Kachel auf Nahkampf gestellt, will Pre-Cast keinen Gezielten Schuss mehr von dir. Und spielst du Überleben nur aus der Ferne, hält dich HIVE Combat nicht mehr für einen Nahkämpfer.
+- **Arkan-Magier:** `TOO LATE` bleibt jetzt stehen, auch wenn dein Mana knapp ist oder du es sparst. Bisher konnte `CONSERVE` es verdecken.
+- **Vergelter-Paladin:** Schaltest du **Richturteil zuerst** um, während die Twist-Vorschau läuft, kommt sie nicht mehr durcheinander.
+- **Von 1.4.0 oder 1.4.1 aus reicht ein kurzes `/reload`.** Kommst du von einer älteren Version, starte WoW bitte einmal neu.
+
+## 1.4.1
+
+This one is all about performance. HIVE Combat looks and works exactly like it did in 1.4.0, it just asks a lot less of your computer.
+
+- **Much less work in a fight:** In my recorded sessions, HIVE Combat needs about 44% less CPU time than 1.4.0. In simulated fights for all nine classes it's about 41% less. The savings come from reading the combat log as well as from the class displays and warnings.
+- **Lighter at login:** Icons on nameplates and helper windows are now only created when you actually need them. That's about 72% fewer interface elements when the game loads, and tanks save a good 5 MB of memory.
+- **Easier on 40-player raids:** In a full raid, HIVE Combat leaves only a little over half as much memory for the game to clean up while you play.
+- **Smoother sliders:** Dragging a slider in the `/hc` menu feels noticeably calmer now.
+- **What the numbers mean:** They only cover HIVE Combat's own share, measured in recordings and simulations. How many FPS you get out of it in a raid depends on your computer and your other addons, so I can't promise a number.
+- **A quick `/reload` is enough** if you're coming from 1.4.0. From older versions, please restart WoW once.
+
+---
+
+Diesmal geht es nur um Leistung. HIVE Combat sieht aus wie in 1.4.0 und funktioniert auch genauso, verlangt deinem Rechner aber deutlich weniger ab.
+
+- **Viel weniger Arbeit im Kampf:** In meinen aufgezeichneten Sessions braucht HIVE Combat rund 44 % weniger CPU-Zeit als 1.4.0. In simulierten Kämpfen mit allen neun Klassen sind es rund 41 % weniger. Gespart wird beim Lesen des Kampflogs genauso wie bei den Klassenanzeigen und Warnungen.
+- **Sparsamer beim Einloggen:** Symbole an Namensplaketten und Hilfsfenster entstehen jetzt erst, wenn du sie wirklich brauchst. Das sind rund 72 % weniger Oberflächen-Elemente beim Laden, und Tanks sparen gut 5 MB Speicher.
+- **Entspannter im 40-Mann-Raid:** Im vollen Raid hinterlässt HIVE Combat nur noch gut halb so viel Speicher, den das Spiel nebenbei aufräumen muss.
+- **Ruhigere Regler:** Ziehst du im `/hc`-Menü an einem Regler, läuft das jetzt spürbar ruhiger.
+- **Was die Zahlen bedeuten:** Sie gelten nur für den Anteil von HIVE Combat, gemessen in Aufzeichnungen und Simulationen. Wie viele FPS dir das im Raid bringt, hängt von deinem Rechner und deinen anderen Addons ab, eine feste Zahl kann ich dir also nicht versprechen.
+- **Von 1.4.0 aus reicht ein kurzes `/reload`.** Kommst du von einer älteren Version, starte WoW bitte einmal neu.
+
+## 1.4.0
+
+HIVE Combat explained itself too much. The menu, the texts and the displays in a fight all got a good clear-out. There's a new logo too: the HIVE horse now carries a sword.
+
+- **New menu:** It now looks like HIVE Guild Tools. Every module is on the left with its own icon, and its settings are one click away. The preview is always there, so you see what you change.
+- **Way fewer words:** Shorter names, short tooltips, and no more lines that just repeat the label.
+- **Calmer in a fight:** `WRATH` instead of `WRATH!`, flat colors, and just the four corners around what you should press. The colored edge on the left is only for warnings now, so you notice it again.
+- **Nothing overlaps at other enemies:** The small proc cards now leave room for the execute icon, just like they do for the tank icons.
+- **More for the Gnomish Battle Chicken:** Use it and an icon counts down its 90 seconds. When it squawks, Battle Squawk (5% attack speed) gets its own icon with the time left. The game doesn't tell addons if the chicken dies early, so the 90 seconds are the most it can last. Both sit with **Procs & Potions**.
+- **Clearer words:** `FB -> PYRO` is now `FIRE BLAST`, `AB!` is `ARCANE BLAST`, `CL!` is `CHAIN`, `FAST HL!` is `HOLY LIGHT`. Twist into Seal of Fury by accident and it says `SEAL OF FURY`.
+- **Fewer looks to pick from:** The Twist tile keeps Row, Card and Compact. The highlight keeps corners, proc glow and thin rim, in gold or white. If you used one of the others, you get the closest one and your tile stays where it was.
+- **Short intro:** Welcome, combat log, done.
+- **"Warnings only"** moved to the Warnings page.
+- **Please restart WoW once** after this update. A `/reload` isn't enough, because there are new fonts and a new logo.
+
+---
+
+HIVE Combat hat zu viel erklärt. Menü, Texte und die Anzeigen im Kampf sind jetzt ordentlich entrümpelt. Ein neues Logo gibt es auch: Das HIVE-Pferd trägt jetzt ein Schwert.
+
+- **Neues Menü:** Es sieht jetzt aus wie HIVE Guild Tools. Links stehen alle Module mit eigenem Symbol, ein Klick und du bist bei den Einstellungen. Die Vorschau ist immer da, du siehst also gleich, was du änderst.
+- **Viel weniger Text:** Kürzere Namen, kurze Tooltips und keine Zeilen mehr, die nur den Namen wiederholen.
+- **Ruhiger im Kampf:** `WRATH` statt `WRATH!`, glatte Farben und nur noch vier Ecken um das, was du drücken sollst. Den farbigen Rand links haben jetzt nur noch Warnungen, damit er wieder auffällt.
+- **An anderen Gegnern überlappt nichts mehr:** Die kleinen Proc-Karten lassen dem Hinrichten-Symbol jetzt Platz, genau wie den Tank-Symbolen.
+- **Mehr fürs Gnomische Kampfhuhn:** Benutzt du es, zählt ein Symbol seine 90 Sekunden runter. Gackert es, bekommt Battle Squawk (5 % Angriffstempo) ein eigenes Symbol mit Restzeit. Ob das Huhn früher stirbt, verrät das Spiel Addons nicht, die 90 Sekunden sind also das Maximum. Beides findest du bei **Procs & Tränke**.
+- **Klarere Wörter:** `FB -> PYRO` heißt jetzt `FIRE BLAST`, `AB!` ist `ARCANE BLAST`, `CL!` ist `CHAIN` und `FAST HL!` ist `HOLY LIGHT`. Twistest du aus Versehen in Seal of Fury, steht da `SEAL OF FURY`.
+- **Weniger Stile zur Auswahl:** Bei der Twist-Kachel bleiben Zeile, Karte und Kompakt. Bei der Hervorhebung bleiben Ecken, Proc-Glow und dünner Rand, in Gold oder Weiß. Hattest du etwas anderes, bekommst du den ähnlichsten Stil, und deine Kachel bleibt an ihrem Platz.
+- **Kurzes Intro:** Willkommen, Kampflog, fertig.
+- **„Nur Warnungen“** findest du jetzt auf der Seite Warnungen.
+- **Bitte starte WoW nach dem Update einmal neu.** Ein `/reload` reicht nicht, weil neue Schriften und ein neues Logo dabei sind.
+
+## 1.3.4
+
+This one keeps your Battle Chicken alive. It's for everyone who lets the Trinket Menu swap trinkets automatically.
+
+- **Your Battle Chicken gets to finish its fight:** In WoW Forever, taking off the trinket also takes away the chicken and Battle Squawk. Automatic swaps now wait until its 90 seconds are up and the buff is gone.
+- **Same for other helpers:** Dragonlings, Barov Peasant Caller, Goblin Bomb Dispenser, Defender of the Timbermaw and more stay on while their helper is out.
+- **Buffs that come in two parts count too:** With Diamond Flask, for example, the swap also waits for the Strength buff after the heal.
+- **You can see it:** The dock now shows how long your helper can stay (even if it dies early), and the tooltip tells you when automatic swaps are waiting.
+- **Your mount trinket waits as well:** If you mount up while your trinket is still working, the Carrot goes on afterwards.
+- **Your own clicks still win:** If you pick a trinket yourself, it swaps right away, or right after the fight.
+- **25 more trinkets are known,** including the engineering ones. If HIVE Combat doesn't know a trinket yet, automatic swaps leave it on for 90 seconds after you use it, to be safe.
+- **A quick `/reload` is enough** if you're coming from 1.3.3. From older versions, please restart WoW once.
+
+---
+
+Dieses Update rettet dein Kampfhuhn. Es ist für alle, die ihre Trinkets vom Trinket-Menü automatisch wechseln lassen.
+
+- **Dein Kampfhuhn darf zu Ende kämpfen:** Legst du in WoW Forever das Trinket ab, sind auch das Huhn und sein Buff (Battle Squawk) weg. Die Automatik wartet jetzt, bis seine 90 Sekunden um sind und der Buff weg ist.
+- **Gilt auch für andere Helfer:** Drachlinge, Barov Peasant Caller, Goblin Bomb Dispenser, Defender of the Timbermaw und weitere bleiben angelegt, solange ihr Helfer da ist.
+- **Zweiteilige Buffs zählen mit:** Beim Diamond Flask wartet der Wechsel zum Beispiel auch den Stärke-Buff nach der Heilung ab.
+- **Du siehst es auch:** Im Dock steht jetzt, wie lange dein Helfer noch bleiben kann (auch wenn er früher stirbt), und der Tooltip sagt dir, wenn die Automatik gerade wartet.
+- **Dein Reit-Trinket wartet mit:** Sitzt du auf, während dein Trinket noch wirkt, kommt die Karotte erst danach.
+- **Deine Klicks gehen weiter vor:** Wählst du selbst ein Trinket, wechselt es sofort oder direkt nach dem Kampf.
+- **25 weitere Trinkets sind bekannt,** auch die aus der Ingenieurskunst. Kennt HIVE Combat ein Trinket noch nicht, lässt die Automatik es nach dem Benutzen sicherheitshalber 90 Sekunden an.
+- **Von 1.3.3 aus reicht ein kurzes `/reload`.** Kommst du von einer älteren Version, starte WoW bitte einmal neu.
+
+## 1.3.3
+
+A small one for Retribution Paladins who twist seals with Unsealed Wrath.
+
+- **Judgement before the switch:** When it's time to leave Seal of Command and Judgement is ready, the Twist tile now says `JUDGE` first. Judge, then `TWIST` tells you to switch. That way your Judgement still goes out with Seal of Command.
+- **Gray `JUDGE` means don't switch yet:** Judgement is ready in a moment, so keep Seal of Command up. When `JUDGE` turns gold, press it. If Judgement takes longer, you get `TWIST` right away, just like before.
+- **See it before you fight:** Preview in `/hc` shows all steps in order, and the Retribution page and class guide explain the colors.
+- **It knows when to stay quiet:** You never see `JUDGE` under Seal of Fury, because that Judgement would taunt. It also stays away when you have no target, stand too far away or are out of mana.
+- **Works in every tile look and is on by default.** If you don't want it, switch off "Judgement before the switch" on the Retribution page in `/hc`.
+- **Please restart WoW once** after this update. A `/reload` isn't enough this time, because there's a new file.
+
+---
+
+Ein kleines Update für Vergelter, die mit Unsealed Wrath ihre Siegel twisten.
+
+- **Richturteil vor dem Wechsel:** Ist es Zeit, Siegel des Befehls zu verlassen, und Richturteil ist bereit, steht auf der Twist-Kachel jetzt zuerst `JUDGE`. Erst richten, dann sagt dir `TWIST`, dass du wechseln kannst. So geht dein Richturteil noch mit Siegel des Befehls raus.
+- **Graues `JUDGE` heißt noch nicht wechseln:** Richturteil ist gleich bereit, also behalt Siegel des Befehls. Wird `JUDGE` golden, drück drauf. Dauert es länger, kommt wie bisher direkt `TWIST`.
+- **Schau's dir vor dem Kampf an:** Die Vorschau in `/hc` zeigt alle Schritte nacheinander, und die Vergelter-Seite und der Klassenguide erklären die Farben.
+- **Es hält sich zurück, wenn es nicht passt:** Unter Seal of Fury siehst du nie `JUDGE`, denn dieses Richturteil würde spotten. Auch ohne Ziel, außer Reichweite oder ohne Mana bleibt es weg.
+- **Läuft in jedem Kachel-Stil und ist von Anfang an aktiv.** Wenn du es nicht magst, schalte in `/hc` auf der Vergelter-Seite „Richturteil vor dem Wechsel“ aus.
+- **Bitte starte WoW nach dem Update einmal neu.** Ein `/reload` reicht diesmal nicht, weil eine neue Datei dabei ist.
+
+## 1.3.2
+
+This one is all about the optional Trinket Menu. It's easier to read, the timers are more reliable, and the flyout no longer switches slots on you by accident.
+
+- **Easier to read at a glance:** Running timers now sit on a soft fade at the top of the slot instead of a hard bar. The frame is slimmer, and active buffs get a thin progress bar.
+- **Nothing overlaps anymore:** The corner brackets moved to the top, away from your hotkey and queue markers. The markers also move up on their own while a progress bar is running.
+- **You always see which slot you're picking for:** While the flyout is open, a small line marks the active dock slot.
+- **Tidier flyout:** Switch slots directly with `[1]` and `[2]`. List view shows names in their quality colors, usable trinkets get a golden dot when they're ready, and favorites have a bar on the left.
+- **Swap both trinkets with one click:** The new `1<>2` button in the flyout swaps them right away out of combat. In combat, the swap is queued until the fight is over.
+- **The flyout stays on your slot:** In click mode (the default), it no longer jumps when your mouse brushes the other slot. Right-click the other slot to switch, or the same one to close it.
+- **Opens where there's room:** Depending on where your dock sits, the flyout now opens up, down, left or right, so it also fits beside a vertical dock.
+- **Auto-Queue is easier to set up:** In `/hc` under Trinket Menu, you now get clean arrow and remove buttons for up to 12 entries. A new bar shows up to 12 trinkets from your bags, and one click adds them.
+- **More reliable timers:** Shared cooldowns between your two trinkets are now recognized no matter which one you use first. After a `/reload`, the 30-second equip lockout also shows for trinkets HIVE Combat doesn't know yet.
+- **Buffs you click off are gone:** Out of combat, their timer no longer keeps running. When HIVE Combat learns a new trinket out of combat, it now looks for that trinket's own spell first.
+- **New compact tooltips** for the dock, flyout and presets, in the same look as the rest of the addon. Presets show the names of the trinkets you saved. Hold Shift to see the full WoW item tooltip.
+- **Coming from 1.3.0 or 1.3.1,** a quick `/reload` is all you need. From older versions, please restart WoW once.
+
+---
+
+Diesmal dreht sich alles um das optionale Trinket-Menü. Es ist besser lesbar, die Timer sind zuverlässiger, und das Flyout wechselt dir nicht mehr aus Versehen den Platz.
+
+- **Auf einen Blick lesbar:** Laufende Timer stehen jetzt oben im Slot auf einem weichen Verlauf statt auf einem harten Balken. Der Rahmen ist schlanker, und aktive Buffs bekommen einen feinen Fortschrittsbalken.
+- **Nichts überlappt mehr:** Die Eck-Klammern sitzen jetzt oben und kommen Hotkey- und Queue-Marken nicht mehr in die Quere. Läuft ein Fortschrittsbalken, rücken die Marken von selbst ein Stück hoch.
+- **Du siehst immer, für welchen Platz du auswählst:** Solange das Flyout offen ist, markiert ein kleiner Strich den aktiven Dock-Slot.
+- **Aufgeräumtes Flyout:** Mit `[1]` und `[2]` wechselst du direkt den Platz. In der Listenansicht haben die Namen ihre Qualitätsfarbe, benutzbare Trinkets zeigen einen goldenen Punkt, wenn sie bereit sind, und Favoriten haben links einen Balken.
+- **Beide Trinkets mit einem Klick tauschen:** Der neue Knopf `1<>2` im Flyout tauscht sie außerhalb des Kampfs sofort. Im Kampf wird der Tausch vorgemerkt, bis der Kampf vorbei ist.
+- **Das Flyout bleibt bei deinem Platz:** Im Klick-Modus (Standard) springt es nicht mehr um, wenn deine Maus den anderen Platz streift. Rechtsklick auf den anderen Platz schaltet um, Rechtsklick auf denselben schließt es.
+- **Klappt dahin auf, wo Platz ist:** Je nachdem, wo dein Dock sitzt, öffnet sich das Flyout jetzt nach oben, unten, links oder rechts. So passt es auch neben ein vertikales Dock.
+- **Auto-Queue leichter einrichten:** In `/hc` unter Trinket-Menü gibt es jetzt saubere Pfeil- und Entfernen-Knöpfe für bis zu 12 Einträge. Eine neue Leiste zeigt bis zu 12 Trinkets aus deinen Taschen, und ein Klick fügt sie hinzu.
+- **Zuverlässigere Timer:** Gemeinsame Abklingzeiten deiner beiden Trinkets werden jetzt erkannt, egal welches du zuerst zündest. Nach einem `/reload` siehst du die 30 Sekunden Anlege-Sperre auch bei Trinkets, die HIVE Combat noch nicht kennt.
+- **Weggeklickte Buffs sind wirklich weg:** Außerhalb des Kampfs läuft ihr Timer nicht mehr weiter. Lernt HIVE Combat außerhalb des Kampfs ein neues Trinket, sucht es jetzt zuerst nach dessen eigenem Zauber.
+- **Neue kompakte Tooltips** für Dock, Flyout und Presets, im selben Look wie der Rest des Addons. Bei Presets stehen die Namen der gespeicherten Trinkets dabei. Mit Shift siehst du den vollen Item-Tooltip von WoW.
+- **Von 1.3.0 oder 1.3.1** reicht ein kurzes `/reload`. Von älteren Versionen bitte WoW einmal neu starten.
+
+## 1.3.1
+
+I compared the advice for all nine classes with the current level 60 raid rotations. In a few places HIVE Combat told you to press the wrong thing. That's fixed.
+
+- **Arcane Mage:** `CONSERVE` no longer gets in the way while you're still building Arcane Blast stacks at low mana, so `WRATH!` actually shows up. Pure Arcane now sees `WRATH!` whenever Arcane Wrath is ready, Arcane-Fire still waits for 4 stacks. With Presence of Mind up, it's always `WRATH!`. If you prefer a fixed stack count, pick it again under Arcane.
+- **Fire Mage:** Deep Fire gets a new `AB!` on the Fire tile when your Arcane Blast buff is about to run out. Frostfire builds without Ice Barrier no longer get the Frost tile, because Ice Lance only gets in their way. You can still switch it on.
+- **Frost Mage:** Cold Snap lights up only in the first 3 seconds after a Cone of Cold, when it's worth it. And Ice Lance hits frozen targets for `x4`, not `x3`.
+- **Holy Paladin:** `VIGIL SHOCK!` turns gold only when Holy Shock is ready and you have the mana. Until then the window counts down quietly with the cooldown on top. Without Light's Vigil you now see when Holy Shock is ready.
+- **Fury Warrior:** In Berserker Stance, Spearing Strike waits until Bloodthirst and Whirlwind are both on cooldown.
+- **Marksmanship Hunter:** `SNIPER!` lets Aimed Shot and Arcane Shot go first.
+- **Survival Hunter:** The ranged build no longer gets the melee weave tile.
+- **Subtlety Rogue:** Ghostly Strike now says `GARROTE!`. Death Mark builds without 3 points in Improved Slice and Dice no longer see `NO SLICE`.
+- **Enhancement Shaman:** At 5 Maelstrom stacks a ready Stormstrike comes first, so your Lightning Bolt gets the 20% bonus. In AoE mode, `BOLT!` comes last.
+- **Clearer tooltips** for Riptide (`CH +50%` counts only for Chain Heals cast on that target), Barkskin (physical damage only), Spearing Strike, Soul Fire, Sniper Shot and the Death Mark card, which doesn't work with Deadly Poison.
+- **Consumables:** Elixirs now count as one hour long, and the Scroll of Cat Familiar is in the list.
+- **Coming from 1.3.0,** a quick `/reload` is all you need. From older versions, please restart WoW once.
+
+---
+
+Ich habe die Hinweise aller neun Klassen mit den aktuellen Raid-Rotationen auf Stufe 60 verglichen. An ein paar Stellen hat dir HIVE Combat das Falsche geraten. Das ist jetzt behoben.
+
+- **Arkan-Magier:** `CONSERVE` funkt nicht mehr dazwischen, wenn du bei wenig Mana noch Arkanschlag-Stapel aufbaust. So kommt `WRATH!` auch wirklich. Reines Arkan sieht `WRATH!` jetzt, sobald Arkaner Zorn bereit ist, Arkan-Feuer wartet weiter auf 4 Stapel. Mit Geistesgegenwart heißt es immer `WRATH!`. Willst du lieber eine feste Stapelzahl, stell sie bei Arkan einfach wieder ein.
+- **Feuer-Magier:** Deep Fire bekommt auf der Feuer-Kachel ein neues `AB!`, wenn dein Arkanschlag-Buff ausläuft. Frostfeuer ohne Eisbarriere bekommt keine Frost-Kachel mehr, weil Eislanze dort nur stört. Einschalten kannst du sie weiterhin.
+- **Frost-Magier:** Kälteeinbruch leuchtet nur noch in den ersten 3 Sekunden nach einem Kältekegel, wenn er sich lohnt. Und Eislanze trifft gefrorene Ziele mit `x4`, nicht `x3`.
+- **Heilig-Paladin:** `VIGIL SHOCK!` wird erst golden, wenn Heiliger Schock bereit ist und dein Mana reicht. Bis dahin zählt das Fenster ruhig herunter, mit der Abklingzeit darüber. Ohne Wacht des Lichts siehst du jetzt, wann Heiliger Schock bereit ist.
+- **Furor-Krieger:** In Berserkerhaltung wartet Spearing Strike, bis Blutdurst und Wirbelwind beide abklingen.
+- **Treffsicherheits-Jäger:** `SNIPER!` lässt Gezieltem und Arkanem Schuss den Vortritt.
+- **Überlebens-Jäger:** Der Fernkampf-Build bekommt keine Weave-Kachel für den Nahkampf mehr.
+- **Täuschungs-Schurke:** Bei Geisterhafter Stoß steht jetzt `GARROTE!`. Death-Mark-Builds ohne 3 Punkte in Verbessertes Zerhäckseln sehen kein `NO SLICE` mehr.
+- **Verstärker-Schamane:** Bei 5 Mahlstrom-Stapeln kommt ein bereiter Sturmschlag zuerst, damit dein Blitzschlag die 20 % Bonus mitnimmt. Im Flächenmodus kommt `BOLT!` zuletzt.
+- **Klarere Tooltips** bei Springflut (`CH +50%` gilt nur für Kettenheilung direkt auf dieses Ziel), Baumrinde (nur körperlicher Schaden), Spearing Strike, Seelenfeuer, Scharfschützenschuss und der Death-Mark-Karte, die mit Tödlichem Gift nicht funktioniert.
+- **Verbrauchsgüter:** Elixiere zählen jetzt eine Stunde, und die Scroll of Cat Familiar steht in der Liste.
+- **Von 1.3.0** reicht ein kurzes `/reload`. Von älteren Versionen bitte WoW einmal neu starten.
+
+## 1.3.0
+
+- **Far fewer missing seal and Windfury cards.** The game now often names a hit a few milliseconds before it lands, and HIVE Combat stayed quiet too often because of that. It now looks at everything that happened around a swing and works out which hit was which, even with Consecration ticks, trinkets and other procs in the same moment.
+- **Killing blows show up.** When a big seal twist, a seal proc or Windfury finishes the target, the card now almost always appears, and right away. If it's unclear how many seal copies were in there, you see the amounts without a count.
+- **Better Windfury Totem cards for warriors, rogues, hunters, druids and shamans,** also next to Whirlwind, Cleave and bleeds.
+- **Overpower outside Battle Stance.** The Arms tile now shows Overpower and Spearing Strike in Berserker Stance too, whenever switching is worth it. The nameplate icon also reacts to dodged white swings in raids. With many melees on one target it only lights up when the dodge was clearly yours, so some stay silent. It works while leveling now as well.
+- **NO REND stays quiet** on enemies that can't bleed.
+- **Mini-cards on other nameplates** sit closer to the plate, have room for four digits and move aside when another icon appears. In groups, cards no longer get lost when the game names the proc after the hit. Heart of Wyrmthalak and Shadow Oil are recognized reliably.
+- **Trinket Menu:** new installs start with the dock in a free spot instead of on top of tank cooldowns or shaman reminders. If yours overlaps, just unlock and move it.
+- **Easier to find your way around.** The item proc example shows the main card and the mini-cards, the intro mentions the optional modules, modules have the same name everywhere, and the Trinket Menu page is written in plain words.
+- **Please restart WoW once after updating.** This version adds new files, a `/reload` isn't enough.
+
+---
+
+- **Deutlich weniger verschluckte Siegel- und Windfury-Karten.** Das Spiel nennt einen Treffer inzwischen oft ein paar Millisekunden, bevor er ankommt. HIVE Combat blieb deshalb zu oft still. Jetzt schaut es sich alles rund um einen Schlag an und findet heraus, welcher Treffer was war, auch wenn Weihe-Ticks, Trinkets und andere Procs gleichzeitig kommen.
+- **Todesschläge werden angezeigt.** Wenn ein großer Seal Twist, ein Siegel-Proc oder Windfury das Ziel umhaut, kommt die Karte jetzt fast immer, und zwar sofort. Ist unklar, wie viele Siegel-Kopien dabei waren, siehst du die Beträge ohne Zähler.
+- **Bessere Karten für das Totem des Windzorns** bei Kriegern, Schurken, Jägern, Druiden und Schamanen, auch neben Wirbelwind, Spalten und Blutungen.
+- **Überwältigen außerhalb der Kampfhaltung.** Die Waffen-Kachel zeigt Überwältigen und Spearing Strike jetzt auch in Berserkerhaltung, wenn sich der Wechsel lohnt. Das Symbol an der Namensplakette reagiert auch im Raid auf ausgewichene weiße Schläge. Bei vielen Nahkämpfern am selben Ziel leuchtet es nur, wenn das Ausweichen eindeutig dir galt, manche bleiben also stumm. Beim Leveln funktioniert es jetzt ebenfalls.
+- **NO REND bleibt still,** wenn ein Gegner nicht bluten kann.
+- **Mini-Karten an anderen Namensplaketten** sitzen näher an der Plakette, haben Platz für vierstellige Beträge und rücken zur Seite, wenn ein weiteres Symbol dazukommt. In Gruppen gehen keine Karten mehr verloren, wenn das Spiel den Proc erst nach dem Treffer nennt. Heart of Wyrmthalak und Schattenöl werden zuverlässig erkannt.
+- **Trinket-Menü:** Bei neuen Installationen startet das Dock an einem freien Platz statt auf Tank-Cooldowns oder Schamanen-Hinweisen. Überlappt es bei dir, einfach entsperren und verschieben.
+- **Leichter zurechtfinden.** Das Beispiel für Item-Procs zeigt jetzt Haupt- und Mini-Karten, das Intro nennt die optionalen Module, jedes Modul heißt überall gleich, und die Trinket-Seite kommt ohne Fachchinesisch aus.
+- **Bitte WoW nach dem Update einmal komplett neu starten.** Es kommen neue Dateien dazu, ein `/reload` reicht nicht.
+
+## 1.2.3
+
+- **AoE & chain damage procs on every hit nameplate.** When weapons or trinkets like **Wyr'raendor, the Rotcleaver**, **Flame Wrath**, **Thunderfury**, **Buriza-Do Kyanon**, **Satchel of Iron/Dark Iron Bombs**, or **Secare'alas** cleave across a pack, your main target keeps the full proc card while every other hit visible nameplate gets a compact mini-card (icon + hit amount, white crit highlight). No extra toggle needed — it runs automatically whenever item damage procs are enabled.
+- **Clean opposite-side placement for pack readability.** Compact off-target mini-cards anchor on the opposite side of your main-target card stack and sit one layer beneath it, so they never crowd your main-target Seal, Windfury, or proc cards in tight packs. On tanks and warriors, they automatically step clear of active nameplate signets (`LOOSE`, `Sunder`, `Overpower`) at any card scale.
+- **Shadow Oil, Frost Oil & Firestone proc cards.** Temporary weapon damage procs from **Shadow Oil**, **Frost Oil**, and **Firestone** now show up automatically alongside your item damage procs (with built-in Undead *Touch of the Grave* filtering so racial shadow ticks do not trigger false oil cards). Permanent enchants like *Fiery Weapon* and *Lifestealing* stay untouched as conflict guards.
+- **After updating from 1.2.0, 1.2.1, or 1.2.2,** a quick `/reload` is all you need. Coming from 1.1.x or older, restart WoW once so the Trinket Menu files load.
+
+---
+
+- **AoE- & Ketten-Schadensprocs auf allen getroffenen Namensplaketten.** Wenn Waffen oder Trinkets wie **Wyr'raendor, the Rotcleaver**, **Flame Wrath**, **Thunderfury**, **Buriza-Do Kyanon**, **Satchel of Iron/Dark Iron Bombs** oder **Secare'alas** in eine Gruppe schlagen, behält dein Hauptziel die volle Proc-Karte und jede weitere getroffene sichtbare Namensplakette zeigt eine kompakte Mini-Karte (Symbol + Betrag, weißer Crit-Fokus). Läuft ohne zusätzlichen Schalter automatisch mit, sobald Item-Schadensprocs aktiv sind.
+- **Aufgeräumte Gegenseiten-Platzierung im Pulk.** Kompakte Off-Target-Mini-Karten sitzen gespiegelt auf der Gegenseite deines Hauptziel-Kartenstapels und eine Ebene dahinter, damit sie im Getümmel weder deine Hauptziel-Karten noch Siegel- oder Windfury-Treffer verdecken. Bei Tanks und Kriegern weichen sie aktiven Plaketten-Signets (`LOOSE`, `Sunder`, `Overpower`) in jeder Skalierung automatisch aus.
+- **Schattenöl, Frostöl & Feuerstein als Proc-Karten.** Temporäre Waffenprocs durch **Shadow Oil**, **Frost Oil** und **Firestone** erscheinen ab sofort automatisch neben deinen Item-Schadensprocs (inklusive Filter für Untoten-*Touch of the Grave*, damit Volksprocs keine falschen Schattenöl-Karten auslösen). Dauerhafte Verzauberungen wie *Fiery Weapon* und *Lifestealing* bleiben unverändert als Konfliktschutz erhalten.
+- **Nach dem Update von 1.2.0, 1.2.1 oder 1.2.2** reicht ein kurzes `/reload`. Kommst du von 1.1.x oder älter, starte WoW einmal komplett neu, damit die Trinket-Menü-Dateien geladen werden.
+
+## 1.2.2
+
+- **Clearer active-use highlight & cooldown readability on the Trinket Menu.** Active on-use trinket buffs no longer get buried under Blizzard's dark cooldown sweep: the icon stays full brightness with a crisp emerald frame, outer edge highlight, top sheen, corner accents and a bright countdown on top. Regular cooldowns and 30-second equip/shared timers now render cleanly above the radial sweep (never sliced half-dark by the swipe edge, with third-party double numbers suppressed) over a subtle dark top band.
+- **Smooth countdowns & progress bars.** Replaced the coarse 0.25 s timer refresh with a frame-synced `OnUpdate` driver (hidden with zero overhead while idle) and a native `StatusBar` progress bar so tenths under 10 seconds and active-buff bars drain smoothly without stutter or a `10.0` jump.
+- **Cleaner Trinket Menu defaults & reload persistence.** Fresh setups now start without the dock background (`Dock background` off) and open the flyout on **Right-click** (alongside Horizontal, Compact grid, 40 px and all three signal highlights on; existing saved profiles stay untouched). Also fixed `InitDB` so saved Trinket Menu presets, Auto-Queue lists, favorites, hidden trinkets and learned buff durations persist cleanly across `/reload`.
+- **After updating from 1.2.0 or 1.2.1,** a quick `/reload` is all you need. Coming from 1.1.x or older, restart WoW once so the new Trinket Menu files load.
+
+---
+
+- **Aktive Trinket-Buffs klar hervorgehoben & Cooldowns sauber lesbar.** Laufende On-Use-Trinkets verschwinden nicht mehr hinter Blizzards dunklem Cooldown-Swipe: Das Symbol bleibt voll hell und hebt sich mit kräftigem smaragdgrünem Rahmen, Außenkante, Top-Sheen, Eckakzenten und gut lesbarem Timer darüber ab. Reguläre Cooldowns und 30s-Anlege-/Shared-CDs sitzen jetzt auf einer eigenen Overlay-Ebene über der Cooldown-Uhr (keine halb abgedunkelten Ziffern mehr, keine doppelten Fremd-Timer) vor einem dezenten dunklen Lesestreifen.
+- **Butterweicher Countdown & Laufzeitbalken.** Statt grober 0,25-s-Schritte treibt jetzt ein frame-synchroner `OnUpdate`-Driver (im Leerlauf komplett aus) die Ziffern und den nativen `StatusBar`-Balken flüssig herunter – inklusive exakter Zehntel unter 10 Sekunden ohne `10.0`-Sprung.
+- **Schlankere Trinket-Menü-Defaults & sauberes Speichern.** Neue Profile starten jetzt direkt ohne Dock-Hintergrund und öffnen das Flyout per **Rechtsklick** (Horizontal, Kompakt-Grid, 40 px und alle drei Signal-Hervorhebungen an; bestehende Profile bleiben unverändert). Zudem bewahrt `InitDB` gespeicherte Presets, Auto-Queue-Listen, Favoriten, versteckte Trinkets und gelernte Buff-Dauern ab sofort zuverlässig über `/reload` hinweg.
+- **Nach dem Update von 1.2.0 oder 1.2.1** reicht ein kurzes `/reload`. Kommst du von 1.1.x oder älter, starte WoW einmal komplett neu, damit die neuen Trinket-Menü-Dateien geladen werden.
+
+## 1.2.1
+
+- **Clean startup without keybinding warning.** Removed the duplicate `HIVECOMBAT` binding header attribute from `Bindings.xml` so WoW no longer logs `Binding header HIVECOMBAT was attempted to be loaded more than once` on login or `/reload`.
+- **Realistic Trinket Menu preview.** The `/hc` options preview now shows **Blackhand's Breadth** (active Forever on-use buff with timer and `T1`) alongside **Hand of Justice** (calm passive slot with `T2` and no cooldown).
+- **After updating from 1.2.0,** a quick `/reload` is all you need. Coming from 1.1.x or older, restart WoW once so the new Trinket Menu files load.
+
+---
+
+- **Sauberer Start ohne Tastaturbelegungs-Warnung.** Das doppelte `HIVECOMBAT`-Header-Attribut in `Bindings.xml` ist entfernt, sodass WoW beim Einloggen und `/reload` keine `LUA_WARNING` mehr ausgibt.
+- **Realistische Trinket-Menü-Vorschau.** Die Vorschau unter `/hc` zeigt jetzt **Blackhand's Breadth** (aktiver Forever-On-Use-Buff mit Timer und `T1`) neben **Hand of Justice** (ruhiger passiver Slot mit `T2` ohne CD).
+- **Nach dem Update von 1.2.0** reicht ein kurzes `/reload`. Kommst du von 1.1.x oder älter, starte WoW einmal komplett neu, damit die neuen Trinket-Menü-Dateien geladen werden.
+
+## 1.2.0
+
+- **Optional Trinket Menu (built for WoW Forever).** Turn it on under `/hc` → **Items & loot → Trinket Menu** to get a clean two-slot dock for Slots 13 and 14. Hover or click to open a combat-safe bag flyout (Compact Grid or Detail List): left-clicking swaps or queues into the slot you hovered, right-clicking into the other slot, so swapping feels quick and natural.
+- **Hotkeys for both slots.** Bind Slot 13 and Slot 14 straight from the Trinket Menu page, via Quick bind (`/hc kb` or `/hc tkb`), or in WoW's own Key Bindings menu.
+- **Live buff, equip-CD and shared-CD tracking.** Active on-use buffs count down in green right on the slot (using a full WoW Forever 1.60.1 catalog plus out-of-combat self-learning for future items). The 30-second swap cooldown and short shared burst lockouts highlight in amber with a bottom progress bar so they stand out cleanly from long item cooldowns.
+- **Combat-Queue, 1-click presets, Auto-Queue & optional Mount Auto-Swap.** Clicking a trinket or preset mid-fight queues the swap with a mini-icon badge and swaps the moment combat, casting or looting ends. Set per-spec Auto-Queue priority lists with automatic active-buff protection, a Stop-Anchor, 30-second pre-swapping and `Alt + Right-click` pause, plus optional automatic mount-trinket swapping.
+- **Always-on mount & utility trinket warning.** Even if you leave the Trinket Menu dock off, **Combat guard** now flags `MOUNT TRINKET` or `UTILITY TRINKET` in dungeons and raids whenever you're dismounted or in combat with Carrot on a Stick, a teleporter or another non-combat trinket equipped.
+- **Restart WoW once after updating** so the new files load cleanly.
+
+---
+
+- **Optionales Trinket-Menü (optimiert für WoW Forever).** Unter `/hc` → **Gegenstände & Beute → Trinket-Menü** einschaltbar: ein kompaktes 2-Slot-Dock für Slot 13 und 14 mit kampfsicherem Taschen-Flyout (Kompakt-Grid oder Detail-Liste). Linksklick tauscht bzw. merkt dynamisch für den gehoverten Slot vor, Rechtsklick für den anderen Slot.
+- **Hotkeys für beide Slots.** Belege Slot 13 und Slot 14 direkt auf der Trinket-Menü-Seite, per Schnell-Belegung (`/hc kb` oder `/hc tkb`) oder über die normale WoW-Tastaturbelegung.
+- **Aktive Buff-Laufzeit, 30s-Anlege-CD & Shared-CD.** Laufende On-Use-Buffs ticken in Smaragdgrün direkt auf dem Slot mit (inkl. WoW-Forever-1.60.1-Katalog und Selbstlernen außerhalb des Kampfs). Der 30-Sekunden-Wechsel-CD und kurze gemeinsame Burst-Sperren heben sich in Amber samt Laufzeitbalken sauber von langen Item-CDs ab.
+- **Combat-Queue, 1-Klick-Presets, Auto-Queue & optionaler Reit-Trinket-Wechsel.** Klicks im Kampf oder beim Zaubern reihen den Wechsel per Mini-Icon-Badge ein und tauschen im ersten freien Moment danach. Dazu gibt es Pro-Spec-Presets, eine visuelle Auto-Queue (wartet aktive Buffs ab, Stop-Anker, 30s-Vorab-Wechsel, Pause per `Alt + Rechtsklick`) sowie optionalen automatischen Reit-Trinket-Wechsel.
+- **Dauerhafte Warnung bei Reit- oder Utility-Trinkets.** Auch wenn das Trinket-Menü aus bleibt, warnt der **Kampfwächter** in Dungeons und Raids mit `MOUNT TRINKET` bzw. `UTILITY TRINKET`, sobald du zu Fuß oder im Kampf noch Karotte am Stiel, einen Teleporter oder ein anderes Nicht-Kampf-Trinket trägst.
+- **Starte WoW nach dem Update einmal komplett neu,** damit die neuen Dateien geladen werden.
+
+## 1.1.3
+
+- **Fury Gore Drinker charges.** If you talent **Gore Drinker**, a new field right beside Flurry on your Fury tile shows your active healing charges (up to 3, 8 s) and remaining time natively. It stays hidden unless you talent it, can be reordered with the rest of your Fury row, and can be switched off anytime in `/hc` -> **Warrior -> Fury**.
+- **Optional `NO REND` for Fury and Protection Warriors.** **Arms** keeps its missing-Rend reminder on by default for Bloodthrill, and now **Fury** (including Fury-Prot with Defiance) and **Protection** can switch on the same movable `NO REND` chip optionally (off by default). It still hides cleanly once your target hits 20% health or below.
+- **After updating from 1.1.0, 1.1.1, or 1.1.2,** a quick `/reload` is all you need. Coming from 1.0.x or older, restart WoW once so the new files load.
+
+---
+
+- **Gore-Drinker-Ladungen für Furor.** Wenn du **Gore Drinker** geskillt hast, zeigt dir ein neues Feld direkt neben Schlaghagel auf deiner Furor-Kachel deine aktiven Heilladungen (bis zu 3, 8 s) samt Restzeit nativ an. Ohne Talent bleibt es ausgeblendet, lässt sich in der Furor-Reihenfolge frei verschieben und jederzeit unter `/hc` -> **Krieger -> Furor** abschalten.
+- **Optionales `NO REND` auch für Furor und Schutz.** Bei **Waffen** bleibt der Hinweis auf fehlendes Verwunden wegen Bloodthrill standardmäßig an; ab sofort können auch **Furor** (inkl. Fury-Prot mit Trotz) und **Schutz** denselben einzeln verschiebbaren `NO REND`-Chip optional zuschalten (standardmäßig aus). Ab 20 % Zielleben blendet er sich weiter automatisch aus.
+- **Nach dem Update von 1.1.0, 1.1.1 oder 1.1.2** reicht ein kurzes `/reload`. Kommst du von 1.0.x oder älter, starte WoW einmal komplett neu.
+
+## 1.1.2
+
+- **Windfury & Extra Attack cards alongside MSBT.** Fixed a compatibility issue where MSBT's updated `"MSBT combat"` filter (which now carries a disabled second row like Blizzard's default) stopped HIVE Combat from showing Windfury, extra attack, and other combat-log cards. HIVE now reads that layout cleanly again without touching MSBT's filter, works even if `"MSBT combat"` sits in slot 1, and handles uncolored non-combat events without blocking proc cards.
+- **After updating from 1.1.0 or 1.1.1,** a quick `/reload` is all you need. Coming from 1.0.x or older, restart WoW once so the new files load.
+
+---
+
+- **Windfury- & Extra-Angriff-Karten zusammen mit MSBT.** Ein Kompatibilitätsproblem mit MSBTs aktualisiertem Filter „MSBT combat“ ist behoben: Durch eine deaktivierte zweite Filterzeile (wie bei Blizzards Standardfilter) hatte HIVE Combat Windfury-, Extra-Angriff- und andere Kampflog-Karten verworfen. HIVE liest den Filter jetzt wieder sauber mit, ohne MSBT anzufassen, erkennt ihn auch auf Platz 1 und übergeht ungefärbte Nicht-Kampf-Ereignisse sauber.
+- **Nach dem Update von 1.1.0 oder 1.1.1** reicht ein kurzes `/reload`. Kommst du von 1.0.x oder älter, starte WoW einmal komplett neu.
+
+## 1.1.1
+
+- **Rumination proc card.** Equipping **Rumination** (one-hand sword) now shows a `RUMINATION` proc hit card beside your target whenever its retry strike lands after a miss, without mixing in regular physical abilities.
+- **Easier-to-spot Undermine Real reminder.** The coin warning is slightly larger and now sits on a subtle dark backing with a slim gold (or green on `+1 Real`) edge, so it stays easy to read against busy dungeon floors.
+- **Module filter counts.** In `/hc`, **Enabled** and **Disabled** under **All modules** now show how many modules fall into each group in parentheses. When a filter is empty (`0`), it dims out until something changes.
+- **After updating from 1.1.0,** a quick `/reload` is all you need. Coming from 1.0.x or older, restart WoW once so the new files load.
+
+---
+
+- **Proc-Karte für Rumination.** Wenn du **Rumination** (Einhandschwert) trägst, zeigt dir HIVE jetzt eine `RUMINATION`-Karte neben dem Ziel, sobald der Nachschlag nach einem Fehlschlag trifft – ganz ohne fremde physische Fähigkeiten mitzuzählen.
+- **Besser lesbare Undermine-Real-Warnung.** Die Münz-Erinnerung ist etwas größer geworden und liegt jetzt auf einem dezenten dunklen Hintergrund mit feinem goldenem (bzw. grünem bei `+1 Real`) Randstreifen, damit sie auch vor unruhigen Dungeon-Böden sauber raussticht.
+- **Modulanzahl im Filter.** In `/hc` zeigen **Eingeschaltet** und **Ausgeschaltet** unter **Alle Module** jetzt in Klammern an, wie viele Module gerade dazugehören. Steht ein Filter auf `0`, ist er ausgegraut, bis sich wieder etwas ändert.
+- **Nach dem Update von 1.1.0** reicht ein kurzes `/reload`. Kommst du von 1.0.x oder älter, starte WoW einmal komplett neu.
+
+## 1.1.0
+
+- **Open `/hc` to see your modules.** Under All modules, filter by Enabled or Disabled. Click a name for settings or use the switch to turn off the whole module, including its sounds. Your choices stay saved. Paused tells you when your talents or Warnings only are keeping something quiet.
+- **A quieter HUD.** Regular warnings are now a single line with an icon and a thin color stripe. A missed taunt still shows in red. Proc hits sit beside your target.
+- **Pre-Cast timeline.** The new timeline runs from `in 1.3 s` to `Now`. Try the silent 6-second test in the menu. Pre-Cast is off on fresh installs. Updates keep your setting.
+- **Undermine Real** shows a small coin after dungeon bosses. Hover for the boss and today's count, or click to hide it. Looting the currency shows the amount briefly, e.g. `+2 Real` from Baron Rivendare. Switching the module off stops daily tracking.
+- **Restart WoW once after updating** to load the new files. Your settings carry over. You can revisit setup with `/hc intro`.
+
+---
+
+- **Mit `/hc` siehst du alle Module.** Unter „Alle Module“ kannst du nach „Eingeschaltet“ und „Ausgeschaltet“ filtern. Ein Klick auf den Namen öffnet die Einstellungen. Der Schalter rechts schaltet das ganze Modul samt Tönen aus. Deine Auswahl bleibt gespeichert. „Pausiert“ siehst du zum Beispiel, wenn „Nur Warnungen“ aktiv ist.
+- **Ruhigere Anzeigen im Kampf.** Warnungen stehen in einer Zeile mit Symbol und feinem Farbstreifen. Ein verfehlter Spott bleibt rot. Proc-Treffer stehen neben deinem Ziel.
+- **Pre-Cast-Zeitlinie.** Die Anzeige wechselt von `in 1,3 s` auf `Jetzt`. Im Menü kannst du sie sechs Sekunden lang ohne Ton testen. Bei Neuinstallationen ist Pre-Cast aus. Beim Update bleibt deine Einstellung erhalten.
+- **Undermine Real** zeigt nach einem Dungeon-Boss eine kleine Münze. Fahr für den Bossnamen und den Tagesstand mit der Maus darüber. Ein Klick blendet sie aus. Nach dem Loot siehst du kurz den Zuwachs, etwa `+2 Real` bei Baron Rivendare. Schaltest du das Modul aus, stoppt auch die Tageszählung.
+- **Starte WoW nach dem Update einmal komplett neu**, damit alle neuen Dateien laden. Deine Einstellungen bleiben erhalten. Mit `/hc intro` kannst du den Einstieg noch mal öffnen.
+
+## 1.0.4
+
+- **Mage: live Fire Vulnerability (Scorch) debuff timer & stacks** · With **Improved Scorch** learned, a compact timer tile now appears beside your Mage tile in combat whenever your enemy target carries your **Fire Vulnerability** debuff — showing remaining seconds (turning amber at 3–5 s and red below 3 s so you can refresh before 5 stacks fall off), a top duration bar, and your `1–5` stack count in the corner chip. When the debuff is missing, `NO SCORCH` still flags it right below the tile.
+- **Works across every Improved Scorch build** · Both the Fire Vulnerability timer and `NO SCORCH` now trigger directly from **Improved Scorch** instead of requiring Heating Up, so Deep Fire, Frostfire (`0/29/22`), Arcane-Fire (`31/20/0`) and leveling builds all get them automatically. The timer can be unlinked and moved freely in `/hc unlock`, or toggled separately under **My class → Fire**.
+- **After updating** a simple `/reload` is enough if you are already on `1.0.0`–`1.0.3`. Coming from `0.92.x` or earlier, restart WoW completely once so the `1.0.0` graphics and timer font load.
+
+---
+
+- **Magier: Live-Debuff-Timer & Stapel für Feuerverwundbarkeit (Versengen)** · Mit geskilltem **Verbessertem Versengen** erscheint im Kampf jetzt ein kompaktes Timer-Feld neben deiner Magier-Kachel, solange dein feindliches Ziel deinen **Feuerverwundbarkeit**-Debuff trägt – mit Restsekunden (bei 3–5 s bernstein, unter 3 s rot, damit dir 5 Stapel nie unbemerkt auslaufen), Laufzeitbalken oben und `1–5`-Stapelzahl im Eck-Chip. Fehlt der Debuff, warnt weiterhin `NO SCORCH` unter der Kachel.
+- **Für alle Builds mit Verbessertem Versengen** · Sowohl der Feuerverwundbarkeits-Timer als auch `NO SCORCH` hängen jetzt direkt an **Verbessertem Versengen** statt an Aufheizen – damit laufen Deep Fire, Frostfeuer (`0/29/22`), Arkan-Feuer (`31/20/0`) und Leveling-Builds direkt ab Werk. Der Timer lässt sich im `/hc unlock` abdocken und frei verschieben sowie unter **Meine Klasse → Feuer** getrennt ein- und ausschalten.
+- **Nach dem Update** reicht ein `/reload`, wenn du schon auf `1.0.0`–`1.0.3` bist. Kommst du von `0.92.x` oder älter, starte WoW einmal komplett neu für die Grafiken und Timer-Schrift aus `1.0.0`.
+
+## 1.0.3
+
+- **Fury Warrior: Whirlwind now leads Execute in the Execute phase** · With **Whirlwind first** (the default), your Fury cue now suggests **Whirlwind before Execute** below 20% target health outside Defensive Stance, while Bloodthirst stays behind Execute (`WW > Execute > BT`). The moment Whirlwind is on cooldown or you dip below 25 rage, the cue switches straight to `EXEC`. Switching to **Bloodthirst first** or tanking in Defensive Stance (Fury-Prot) keeps `Execute` ahead of Bloodthirst.
+- **Two new Phase-1 raid weapon proc cards** · Added built-in target damage proc cards for **Buriza-Do Kyanon** (`BURIZA-DO`, Frost) and **Riftbite** (`RIFTBITE`, Arcane) with automatic same-school conflict guards (Frost enchants, Bulwark of Lost Seasons, Yjn'raathma, Ring of Root and Star, and other Frost/Arcane proc items).
+- **Pre-Cast Timer is now opt-in on fresh installs** · New profiles start with the Pre-Cast Timer switched off so it only runs when you want it — the welcome intro points it out for cast-time specs, and you can turn it on anytime under **Helpers → Raid assist** (or via `/hc intro`). Existing profiles keep their saved setting untouched.
+- **After updating** a simple `/reload` is enough if you are already on `1.0.0`–`1.0.2`. Coming from `0.92.x` or earlier, restart WoW completely once so the `1.0.0` graphics and timer font load.
+
+---
+
+- **Furor-Krieger: Wirbelwind liegt in der Hinrichten-Phase jetzt vor Hinrichten** · Mit der Standard-Einstellung **Wirbelwind zuerst** empfiehlt das Furor-Hinweis-Feld unter 20 % Zielleben außerhalb der Verteidigungshaltung jetzt **Wirbelwind vor Hinrichten**, während Blutdurst hinter Hinrichten bleibt (`WW > Hinrichten > BT`). Sobald Wirbelwind auf Abklingzeit ist oder du unter 25 Wut fällst, springt der Hinweis sofort auf `EXEC`. Mit **Blutdurst zuerst** oder als Fury-Prot in Verteidigungshaltung bleibt `Hinrichten` wie gewohnt vor Blutdurst.
+- **Zwei neue Phase-1-Raid-Waffen-Procs** · **Buriza-Do Kyanon** (`BURIZA-DO`, Frost) und **Riftbite** (`RIFTBITE`, Arkan) sind jetzt direkt als Ziel-Schadenskarten eingebaut – inklusive automatischem Gleichschul-Konfliktschutz (u. a. Frost-Verzauberungen, Bulwark of Lost Seasons, Yjn'raathma, Ring of Root and Star und weitere Frost-/Arkan-Proc-Items).
+- **Pre-Cast-Timer jetzt optional bei Neuinstallationen** · Neue Profile starten mit ausgeschaltetem Pre-Cast-Timer, sodass er nur läuft, wenn du ihn wirklich möchtest – der Willkommensbildschirm weist für Castzeit-Specs direkt darauf hin, und einschalten lässt er sich jederzeit unter **Helfer → Raid-Hilfe** (oder im `/hc intro`). Bestehende Profile behalten ihre bisherige Einstellung unverändert.
+- **Nach dem Update** reicht ein `/reload`, wenn du schon auf `1.0.0`–`1.0.2` bist. Kommst du von `0.92.x` oder älter, starte WoW einmal komplett neu für die Grafiken und Timer-Schrift aus `1.0.0`.
+
+## 1.0.2
+
+- **Consumable Bar tooltips now show effects on flasks & 1-hour elixirs too** · Long-duration consumables (such as Elixir of the Mongoose, flasks, Zanza potions, and 1-hour elixirs in both English and German) now show their full effect line when you hover over them instead of only the title.
+- **After updating** a simple `/reload` is enough if you are already on `1.0.0` or `1.0.1`. Coming from `0.92.x` or earlier, restart WoW completely once so the `1.0.0` graphics and timer font load.
+
+---
+
+- **Verbrauchsleisten-Tooltips zeigen jetzt auch Effekte bei Fläschchen & 1-Stunden-Elixieren** · Verbrauchsgüter mit Laufzeit ab einer Stunde (wie Elixier des Mungos, Fläschchen, Zanza-Tränke und 1-Stunden-Elixiere auf Englisch und Deutsch) zeigen beim Überfahren jetzt ebenfalls ihre volle Wirkung statt nur des Namens.
+- **Nach dem Update** reicht ein `/reload`, wenn du schon auf `1.0.0` oder `1.0.1` bist. Kommst du von `0.92.x` oder älter, starte WoW einmal komplett neu für die Grafiken und Timer-Schrift aus `1.0.0`.
+
+## 1.0.1
+
+- **Off-hand stones & oils work out of the box** · Applying a sharpening stone, weightstone or weapon oil onto your off-hand (for example right-clicking a Dense Sharpening Stone onto your off-hand while running a Dense Weightstone or Windfury on your main hand) now shows its remaining duration right away without having to switch the slot's hand setting first. Exact enchant-ID matching keeps different stones, oils and imbues cleanly separated, while explicit `OH` and `MH + OH` settings stay strict as configured.
+- **Full Classic & WoW Forever buff-food catalog** · Added all remaining leveling, fishing, Classic and Forever `Well Fed` foods (including Longjaw Mud Snapper, Mithril Head Trout, Spotted Yellowtail, Rainbow Fin Albacore, Jungle Stew, Windblossom Berries and Forever duplicate IDs for Grilled Squid and Tender Wolf Steak), plus Rumsey Rum Light/Dark and Blackfathom Sharpening Stone. Existing bar slots pick up their `Well Fed` timer automatically on load.
+- **After updating** a simple `/reload` is enough if you are already on `1.0.0`. Coming from `0.92.x` or earlier, restart WoW completely once so the `1.0.0` graphics and timer font load.
+
+---
+
+- **Wetzsteine & Waffenöle auf der Nebenhand laufen sofort** · Wenn du einen Wetzstein, Gewichtsstein oder ein Waffenöl auf deine Nebenhand aufträgst (etwa per Rechtsklick einen Verdichteten Wetzstein auf die Nebenhand, während auf der Waffenhand ein Gewichtsstein oder Windfury liegt), zeigt die Verbrauchsleiste jetzt direkt die Laufzeit an, ohne dass du vorher die Hand-Einstellung im Menü umstellen musst. Durch den exakten Enchant-ID-Abgleich bleiben verschiedene Steine, Öle und Imbues sauber getrennt; ausdrücklich gewählte `OH`- und `MH + OH`-Slots prüfen weiterhin strikt wie eingestellt.
+- **Vollständiger Classic- & WoW-Forever-Buff-Food-Katalog** · Alle noch fehlenden Level-, Angel-, Classic- und Forever-`Satt`-Gerichte sind jetzt im Katalog (darunter Langkiefer-Schlammschnapper, Mithrilkopfforelle, Tüpfelgelbschwanz, Regenbogenflossenthunfisch, Dschungeleintopf, Windblütenbeeren sowie Forever-Duplikat-IDs für Gegrillten Kalmar und Zartes Wolfsteak), außerdem Rumsey-Rum (Hell/Dunkel) und der Tiefschwarze-Grotte-Wetzstein. Bereits abgelegte Slots erkennen ihren `Satt`-Timer nach dem Laden automatisch.
+- **Nach dem Update** reicht ein `/reload`, wenn du schon auf `1.0.0` bist. Kommst du von `0.92.x` oder älter, starte WoW einmal komplett neu für die Grafiken und Timer-Schrift aus `1.0.0`.
+
+## 1.0.0
+
+- **Seal Twisting, Windfury Totem & CPU** · After a twist, HIVE can separate overlapping Command and Righteousness hits on unbroken echo chains and spot more single hits before Holy Strike. More Windfury Totem hits keep their damage numbers through misses and quick target swaps. Across five Paladin replays in Lua, 1.0 used **24% less CPU time** on average than 0.92.3.
+- **Getting started with 1.0** · Fresh installs open a talent-matched welcome screen (`/hc intro`). Upgrades shift only untouched defaults once and keep custom layouts (**Layout > Position & grid > Restore layout**).
+- **Five menu sections & crisp art** · `/hc` organizes **My class**, **Warnings**, **Messages**, **Layout** and **Helpers** with live search, a **3-phase preview**, sharper multi-size art and **Normal** or **Large** menu text.
+- **Side groups & Consumable Bar** · Detach individual groups in `/hc unlock` or choose **Reattach**. Your main cue stays centered (including icon and label together on compact Protection Paladin and Protection Warrior), and preview proc cards stay clear of other preview frames. Each spec's Consumable Bar now holds up to **24 slots** with clear full/duplicate drop feedback; keybinds get their own line, hovering shows an item's effect (with the bonus on food), holding `Shift` reveals details, and list changes made in combat apply once the fight ends.
+- **Warnings & calmer defaults** · Warnings stay visible while mounted. Run **Missed interrupts & taunts** without proc cards and toggle **Warnings only** without losing settings. `RAN A RED`, screen flash and routine animations start off. **Emergency pull horn** stays on for your pulls with a dead or offline healer. The combat timer uses fixed-width digits. The Undermine Real card puts the boss name first.
+- **After updating** restart WoW completely once for new graphics and the combat timer font. Run `/reload` only if prompted for combat log setup.
+
+---
+
+- **Seal Twisting, Windfury-Totem & Rechenzeit** · Nach einem Twist ordnet HIVE überlappende Treffer von Seal of Command und Righteousness bei lückenloser Echo-Kette besser zu und erkennt mehr Einzeltreffer kurz vor Holy Strike. Bei Fehlschlägen oder schnellen Zielwechseln siehst du häufiger den passenden Betrag zum Windfury-Totem-Treffer. In fünf Paladin-Lua-Replays brauchte HIVE im Schnitt **24% weniger CPU-Zeit** als in 0.92.3.
+- **Umstieg auf 1.0** · Neuinstallationen öffnen einen Willkommensbildschirm passend zu deinen Talenten (`/hc intro`). Beim Update verschiebt HIVE nur unberührte Standardplätze (**Darstellung > Position & Raster > Layout zurück**).
+- **Fünf Menübereiche & neue Symbole** · `/hc` ordnet sich in **Meine Klasse**, **Warnungen**, **Meldungen**, **Darstellung** und **Helfer** mit Live-Suche und **3-Phasen-Vorschau**. Schriftzug und Symbole haben mehrere Größen. **Normal** und **Groß** ändern nur die Menüschrift.
+- **Seitengruppen & Verbrauchsleiste** · Mit `/hc unlock` kannst du Gruppen einzeln lösen und wieder **Anheften**. Dein Haupthinweis bleibt mittig (auch bei kompaktem Schutzpaladin und Schutzkrieger als gemeinsame Gruppe aus Symbol und Schild), und Beispielkarten weichen anderen Vorschauen aus. Die Verbrauchsleiste fasst jetzt bis zu **24 Plätze pro Spec** mit klarer Rückmeldung bei voller Liste oder Duplikaten; belegte Tasten bekommen eine eigene Zeile, beim Überfahren siehst du direkt Wirkung und Essensbonus, mit `Shift` die Details, und Änderungen im Kampf greifen nach Kampfende.
+- **Warnungen & ruhigere Werkseinstellungen** · Warnungen bleiben beim Reiten sichtbar. **Verfehlte Unterbrecher & Spotts** laufen ohne Proc-Karten, **Nur Warnungen** behält deine Einstellungen. `RAN A RED`, Bildschirm-Blitz und Routineanimationen sind ab Werk aus, die **Notfallhupe** bleibt bei totem oder offline Heiler für eigene Pulls an. Der Kampf-Timer hat jetzt gleich breite Ziffern. Undermine Real zeigt den Bossnamen zuerst.
+- **Nach dem Update** starte WoW einmal komplett neu, damit neue Grafiken und die Schrift für den Kampf-Timer laden. Ein `/reload` brauchst du nur, wenn HIVE dich zur Einrichtung des Kampflogs auffordert.
+
+Older versions are on [CurseForge](https://www.curseforge.com/wow/addons/hive-combat/files/all).

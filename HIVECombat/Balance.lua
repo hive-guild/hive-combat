@@ -1,0 +1,925 @@
+-- Balance.lua: Balance Druid Eclipse & Clearcasting tile and NO MOONKIN combat warning for WoW Forever (16001).
+--
+-- Grounded in Forever game data (wowsims/forever a73af71451 & a Blizzard hotfix):
+--   * Eclipse (talent 408248, buff 408255, up to 4 charges, 15 s): every Wrath adds 2, every Starfire spends one
+--     (wowsims sim/druid/talents_balance.go:139-175; its APL casts Starfire whenever Eclipse is up). Drawn natively
+--     via Blizzard's AuraContainer: SetApplicationCount on Wrath + a native SetApplicationBar({ minApplications = 1,
+--     maxApplications = 4 }) STARFIRE gate while any charge is left.
+--   * Omen of Clarity (talent 16864, buff 16870 Clearcasting): native AuraContainer FREE CAST overlay.
+--   * Native missing-DoT chips below the tile, each its own clip window (the Affliction tile's COR / BOA / SL):
+--     MF (Moonfire 8921..9835) and IS (Insect Swarm 5570..24977), both by default as every level-60 guide keeps
+--     both up; a chip shows only for a known spell.
+--   * Optional NO MOONKIN combat warning (talent 24858 Moonkin Form, +10% Arcane & Nature damage + 5% crit aura):
+--     shown via S.Hint in combat whenever a Balance Druid with Moonkin Form talented drops out of Moonkin Form
+--     (e.g. after Rebirth, Innervate or Remove Curse). Silent OOC outside instances, while dead or in Bear/Cat Form,
+--     and fail-closed whenever form APIs return secret or unreadable values.
+--   * Automatically hidden in Bear Form or Cat Form so hybrid druids never see overlapping tiles.
+local _, ns = ...
+if ns.legacyPresent then return end
+local S = ns.Specs
+if not S then return end
+local Plain, L = ns.Plain, ns.L
+
+local B = {}
+ns.Balance = B
+
+local FORM_FERAL = { [1] = true, [5] = true, [8] = true } -- Cat, Bear, Dire Bear
+local FORM_MOONKIN = 31 -- Moonkin Form (GetShapeshiftFormID)
+local INK = S.INK   -- obsidian (UI.COLOR.ink; its fallback in Specs.lua)
+
+local C = {
+    TICK = 0.15,
+    W = S.TILE.ICON_W * 2 + S.TILE.MID,
+    H = S.TILE.H,
+    ICON = S.TILE.ICON_W,
+    PLATE_W = S.TILE.TIMED_W,
+    -- The chips 18 high with their word at 12 (MF and IS with the icon need 21 + 15 + 7);
+    -- Eclipse's stacks in the corner chip. The two marks under the plaque were always on (green, cyan) and are gone
+    -- (marks only where they count).
+    CHIP_W = 50,
+    CHIP_GAP = 4,
+    TAG_H = S.TILE.TAG_H or 18,
+    TAG_SIZE = S.TILE.TAG_SIZE or 12,
+}
+
+S.Text({
+    BAL_PAGE = { "Balance", "Gleichgewicht" },
+    BAL_SEC = { "Class Tile", "Klassenkachel" },
+    BAL_PAGE_SUB = { "Eclipse, Clearcasting and DoTs", "Finsternis, Freizaubern und DoTs" },
+    BAL_TILE_NAME = { "Balance Tile", "Gleichgewichts-Kachel" },
+    BAL_MF_ANCHOR = { "Moonfire", "Mondfeuer" },
+    BAL_IS_ANCHOR = { "Insect Swarm", "Insektenschwarm" },
+    BAL_TILE = { "Balance Tile", "Gleichgewichts-Kachel" },
+    BAL_TILE_TIP = {
+        "Eclipse stacks, then STARFIRE while Eclipse is up. FREE CAST is Clearcasting.",
+        "Finsternis-Stapel, dann STARFIRE, solange Finsternis läuft. FREE CAST steht für Freizaubern.",
+    },
+    BAL_AUTO = { "Auto", "Auto" },
+    BAL_ON = { "On", "An" },
+    BAL_OFF = { "Off", "Aus" },
+    BAL_MISSING = { "Missing DoTs", "Fehlende DoTs" },
+    BAL_MISSING_TIP = {
+        "MF and IS in combat, for your own Moonfire and Insect Swarm.",
+        "MF und IS im Kampf, für dein Mondfeuer und deinen Insektenschwarm.",
+    },
+    BAL_MISS_BOTH = { "Both", "Beide" },
+    BAL_MISS_MF = { "Moonfire", "Mondfeuer" },
+    BAL_MISS_IS = { "Swarm", "Schwarm" },
+    BAL_MISS_OFF = { "Off", "Aus" },
+    BAL_NO_MOONKIN = { "No Moonkin Form", "Keine Mondkingestalt" },
+    BAL_NO_MOONKIN_TIP = {
+        "NO MOONKIN in combat, and in dungeons and raids. Not in Bear or Cat Form.",
+        "NO MOONKIN im Kampf und in Dungeons und Raids. Nicht in Bären- oder Katzengestalt.",
+    },
+})
+
+S.WatchKnown("wrath", "starfire", "moonfire", "insectSwarm")
+
+local EVENTS = {
+    PLAYER_ENTERING_WORLD = true,
+    ZONE_CHANGED_NEW_AREA = true,
+    LOADING_SCREEN_DISABLED = true,
+    PLAYER_MOUNT_DISPLAY_CHANGED = true,
+    PLAYER_DEAD = true,
+    PLAYER_ALIVE = true,
+    PLAYER_UNGHOST = true,
+    UPDATE_SHAPESHIFT_FORM = true,
+    PLAYER_TARGET_CHANGED = true,
+}
+
+local m = S.Module({
+    key = "balance",
+    classes = { DRUID = true },
+    tile = true,
+    hints = true,
+    defaults = {
+        balanceTile = "auto",
+        balanceMissing = "both",
+        balanceNoMoonkin = true,
+    },
+    events = EVENTS,
+})
+B.module = m
+S.Want(EVENTS)
+
+local function Db() return ns.db or {} end
+local function Num(v) return Plain(v) and type(v) == "number" end
+local function TF(v)
+    if v == true then return "T" elseif v == false then return "F" end
+    return "?"
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- /hc check's words (a copy of the report tells why the tile showed or not). Words, counts
+-- and settings only: no amount, no name, no protected value; what the game draws in its containers (Eclipse's
+-- stacks, STARFIRE, FREE CAST, the chips) is never read back.
+-- ---------------------------------------------------------------------------------------------
+local function Seen(f)
+    if not f then return "none" end
+    if not f:IsShown() then return "hidden" end
+    local get = f.GetAlpha
+    local a = type(get) == "function" and get(f) or nil
+    if a == nil then return "shown" end
+    if not Plain(a) then return "native" end
+    return a > 0 and "shown" or "a0"
+end
+
+local function Opts(add, defaults)
+    local db, diff = ns.db or {}, {}
+    for k, v in pairs(defaults) do
+        local now = db[k]
+        if now ~= nil and now ~= v then diff[#diff + 1] = k .. "=" .. tostring(now) end
+    end
+    table.sort(diff)
+    if #diff == 0 then add("opts=default") return end
+    add("opts:")
+    for _, d in ipairs(diff) do add(d) end
+end
+
+local function Where(a)
+    local db = ns.db or {}
+    local x, y = db[a.key .. "X"], db[a.key .. "Y"]
+    local moved = x ~= ns.DEFAULTS[a.key .. "X"] or y ~= ns.DEFAULTS[a.key .. "Y"]
+    return ("anchor=%s(%s,%s) w=%s%s"):format(moved and "moved" or "default", tostring(x), tostring(y),
+        tostring(a.w), a.pending and " pending" or "")
+end
+
+local saidA, saidB = {}, {}
+-- Each fight notes its first decisions anew (OnCombat).
+local function Unsay() saidA, saidB = {}, {} end
+local function Say(slot, a, b)
+    if saidA[slot] == a and saidB[slot] == b then return end
+    saidA[slot], saidB[slot] = a, b
+    S.Note(m, slot .. " " .. tostring(a) .. (b ~= nil and (" " .. tostring(b)) or ""))
+end
+
+local errors = 0
+local function Fail(err)
+    errors = errors + 1
+    if not (type(ns.NoteError) == "function" and pcall(ns.NoteError, m.key, err)) then
+        S.lastError = m.key .. ": " .. tostring(err)
+    end
+end
+
+function B.TileOn()
+    local db = Db()
+    local v = db.balanceTile
+    if v == "on" then return true end
+    if v == "off" then return false end
+    return S.Has("eclipse")
+end
+local function TileOn() return ns.ClassDisplaysEnabled() and B.TileOn() end
+
+local function MoonkinWarnOn()
+    return Db().combatWarnings ~= false and Db().balanceNoMoonkin ~= false and S.Has("moonkinForm")
+end
+B.MoonkinWarnOn = MoonkinWarnOn
+
+-- Unified secret-safe shapeshift form reader: "none" (caster), "cat", "bear", "moonkin", "other" (travel/aquatic),
+-- or nil when APIs are missing or return a secret/unreadable value (fail-closed, never guesses).
+local function ReadForm()
+    local sawActive = false
+    local get = _G.GetShapeshiftForm
+    if type(get) == "function" then
+        local okI, index = pcall(get)
+        if not okI or not Plain(index) then return nil end
+        if Num(index) then
+            if index == 0 then return "none" end
+            sawActive = true
+            local info = _G.GetShapeshiftFormInfo
+            if type(info) == "function" then
+                local okF, _, active, _, spellID = pcall(info, index)
+                if okF and Plain(active) and active == true and Num(spellID) then
+                    if S.Is("moonkinForm", spellID) then return "moonkin" end
+                    if S.Is("catForm", spellID) then return "cat" end
+                    if S.Is("bearForm", spellID) or S.Is("direBearForm", spellID) then return "bear" end
+                    return "other"
+                end
+            end
+        end
+    end
+    local formID = _G.GetShapeshiftFormID
+    if type(formID) == "function" then
+        local okD, id = pcall(formID)
+        if not okD or not Plain(id) then return nil end
+        if id == nil or id == 0 then
+            if sawActive then return nil end
+            return "none"
+        end
+        if Num(id) then
+            if id == FORM_MOONKIN then return "moonkin" end
+            if id == 1 then return "cat" end
+            if FORM_FERAL[id] then return "bear" end
+            return "other"
+        end
+    end
+    return nil
+end
+B.ReadForm = ReadForm
+
+local function InFeralForm()
+    local form = ReadForm()
+    return form == "cat" or form == "bear"
+end
+B.InFeralForm = InFeralForm
+
+-- The form as a word, for /hc check: none, cat, bear, moonkin, other (travel), or "?" where the client did not say.
+local function FormWord()
+    return ReadForm() or "?"
+end
+
+local function PlayerDead()
+    local fn = _G.UnitIsDeadOrGhost
+    if type(fn) ~= "function" then return false end
+    local ok, dead = pcall(fn, "player")
+    if not ok or not Plain(dead) then return nil end
+    return dead == true
+end
+
+local function TargetEnemy()
+    local okE, exists = pcall(_G.UnitExists, "target")
+    if not (okE and Plain(exists) and exists == true) then return false end
+    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
+    local okD, dead = pcall(_G.UnitIsDead, "target")
+    if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
+    return attack == true and dead ~= true
+end
+
+local st = {
+    shown = false,
+    ecWhy = "none",
+    oomWhy = "none",
+    dotWhy = "none",
+    moonkinShown = false,
+    moonkinWhy = "idle",
+}
+B.state = st
+
+local function ClearMoonkin(why)
+    st.moonkinWhy = why
+    if st.moonkinShown or S.Hinting("balNoMoonkin") then S.Unhint("balNoMoonkin") end
+    st.moonkinShown = false
+    if S.inCombat then Say("noMoonkin", why) end
+end
+
+-- NO MOONKIN combat warning: active in combat when Moonkin Form is talented, option is on,
+-- player is alive, not in Bear/Cat Form, and readably out of Moonkin Form.
+local function UpdateMoonkin(forceDead)
+    local db = Db()
+    if not S.Active(m) then ClearMoonkin("class"); return end
+    if db.combatWarnings == false or db.balanceNoMoonkin == false then ClearMoonkin("option"); return end
+    if not S.Has("moonkinForm") then
+        ClearMoonkin(S.Talent("moonkinForm") == nil and "unread" or "noTalent")
+        return
+    end
+    if not S.inCombat and not (S.InGroupInstance and S.InGroupInstance() == true) then ClearMoonkin("ooc"); return end
+    local dead = forceDead and true or PlayerDead()
+    if dead ~= false then ClearMoonkin(dead == true and "dead" or "dead?"); return end
+    local form = ReadForm()
+    if form == nil then ClearMoonkin("form?"); return end
+    if form == "moonkin" then ClearMoonkin("inForm"); return end
+    if form == "cat" or form == "bear" then ClearMoonkin("form:" .. form); return end
+    st.moonkinWhy = "shown"
+    if not st.moonkinShown or not S.Hinting("balNoMoonkin") then
+        S.Hint("balNoMoonkin", "NO MOONKIN", nil, false, nil, nil, 24858)
+        st.moonkinShown = true
+        Say("noMoonkin", "shown", form)
+    end
+end
+B.UpdateMoonkin = UpdateMoonkin
+
+-- ---------------------------------------------------------------------------------------------
+-- Native Eclipse (408255) stack count + STARFIRE gate (1-4 charges), Clearcasting, and missing DoTs.
+-- ---------------------------------------------------------------------------------------------
+-- The highlight on the field the game's word points to (Starfire under STARFIRE), drawn inside the
+-- game's gate so that it comes and goes with the word; its kind picked anew out of a fight only (SyncGateGlows).
+local function GateGlow(t, owner, b, field)
+    local K = S.Kit()
+    local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
+    host:SetAllPoints(field)
+    host:SetFrameLevel(field:GetFrameLevel() + 3)
+    local _, pick = K.Glow(host, b and b.AddAuraShownAnimation and b or nil, C.ICON, C.H)
+    local kind, color = S.GlowKind(), S.GlowColor()
+    pick(kind, color)
+    t.gateGlows = t.gateGlows or {}
+    t.gateGlows[#t.gateGlows + 1] = pick
+    t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
+    return host
+end
+
+local function SyncGateGlows(t)
+    if not (t and t.gateGlows) or S.Locked() then return end
+    local kind, color = S.GlowKind(), S.GlowColor()
+    if t.gateGlowKind == kind and t.gateGlowColor == color then return end   -- no string per tick
+    for _, pick in ipairs(t.gateGlows) do pcall(pick, kind, color) end
+    t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
+end
+
+local function AttachEclipse(t)
+    if t.ecBuilt or t.ecFailed then return end
+    if S.Locked() then t.ecPending = true; return end
+    t.ecPending = false
+    local okA, whyA = S.EnsureAuraContainer()
+    if not okA then t.ecFailed, st.ecWhy = true, whyA; return end
+    local K = S.Kit()
+    local ids = {}
+    for _, id in ipairs(S.RANKS.eclipseBuff) do ids[id] = true end
+    local ok, err = pcall(function()
+        -- Stack count (1..4) drawn natively on the left Wrath field.
+        local box = CreateFrame("AuraContainer", nil, t.left, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+        box:SetAllPoints(t.left)
+        box:SetFrameLevel(t.left:GetFrameLevel() + 5)
+        if box:SetUnit("player") == false then error("unit refused") end
+        local added = box:AddAuraGroup("Eclipse", "HELPFUL|PLAYER", {
+            maxFrameCount = 1,
+            candidateFilters = { includeSpellIDs = ids },
+            layout = { elementWidth = C.ICON, elementHeight = C.H, elementSpacing = 0 },
+            initializeFrame = function(b)
+                b:SetSize(C.ICON, C.H)
+                b:EnableMouse(false)
+                -- The game's stack count in the corner chip from 2 on (one Wrath gives two).
+                if b.SetApplicationCount then
+                    local chip = S.NativeCount(b, t.left, { min = 2, max = 4 })
+                    t.ecChip = chip or t.ecChip
+                end
+            end,
+        })
+        if added == false then error("group refused") end
+        box:Show()
+        t.ecBox = box
+
+        -- Native STARFIRE overlay gate via SetApplicationBar({ minApplications = 1, maxApplications = 4 }): every
+        -- charge left is a Starfire to cast (one Wrath gives two), not only a full stack.
+        local wrap = CreateFrame("Frame", nil, t.parent)
+        S.PlacePlaque(wrap, t.parent)
+        wrap:SetSize(C.PLATE_W, K.BADGE_H)
+        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 12)
+        wrap:Show()
+        wrap:SetAlpha(0)
+        local gBox = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+        gBox:SetSize(1, 1)
+        gBox:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
+        if gBox:SetUnit("player") == false then error("gate unit refused") end
+        local gAdded = gBox:AddAuraGroup("Eclipse4", "HELPFUL|PLAYER", {
+            maxFrameCount = 1,
+            candidateFilters = { includeSpellIDs = ids },
+            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
+            initializeFrame = function(b)
+                b:SetSize(1, 1)
+                b:EnableMouse(false)
+                if b.SetApplicationBar then
+                    local gate = CreateFrame("StatusBar", nil, b)
+                    gate:SetAllPoints(wrap)
+                    gate:SetFrameLevel(wrap:GetFrameLevel() + 1)
+                    local face = CreateFrame("Frame", nil, gate, "DisableUntrustedLayoutScriptsTemplate")
+                    face:SetAllPoints(gate)
+                    K.PlaqueFill(face, K.PLAQUES.twist)
+                    local word = K.PlaqueText(face, "STARFIRE", K.PLAQUES.twist, K.BADGE_SIZE)
+                    word:SetPoint("CENTER", 0, K.TEXT_DROP)
+                    if K.FitPlaque then K.FitPlaque(word) end
+                    -- STARFIRE points to Starfire: its field lights with the word.
+                    GateGlow(t, gate, b, t.right)
+                    b:SetApplicationBar(gate, { minApplications = 1, maxApplications = 4 })
+                end
+            end,
+        })
+        if gAdded == false then error("gate group refused") end
+        gBox:Show()
+        t.ecGateWrap, t.ecGateBox = wrap, gBox
+    end)
+    if not ok then
+        t.ecFailed, st.ecWhy = true, tostring(err):sub(1, 32)
+        S.RetryField(t, "ec", function() AttachEclipse(t) end)
+        return
+    end
+    t.ecBuilt, st.ecWhy = true, "built"
+end
+
+local oocRetry = false
+local oocCc = S.OocPlaque({
+    group = "BalClearcastOOC", rankKey = "clearcastingBuff", word = "FREE CAST", palette = "swing",
+    level = 10, width = C.PLATE_W,
+    onRetry = function() if B.Update then B.Update() end end,
+})
+B.oocCc = oocCc
+
+local function AttachClearcasting(t)
+    if t.oomBuilt or t.oomFailed then return end
+    if S.Locked() or (S.AurasClosed and S.AurasClosed()) then
+        t.oomPending = true
+        if not S.Locked() and not oocRetry and ns.After then
+            oocRetry = true
+            ns.After(1, function()
+                oocRetry = false
+                if t.oomPending then AttachClearcasting(t) end
+            end)
+        end
+        return
+    end
+    t.oomPending = false
+    local okA, whyA = S.EnsureAuraContainer()
+    if not okA then t.oomFailed, st.oomWhy = true, whyA; return end
+    local K = S.Kit()
+    local ids = {}
+    for _, id in ipairs(S.RANKS.clearcastingBuff) do ids[id] = true end
+    local ok, err = pcall(function()
+        local wrap = CreateFrame("Frame", nil, t.parent)
+        S.PlacePlaque(wrap, t.parent)
+        wrap:SetSize(C.PLATE_W, K.BADGE_H)
+        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 10)
+        wrap:Show()
+        wrap:SetAlpha(0)
+        local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+        box:SetSize(1, 1)
+        box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
+        if box:SetUnit("player") == false then error("unit refused") end
+        local added = box:AddAuraGroup("BalClearcast", "HELPFUL|PLAYER", {
+            maxFrameCount = 1,
+            candidateFilters = { includeSpellIDs = ids },
+            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
+            initializeFrame = function(b)
+                b:SetSize(1, 1)
+                b:EnableMouse(false)
+                if S.BindTimedPlaque then
+                    local _, okTime, okBar = S.BindTimedPlaque(b, wrap, "FREE CAST", "swing", { width = C.PLATE_W })
+                    st.oomTime, st.oomBar = okTime, okBar
+                else
+                    local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
+                    face:SetAllPoints(wrap)
+                    face:SetFrameLevel(wrap:GetFrameLevel() + 1)
+                    K.PlaqueFill(face, K.PLAQUES.swing)
+                    local word = K.PlaqueText(face, "FREE CAST", K.PLAQUES.swing, K.BADGE_SIZE)
+                    word:SetPoint("CENTER", 0, K.TEXT_DROP)
+                    if K.FitPlaque then K.FitPlaque(word) end
+                end
+            end,
+        })
+        if added == false then error("group refused") end
+        box:Show()
+        t.oomWrap, t.oomBox = wrap, box
+    end)
+    if not ok then
+        t.oomFailed, st.oomWhy = true, tostring(err):sub(1, 32)
+        S.RetryField(t, "oom", function() AttachClearcasting(t) end)
+        return
+    end
+    t.oomBuilt, st.oomWhy = true, "built"
+end
+
+-- In the order the chips stand.
+local DOT_DEFS = {
+    { key = "moonfire", anchorKey = "balanceMoonfire", labelKey = "BAL_MF_ANCHOR", x = -29, group = "BalMoonfire", ranks = "moonfire", label = "MF" },
+    { key = "swarm", anchorKey = "balanceSwarm", labelKey = "BAL_IS_ANCHOR", x = 29, group = "BalSwarm", ranks = "insectSwarm", label = "IS" },
+}
+-- The setting's choices; "moonfire" and "swarm" alone were the single reminders of 0.56-0.57.
+local DOT_SETS = {
+    both = { moonfire = true, swarm = true },
+    moonfire = { moonfire = true },
+    swarm = { swarm = true },
+}
+B.DOT_SETS = DOT_SETS
+
+local function Chosen() return DOT_SETS[Db().balanceMissing] end
+
+-- The chips the setting wants, a spell not known for sure left out only where the game says so (levelling).
+local function ChipKeys()
+    local set, keys = Chosen(), {}
+    if set then
+        for _, def in ipairs(DOT_DEFS) do
+            if set[def.key] and S.Knows(def.ranks) ~= false then keys[#keys + 1] = def.key end
+        end
+    end
+    return keys
+end
+
+local function DotWanted(def)
+    local set = Chosen()
+    return TileOn() and set ~= nil and set[def.key] == true and S.Knows(def.ranks) ~= false
+end
+
+local Update -- forward declaration for chip callbacks
+local dotChips = {}
+local dotAnchors = {}
+for _, def in ipairs(DOT_DEFS) do
+    local ch
+    ch = S.ChipAnchor({
+        key = def.anchorKey, label = L[def.labelKey], class = "DRUID", ownerKey = "balanceTile", module = m,
+        x = def.x, y = S.CHIP_Y, w = C.CHIP_W, h = C.TAG_H, fixedW = true,
+        word = def.label, decor = def.ranks,
+        group = def.group, unit = "target", filter = "HARMFUL|PLAYER", ranks = def.ranks,
+        enabled = function() return DotWanted(def) end,
+        onUnlock = function(on)
+            if on or ch.frame then Update() end
+        end,
+    })
+    dotChips[def.key] = ch
+    dotAnchors[def.key] = ch.anchor
+end
+B.chips, B.chipAnchors = dotChips, dotAnchors
+
+-- ---------------------------------------------------------------------------------------------
+-- Tile construction (shared Row geometry).
+-- ---------------------------------------------------------------------------------------------
+local function Field(parent, point, x)
+    local K = S.Kit()
+    local f = S.Field(parent, C.H)
+    f:SetSize(C.ICON, C.H)
+    f:SetPoint(point, parent, point, x, 0)
+    K.Crop(f.icon, C.ICON - 2, C.H - 2)
+    local glowWrap = CreateFrame("Frame", nil, f)
+    glowWrap:SetAllPoints(f)
+    local _, pick = K.Glow(glowWrap, nil, C.ICON, C.H)
+    f.glowTop, f.glow = glowWrap, pick
+    pick("none")
+    return f
+end
+
+local function BuildTile(parent, isSample)
+    local K = S.Kit()
+    if not K then return nil end
+    local t = { parent = parent, isSample = isSample }
+    K.Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
+    local middle = K.Solid(parent, "BORDER", INK)
+    middle:SetPoint("TOPLEFT", C.ICON + 1, -1)
+    middle:SetPoint("BOTTOMRIGHT", -(C.ICON + 1), 1)
+    t.left = Field(parent, "TOPLEFT", 0)
+    t.right = Field(parent, "TOPRIGHT", 0)
+
+    t.plates = {}
+    for _, kind in ipairs({ "wait", "twist", "swing" }) do
+        local plate, text = K.Plate(parent, K.PLAQUES[kind], "", C.PLATE_W, K.BADGE_H, K.BADGE_SIZE)
+        S.PlacePlaque(plate, parent)
+        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
+        plate:Hide()
+        t.plates[kind] = { plate = plate, text = text }
+    end
+
+    -- The tile's size and its neighbours follow the highlight's kind (S.GlowRoom). The tile holds the game's aura
+    -- containers: laid out of a fight only (Paint asks).
+    function t.Lay()
+        local side = S.GlowRoom(C.ICON, C.H)
+        local w = math.max(C.W, 2 * C.ICON + C.PLATE_W + 2 * side)
+        parent:SetSize(w, C.H)
+        t.width = w
+        t.layKind = S.GlowKind()
+        return w
+    end
+    t.Lay()
+
+    if not isSample then
+        AttachEclipse(t)
+        AttachClearcasting(t)
+    end
+    return t
+end
+B.BuildTile = BuildTile
+
+local function Paint(t, word, palette, glowRight)
+    local K = S.Kit()
+    local kind = palette or "wait"
+    if t.kind ~= kind then
+        for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
+        t.kind = kind
+        t.word = nil
+    end
+    if t.word ~= word then
+        local p = t.plates[kind]
+        p.text.hpFull = nil
+        p.text:SetText(word)
+        if K and K.FitPlaque then K.FitPlaque(p.text) end
+        t.word = word
+    end
+    S.Lit(t.left, true)
+    S.Lit(t.right, true)
+    local glowKind, color = S.GlowKind(), S.GlowColor()
+    SyncGateGlows(t)
+    -- Laid anew only where the highlight's kind changed, and out of a fight (else the frame holding the game's
+    -- containers is sized in a fight).
+    if t.Lay and t.layKind ~= glowKind and not S.Locked() then
+        local w = t.Lay()
+        if t.anchor then t.anchor.w = w end
+    end
+    local lit = glowRight == true
+    if t.glowAt ~= lit or t.glowKind ~= glowKind or t.glowColor ~= color then
+        t.left.glow("none", color)
+        t.right.glow(lit and glowKind or "none", color)
+        t.glowAt, t.glowKind, t.glowColor = lit, glowKind, color
+    end
+end
+B.Paint = Paint
+
+-- Staggered below bearTankTile (-170) and feralTile (-245).
+local anchor = S.Anchor("balanceTile", L.BAL_TILE_NAME, 0, -295, C.W, C.H)
+anchor.module = m
+anchor.enabled = TileOn
+anchor.bottomExtra = function() return S.ChipBottomExtra(anchor, "DRUID") end
+B.anchor = anchor
+
+local tile, unlocked
+
+local function Tile()
+    if tile then return tile end
+    if not (S.Active(m) and TileOn()) then return nil end
+    if S.Locked() then return nil end
+    local f = S.AnchorFrame(anchor)
+    tile = BuildTile(f, false)
+    if tile then
+        tile.frame = f
+        tile.anchor = anchor
+        anchor.w = tile.width
+        S.SetIcon(tile.left, "wrath")
+        S.SetIcon(tile.right, "starfire")
+        S.Visible(f, false)
+    end
+    return tile
+end
+B.Tile = Tile
+
+local function UpdateDots(on, feral)
+    local set = Chosen()
+    local enemy = (on and set ~= nil and S.inCombat and not feral) and TargetEnemy() or nil
+    local anyArmed = false
+    for _, def in ipairs(DOT_DEFS) do
+        local ch = dotChips[def.key]
+        local want = on and set ~= nil and set[def.key] == true and S.Knows(def.ranks) ~= false
+        local liveReady = (not feral) and enemy == true and S.Knows(def.ranks) == true
+        local showLive, winShown = ch.Apply(want, liveReady)
+        if showLive then anyArmed = true end
+        local reason
+        if showLive then
+            reason = "armed"
+        elseif not want then
+            reason = (not on and "tileOff") or (set == nil and "option") or (not set[def.key] and "option") or "noSpell"
+        elseif not S.inCombat then
+            reason = "ooc"
+        elseif feral then
+            reason = "tileHidden"
+        elseif S.Knows(def.ranks) ~= true then
+            reason = "noSpell"
+        elseif ch.win == nil then
+            reason = ch.pending and "fight" or (ch.failed and "failed" or "unbuilt")
+        elseif not winShown then
+            reason = "fight"
+        else
+            reason = "noTarget"
+        end
+        ch.armWhy = reason
+    end
+    st.dotWhy = (dotChips.moonfire.built or dotChips.swarm.built) and "built"
+        or (dotChips.moonfire.failed and dotChips.moonfire.why)
+        or (dotChips.swarm.failed and dotChips.swarm.why)
+        or ((dotChips.moonfire.pending or dotChips.swarm.pending) and "pending") or "none"
+    if S.inCombat then
+        st.chipShow = (not on or feral) and "tileHidden" or (set == nil and "option") or (anyArmed and "armed" or "noTarget")
+        Say("chips", st.chipShow)
+    end
+end
+
+local function RefreshDots()
+    for _, def in ipairs(DOT_DEFS) do
+        if DotWanted(def) then dotChips[def.key].RefreshTarget() end
+    end
+end
+
+Update = function()
+    if not S.Active(m) then ClearMoonkin("class"); return end
+    UpdateMoonkin()
+    local on = TileOn()
+    if on and st.disabled then RefreshDots() end
+    st.disabled = not ns.ClassDisplaysEnabled()
+    local feral = InFeralForm()
+    local t = tile or (on and Tile()) or nil
+    if t then
+        local show = on and S.inCombat and not feral
+        st.shown = show
+        st.tileWhy = not ns.ClassDisplaysEnabled() and "classDisplays" or not on and (Db().balanceTile == "off" and "option" or "noTalent")
+            or (not S.inCombat and (unlocked and "unlocked" or "ooc")) or (feral and "form") or "shown"
+        if S.inCombat then Say("tile", st.tileWhy) end
+        if t.ecGateWrap then S.Visible(t.ecGateWrap, show) end
+        if t.oomWrap then S.Visible(t.oomWrap, show) end
+        if show then
+            -- The stacks are the game's (the native chip); the preview's count of its own stands down.
+            if rawget(t.left, "hpCount") then S.SetCount(t.left, nil) end
+            Paint(t, "WRATH", "wait", false)
+            S.Visible(t.frame, true)
+        elseif unlocked and on then
+            Paint(t, "STARFIRE", "twist", true)
+            -- As in a fight with Eclipse up: its stacks in the corner chip (the preview's own count).
+            S.SetCount(t.left, 4)
+            S.Visible(t.frame, true)
+        else
+            S.Visible(t.frame, false)
+        end
+        if t.Lay and t.layKind ~= S.GlowKind() and not S.Locked() then
+            local w = t.Lay()
+            if t.anchor then t.anchor.w = w end
+        end
+    else
+        st.shown = false
+    end
+    oocCc.Sync(t and t.parent, on and not feral, Db().clearcastOoc == true, unlocked, feral and "form" or "tileOff")
+    UpdateDots(on, feral)
+end
+B.Update = Update
+
+anchor.OnUnlock = function(on)
+    unlocked = on == true
+    if not S.inCombat then
+        local ok, err = pcall(Update)
+        if not ok then Fail(err) end
+    end
+end
+
+-- The tick runs in a fight only, and only for a druid: OnCombat shows it (S.Active modules only), the fight's end
+-- hides it (else every class runs this OnUpdate every frame, in and out of combat).
+local driver = CreateFrame("Frame")
+driver:Hide()
+B.driver = driver
+local acc = 0
+driver:SetScript("OnUpdate", function(_, elapsed)
+    acc = acc + (elapsed or 0)
+    if acc < 1.0 then return end
+    acc = 0
+    if not (ns.db and S.Active(m) and S.inCombat) then driver:Hide(); return end
+    local on = TileOn() or MoonkinWarnOn()
+    local ok, err = pcall(Update)
+    if not ok then Fail(err) end
+    if not on then driver:Hide() end
+end)
+local function Drive(on) if on and (TileOn() or MoonkinWarnOn()) then driver:Show() else driver:Hide() end end
+function m.OnOptionCombat()
+    Drive(S.inCombat)
+    local ok, err = pcall(Update)
+    if not ok then Fail(err) end
+end
+
+function m.WantsEvent(_, event)
+    if event == "PLAYER_ENTERING_WORLD" then return true end
+    if event == "PLAYER_TARGET_CHANGED" then return B.TileOn() end
+    return B.TileOn() or MoonkinWarnOn() or Db().clearcastOoc == true
+end
+
+function m.OnEvent(_, event)
+    if event == "UPDATE_SHAPESHIFT_FORM" then
+        if S.inCombat or Db().clearcastOoc == true then Update() else UpdateMoonkin() end
+    elseif event == "PLAYER_DEAD" then
+        UpdateMoonkin(true)
+    elseif event == "ZONE_CHANGED_NEW_AREA" or event == "LOADING_SCREEN_DISABLED"
+        or event == "PLAYER_MOUNT_DISPLAY_CHANGED"
+        or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+        UpdateMoonkin()
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        RefreshDots()
+        if S.inCombat then Update() end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        Drive(S.inCombat)
+        Tile()
+        Update()
+    end
+end
+
+function m.OnOOCSync()
+    if S.inCombat then return end
+    if tile then
+        if tile.oomPending then AttachClearcasting(tile) end
+        if oocCc.pending then oocCc.Attach(tile.parent) end
+        oocCc.SyncScale()
+    end
+    Update()
+end
+
+function m.OnCombat(_, entering)
+    if entering then Unsay() end
+    Drive(entering)
+    if entering then
+        RefreshDots()
+        Update()
+        return
+    end
+    if tile then
+        if tile.ecPending then AttachEclipse(tile) end
+        if tile.oomPending then AttachClearcasting(tile) end
+        if oocCc.pending then oocCc.Attach(tile.parent) end
+        oocCc.SyncScale()
+    end
+    Update()
+end
+
+function m.OnProfile()
+    if not S.Active(m) then return end
+    local t = Tile()
+    if t then
+        if t.ecPending then AttachEclipse(t) end
+        if t.oomPending then AttachClearcasting(t) end
+        if oocCc.pending then oocCc.Attach(t.parent) end
+        oocCc.SyncScale()
+        S.SetIcon(t.left, "wrath")
+        S.SetIcon(t.right, "starfire")
+    end
+    Update()
+end
+
+-- /hc check: talents, whether the tile shows and why (its setting, the talent, the form), how the game's parts were
+-- built (Eclipse's stacks and its STARFIRE gate, FREE CAST, the chips) and the display. Runs without a tile (a cat or
+-- a bear, switched off, before its first build): it then says why there is none.
+function m.Check(_, add)
+    local db = Db()
+    add(("talents ec=%s oom=%s mk=%s ds=%s"):format(TF(S.Talent("eclipse")), TF(S.Talent("omenOfClarity")),
+        TF(S.Talent("moonkinForm")), TF(S.Talent("dreamstate"))))
+    local form = FormWord()
+    local mkOn = MoonkinWarnOn()
+    local why
+    if not S.Active(m) then why = "class"
+    elseif TileOn() then
+        if not tile then why = mkOn and "notBuilt+noMoonkin" or (S.Locked() and "notBuilt(combat)" or "notBuilt")
+        elseif not S.inCombat then why = unlocked and "unlocked" or "ooc"
+        elseif form == "cat" or form == "bear" then why = "form:" .. form
+        else why = "shown" end
+    elseif mkOn then
+        why = S.inCombat and (form == "cat" or form == "bear") and ("form:" .. form) or "noMoonkin"
+    elseif not ns.ClassDisplaysEnabled(db) then why = "classDisplays"
+    elseif db.balanceTile == "off" then why = "option"
+    else why = "noTalent:eclipse" end
+    local active = why == "shown" or why == "ooc" or why == "unlocked" or why == "noMoonkin" or why == "notBuilt+noMoonkin"
+    add(("active=%s why=%s form=%s"):format(active and "yes" or "no", why, form))
+    add(("tile=%s/%s feral=%s missing=%s mf=%s is=%s"):format(tostring(db.balanceTile), TileOn() and "on" or "off",
+        TF(form == "cat" or form == "bear"), tostring(db.balanceMissing or "off"), TF(S.Knows("moonfire")),
+        TF(S.Knows("insectSwarm"))))
+    add(("noMoonkin=%s/%s"):format(db.balanceNoMoonkin ~= false and "on" or "off", tostring(st.moonkinWhy or "idle")))
+    -- One part each: a refusal's reason can be long (S.Wrap cuts a part at 74 characters).
+    add("ec=" .. st.ecWhy); add("oom=" .. st.oomWhy); add("dot=" .. st.dotWhy)
+    add(("ccTimer=%s%s oocCc=%s/%s"):format(TF(st.oomTime), TF(st.oomBar), oocCc.Status(), tostring(oocCc.arm or "idle")))
+    -- The STARFIRE gate: the game's own bar over Eclipse's charges (1-4); "built" means it listens, what it shows is
+    -- the game's.
+    add(("gate=%s stacks=%s freeCast=%s wrath=%s starfire=%s"):format(tile and tile.ecGateWrap and "built" or "none",
+        tile and tile.ecBox and "built" or "none", Seen(tile and tile.oomWrap), TF(S.Knows("wrath")), TF(S.Knows("starfire"))))
+    -- Eclipse's stacks in the game's corner chip (from 2), Starfire's highlight inside the STARFIRE gate.
+    add(("look stackChip=%s sfGlow=%d glowKey=%s"):format(tile and tile.ecChip and "native" or "none",
+        tile and tile.gateGlows and #tile.gateGlows or 0, tostring(tile and tile.gateGlowKey or "none")))
+    add("chips=" .. table.concat(ChipKeys(), ","))
+    local wins = {}
+    for _, def in ipairs(DOT_DEFS) do
+        local ch = dotChips[def.key]
+        wins[#wins + 1] = def.key .. ":" .. Seen(ch.win)
+        if DotWanted(def) or ch.built or ch.failed or ch.pending then
+            add(ch.CheckLine(def.key))
+        end
+    end
+    add("chipShow=" .. tostring(st.chipShow or "none") .. " " .. table.concat(wins, " "))
+    if tile then
+        add(("frame=%s gateWrap=%s glow=%s kind=%s"):format(Seen(tile.frame), Seen(tile.ecGateWrap), TF(tile.glowAt),
+            tostring(tile.glowKind or S.GlowKind())))
+    else
+        add("frame=" .. (TileOn() and (S.Locked() and "notBuilt(combat)" or "notBuilt") or "none"))
+    end
+    add(Where(anchor))
+    Opts(add, m.defaults)
+    if errors > 0 then add("errors=" .. errors) end
+end
+
+local function Sample(parent)
+    local K = S.Kit()
+    if not K then return nil end
+    local f = CreateFrame("Frame", nil, parent)
+    local holder = CreateFrame("Frame", nil, f)
+    holder:SetSize(C.W, C.H)
+    holder:SetPoint("LEFT", f, "LEFT", 0, 0)
+    local t = BuildTile(holder, true)
+    if not t then return nil end
+    local get = C_Spell and C_Spell.GetSpellTexture
+    if type(get) == "function" then
+        local ok1, tex1 = pcall(get, 9912)
+        if ok1 and tex1 then t.left.icon:SetTexture(tex1) end
+        local ok2, tex2 = pcall(get, 25298)
+        if ok2 and tex2 then t.right.icon:SetTexture(tex2) end
+    end
+    -- Eclipse's stacks as the game draws them in a fight: the corner chip.
+    S.SetCount(t.left, 4)
+    local function Refresh()
+        t.glowAt, t.layKind = nil, nil
+        Paint(t, "STARFIRE", "twist", true)
+        f:SetSize(t.width, C.H)
+    end
+    Refresh()
+    f.tile, f.Refresh = t, Refresh
+    return f
+end
+B.Sample = Sample
+
+S.Page({
+    key = "balance", group = "druid", name = L.BAL_PAGE, module = m, order = 38, icon = S.SPEC_ICON.balance,
+    sample = Sample, sub = L.BAL_PAGE_SUB, segW = 288,
+    build = function(page, kit)
+        local Lk = kit.L
+        kit.Heading(page, Lk.BAL_SEC, 408248)
+        kit.SegmentRow(page, "balanceTile", Lk.BAL_TILE, Lk.BAL_TILE_TIP, 180,
+            { { "auto", Lk.BAL_AUTO }, { "on", Lk.BAL_ON }, { "off", Lk.BAL_OFF } })
+        kit.SegmentRow(page, "balanceMissing", Lk.BAL_MISSING, Lk.BAL_MISSING_TIP, 256,
+            { { "both", Lk.BAL_MISS_BOTH }, { "moonfire", Lk.BAL_MISS_MF }, { "swarm", Lk.BAL_MISS_IS },
+              { "off", Lk.BAL_MISS_OFF } })
+        kit.Needs(kit.ToggleRow(page, "balanceNoMoonkin", Lk.BAL_NO_MOONKIN, Lk.BAL_NO_MOONKIN_TIP), "moonkinForm")
+        kit.Needs(kit.ToggleRow(page, "clearcastOoc", Lk.CLEARCAST_OOC, Lk.CLEARCAST_OOC_TIP), "omenOfClarity")
+    end,
+})
+
+return B

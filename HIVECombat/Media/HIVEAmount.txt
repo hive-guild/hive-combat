@@ -1,0 +1,38 @@
+HIVEAmount.ttf, HIVEBlank.ttf, HIVECount.ttf, HIVEPush.ttf and HIVECountParen.ttf - the amount fonts of HIVE Combat
+
+Modified Versions of Overpass Bold (Media/Overpass-Bold.ttf),
+Copyright 2021 The Overpass Project Authors (https://github.com/RedHatOfficial/Overpass).
+
+Changes (tools/amount_fonts.py):
+  HIVEAmount.ttf  every glyph but the figures 0-9 emptied to a hair's width; each figure moved
+                  to the right by 0.6 em, its advance unchanged, so that it is drawn beyond its
+                  advance; kerning and substitutions removed; the family renamed "HIVE Amount".
+  HIVEBlank.ttf   every glyph but two signs emptied to a hair's width, the figures too; kerning
+                  and substitutions removed; the family renamed "HIVE Blank".
+  HIVECount.ttf   every glyph but the figures 0-9 and the comma emptied to a hair's width; those
+                  replaced by solid blocks eight em wide. A classic kern table overlaps every
+                  adjacent pair of them by eight em, so a numeric run, "1,234" too, fits the
+                  measurement field. Other shaping tables removed; the family renamed
+                  "HIVE Count Words".
+  HIVEPush.ttf    as HIVEAmount.ttf, each figure moved to the right by 1.5 em, and "(" replaced
+                  by a square of 0.05 em at the end of an advance of 16 em; the family renamed
+                  "HIVE Push".
+  HIVECountParen.ttf  as HIVECount.ttf, and "(" replaced by a square of 0.05 em an advance of a
+                  unit wide, kerned into each figure behind it by eight em; the family renamed
+                  "HIVE Count Parentheses".
+All five are built without a time of their own (the source's is kept): building them again gives
+the same bytes.
+Overpass reserves no font name.
+
+They are not fonts to write with. A line of the game's combat log, which an addon can show but
+not read, is set in them: in the first only its figures are drawn, in the second nothing, which
+tells the client where in the line the amount begins, and in the third, never on the screen,
+every word with a figure takes a line of its own, which tells whether the amount stands alone.
+The fourth and fifth do the same for a line whose other figures stand in parentheses: the fourth
+puts everything behind a parenthesis far to the right, the fifth lets a number in parentheses
+fall together.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1, as Overpass is.
+The full licence text is in Media/Overpass-OFL.txt beside this file and at
+https://scripts.sil.org/OFL. It applies to all five files as well; the rest of HIVE Combat is
+under its own licence (LICENSE.txt).

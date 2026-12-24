@@ -1,0 +1,5796 @@
+-- Specs.lua: the frame every spec feature stands on.
+--
+-- What lives here, and nothing else:
+--   * the rank lists of every spell a feature watches, told apart by ID or, for a rank
+--     Blizzard adds later, by the localized name of a known rank, as Windfury does (Events.lua). No
+--     logic hangs on a single rank; Forever's own IDs (12xxxxx/13xxxxx) are never asked of C_Secrets.
+--   * talents and known spells, read out of combat only (Events.lua, TalentKnown and PlayerKnows):
+--     true, false or nil, and nil counts as off.
+--   * the features themselves register as modules: their defaults, their texts, their option page,
+--     their lines for /hc check. Each feature hangs on its own talents.
+--   * one event frame for all of them. Events are registered out of combat only, one by one, and a
+--     refused one is tried again later; what a module needs and did not get keeps it silent and is
+--     named in /hc check.
+--   * the player's own combat log lines by their HIVE colour (Events.lua hands them over, only while
+--     a module wants them in this fight): never read, only handed on to a card (Display.lua, "spec").
+--   * the shared pieces of the look: movable anchors, the warning plates in NO BLESSING's style, a
+--     spell's readiness as Hammer.lua tells it, and the tile kit taken from the twist tile.
+-- Nothing secret is compared, added or kept; amounts reach the screen only as the game's own lines.
+local _, ns = ...
+if ns.legacyPresent then return end
+local Plain = ns.Plain
+local L = ns.L
+
+local S = { modules = {}, talent = {}, known = {}, probes = {}, missing = {}, pages = {}, sounds = {}, anchors = {},
+    SPEC_ICON = ns.UI and ns.UI.SPEC_ICON or {}, profileGen = 1, _evDirty = true, _form = {}, _pvp = {} }
+ns.Specs = S
+
+-- The last error of any feature, for /hc check ("SP error:"), and each one kept per module (ns.NoteError, Core.lua).
+-- A feature's own pcall may still write S.lastError = "<key>: <message>": it lands in the module's place too. Never
+-- stored in S itself, so that every write passes here.
+local lastError
+setmetatable(S, {
+    __index = function(_, k) if k == "lastError" then return lastError end end,
+    __newindex = function(t, k, v)
+        if k ~= "lastError" then rawset(t, k, v); return end
+        if v == nil then lastError = nil; return end
+        local text = Plain(v) and tostring(v) or "?"
+        local where, rest = text:match("^([%w_]+): (.*)$")
+        lastError = text
+        if ns.NoteError then ns.NoteError(where or "specs", rest or text) end
+    end,
+})
+-- A module's fault, from the frame's own pcalls (Dispatch, OnLine, OnCombat, OnProfile and the like).
+local function Fail(m, err)
+    local key = type(m) == "table" and type(m.key) == "string" and m.key or "specs"
+    local text = ns.NoteError and ns.NoteError(key, err) or (Plain(err) and tostring(err) or "?")
+    lastError = key .. ": " .. text
+    return text
+end
+S.Fail = Fail
+
+-- ---------------------------------------------------------------------------------------------
+-- Ranks: every rank of a spell, from Forever's game data (wowsims/forever 2bdcfc4, proto/*.proto and
+-- sim/<class>/spell_data_auto_gen.go) and four Warcraft Logs reports. A rank that is
+-- never seen costs nothing. names: a key whose name stands for every rank (S.Is); its first ID names it.
+-- ---------------------------------------------------------------------------------------------
+S.RANKS = {
+    -- Paladin
+    holyShield = { 20925, 20927, 20928, 1239570 },
+    holyStrike = { 679, 678, 1866, 680, 2495, 5569, 10332, 10333 },
+    holyShock = { 1311606, 20473, 20929, 20930 },
+    divineFavor = { 20216 },
+    vengeanceBuff = { 20050 },
+    infusionOfLightBuff = { 437063 },
+    lightsVigil = { 1310911, 1311590, 1311595 },
+    judgement = { 20271 },
+    swiftJudgement = { 1310994 },
+    sealOfFury = { 1311649, 1311656, 20163, 20419, 20421, 20422, 20423 },
+    righteousFury = { 25780 },
+    redoubtBuff = { 20128 },
+    reckoningBuff = { 1326084 },
+    reckoningProc = { 20178 },
+    templarsBulwark = { 1311015 },
+    -- Warrior
+    taunt = { 355 },
+    mockingBlow = { 694, 7400, 7402, 20559, 20560 },
+    challengingShout = { 1161 },
+    shieldBlock = { 2565 },
+    revenge = { 6572, 6574, 7379, 11600, 11601, 25288 },
+    -- Shield Slam ranks 1-4, levels 40/48/54/60, 6 s cooldown (wago.tools wowf 1.60.1.71037: SpellName, SpellLevels,
+    -- SpellCooldowns CategoryRecoveryTime 6000); field on the warrior's tank tile (Tanks.lua).
+    shieldSlam = { 23922, 23923, 23924, 23925 },
+    shieldWall = { 871 },
+    lastStand = { 12975, 12976 },
+    heroicStrike = { 78, 284, 285, 1608, 11564, 11565, 11566, 11567, 25286 },
+    cleave = { 845, 7369, 11608, 11609, 20569 },
+    recklessSwings = { 1329555 },
+    flurryWarrior = { 12966 },
+    goreDrinkerBuff = { 1323969 },
+    defensiveStance = { 71 },
+    battleStance = { 2457 },
+    berserkerStance = { 2458 },
+    mortalStrike = { 12294, 21551, 21552, 21553 },
+    overpower = { 7384, 7887, 11584, 11585 },
+    bloodthrillBuff = { 1282733 },
+    spearingStrike = { 1310222 },
+    rend = { 772, 6546, 6547, 6548, 11572, 11573, 11574 },
+    bloodthirst = { 23881, 23892, 23893, 23894 },
+    whirlwind = { 1680 },
+    execute = { 5308, 20658, 20660, 20661, 20662 },
+    -- Druid
+    growl = { 6795 },
+    challengingRoar = { 5209 },
+    barkskin = { 22812, 428713 },
+    frenziedRegen = { 22842, 428708 },
+    lacerate = { 1328617, 1328616, 414644, 1235826, 1235827 },
+    -- Primal Bite's ranks (wowsims/forever c83d90c sim/druid/spell_data_auto_gen.go; 6 s category cooldown).
+    primalBite = { 407995, 1238069, 1238070 },
+    bearForm = { 5487 },
+    direBearForm = { 9634 },
+    catForm = { 768 },
+    moonkinForm = { 24858 },
+    shiftingPower = { 1322605 },
+    clearcastingBuff = { 16870 },
+    shred = { 5221, 6800, 8992, 9829, 9830 },
+    faerieFire = { 770, 778, 9749, 9907, 16857, 17390, 17391, 17392 },
+    rake = { 1822, 1823, 1824, 9904 },
+    rip = { 1079, 9492, 9493, 9752, 9894, 9896 },
+    ferociousBite = { 22568, 22827, 22828, 22829, 31018, 1328618 },
+    eclipseBuff = { 408255 },
+    wrath = { 5176, 5177, 5178, 5179, 5180, 6780, 8905, 9912 },
+    starfire = { 2912, 8949, 8950, 8951, 9875, 9876, 25298 },
+    moonfire = { 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833, 9834, 9835 },
+    insectSwarm = { 5570, 24974, 24975, 24976, 24977 },
+    wildGrowth = { 408120, 1238214, 1238215 },
+    hurricane = { 16914, 17401, 17402 },
+    swiftmend = { 18562 },
+    innervate = { 29166 },
+    -- Warlock (wowsims/forever 2b90c0c)
+    wrack = { 1316697 },
+    nightfallBuff = { 17941 },
+    corruption = { 172, 6222, 6223, 7648, 11671, 11672, 25311 },
+    baneOfAgony = { 980, 1014, 6217, 11711, 11712, 11713 },
+    baneOfDoom = { 603 },
+    siphonLife = { 18265, 18879, 18880, 18881 },
+    shadowBolt = { 686, 695, 705, 1088, 1106, 7641, 11659, 11660, 11661, 25307 },
+    demonicBrandDebuff = { 1293696 },
+    searingPain = { 5676, 17919, 17920, 17921, 17922, 17923 },
+    decimationBuff = { 440873 },
+    soulFire = { 6353, 17924 },
+    immolate = { 348, 707, 1094, 2941, 11665, 11667, 11668, 25309 },
+    conflagrate = { 1293817, 1293818, 17962, 18930, 18931, 18932 },
+    shadowburn = { 17877, 18867, 18868, 18869, 18870, 18871 },
+    deathCoil = { 6789, 17925, 17926 },
+    rainOfFire = { 5740, 6219, 11677, 11678 },
+    hellfire = { 1949, 11683, 11684 },
+    incinerate = { 412758, 1293812, 1293813 },
+    shadowAndFlameFireBuff = { 426311 },
+    shadowAndFlameShadowBuff = { 1293816 },
+    -- Priest (wowsims/forever 2b90c0c)
+    shadowform = { 15473 },
+    mindFlay = { 15407, 17311, 17312, 17313, 17314, 18807 },
+    mindBlast = { 8092, 8102, 8103, 8104, 8105, 8106, 10945, 10946, 10947 },
+    shadowWordDeath = { 1309595, 1309633, 1309635, 1309636 },
+    shadowWordPain = { 589, 594, 970, 992, 2767, 10892, 10893, 10894 },
+    devouringPlague = { 2944, 19276, 19277, 19278, 19279, 19280 },
+    darkSacrifice = { 1277324, 1277325, 1277326, 1277327, 1277328 },
+    prayerOfMending = { 401859, 1240826, 1240827 },
+    penance = { 402174, 1240720, 1240721, 1316995 },
+    innerFocus = { 14751 },
+    powerInfusion = { 10060 },
+    -- Rogue (Forever 1.60.1.71091 & wowsims/forever)
+    deathMark = { 1316709, 1325756, 1325757, 1325758 },
+    shank = { 1329283, 1329549 },
+    venomBuff = { 1310703 },
+    mutilate = { 399956, 1241582, 1241584 },
+    -- All Rogue poison debuffs on target (Deadly I-V classic + Forever, Wound I-IV, Crippling, Mind-numbing,
+    -- Sebacious, Numbing, Atrophic, Occult I-II) for Mutilate's +20% poisoned-target bonus.
+    poisonDebuffs = {
+        2818, 2819, 11353, 11354, 25349, 434312, 434313, 434314, 434315, 434316,
+        13218, 13222, 13223, 13224,
+        3409, 11201, 25809,
+        5760, 8692, 11398, 25810,
+        439471, 439472, 439473,
+        458820, 462286, 1214170,
+    },
+    adrenalineRush = { 13750 },
+    bladeFlurry = { 13877 },
+    riposte = { 14251 },
+    sliceAndDice = { 5171, 6774 },
+    rupture = { 1943, 8639, 8640, 11273, 11274, 11275 },
+    garrote = { 703, 8631, 8632, 8633, 11289, 11290 },
+    ghostlyStrike = { 14278 },
+    ghostlyStrikeBuff = { 1329326 },
+    hemorrhage = { 16511 },
+    premeditation = { 14183 },
+    preparation = { 14185 },
+    -- Interrupts across classes (Interrupts.lua, Forever 1.60.1 spell ranks)
+    kick = { 1766, 1767, 1768, 1769 },
+    pummel = { 6552, 6554 },
+    shieldBash = { 72, 1671, 1672 },
+    counterspell = { 2139 },
+    feralCharge = { 16979 },
+    silence = { 15487 },
+    -- Hunter combat aspect warnings (Hunter.lua)
+    aspectCheetah = { 5118 },
+    aspectPack = { 13159 },
+    -- Hunter
+    autoShot = { 75 },
+    callPet = { 883 },
+    tameBeast = { 1515 },
+    raptorStrike = { 2973, 14260, 14261, 14262, 14263, 14264, 14265, 14266 },
+    mongooseBite = { 1495, 14269, 14270, 14271 },
+    striderKick = { 1317257 },
+    exposePreyWindow = { 1310726 },
+    defensiveState = { 5302 },
+    huntersMark = { 1130, 14323, 14324, 14325 },
+    trackBeasts = { 1494 },
+    trackDemons = { 19878 },
+    trackDragonkin = { 19879 },
+    trackElementals = { 19880 },
+    trackGiants = { 19882 },
+    trackHumanoids = { 19883 },
+    trackUndead = { 19884 },
+    arcaneShot = { 3044, 14281, 14282, 14283, 14284, 14285, 14286, 14287 },
+    multiShot = { 2643 },
+    volley = { 1510, 14294, 14295 },
+    aimedShot = { 19434, 20900, 20901, 20902, 20903, 20904 },
+    scatterShot = { 19503 },
+    concussiveShot = { 5116 },
+    summonHawk = { 1293241, 1293525, 1293526, 1293527 },
+    sniperShot = { 1310687, 1310785, 1310786 },
+    immolationTrap = { 13795, 14302, 14303, 14304, 14305 },
+    explosiveTrap = { 13813, 14316, 14317 },
+    freezingTrap = { 1499, 14310, 14311 },
+    frostTrap = { 13809 },
+    serpentSting = { 1978, 13549, 13550, 13551, 13552, 13553, 13554, 13555, 25295 },
+    rapidKillingAura = { 415407 },
+    -- Haste the hunter casts: the Auto Shot's rhythm is measured anew (Hunter.lua; Forever's data, build
+    -- 1.60.1.70959: Rapid Fire 3045 and 1227772, Berserking 20554 and 1286304; other ranks by name).
+    rapidFire = { 3045, 1227772 },
+    berserking = { 20554, 1286304 },
+    -- Shaman (wowsims/forever 2b90c0c)
+    stormstrike = { 17364 },
+    maelstromBuff = { 408505 },
+    flameShock = { 8050, 8052, 8053, 10447, 10448, 29228 },
+    earthShock = { 8042, 8044, 8045, 8046, 10412, 10413, 10414 },
+    frostShock = { 8056, 8058, 10472, 10473 },
+    fireNova = { 408341, 408342, 408343, 408344, 408345 },
+    lightningBolt = { 403, 529, 548, 915, 943, 6041, 10391, 10392, 15207, 15208 },
+    chainLightning = { 421, 930, 2860, 10605 },
+    lightningMastery = { 16166 },
+    elementalFocusBuff = { 16246 },
+    waterShield = { 408510 },
+    lightningShield = { 324, 325, 905, 945, 8134, 10431, 10432 },
+    manaTideTotem = { 16190, 17354, 17359, 1325256 },
+    riptide = { 408521, 1239242, 1239243 },
+    searingTotem = { 3599, 6363, 6364, 6365, 10437, 10438 },
+    magmaTotem = { 8190, 10585, 10586, 10587 },
+    flametongueTotem = { 8227, 8249, 10526, 16387 },
+    frostResistanceTotem = { 8181, 10478, 10479 },
+    totemicRecall = { 36936 },
+    -- Mage (wowsims/forever 2b90c0c)
+    arcaneBlast = { 400574, 1239696, 1239697, 1239699, 1239700 },
+    arcaneCharges = { 400573 },
+    arcaneWrath = { 1326079, 1326080, 1326081, 1326082 },
+    arcaneMissiles = { 5143, 5144, 5145, 8416, 8417, 10211, 10212, 25345 },
+    arcaneExplosion = { 1449, 8437, 8438, 8439, 10201, 10202 },
+    missileBarrageBuff = { 400589 },
+    arcanePower = { 12042 },
+    presenceOfMind = { 12043 },
+    evocation = { 12051 },
+    heatingUpBuff = { 400625 },
+    fireBlast = { 2136, 2137, 2138, 8412, 8413, 10197, 10199 },
+    blastWave = { 11113, 13018, 13019, 13020, 13021 },
+    fireball = { 133, 143, 145, 3140, 8400, 8401, 8402, 10148, 10149, 10150, 10151, 25306 },
+    frostbolt = { 116, 205, 837, 7322, 8406, 8407, 8408, 10179, 10180, 10181, 25304 },
+    frostNova = { 122, 865, 6131, 10230 },
+    blizzard = { 10, 6141, 8427, 10185, 10186, 10187 },
+    scorch = { 2948, 8444, 8445, 8446, 10205, 10206, 10207 },
+    flamestrike = { 2120, 2121, 8422, 8423, 10215, 10216 },
+    polymorph = { 118, 12824, 12825, 12826, 28271, 28272 },
+    pyroblast = { 11366, 12505, 12522, 12523, 12524, 12525, 12526, 18809 },
+    fingersOfFrostBuff = { 400669 },
+    iceLance = { 1312002, 400640, 1240044, 1240045, 1240046, 1240047 },
+    iceBarrier = { 11426, 13031, 13032, 13033 },
+    frigidPowerBuff = { 1326891 },
+    frostfireBolt = { 401502, 1237312, 1237313 },
+    coldSnap = { 12472 },
+    -- Level 60 (wowsims/forever c83d90c, sim/mage/spell_data_auto_gen.go): Cone of Cold, Winter's Chill (Frost) and
+    -- Fire Vulnerability (Improved Scorch), each mage's own debuff on the target.
+    coneOfCold = { 120, 8492, 10159, 10160, 10161 },
+    wintersChillDebuff = { 12579 },
+    fireVulnerability = { 22959 },
+    -- Combat Guard: self-buffs, hunter Viper, paladin auras, pet taunt (Forever 1.60.1.71139)
+    aspectViper = { 415423, 415718 },
+    mageArmors = { 168, 7300, 7301, 7302, 7320, 10219, 10220, 6117, 22782, 22783, 428741, 428743, 429307 },
+    demonArmor = { 687, 696, 706, 1086, 11733, 11734, 11735 },
+    innerFire = { 588, 7128, 602, 1006, 10951, 10952 },
+    battleShout = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 },
+    paladinAuras = { 465, 10290, 643, 10291, 1032, 10292, 10293, 7294, 10298, 10299, 10300, 10301,
+        19746, 19876, 19895, 19896, 19888, 19897, 19898, 19891, 19899, 19900, 20218 },
+    paladinAuraBase = { 465, 10290, 643, 10291, 7294, 19746 },
+    petGrowl = { 2649, 14916, 14917, 14918, 14919, 14920, 14921 },
+    petTorment = { 3716, 7809, 7810, 7811, 11774, 11775 },
+    -- Pull Opener & Pre-Cast spells
+    powerWordShield = { 17, 592, 600, 3747, 6065, 6066, 10898, 10899, 10900, 10901 },
+    rejuvenation = { 774, 1058, 1430, 2090, 2091, 3627, 8910, 9839, 9840, 9841, 25299 },
+    bloodrage = { 2687 },
+    stealth = { 1784, 1785, 1786, 1787 },
+    sealOfCommand = { 20375, 20915, 20918, 20919, 20920 },
+    sealOfRighteousness = { 21084, 20287, 20288, 20289, 20290, 20291, 20292, 20293 },
+    -- Gear Procs (0.68.0 as Endgame Proc Radar; signets, EndgameProcs.lua): Revelation (8217)
+    revelationMage = { 1248808 },
+    revelationPriest = { 1323377 },
+    revelationWarlock = { 1323392 },
+    revelationDruid = { 1323400 },
+    revelationHunter = { 1323410 },
+    revelationShaman = { 1323418 },
+    revelationPaladin = { 1323419 },
+}
+
+-- Talents: the talent's spell ID for TalentKnown and its English name, the fallback in
+-- an English client where the ID has no name yet.
+S.TALENTS = {
+    holyShield = { 20925, "Holy Shield" },
+    holyShock = { 20473, "Holy Shock" },
+    divineFavor = { 20216, "Divine Favor" },
+    infusionOfLight = { 426065, "Infusion of Light" },
+    lightsVigil = { 1310911, "Light's Vigil" },
+    shieldsworn = { 1328544, "Shieldsworn" },
+    reckoning = { 20177, "Reckoning" },
+    redoubt = { 20127, "Redoubt" },
+    swiftJudgement = { 1310994, "Swift Judgement" },
+    templarsBulwark = { 1311015, "Templar's Bulwark" },
+    sealOfCommand = { 20375, "Seal of Command" },
+    sacredArbiter = { 1311087, "Sacred Arbiter" },
+    vengeance = { 20049, "Vengeance" },
+    championOfTheLight = { 1311084, "Champion of the Light" },
+    unsealedWrath = { 1310735, "Unsealed Wrath" },
+    improvedJudgement = { 25956, "Improved Judgement" },
+    shieldSlam = { 23922, "Shield Slam" },
+    defiance = { 12792, "Defiance" },
+    lastStand = { 12975, "Last Stand" },
+    recklessSwings = { 1329555, "Reckless Swings" },
+    flurry = { 12319, "Flurry" },
+    goreDrinker = { 1323967, "Gore Drinker" },
+    improvedWhirlwind = { 1310315, "Improved Whirlwind" },
+    mortalStrike = { 12294, "Mortal Strike" },
+    bloodthrill = { 1289682, "Bloodthrill" },
+    spearingStrike = { 1310222, "Spearing Strike" },
+    tacticalMastery = { 1310185, "Tactical Mastery" },
+    bloodthirst = { 23881, "Bloodthirst" },
+    lacerate = { 1328617, "Lacerate" },
+    primalBite = { 407995, "Primal Bite" },
+    shiftingPower = { 1322605, "Shifting Power" },
+    omenOfClarity = { 16864, "Omen of Clarity" },
+    eclipse = { 408248, "Eclipse" },
+    moonkinForm = { 24858, "Moonkin Form" },
+    dreamstate = { 408258, "Dreamstate" },
+    wildGrowth = { 408120, "Wild Growth" },
+    swiftmend = { 18562, "Swiftmend" },
+    deathMark = { 1316709, "Death Mark" },
+    venom = { 1329328, "Venom" },
+    mutilate = { 399956, "Mutilate" },
+    bloodSplatter = { 1329256, "Blood Splatter" },
+    adrenalineRush = { 13750, "Adrenaline Rush" },
+    bladeFlurry = { 13877, "Blade Flurry" },
+    riposte = { 14251, "Riposte" },
+    hackAndSlash = { 13960, "Hack and Slash" },
+    flashOfSteel = { 1329284, "Flash of Steel" },
+    bootKnife = { 1329286, "Boot Knife" },
+    improvedSliceAndDice = { 14165, "Improved Slice and Dice" },
+    ghostlyStrike = { 14278, "Ghostly Strike" },
+    hemorrhage = { 16511, "Hemorrhage" },
+    premeditation = { 14183, "Premeditation" },
+    wrack = { 1316697, "Wrack" },
+    nightfall = { 18094, "Nightfall" },
+    demonicPact = { 425464, "Demonic Pact" },
+    demonicBrand = { 1293695, "Demonic Brand" },
+    conflagrate = { 1293817, "Conflagrate" },
+    baneOfHavoc = { 1225228, "Bane of Havoc" },
+    decimation = { 440870, "Decimation" },
+    shadowAndFlame = { 426316, "Shadow and Flame" },
+    shadowform = { 15473, "Shadowform" },
+    improvedMindFlay = { 1225139, "Improved Mind Flay" },
+    earlyDemise = { 1310076, "Early Demise" },
+    prayerOfMending = { 401859, "Prayer of Mending" },
+    penance = { 402174, "Penance" },
+    innerFocus = { 14751, "Inner Focus" },
+    powerInfusion = { 10060, "Power Infusion" },
+    weaponmaster = { 1290261, "Weaponmaster" },
+    exposePrey = { 1310532, "Expose Prey" },
+    striderKick = { 1317257, "Strider Kick" },
+    laceratingStrikes = { 1310533, "Lacerating Strikes" },
+    loneWolf = { 415370, "Lone Wolf" },
+    improvedTracking = { 24293, "Improved Tracking" },
+    rapidKilling = { 415405, "Rapid Killing" },
+    summonHawk = { 1293241, "Summon Hawk" },
+    sniperShot = { 1310687, "Sniper Shot" },
+    maelstromWeapon = { 408498, "Maelstrom Weapon" },
+    stormstrike = { 17364, "Stormstrike" },
+    trialByFire = { 16086, "Trial by Fire" },
+    lightningMastery = { 16166, "Lightning Mastery" },
+    elementalFocus = { 16164, "Elemental Focus" },
+    waterShield = { 408510, "Water Shield" },
+    manaTideTotem = { 16190, "Mana Tide Totem" },
+    riptide = { 408521, "Riptide" },
+    missileBarrage = { 400588, "Missile Barrage" },
+    heatingUp = { 400624, "Heating Up" },
+    fingersOfFrost = { 400647, "Fingers of Frost" },
+    iceBarrier = { 11426, "Ice Barrier" },
+    coldSnap = { 12472, "Cold Snap" },
+    arcanePower = { 12042, "Arcane Power" },
+    presenceOfMind = { 12043, "Presence of Mind" },
+    wintersChill = { 11180, "Winter's Chill" },
+    improvedScorch = { 11095, "Improved Scorch" },
+}
+
+local spellNameCache, spellNameApi = {}, nil
+local cdNameMaps = {}
+local function SpellName(id)
+    if type(id) ~= "number" then return nil end
+    local cSpell = _G.C_Spell
+    local get = cSpell and cSpell.GetSpellName
+    if not get then return nil end
+    if get ~= spellNameApi then
+        if type(get) ~= "function" then return nil end
+        spellNameCache, spellNameApi = {}, get
+        cdNameMaps = {}
+        if S._resetNames then S._resetNames() end
+    end
+    local cached = spellNameCache[id]
+    if cached ~= nil then
+        if type(cached) == "string" then return cached end
+        if S.inCombat then return nil end
+        local now = ns.Now and ns.Now() or 0
+        if now < -cached then return nil end
+    end
+    local ok, name = pcall(get, id)
+    if ok and Plain(name) and type(name) == "string" and name ~= "" then
+        spellNameCache[id] = name
+        return name
+    end
+    local now = ns.Now and ns.Now() or 0
+    spellNameCache[id] = -(now + (cached ~= nil and 15 or 1.5))
+end
+S.SpellName = SpellName
+
+-- The localized name of a rank list: that of its first rank the client names, asked again until one
+-- is there (a name can come a moment after login).
+local names = {}
+function S.Name(key)
+    local name = names[key]
+    if name ~= nil then
+        if type(name) == "string" then return name end
+        if S.inCombat then return nil end
+        local now = ns.Now and ns.Now() or 0
+        if now < -name then return nil end
+    end
+    local list = S.RANKS[key]
+    if not list then return nil end
+    for i = 1, #list do
+        local found = SpellName(list[i])
+        if found then names[key] = found; return found end
+    end
+    local now = ns.Now and ns.Now() or 0
+    names[key] = -(now + (name ~= nil and 15 or 1.5))
+end
+
+-- Whether a spell ID is one of the list's ranks: by its ID, or by its name being that of a known rank
+-- (a rank not in the list yet). An unreadable ID is none. Answers by name are kept per
+-- ID once the client named it; an ID without a name yet is asked again.
+local byId, matched = {}, {}
+for key, list in pairs(S.RANKS) do
+    local set = {}
+    for _, id in ipairs(list) do set[id] = true end
+    byId[key] = set
+    matched[key] = {}
+end
+-- The rank S.Rank found per key, kept until the spellbook changes (S.ForgetRanks: SPELLS_CHANGED and the
+-- other reads below, a rank told by its name, another IsPlayerSpell). Every tile asks it several times a
+-- tenth of a second, each answer up to a dozen IsPlayerSpell calls.
+local rankOf, rankAsk = {}, nil
+function S.ForgetRanks() rankOf = {} end
+function S.Is(key, id)
+    if type(id) ~= "number" or not Plain(id) then return false end
+    local set = byId[key]
+    if not set then return false end
+    if set[id] then return true end
+    local seen = matched[key][id]
+    if seen ~= nil then return seen end
+    local name = SpellName(id)
+    if not name then return false end
+    local own = S.Name(key)
+    if not own then return false end
+    if name == own then
+        matched[key][id] = true
+        -- A rank newer than the list: S.Rank looks for it first.
+        rankOf[key] = nil
+        return true
+    end
+    matched[key][id] = false
+    return false
+end
+
+-- What was learnt of names, asked anew (the tests' pretend clients name spells differently).
+function S.ForgetNames()
+    names = {}
+    spellNameCache = {}
+    cdNameMaps = {}
+    for key in pairs(matched) do matched[key] = {} end
+    rankOf = {}
+    if S._resetNames then S._resetNames() end
+end
+
+-- Which of a set of keys a spell ID is, or nil.
+function S.Which(id, keys)
+    for _, key in ipairs(keys) do
+        if S.Is(key, id) then return key end
+    end
+end
+
+-- The talent as last read out of combat: true, false or nil (nil counts as off).
+function S.Talent(key) return S.talent[key] end
+function S.Has(key) return S.talent[key] == true end
+-- The points in it: 0 without the talent, nil where the rank was not told (a caller takes the full one then).
+local talentRank = {}
+function S.TalentRank(key)
+    if S.talent[key] == false then return 0 end
+    return S.talent[key] == true and talentRank[key] or nil
+end
+-- A spell of the list known by the player: true where any rank is, false where every rank was answered
+-- no, nil where it cannot be told.
+function S.Knows(key) return S.known[key] end
+
+-- Whether the player can cast spell ID id right now (shared internal helper to avoid duplicate S.Rank calls).
+local function UsableById(id)
+    local cSpell = _G.C_Spell
+    local api = cSpell and cSpell.IsSpellUsable
+    if type(api) ~= "function" then return nil end
+    if not id then return nil end
+    local ok, usable, noPower = pcall(api, id)
+    if not (ok and Plain(usable) and type(usable) == "boolean" and Plain(noPower)) then return nil end
+    return usable, noPower == true
+end
+
+-- Whether a spell can be cast now as C_Spell.IsSpellUsable says it (rage, stance, the like; Hammer.lua,
+-- Usability): true, false, or nil where unread. Advice asks for true (never a shout with no rage).
+function S.Usable(key, rankId)
+    return UsableById(rankId or S.Rank(key))
+end
+
+-- Whether the target is in the spell's range, as C_Spell.IsSpellInRange answers it (Hammer.lua: plain in a fight):
+-- true, false, or nil where unread or no answer. A recommendation at a target asks for true.
+function S.InRange(key)
+    local cSpell = _G.C_Spell
+    local api = cSpell and cSpell.IsSpellInRange
+    if type(api) ~= "function" then return nil end
+    -- The name first, then the rank's ID, as the melee range cue asks (Hammer.lua).
+    local name = S.Name(key)
+    if name then
+        local ok, v = pcall(api, name, "target")
+        if ok and Plain(v) then
+            if v == true or v == 1 then return true end
+            if v == false or v == 0 then return false end
+        end
+    end
+    local id = S.Rank(key)
+    if id then
+        local ok, v = pcall(api, id, "target")
+        if ok and Plain(v) then
+            if v == true or v == 1 then return true end
+            if v == false or v == 0 then return false end
+        end
+    end
+    return nil
+end
+
+-- Ready and readably castable now: every recommendation of a tile, a plate or a card asks this (else the gold advice
+-- stands for spells without the mana or rage for them). Consistent across every class.
+function S.Castable(key)
+    local id = S.Rank(key)
+    if not id then return false end
+    return S.Ready(key, nil, id) == "ready" and UsableById(id) == true
+end
+
+-- Event-cached shapeshift form spell ID (0 = humanoid/no form, nil = unread).
+-- Invalidated on UPDATE_SHAPESHIFT_FORM, PLAYER_ENTERING_WORLD, SPELLS_CHANGED and API ref swaps.
+function S.Form()
+    local fFn, iFn = _G.GetShapeshiftForm, _G.GetShapeshiftFormInfo
+    if type(fFn) ~= "function" then return nil end
+    local fc = S._form
+    if fc.valid and fc.fApi == fFn and fc.iApi == iFn and S.registered.UPDATE_SHAPESHIFT_FORM then
+        return fc.val
+    end
+    local ok, idx = pcall(fFn)
+    if not (ok and Plain(idx) and type(idx) == "number") then return nil end
+    local val
+    if idx == 0 then
+        val = 0
+    elseif type(iFn) == "function" then
+        local okI, _, _, _, spellID = pcall(iFn, idx)
+        if okI and Plain(spellID) and type(spellID) == "number" then val = spellID end
+    end
+    if val ~= nil then
+        fc.valid, fc.val, fc.fApi, fc.iApi = true, val, fFn, iFn
+    else
+        fc.valid = false
+    end
+    return val
+end
+
+-- A shield in the off hand: true, false, or nil where it cannot be read (GetInventoryItemID 17 and its equip
+-- location, as Events.lua reads the hands). Holy Shield and Shield Block want one.
+function S.ShieldOn()
+    local inventory = _G.GetInventoryItemID
+    if type(inventory) ~= "function" then return nil end
+    local ok, id = pcall(inventory, "player", 17)
+    if not (ok and Plain(id)) then return nil end
+    if id == nil or id == 0 then return false end
+    local item = _G.C_Item
+    local fn = item and item.GetItemInfoInstant
+    if type(fn) ~= "function" then return nil end
+    if S._shieldApi ~= fn then S._shieldApi, S._shieldLoc = fn, {} end
+    local cached = S._shieldLoc[id]
+    if cached ~= nil then return cached end
+    local got, _, _, _, loc = pcall(fn, id)
+    if got and Plain(loc) and type(loc) == "string" and loc ~= "" then
+        local isShield = loc == "INVTYPE_SHIELD"
+        S._shieldLoc[id] = isShield
+        return isShield
+    end
+    return nil
+end
+
+-- The talent's name for "Needs <Talent>": the client's, else the English one.
+function S.TalentName(key)
+    local t = S.TALENTS[key]
+    if not t then return key end
+    return SpellName(t[1]) or t[2]
+end
+
+local function Locked()
+    local ok, locked = pcall(InCombatLockdown)
+    return not ok or not Plain(locked) or locked == true
+end
+S.Locked = Locked
+
+-- Whether the player is inside a dungeon ("party") or raid ("raid") instance. Fail-closed on secret/missing API.
+function S.InGroupInstance()
+    local fn = _G.IsInInstance
+    if type(fn) ~= "function" then return false, "none" end
+    local ok, inside, kind = pcall(fn)
+    if ok and Plain(inside) and (inside == true or inside == 1) and Plain(kind) and type(kind) == "string" then
+        return (kind == "party" or kind == "raid"), kind
+    end
+    return false, "none"
+end
+
+-- Whether the player is in PvP: battleground ("pvp") or arena ("arena") instance, or targeting a hostile player
+-- outside PvE dungeons/raids. Fail-closed on secret/missing APIs; never triggers inside party/raid instances.
+function S.InPvP()
+    local fn, uE, uP, uA = _G.IsInInstance, _G.UnitExists, _G.UnitIsPlayer, _G.UnitCanAttack
+    local pc = S._pvp
+    if pc.valid and pc.fn == fn and pc.uE == uE and pc.uP == uP and pc.uA == uA
+        and S.registered.PLAYER_TARGET_CHANGED then
+        return pc.val, pc.kind
+    end
+    local val, kind = false, "none"
+    local decided = false
+    if type(fn) == "function" then
+        local ok, inside, k = pcall(fn)
+        if ok and Plain(inside) and (inside == true or inside == 1) and Plain(k) and type(k) == "string" then
+            if k == "pvp" or k == "arena" then val, kind, decided = true, k, true
+            elseif k == "party" or k == "raid" then val, kind, decided = false, k, true end
+        end
+    end
+    if not decided then
+        local okE, exists = pcall(uE, "target")
+        if okE and Plain(exists) and exists == true then
+            local okP, isPlayer = pcall(uP, "target")
+            local okA, attack = pcall(uA, "player", "target")
+            if okP and Plain(isPlayer) and isPlayer == true and okA and Plain(attack) and attack == true then
+                val, kind = true, "target"
+            end
+        end
+    end
+    pc.valid, pc.val, pc.kind, pc.fn, pc.uE, pc.uP, pc.uA = true, val, kind, fn, uE, uP, uA
+    return val, kind
+end
+
+-- Suppress preparation warnings only for a confirmed death or ghost. Riding never
+-- changes which buffs or equipment are required for the next pull.
+function S.PlayerDead()
+    local dFn = _G.UnitIsDeadOrGhost
+    if type(dFn) == "function" then
+        local okD, d = pcall(dFn, "player")
+        if okD and Plain(d) and d == true then return true end
+    end
+    return false
+end
+
+-- Hunter pull openers (unlike warnings) still require being on foot. Their update
+-- driver can be asleep if a portal strips the mount without sending a mount event.
+local function WaitingForDismount()
+    if S.class ~= "HUNTER" or type(_G.IsMounted) ~= "function" then return false end
+    local ok, mounted = pcall(_G.IsMounted)
+    return ok and Plain(mounted) and mounted == true
+end
+
+local function NeedsOOCWatch()
+    return S.InGroupInstance() == true and (S.PlayerDead() or WaitingForDismount())
+end
+
+local oocSyncTok = 0
+local oocZonePending = false
+local oocWatchTok = 0
+local oocWatchPending = false
+local ScheduleOOCWatch
+
+-- S.Active with the class read once for a whole event or registration pass (else SPELL_UPDATE_COOLDOWN and
+-- RegisterWanted would ask UnitClass once per listening module). class false: unread.
+local function ActiveFor(m, class)
+    if not m.classes then return true end
+    return class ~= false and m.classes[class] == true
+end
+
+local function ClassNow()
+    if S.inCombat and S.class then return S.class end
+    return ns.PlayerClass() or S.class or false
+end
+
+-- Native aura buttons play their own entrance animations, bypassing UI.Arrive.
+-- Track only the groups we hand over. Never query an aura's visibility, alpha
+-- or animation progress, and never clear someone else's display elements.
+local auraMotion = setmetatable({}, { __mode = "k" })
+local function MotionGroup(button, group, bound, on)
+    if not group or bound == on then return bound end
+    local change = button[on and "AddAuraShownAnimation" or "RemoveAuraShownAnimation"]
+    if change and pcall(change, button, group) then return on end
+    return bound
+end
+local function ApplyMotion(button, rec, on)
+    rec.popOn = MotionGroup(button, rec.pop, rec.popOn, on)
+    rec.pulseOn = MotionGroup(button, rec.pulse, rec.pulseOn, on)
+    if rec.report then
+        local ok = rec.popOn == on and (not rec.pulse or rec.pulseOn == on)
+        if not ok then rec.report[rec.key] = false
+        elseif on then rec.report[rec.key] = true
+        else rec.report[rec.key] = nil end
+    end
+end
+
+function S.BindAuraMotion(button, face, report, key)
+    local edge = rawget(face, "hpEdgePulse")
+    local rec = { pop = rawget(face, "hpPop"), pulse = edge and rawget(edge, "hpPulse"),
+        popOn = false, pulseOn = false, report = report, key = key }
+    auraMotion[button] = rec
+    if ns.db and ns.db.softMotion ~= false and not S.inCombat and not S.AurasClosed() then
+        ApplyMotion(button, rec, true)
+    end
+end
+
+local function SyncAuraMotion(retry)
+    if not ns.db then return end
+    local on = ns.db.softMotion ~= false
+    for button, rec in pairs(auraMotion) do
+        if rec.popOn ~= on or (rec.pulse and rec.pulseOn ~= on) then
+            if S.inCombat or S.AurasClosed() then
+                if retry then S.ScheduleOOCSync("motion", 0.5) end
+                return
+            end
+            ApplyMotion(button, rec, on)
+        end
+    end
+end
+
+local function DispatchOOCSync(reason)
+    if S.inCombat then return end
+    SyncAuraMotion(false)
+    local class = ClassNow()
+    for i = 1, #S.modules do
+        local m = S.modules[i]
+        if m.OnOOCSync and ActiveFor(m, class) then
+            local ok, err = pcall(m.OnOOCSync, m, reason)
+            if not ok then Fail(m, err) end
+        end
+    end
+    if ns.sealClass and ns.ReadBuffs then pcall(ns.ReadBuffs) end
+    if ns.sealClass and ns.Twist and ns.Twist.SyncBlessingOOC then pcall(ns.Twist.SyncBlessingOOC) end
+    if NeedsOOCWatch() then
+        ScheduleOOCWatch()
+    else
+        oocWatchTok = oocWatchTok + 1
+        oocWatchPending = false
+    end
+end
+S.DispatchOOCSync = DispatchOOCSync
+
+-- A missed resurrection or hunter dismount must still wake the relevant modules.
+ScheduleOOCWatch = function()
+    if S.inCombat or oocWatchPending or type(ns.After) ~= "function" then return end
+    if not NeedsOOCWatch() then return end
+    oocWatchPending = true
+    oocWatchTok = oocWatchTok + 1
+    local tok = oocWatchTok
+    ns.After(1.0, function()
+        if tok ~= oocWatchTok then return end
+        oocWatchPending = false
+        if S.inCombat then return end
+        if NeedsOOCWatch() then
+            ScheduleOOCWatch()
+            return
+        end
+        DispatchOOCSync("oocWatch")
+    end)
+end
+
+-- A coalesced OOC pass after zone, loading screen or mount events catches delayed IsInInstance()
+-- and delayed C_UnitAuras readability without polling in combat.
+function S.ScheduleOOCSync(reason, delay)
+    if S.inCombat or type(ns.After) ~= "function" then return end
+    oocSyncTok = oocSyncTok + 1
+    local tok = oocSyncTok
+    local first = tonumber(delay) or 0.5
+    if first >= 0.4 then oocZonePending = true end
+    ns.After(first, function()
+        if tok ~= oocSyncTok or S.inCombat then return end
+        DispatchOOCSync(reason or "settle1")
+        if tok ~= oocSyncTok or S.inCombat then return end
+        -- Preserve a pending zone/loading follow-up even if a shorter 0.25s mount/state event fired in between.
+        if oocZonePending and (S.InGroupInstance() ~= true or S.PlayerDead() or WaitingForDismount() or S.AurasClosed()) then
+            ns.After(1.0, function()
+                if tok ~= oocSyncTok or S.inCombat then return end
+                oocZonePending = false
+                DispatchOOCSync("settle2")
+            end)
+        else
+            oocZonePending = false
+        end
+    end)
+end
+
+local KNOWN_KEYS = {}
+local watches = {}
+local lastRefreshClass
+-- Class ownership for watched, shared, and WatchKnown spell keys so S.Refresh() and S.CooldownEvent()
+-- only query the player's own class instead of all 9 classes (unlisted/test keys stay global).
+local SPELL_CLASS = {
+    -- PALADIN
+    holyShield = "PALADIN", holyStrike = "PALADIN", judgement = "PALADIN", swiftJudgement = "PALADIN",
+    holyShock = "PALADIN", divineFavor = "PALADIN", lightsVigil = "PALADIN", paladinAuras = "PALADIN", paladinAuraBase = "PALADIN",
+    righteousFury = "PALADIN", sealOfCommand = "PALADIN", sealOfRighteousness = "PALADIN",
+    -- WARRIOR
+    mortalStrike = "WARRIOR", overpower = "WARRIOR", spearingStrike = "WARRIOR", execute = "WARRIOR", rend = "WARRIOR",
+    bloodthirst = "WARRIOR", whirlwind = "WARRIOR", recklessSwings = "WARRIOR",
+    taunt = "WARRIOR", mockingBlow = "WARRIOR", challengingShout = "WARRIOR", shieldBlock = "WARRIOR", revenge = "WARRIOR",
+    pummel = "WARRIOR", shieldBash = "WARRIOR", battleShout = "WARRIOR", bloodrage = "WARRIOR",
+    -- DRUID
+    growl = "DRUID", challengingRoar = "DRUID", lacerate = "DRUID", primalBite = "DRUID", shiftingPower = "DRUID", wildGrowth = "DRUID", swiftmend = "DRUID",
+    innervate = "DRUID", wrath = "DRUID", starfire = "DRUID", moonfire = "DRUID", insectSwarm = "DRUID",
+    shred = "DRUID", faerieFire = "DRUID", rake = "DRUID", rip = "DRUID", feralCharge = "DRUID", moonkinForm = "DRUID",
+    rejuvenation = "DRUID", hurricane = "DRUID",
+    -- ROGUE
+    shank = "ROGUE", deathMark = "ROGUE", mutilate = "ROGUE", adrenalineRush = "ROGUE", bladeFlurry = "ROGUE",
+    riposte = "ROGUE", rupture = "ROGUE", sliceAndDice = "ROGUE", ghostlyStrike = "ROGUE",
+    hemorrhage = "ROGUE", kick = "ROGUE", stealth = "ROGUE",
+    -- HUNTER
+    callPet = "HUNTER", tameBeast = "HUNTER",
+    raptorStrike = "HUNTER", mongooseBite = "HUNTER", striderKick = "HUNTER", aimedShot = "HUNTER", arcaneShot = "HUNTER",
+    summonHawk = "HUNTER", sniperShot = "HUNTER", immolationTrap = "HUNTER", explosiveTrap = "HUNTER",
+    freezingTrap = "HUNTER", frostTrap = "HUNTER", multiShot = "HUNTER", volley = "HUNTER", serpentSting = "HUNTER",
+    trackBeasts = "HUNTER", trackDragonkin = "HUNTER", trackDemons = "HUNTER", trackElementals = "HUNTER",
+    trackGiants = "HUNTER", trackUndead = "HUNTER", trackHumanoids = "HUNTER", aspectViper = "HUNTER",
+    huntersMark = "HUNTER",
+    -- SHAMAN
+    stormstrike = "SHAMAN", fireNova = "SHAMAN", flameShock = "SHAMAN", earthShock = "SHAMAN", frostShock = "SHAMAN",
+    lightningBolt = "SHAMAN", chainLightning = "SHAMAN", lightningMastery = "SHAMAN",
+    waterShield = "SHAMAN", lightningShield = "SHAMAN", manaTideTotem = "SHAMAN", riptide = "SHAMAN",
+    searingTotem = "SHAMAN", magmaTotem = "SHAMAN",
+    -- MAGE
+    arcaneBlast = "MAGE", arcaneWrath = "MAGE", arcaneMissiles = "MAGE", arcaneExplosion = "MAGE",
+    fireBlast = "MAGE", blastWave = "MAGE", pyroblast = "MAGE",
+    iceLance = "MAGE", iceBarrier = "MAGE", frostfireBolt = "MAGE", coneOfCold = "MAGE", scorch = "MAGE",
+    coldSnap = "MAGE", evocation = "MAGE", counterspell = "MAGE", mageArmors = "MAGE", fireball = "MAGE",
+    frostbolt = "MAGE", frostNova = "MAGE", blizzard = "MAGE",
+    -- WARLOCK
+    wrack = "WARLOCK", corruption = "WARLOCK", baneOfAgony = "WARLOCK", siphonLife = "WARLOCK",
+    shadowBolt = "WARLOCK", searingPain = "WARLOCK", soulFire = "WARLOCK", conflagrate = "WARLOCK",
+    shadowburn = "WARLOCK", deathCoil = "WARLOCK", rainOfFire = "WARLOCK", hellfire = "WARLOCK", immolate = "WARLOCK", demonArmor = "WARLOCK",
+    -- PRIEST
+    mindBlast = "PRIEST", shadowWordDeath = "PRIEST", mindFlay = "PRIEST", shadowWordPain = "PRIEST",
+    devouringPlague = "PRIEST", darkSacrifice = "PRIEST", prayerOfMending = "PRIEST", penance = "PRIEST",
+    innerFocus = "PRIEST", powerInfusion = "PRIEST", silence = "PRIEST", innerFire = "PRIEST",
+    shadowform = "PRIEST", powerWordShield = "PRIEST",
+}
+S.SPELL_CLASS = SPELL_CLASS
+S.KNOWN_KEYS = KNOWN_KEYS
+S.WATCHES = watches
+-- Talents and known spells, out of combat only. In a fight it is remembered and done
+-- as the fight ends.
+function S.Refresh()
+    -- The spellbook may have changed: the ranks are looked up anew, in a fight too (a plain lookup, nothing registered).
+    S.ForgetRanks()
+    if ns.ForgetKnown then ns.ForgetKnown() end
+    S.profileGen = S.profileGen + 1
+    S._evDirty = true
+    S._form.valid = false
+    if S._bumpCdSnap then S._bumpCdSnap() end
+    if Locked() then S.refreshPending = true; return false end
+    S.refreshPending = false
+    local newClass = ns.PlayerClass()
+    if type(ns.TalentKnown) == "function" then
+        -- Another class's talent is not learned: its tree is not searched (at login and on every
+        -- spellbook change).
+        local owner = S.TALENT_CLASS or {}
+        for key, t in pairs(S.TALENTS) do
+            if newClass and owner[key] and owner[key] ~= newClass then
+                S.talent[key], talentRank[key] = false, nil
+            else
+                local ok, known, rank = pcall(ns.TalentKnown, t[1], t[2], true)
+                if ok and (known == true or known == false) then S.talent[key] = known else S.talent[key] = nil end
+                talentRank[key] = ok and known == true and type(rank) == "number" and rank or nil
+            end
+        end
+    end
+    if type(ns.PlayerKnows) == "function" then
+        for key in pairs(KNOWN_KEYS) do
+            local owner = SPELL_CLASS[key]
+            if newClass and owner and owner ~= newClass then
+                S.known[key] = false
+            else
+                local answer, answered = nil, false
+                for _, id in ipairs(S.RANKS[key]) do
+                    local ok, known = pcall(ns.PlayerKnows, id)
+                    if ok and known == true then answer = true; break end
+                    if ok and known == false then answered = true end
+                end
+                if answer == nil and answered then answer = false end
+                S.known[key] = answer
+            end
+        end
+    end
+    if lastRefreshClass and newClass and lastRefreshClass ~= newClass then
+        for _, w in pairs(watches) do w.castAt, w.castDur, w.castPending, w.cd = nil, nil, nil, nil end
+    end
+    if newClass then lastRefreshClass = newClass end
+    S.class = newClass
+    S.refreshedAt = ns.Now()
+    -- A dual-spec change can finish after the initial talent event. Let
+    -- RetShock and Twist pick the same profile before creating native frames.
+    if newClass == "PALADIN" and ns.sealClass and ns.ReadWrath and S.talent.unsealedWrath ~= ns.wrathKnown then
+        ns.ReadWrath()
+    end
+    SyncAuraMotion(true)
+    -- The warnings' anchor made and placed out of combat, where a feature of the class has warnings.
+    local hints = S.anchors.specHint
+    if hints and hints.enabled and hints.enabled() then S.AnchorFrame(hints) end
+    -- What the features want of the events (the player's own lines above all) follows the talents just
+    -- read: listened to anew, out of combat as here (else a warrior with Windfury's cards off has no lines for the
+    -- taunt until a setting changes).
+    -- The features first (what they read of gear and talents decides whether they want lines), then the
+    -- events (the other way round, a feature's first read would come after the events are applied).
+    local activeClass = newClass or false
+    for i = 1, #S.modules do
+        local m = S.modules[i]
+        if m.OnProfile and ActiveFor(m, activeClass) then
+            local ok, err = pcall(m.OnProfile, m)
+            if not ok then Fail(m, err) end
+        end
+    end
+    -- A player's own places taken over before anything is drawn at the main place (S.AdoptMain).
+    if newClass and ns.db then pcall(S.AdoptMain, newClass) end
+    -- Retribution Twist tile "auto" depends on Holy Shield / Infusion of Light / Light's Vigil:
+    -- re-apply out of combat whenever talents refresh so respecs toggle the tile without /reload.
+    if ns.sealClass and ns.db then
+        if ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
+        if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
+        if ns.MeleeRange and ns.MeleeRange.Place then pcall(ns.MeleeRange.Place) end
+    end
+    -- The class's main tiles anew: which of them stand decides which stands under which (S.MainDrop).
+    if newClass and ns.db then pcall(S.PlaceMains, newClass) end
+    if ns.ApplyEvents and ns.db then pcall(ns.ApplyEvents) end
+    -- A respec can add or remove the last need for the player's own log
+    -- lines. Refresh the prompt before the next pull, leaving the filter alone.
+    if ns.db and ns.RefreshLogHint then ns.RefreshLogHint() end
+    if S.RegisterWanted then S.RegisterWanted() end
+    -- A respec while unlocked: the new spec's movers and samples at once, the old one's gone.
+    if ns.unlocked == true and ns.db then
+        if ns.sealClass and ns.Twist and ns.Twist.SetUnlocked then pcall(ns.Twist.SetUnlocked, true) end
+        pcall(S.SetUnlocked, true)
+        if ns.RetShock and ns.RetShock.SetUnlocked then pcall(ns.RetShock.SetUnlocked, true) end
+        if ns.Mage and ns.Mage.SetUnlocked then pcall(ns.Mage.SetUnlocked, true) end
+        if ns.MeleeRange and ns.MeleeRange.SetUnlocked then pcall(ns.MeleeRange.SetUnlocked, true) end
+        if ns.Hammer and ns.Hammer.SetUnlocked then pcall(ns.Hammer.SetUnlocked, true) end
+        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.SyncSides() end
+    end
+    if ns.OptionsChanged then pcall(ns.OptionsChanged) end
+    return true
+end
+
+-- A feature's own read changed what it wants (gear, Extra.lua): the events again, out of combat or as it ends.
+function S.Wants()
+    if Locked() then ns.eventsPending = true; return end
+    if ns.ApplyEvents and ns.db then pcall(ns.ApplyEvents) end
+end
+
+-- A setting changed in the window (Options.lua, Bind and Reset): the anchors take the size and places at once,
+-- and every feature of the player's class reads its settings anew (builds what a switch now wants), out of
+-- combat; in a fight as it ends (no switch or size waits for a reload).
+function S.OnOption()
+    S.profileGen = S.profileGen + 1
+    S._evDirty = true
+    -- The addon's parent frames alone may change alpha during lockdown. Keep each module's intended
+    -- visibility so switching back never reveals a tile it already dismissed.
+    for _, a in pairs(S.anchors) do
+        if a.frame and a.routine then
+            a.frame:SetAlpha(ns.ClassDisplaysOn() and a.frame.hcRoutineAlpha or 0)
+        end
+    end
+    if ns.db and ns.db.combatWarnings == false and S.ClearLiveHints then S.ClearLiveHints() end
+    if Locked() then
+        S.refreshPending = true
+        for _, a in pairs(S.anchors) do a.pending = true end
+        local class = ClassNow()
+        if S.RebuildActiveEvents then S.RebuildActiveEvents(class) end
+        for i = 1, #S.modules do
+            local m = S.modules[i]
+            if m.OnOptionCombat and ActiveFor(m, class) then
+                local ok, err = pcall(m.OnOptionCombat, m)
+                if not ok then Fail(m, err) end
+            end
+        end
+        return
+    end
+    SyncAuraMotion(true)
+    for _, a in pairs(S.anchors) do S.PlaceAnchor(a) end
+    local class = ns.PlayerClass() or S.class or false
+    if class then S.class = class end
+    for i = 1, #S.modules do
+        local m = S.modules[i]
+        if m.OnProfile and ActiveFor(m, class) then
+            local ok, err = pcall(m.OnProfile, m)
+            if not ok then Fail(m, err) end
+        end
+    end
+    -- A Holy or Protection option can move the common cues to or from the fallback handle.
+    if S.class and ns.db then pcall(S.PlaceMains, S.class) end
+    if ns.sealClass and ns.Twist and ns.Twist.ApplyTauntGuard then pcall(ns.Twist.ApplyTauntGuard) end
+    if ns.unlocked then
+        if ns.sealClass and ns.Twist and ns.Twist.SetUnlocked then ns.Twist.SetUnlocked(true) end
+        S.SetUnlocked(true)
+        if ns.RetShock and ns.RetShock.SetUnlocked then pcall(ns.RetShock.SetUnlocked, true) end
+        if ns.Mage and ns.Mage.SetUnlocked then pcall(ns.Mage.SetUnlocked, true) end
+        if ns.sealClass and ns.Hammer and ns.Hammer.SetUnlocked then pcall(ns.Hammer.SetUnlocked, true) end
+        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.SyncSides() end
+        if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+    end
+    if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
+    if S.RegisterWanted then S.RegisterWanted() end
+    if S.RelinkWarnStack then pcall(S.RelinkWarnStack) end
+end
+
+-- Shown or not, for a frame of the addon's that holds a container of the game's (aura containers register
+-- their events as they show and hide, Blizzard_AuraContainer.lua:71-79): out of a fight shown and its alpha
+-- set; in a fight only its alpha. A frame hidden out of a fight that is wanted in one
+-- stays hidden until the fight ends; callers keep such frames shown out of combat (alpha 0).
+function S.Visible(frame, on)
+    if not frame then return end
+    if on and frame.Show then
+        local needShow = true
+        local isShown = frame.IsShown
+        if isShown then
+            local s = isShown(frame)
+            -- Children of Blizzard's native AuraContainer buttons can return a secret boolean from IsShown().
+            -- Never perform a boolean test on a secret value, and avoid calling Show() on protected aura children.
+            if not Plain(s) or s == true then needShow = false end
+        end
+        if needShow and not Locked() then pcall(frame.Show, frame) end
+    end
+    local a = on and 1 or 0
+    if rawget(frame, "hcRoutineAlpha") then
+        frame.hcRoutineAlpha = a
+        if not ns.ClassDisplaysOn() then a = 0 end
+    end
+    local getAlpha = frame.GetAlpha
+    local cur
+    if getAlpha then cur = getAlpha(frame) end
+    if not (Plain(cur) and cur == a) and frame.SetAlpha then pcall(frame.SetAlpha, frame, a) end
+end
+
+-- Blizzard's aura containers, loaded where nothing else has (a warrior, druid or hunter has no twist tile to load
+-- them): true, or false and why. Out of combat only, as everything that builds them.
+function S.EnsureAuraContainer()
+    local addons = _G.C_AddOns
+    if not (addons and addons.LoadAddOn and addons.IsAddOnLoaded) then return false, "no C_AddOns" end
+    local ok, loaded = pcall(addons.IsAddOnLoaded, "Blizzard_AuraContainer")
+    if ok and loaded then return true end
+    if Locked() then return false, "in a fight" end
+    local okL, done, reason = pcall(addons.LoadAddOn, "Blizzard_AuraContainer")
+    if okL and done then return true end
+    return false, "Blizzard_AuraContainer: " .. tostring(okL and reason or done)
+end
+
+-- Whether native AuraContainer mutations must currently be deferred (combat lockdown, active combat addon restriction,
+-- or secret auras out of combat).
+function S.AurasClosed()
+    if Locked() then return true end
+    local actions = _G.C_RestrictedActions
+    if actions and actions.IsAddOnRestrictionActive and Enum and Enum.AddOnRestrictionType then
+        local ok, active = pcall(actions.IsAddOnRestrictionActive, Enum.AddOnRestrictionType.Combat)
+        if not ok or not Plain(active) or active == true then return true end
+    end
+    if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+        local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
+        return not ok or not Plain(secret) or secret ~= false
+    end
+    return false
+end
+
+-- A native aura field whose building was refused (auras still closed behind a loading screen) is built anew, out of a
+-- fight and a few times only. state: the field's own table; build: builds it once more. Without this one refusal left
+-- the field dark until the next /reload.
+S.AURA_TRIES = 6
+function S.RetryAura(state, build)
+    if state.auraWait or (state.auraTries or 0) >= S.AURA_TRIES or type(ns.After) ~= "function" then return false end
+    state.auraWait = true
+    ns.After((state.auraTries or 0) < 3 and 1 or 5, function()
+        state.auraWait = nil
+        -- Still closed: waits on without using up a try.
+        if S.AurasClosed() then S.RetryAura(state, build) return end
+        state.auraTries = (state.auraTries or 0) + 1
+        build()
+    end)
+    return true
+end
+
+-- The same for a tile's field: t[field .. "Built"] and t[field .. "Failed"] tell how its building went.
+function S.RetryField(t, field, build)
+    local all = t.auraRetry or {}
+    t.auraRetry = all
+    all[field] = all[field] or {}
+    return S.RetryAura(all[field], function()
+        if t[field .. "Built"] or not t[field .. "Failed"] then return end
+        t[field .. "Failed"] = nil
+        build()
+    end)
+end
+
+-- A frame of the addon's that may be moved now: any out of a fight; in one only where the client plainly says
+-- it is not protected (one holding the game's container may be).
+function S.Movable(f)
+    if not Locked() then return true end
+    local ok, protected = pcall(f.IsProtected, f)
+    return ok and Plain(protected) and protected == false
+end
+
+-- Spells whose known state a module asks for (S.Knows).
+function S.WatchKnown(...)
+    for i = 1, select("#", ...) do KNOWN_KEYS[select(i, ...)] = true end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Texts: { KEY = { english, german } }. The words on the warnings and plaques stay English in every
+-- language, as NO BLESSING does; the window's texts are translated.
+-- ---------------------------------------------------------------------------------------------
+local german = (GetLocale and GetLocale() == "deDE") or false
+function S.Text(list)
+    for key, pair in pairs(list) do
+        if L[key] == nil then L[key] = german and pair[2] or pair[1] end
+    end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Modules. A module is a table:
+--   key       its name, also in /hc check
+--   classes   { PALADIN = true, ... } or nil for every class
+--   defaults  its settings, added to ns.DEFAULTS as the file loads (before the saved variables do)
+--   events    { EVENT = true, ... } it is handed (OnEvent(m, event, ...)); "unit" events are the player's
+--   lines     a function: whether it wants the player's own lines in the fight beginning now
+--   OnLine(m, now, event, text, identity, spellID)  a typed line of the player's own (Events.lua)
+--   OnCombat(m, entering), OnProfile(m) after a read of the talents, Check(m, add) for /hc check,
+--   SetUnlocked(m, unlock), Preview(m)
+-- ---------------------------------------------------------------------------------------------
+local byEvent, byEventActive, byEventActiveClass = {}, {}, nil
+local function InvalidateActiveEvents()
+    byEventActiveClass = nil
+    S._evDirty = true
+end
+local function RebuildActiveEvents(class)
+    if not class then byEventActiveClass = nil; S._evDirty = true; return end
+    if not S._evDirty and byEventActiveClass == class then return end
+    for event, list in pairs(byEvent) do
+        local active = byEventActive[event]
+        if not active then active = {}; byEventActive[event] = active end
+        local n = 0
+        for i = 1, #list do
+            local m = list[i]
+            if m.OnEvent and (not m.classes or m.classes[class] == true) then
+                n = n + 1
+                active[n] = m
+            end
+        end
+        for i = n + 1, #active do active[i] = nil end
+    end
+    byEventActiveClass = class
+    S._evDirty = false
+end
+S.RebuildActiveEvents = RebuildActiveEvents
+local lineModules, lineModulesDirty, lineModulesClass = {}, true, nil
+local function RebuildLineModules(class)
+    local n = 0
+    for i = 1, #S.modules do
+        local m = S.modules[i]
+        if m.OnLine and m.lines and ActiveFor(m, class) then n = n + 1; lineModules[n] = m end
+    end
+    for i = n + 1, #lineModules do lineModules[i] = nil end
+    lineModulesDirty, lineModulesClass = false, class
+end
+local function IndexModuleEvents(m)
+    if not m.events then return end
+    for event in pairs(m.events) do
+        local list = byEvent[event]
+        if not list then list = {}; byEvent[event] = list end
+        list[#list + 1] = m
+    end
+    InvalidateActiveEvents()
+end
+function S.Module(m)
+    S.modules[#S.modules + 1] = m
+    lineModulesDirty = true
+    if m.defaults then
+        for k, v in pairs(m.defaults) do
+            if ns.DEFAULTS[k] == nil then ns.DEFAULTS[k] = v end
+        end
+    end
+    m.recent, m.next = {}, 1
+    IndexModuleEvents(m)
+    return m
+end
+
+-- A module taken out again (the tests' own probes; nothing in the addon removes one).
+function S.Remove(m)
+    for i = #S.modules, 1, -1 do
+        if S.modules[i] == m then table.remove(S.modules, i) end
+    end
+    lineModulesDirty = true
+    for _, list in pairs(byEvent) do
+        for i = #list, 1, -1 do
+            if list[i] == m then table.remove(list, i) end
+        end
+    end
+    InvalidateActiveEvents()
+end
+
+function S.Active(m)
+    if not m.classes then return true end
+    -- In combat the player's class cannot change; out of combat read live (login/tests).
+    local class = (S.inCombat and S.class) and S.class or (ns.PlayerClass() or S.class)
+    return class ~= nil and m.classes[class] == true
+end
+
+-- What happened, for /hc check: the last few decisions of a module, each with its reason. No amount,
+-- no name, no secret: words the module chose and the time since.
+local RECENT = 8
+function S.Note(m, what)
+    if type(what) ~= "string" then return end
+    local slot = m.recent[m.next]
+    if slot then
+        slot.at = ns.Now()
+        slot.what = what:sub(1, 60)
+    else
+        m.recent[m.next] = { at = ns.Now(), what = what:sub(1, 60) }
+    end
+    m.next = m.next % RECENT + 1
+end
+
+-- A probe: what this client showed of a signal, as far as it can tell at
+-- runtime. result: "ok", "no", "?" with a short reason.
+function S.Probe(n, result, why)
+    local p = S.probes[n]
+    if not p then
+        p = {}
+        S.probes[n] = p
+    end
+    p.result, p.why, p.at = result, why, ns.Now()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Events: one frame, registered out of combat only; each event on its own (an event this client does
+-- not have must not take the others with it), tried again where refused.
+-- ---------------------------------------------------------------------------------------------
+local frame = CreateFrame("Frame", "HIVECombatSpecs")
+local wanted = {}
+local UNIT_EVENTS = { UNIT_SPELLCAST_SUCCEEDED = "player", UNIT_SPELLCAST_START = "player",
+    UNIT_SPELLCAST_STOP = "player", UNIT_SPELLCAST_INTERRUPTED = "player", UNIT_SPELLCAST_FAILED = "player",
+    UNIT_SPELLCAST_CHANNEL_START = "player", UNIT_SPELLCAST_CHANNEL_STOP = "player",
+    UNIT_SPELLCAST_CHANNEL_UPDATE = "player", UNIT_HEALTH = "player",
+    UNIT_COMBAT = "player", UNIT_AURA = "player", UNIT_PET = "player", UNIT_POWER_FREQUENT = "player",
+    UNIT_INVENTORY_CHANGED = "player" }
+S.registered = {}
+
+local function IsRegistered(event)
+    local ok, v = pcall(frame.IsEventRegistered, frame, event)
+    return ok and Plain(v) and v == true
+end
+
+local BOOT_SET = { PLAYER_ENTERING_WORLD = true, PLAYER_REGEN_DISABLED = true, PLAYER_REGEN_ENABLED = true }
+local tries = {}
+local REGISTER_TRIES = 8
+local function RegisterWanted()
+    if Locked() then S.registerPending = true; return false end
+    S.registerPending = false
+    local class = ns.PlayerClass() or false
+    S._evDirty = true
+    local prevPassClass = ns._passClass
+    ns._passClass = class or nil
+    local all = true
+    for event in pairs(wanted) do
+      -- Only what a feature of the player's class listens to (else a mage hears the tanks' threat events); an event
+      -- no feature claims (the talents' and gear's) is everyone's.
+      local list = byEvent[event]
+      local claimed = list ~= nil and #list > 0
+      local mine = false
+      if claimed then
+          local active = class and byEventActive[event]
+          if class and not active then active = {}; byEventActive[event] = active end
+          local n = 0
+          for i = 1, #list do
+              local m = list[i]
+              -- Some low-frequency events cannot be reconstructed if a module is enabled
+              -- after combat begins. Reserve those listeners before lockdown. The module
+              -- still ignores their payloads while disabled.
+              if ActiveFor(m, class) then
+                  if active and m.OnEvent then n = n + 1; active[n] = m end
+                  if not m.WantsEvent or m.WantsEvent(m, event, class)
+                      or (m.resumeEvents and m.resumeEvents[event]) then
+                      mine = true
+                  end
+              end
+          end
+          if active then
+              for i = n + 1, #active do active[i] = nil end
+          end
+      end
+      if mine or not claimed then
+        if S.registered[event] ~= true then
+            if not IsRegistered(event) then
+                tries[event] = (tries[event] or 0) + 1
+                if tries[event] <= REGISTER_TRIES then
+                    local unit = UNIT_EVENTS[event]
+                    if unit then pcall(frame.RegisterUnitEvent, frame, event, unit)
+                    else pcall(frame.RegisterEvent, frame, event) end
+                end
+            end
+            S.registered[event] = IsRegistered(event)
+            if not S.registered[event] then all = false end
+        end
+      elseif not BOOT_SET[event] and (S.registered[event] ~= nil or IsRegistered(event)) then
+        pcall(frame.UnregisterEvent, frame, event)
+        S.registered[event] = nil
+        tries[event] = nil
+      end
+    end
+    ns._passClass = prevPassClass
+    if class then
+        for event, list in pairs(byEvent) do
+            if not wanted[event] then
+                local active = byEventActive[event]
+                if not active then active = {}; byEventActive[event] = active end
+                local n = 0
+                for i = 1, #list do
+                    local m = list[i]
+                    if m.OnEvent and ActiveFor(m, class) then
+                        n = n + 1; active[n] = m
+                    end
+                end
+                for i = n + 1, #active do active[i] = nil end
+            end
+        end
+        byEventActiveClass = class
+        S._evDirty = false
+    else
+        byEventActiveClass = nil
+    end
+    if not all then
+        local retry = false
+        for event in pairs(wanted) do
+            if S.registered[event] == false and (tries[event] or 0) < REGISTER_TRIES then retry = true end
+        end
+        if retry and not S.retryTimer then
+            S.retryTimer = true
+            ns.After(1, function() S.retryTimer = false; RegisterWanted() end)
+        end
+    end
+    return all
+end
+S.RegisterWanted = RegisterWanted
+function S.SyncClassEvents(class)
+    if byEventActiveClass == nil or Locked() then return end
+    class = class or ns.PlayerClass() or false
+    if class ~= byEventActiveClass then RegisterWanted() end
+end
+
+-- Whether every event a module needs is heard; else the missing one, for its silence and /hc check.
+function S.Hears(m)
+    local class = ClassNow()
+    for event in pairs(m.events or {}) do
+        if (not m.WantsEvent or m.WantsEvent(m, event, class)) and not S.registered[event] then
+            return false, event
+        end
+    end
+    return true
+end
+
+S.inCombat = false
+
+-- Which event is being handed out now (S.CooldownEvent: one event, read once however many modules pass it on).
+local serial, dispatching = 0, nil
+local function Dispatch(event, ...)
+    local list = byEvent[event]
+    if not list then return end
+    local class = ClassNow()
+    local useActive = class == byEventActiveClass and not S._evDirty and byEventActive[event]
+    local iter = useActive or list
+    local n = #iter
+    if n == 0 then return end
+    local outer = dispatching
+    serial = serial + 1
+    dispatching = serial
+    if useActive then
+        for i = 1, n do
+            local m = iter[i]
+            if m.OnEvent then
+                local ok, err = pcall(m.OnEvent, m, event, ...)
+                if not ok then
+                    ns.lastError = ns.ErrorText and ns.ErrorText(err) or (Plain(err) and tostring(err) or "?")
+                    Fail(m, err)
+                end
+            end
+        end
+    else
+        for i = 1, n do
+            local m = iter[i]
+            if m.events and m.events[event] and m.OnEvent and ActiveFor(m, class) then
+                local ok, err = pcall(m.OnEvent, m, event, ...)
+                if not ok then
+                    ns.lastError = ns.ErrorText and ns.ErrorText(err) or (Plain(err) and tostring(err) or "?")
+                    Fail(m, err)
+                end
+            end
+        end
+    end
+    dispatching = outer
+end
+
+local function CombatChange(entering, world)
+    -- One transient boundary for a running encounter. Enabling the timer in a
+    -- fight can still show its elapsed time without saving disabled fights.
+    -- Entering the world mid-fight is not an observed pull. A timestamp
+    -- from an earlier zone must never become the next encounter's start.
+    S.combatSince = entering and not world and (S.combatSince or ns.Now()) or nil
+    S.inCombat = entering
+    ns.inCombat = entering
+    if entering then
+        S.class = ns.PlayerClass() or S.class
+        if ns.ForgetClass then ns.ForgetClass() end
+        if ns.ForgetKnown then ns.ForgetKnown() end
+    end
+    oocSyncTok = oocSyncTok + 1
+    oocZonePending = false
+    oocWatchTok = oocWatchTok + 1
+    oocWatchPending = false
+    S._specSettleTok = (S._specSettleTok or 0) + 1
+    if entering then
+        if S.HidePreview then S.HidePreview() end
+    end
+    local class = ClassNow()
+    for i = 1, #S.modules do
+        local m = S.modules[i]
+        if m.OnCombat and ActiveFor(m, class) then
+            local ok, err = pcall(m.OnCombat, m, entering)
+            if not ok then Fail(m, err) end
+        end
+    end
+    if not entering then
+        if S.registerPending then RegisterWanted() end
+        if S.refreshPending then S.Refresh() end
+        for _, a in pairs(S.anchors) do if a.pending then S.PlaceAnchor(a) end end
+        if ns.twistWas then pcall(S.FollowTwist) end
+        if ns.UI and ns.UI.Unlock and ns.UI.Unlock.docksPending then ns.UI.Unlock.ReflowDocks() end
+        if S._reflowViewport and ns.UI and ns.UI.WatchScale and ns.db
+            and (ns.db.layoutV3 or (type(ns.db.anchorDocks) == "table" and next(ns.db.anchorDocks) ~= nil)) then
+            ns.UI.WatchScale(S._reflowViewport)
+        end
+        if S.warnStack then
+            if S.warnStack.pendingPlace and S.PlaceWarnStack then pcall(S.PlaceWarnStack) end
+            if S.warnStack.pendingRelink and S.RelinkWarnStack then pcall(S.RelinkWarnStack) end
+        end
+        if NeedsOOCWatch() then ScheduleOOCWatch() end
+    end
+end
+
+local REFRESH_EVENTS = { TRAIT_CONFIG_UPDATED = true, TRAIT_CONFIG_CREATED = true, PLAYER_TALENT_UPDATE = true, SPELLS_CHANGED = true,
+    ACTIVE_COMBAT_CONFIG_CHANGED = true, ACTIVE_TALENT_GROUP_CHANGED = true, PLAYER_EQUIPMENT_CHANGED = true }
+local OOC_SETTLE_ZONE = { ZONE_CHANGED_NEW_AREA = true, LOADING_SCREEN_DISABLED = true }
+local OOC_SETTLE_FAST = { PLAYER_MOUNT_DISPLAY_CHANGED = true, PLAYER_ALIVE = true, PLAYER_UNGHOST = true, PLAYER_DEAD = true }
+frame:SetScript("OnEvent", function(_, event, ...)
+    if not ns.db then return end
+    if event == "UPDATE_SHAPESHIFT_FORM" then S._form.valid = false
+    elseif event == "PLAYER_TARGET_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" or event == "LOADING_SCREEN_DISABLED" then
+        S._pvp.valid = false
+    end
+    if event == "PLAYER_ENTERING_WORLD" then
+        S._form.valid = false
+        S._pvp.valid = false
+        if S._bumpCdSnap then S._bumpCdSnap() end
+        local okC, combat = pcall(UnitAffectingCombat, "player")
+        S.combatSince = nil
+        S.inCombat = okC and Plain(combat) and combat == true or false
+        ns.inCombat = S.inCombat
+        RegisterWanted()
+        S.Refresh()
+        for _, a in pairs(S.anchors) do S.PlaceAnchor(a) end
+        Dispatch(event, ...)
+        if S.inCombat then
+            CombatChange(true, true)
+        else
+            if ns.twistWas then pcall(S.FollowTwist) end
+            if S._reflowViewport and ns.UI and ns.UI.WatchScale
+                and (ns.db.layoutV3 or (type(ns.db.anchorDocks) == "table" and next(ns.db.anchorDocks) ~= nil)) then
+                ns.UI.WatchScale(S._reflowViewport)
+            end
+            S.ScheduleOOCSync("world", 0.5)
+            if NeedsOOCWatch() then ScheduleOOCWatch() end
+        end
+        return
+    end
+    if event == "PLAYER_REGEN_DISABLED" then CombatChange(true); Dispatch(event, ...); return end
+    if event == "PLAYER_REGEN_ENABLED" then CombatChange(false); Dispatch(event, ...); return end
+    if REFRESH_EVENTS[event] then
+        -- A talent saved, a spell learned, gear changed: read again, now or as the fight ends.
+        if event ~= "PLAYER_EQUIPMENT_CHANGED" then S.Refresh() end
+        if not S.inCombat and type(ns.After) == "function"
+            and (event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "ACTIVE_COMBAT_CONFIG_CHANGED" or event == "TRAIT_CONFIG_CREATED") then
+            -- Forever (Camelot) can finish populating a switched Dual-Spec CamelotCombat config a tick after
+            -- ACTIVE_TALENT_GROUP_CHANGED / ACTIVE_COMBAT_CONFIG_CHANGED: one coalesced OOC settle refresh.
+            S._specSettleTok = (S._specSettleTok or 0) + 1
+            local tok = S._specSettleTok
+            ns.After(0.25, function()
+                if tok ~= S._specSettleTok or S.inCombat or Locked() then return end
+                S.Refresh()
+            end)
+        end
+    end
+    Dispatch(event, ...)
+    if not S.inCombat then
+        if OOC_SETTLE_ZONE[event] then
+            S.ScheduleOOCSync(event == "LOADING_SCREEN_DISABLED" and "loading" or "zone", 0.5)
+            if NeedsOOCWatch() then ScheduleOOCWatch() end
+        elseif OOC_SETTLE_FAST[event] then
+            if event ~= "PLAYER_DEAD" then S.ScheduleOOCSync("state", 0.25) end
+            if NeedsOOCWatch() then ScheduleOOCWatch() end
+        end
+    end
+end)
+
+-- The frame's start, as every module's (Core.lua, ns.Start): the lifecycle events must go in; every
+-- other event is optional and its absence named where it matters.
+local BOOT = { "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
+ns.Start({
+    register = function() return ns.Listen(frame, BOOT) end,
+    world = function()
+        local handler = frame:GetScript("OnEvent")
+        if handler then handler(frame, "PLAYER_ENTERING_WORLD") end
+    end,
+})
+for _, event in ipairs(BOOT) do S.registered[event] = true end
+
+-- Called by each module file as it loads: its events join what is registered, out of combat.
+function S.Want(list)
+    for event in pairs(list) do wanted[event] = true end
+    for _, e in ipairs({ "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "SPELLS_CHANGED" }) do wanted[e] = true end
+    -- Not as the files load: the start keeps the events and order it always had; they go
+    -- in at the world's entry (PLAYER_ENTERING_WORLD above), or at once where the settings stand already and no
+    -- fight runs, else as the fight ends.
+    if not ns.db then return end
+    if Locked() then S.registerPending = true else RegisterWanted() end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- The player's own lines (Events.lua). Asked as each fight begins: whether any module wants them now.
+-- ---------------------------------------------------------------------------------------------
+function S.LinesWanted()
+    if not ns.db then return false end
+    local cards = ns.ProcCardsOn()
+    local class = ClassNow()
+    for i = 1, #S.modules do
+        local m = S.modules[i]
+        if m.lines and (cards or m.linesIndependent) and ActiveFor(m, class) then
+            local ok, want = pcall(m.lines, m)
+            if ok and want then return true end
+        end
+    end
+    return false
+end
+
+-- Whether any active line-reading module renders numeric proc cards (and therefore requires DigitsWhy() == nil).
+-- Independent modules (Overpower and miss cards) only read event types, never amounts.
+function S.LinesNeedDigits()
+    if not ns.ProcCardsOn() then return false end
+    local class = ClassNow()
+    for i = 1, #S.modules do
+        local m = S.modules[i]
+        if m.lines and not m.linesIndependent and ActiveFor(m, class) then
+            local ok, want = pcall(m.lines, m)
+            if ok and want then return true end
+        end
+    end
+    return false
+end
+
+-- Whether any active independent module wants own combat-log event types
+-- (works even with proc cards off or on non-English clients where amount-font reading is off).
+function S.LinesIndependentWanted(group)
+    if not ns.db then return false end
+    local class = ClassNow()
+    for i = 1, #S.modules do
+        local m = S.modules[i]
+        if m.lines and m.linesIndependent and (not group or m.linesIndependent == group) and ActiveFor(m, class) then
+            local ok, want = pcall(m.lines, m)
+            if ok and want then return true end
+        end
+    end
+    return false
+end
+
+-- A typed own line, in a fight: handed to every module that wants lines. text is the game's wrapped
+-- line, kept only to be drawn on a card; identity false: readably not the player's own (never passed).
+-- spellID: the line's spell where the line is proved the player's at the target; readable: its spell as the
+-- line names it, the target unproved, good only to rule the line out.
+function S.OnLine(now, event, text, identity, spellID, readable)
+    if identity == false or not event then return end
+    local class = ClassNow()
+    if lineModulesDirty or class ~= lineModulesClass then RebuildLineModules(class) end
+    if #lineModules == 0 then return end
+    local cards = ns.ProcCardsOn() and ns.specDigitsOn ~= false
+    local misses = ns.MissCardsOn()
+    for i = 1, #lineModules do
+        local m = lineModules[i]
+        if (cards or m.linesIndependent) and (misses or m.linesIndependent ~= "miss") then
+            local raw
+            if not m.linesIndependent then raw = text end
+            local ok, err = pcall(m.OnLine, m, now, event, raw, identity, spellID, readable)
+            if not ok then Fail(m, err) end
+        end
+    end
+end
+
+-- Why there are no own lines in this fight (Events.lua sets it as the fight begins), nil when there are.
+S.linesWhy = "nofight"
+
+-- ---------------------------------------------------------------------------------------------
+-- Cards: one more kind beside Windfury's and the seals' (Display.lua, "spec"). payload:
+--   title    the caption's word in capitals (English, as the cards' captions are)
+--   sub      a short grey text after it
+--   color    { r, g, b } of the caption and the edge
+--   icon     a texture
+--   lines    the player's own lines whose amounts are drawn, each alone ("412 + 287"), never added
+--   text     a plain main text where there is no amount ("RESISTED", "+0.9 s")
+--   noLog    true where the card says nothing taken from the log, so that it stands without it
+--   missCard true for failed interrupts and taunts, independent of proc cards and numeric rendering
+-- ---------------------------------------------------------------------------------------------
+function S.Card(payload)
+    if not ns.CardOn(payload) then return false end
+    if payload.lines and #payload.lines > 0 and ns.CaptureLogProof then payload.logProof = ns.CaptureLogProof() end
+    ns.Emit("spec", payload)
+    -- Whether a card stands now: Display.lua drops one with nothing it can draw (else a sound and "shown" in /hc
+    -- check without a card). The addon's own frame, its own shown state.
+    local f = payload.frame
+    if not (f and f.payload == payload) then return false end
+    local ok, shown = pcall(f.IsShown, f)
+    return ok and shown == true
+end
+
+function S.Sound(key)
+    if not ns.db then return end
+    if (key == "sndMaelstrom" or key == "sndDeathMark" or key == "sndExtraAttack") and not ns.ProcCardsOn() then return end
+    if (key == "sndTankCDExpiring" or key == "sndShieldDown") and not ns.ClassDisplaysOn() then return end
+    if key == "sndPull" and ns.db.pullLight == "off" then return end
+    if key == "sndPullOpener" and (not ns.db.pullOpener or ns.WarningsOnly()) then return end
+    local db = ns.db
+    local v = db and db[key]
+    if v and v ~= "none" and ns.PlaySoundKey then ns.PlaySoundKey(v) end
+end
+
+-- Sounds of the features, on the Sounds page under the class's own section (Options.lua). group: the
+-- class's page group ("paladin", "warrior", ...).
+function S.SoundRow(row)
+    S.sounds[#S.sounds + 1] = row
+    if ns.DEFAULTS[row.key] == nil then ns.DEFAULTS[row.key] = "none" end
+end
+
+-- Option pages of the features (Options.lua builds them with its own rows). page: { key, group, name,
+-- tile, build = function(page, kit) end, sample = function(parent) return frame end, order }.
+function S.Page(page)
+    S.pages[#S.pages + 1] = page
+end
+
+-- Whether the player's class has a tile of a spec feature (module.tile): the Tile look page is then theirs
+-- too (Options.lua), and its preview shows the first such page's sample.
+function S.HasTiles()
+    local class = ClassNow()
+    for i = 1, #S.modules do
+        local m = S.modules[i]
+        if m.tile and ActiveFor(m, class) then return true end
+    end
+    return false
+end
+local function SamplePage(key)
+    for _, page in ipairs(S.pages) do
+        if page.key == key and page.sample then return page end
+    end
+end
+function S.TilePage()
+    local class = ns.PlayerClass() or S.class
+    local group = type(class) == "string" and class:lower() or nil
+    -- A Fury warrior (Bloodthirst or Reckless Swings without Shield Slam or Defiance) previews the Fury tile on Tile
+    -- look; an Arms one the Arms tile (not the tank tile, the first warrior page with a sample).
+    -- Arms first for 32/19 Arms (Mortal Strike + Reckless Swings), while 17/34/0 Fury (Bloodthirst + Spearing Strike
+    -- without Mortal Strike/Bloodthrill) stays Fury and leveling Arms with Spearing Strike alone stays Arms.
+    if class == "WARRIOR" and not (S.Has("shieldSlam") or S.Has("defiance")) then
+        local isArms = S.Has("mortalStrike") or S.Has("bloodthrill")
+            or (S.Has("spearingStrike") and not S.Has("bloodthirst"))
+        local page = (isArms and SamplePage("arms"))
+            or ((S.Has("bloodthirst") or S.Has("recklessSwings") or S.Has("goreDrinker")) and SamplePage("fury"))
+        if page then return page end
+    end
+    if class == "SHAMAN" then
+        if ns.Elemental and ns.Elemental.TileOn and ns.Elemental.TileOn() and ns.Elemental.Sample then
+            return { key = "elemental", sample = ns.Elemental.Sample }
+        end
+        if ns.Healers and ns.Healers.SpecOn and ns.Healers.SpecOn("SHAMAN") then
+            local page = SamplePage("healShaman")
+            if page then return page end
+        end
+        if ns.Enhancement and ns.Enhancement.Sample then
+            return { key = "enhancement", sample = ns.Enhancement.Sample }
+        end
+    end
+    if class == "MAGE" and ns.Mage and ns.Mage.Sample then
+        return { key = "mage", sample = ns.Mage.Sample }
+    end
+    if class == "WARLOCK" and ns.Warlock and ns.Warlock.Sample then
+        return { key = "warlock", sample = ns.Warlock.Sample }
+    end
+    if class == "ROGUE" and ns.Rogue and ns.Rogue.SpecKey then
+        local page = SamplePage(ns.Rogue.SpecKey())
+        if page then return page end
+    end
+    if class == "DRUID" and (S.Has("eclipse") or S.Has("moonkinForm")
+        or (ns.Balance and ns.Balance.TileOn and ns.Balance.TileOn()))
+        and not S.Has("shiftingPower") and not S.Has("lacerate") and ns.Balance and ns.Balance.Sample then
+        return { key = "balance", sample = ns.Balance.Sample }
+    end
+    -- A cat (Shifting Power or Omen of Clarity, no Lacerate) previews the Feral tile, not the bear's.
+    if class == "DRUID" and not S.Has("lacerate") and (S.Has("shiftingPower") or S.Has("omenOfClarity")) then
+        local page = SamplePage("feral")
+        if page then return page end
+    end
+    if class == "DRUID" and not S.Has("lacerate") and ns.Healers and ns.Healers.SpecOn and ns.Healers.SpecOn("DRUID") then
+        local page = SamplePage("healDruid")
+        if page then return page end
+    end
+    if class == "PRIEST" and not S.Has("shadowform") and ns.Healers and ns.Healers.SpecOn and ns.Healers.SpecOn("PRIEST") then
+        local page = SamplePage("healPriest")
+        if page then return page end
+    end
+    if class == "HUNTER" and ns.Hunter and ns.Hunter.TileSample then
+        return { key = "hunter", sample = ns.Hunter.TileSample }
+    end
+    for _, page in ipairs(S.pages) do
+        if page.sample and page.module and page.module.tile and S.Active(page.module)
+            and (not group or not page.group or page.group == group) then
+            return page
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Movable anchors: every tile and the warnings have one, saved as <key>X/<key>Y from the screen's
+-- middle in the tile look's units (as the twist tile, Core.lua ns.TwistUnits), scaled with the tile
+-- look's size, dragged while the frames are unlocked (Core.lua, ns.SetUnlocked).
+-- ---------------------------------------------------------------------------------------------
+-- One main place per class, so that a change of spec never suddenly lays something over something else.
+-- The main tile of every spec of a class stands at the class's one place: moved in one spec, it stands there in all,
+-- and what a class shows in every spec keeps its place by it. A paladin's main place is the twist tile's own (tx/ty);
+-- every other class has main<CLASS>X/Y. Where two main tiles of a class stand at once (a hybrid's talents), each
+-- later one stands under the ones before it, in the order listed here. A tile that belongs with a main tile (the
+-- Protection taunt tile, LOW MANA) is kept as an offset from the main place (<key>DX/DY)
+-- and moves with it.
+S.MAIN_TILES = {
+    PALADIN = { "@twist", "retShockTile", "protShield", "healPaladinTile" },
+    WARRIOR = { "armsTile", "furyTile", "warriorTankTile" },
+    DRUID   = { "feralTile", "bearTankTile", "balanceTile", "healDruidTile" },
+    ROGUE   = { "rogueAssaTile", "rogueCombatTile", "rogueSubTile" },
+    HUNTER  = { "hunterWeave", "hunterHawk", "hunterSniper" },
+    SHAMAN  = { "enhTile", "eleTile", "healShamanTile" },
+    MAGE    = { "mageArcane", "mageFire", "mageFrost" },
+    WARLOCK = { "wlAffTile", "wlDemoTile", "wlDestroTile" },
+    PRIEST  = { "priestShadowTile", "healPriestTile" },
+}
+-- The tiles kept by their main tile: class, and their default offset from the main place.
+-- Nothing under the main row (under it players keep their own frames, the Cooldown Manager among them): the
+-- Protection taunt tile left of the shield row, at its height (seal and taunt tile left,
+-- Redoubt and Reckoning right), LOW MANA right of Redoubt and Reckoning.
+S.REL_TILES = {
+    -- [4]: the offset across where the side tiles stand left of the main tile (tileSideDock "left": Redoubt and
+    -- Reckoning, 72 wide, where the seal stood), while the player has not moved the tile himself.
+    protTaunt = { "PALADIN", -212, 0, -228 },   -- its right edge 12 left of the seal's (-158 at 100 %)
+    protMana  = { "PALADIN", 236, -10 },  -- right of Redoubt and Reckoning (their edge 174), over the target frame
+}
+S.MAIN_X, S.MAIN_Y = 0, -190     -- a class's main place where none is saved (a paladin's: the twist tile's tx/ty, 0/-190)
+-- Every class's main tile at one height (a shaman's reminders stand in a column left of it, Reminders.lua).
+S.MAIN_Y_OF = {}
+S.MAIN_GAP = 10                  -- between two main tiles of one class standing at once
+local mainOf = {}                -- anchor key -> { class, order }
+for class, list in pairs(S.MAIN_TILES) do
+    for i, key in ipairs(list) do mainOf[key] = { class = class, order = i } end
+    if class ~= "PALADIN" then
+        ns.DEFAULTS["main" .. class .. "X"], ns.DEFAULTS["main" .. class .. "Y"] = S.MAIN_X, S.MAIN_Y_OF[class] or S.MAIN_Y
+    end
+    ns.DEFAULTS["mainSet" .. class] = false   -- the one move of a player's own places onto the main place, done
+end
+
+function S.MainKeys(class)
+    if class == "PALADIN" then return "tx", "ty" end
+    return "main" .. class .. "X", "main" .. class .. "Y"
+end
+
+function S.Anchor(key, label, x, y, w, h)
+    ns.DEFAULTS[key .. "X"] = ns.DEFAULTS[key .. "X"] or x
+    ns.DEFAULTS[key .. "Y"] = ns.DEFAULTS[key .. "Y"] or y
+    local a = { key = key, label = label, w = w or 120, h = h or 40 }
+    local main, rel = mainOf[key], S.REL_TILES[key]
+    if main then a.mainClass, a.mainOrder = main.class, main.order end
+    a.routine = main ~= nil or key == "protTaunt"
+    if rel then
+        a.relClass = rel[1]
+        ns.DEFAULTS[key .. "DX"], ns.DEFAULTS[key .. "DY"] = rel[2], rel[3]
+    end
+    S.anchors[key] = a
+    return a
+end
+
+-- Whether a class's main tile stands now (shown in a fight or as the unlocked sample): its module of the player's
+-- class and active, and the tile switched on. "@twist" is the paladin's twist tile (Core.lua ns.TwistOn).
+local function MainStands(key)
+    if not ns.ClassDisplaysOn() then return false end
+    if key == "@twist" then return ns.sealClass == true and ns.TwistOn ~= nil and ns.TwistOn() == true end
+    local a = S.anchors[key]
+    if not a then return false end
+    local mine = a.module == nil or S.Active(a.module)
+    if not mine then return false end
+    if a.enabled == nil then return true end
+    local ok, on = pcall(a.enabled)
+    return ok and on == true
+end
+S.MainStands = MainStands
+
+local function MainHeight(key)
+    if key == "@twist" then
+        local okS, _, h = pcall(function() return ns.Twist.Size() end)
+        return (okS and type(h) == "number" and h > 0) and h or S.TILE.H
+    end
+    local a = S.anchors[key]
+    return a and a.h or S.TILE.H
+end
+
+-- A player's own place, moved before there was a main place, becomes the class's main place once: the first main tile
+-- of the class (in the list's order) the player had moved; a paladin's twist place where it was moved stays.
+function S.AdoptMain(class)
+    local db = ns.db
+    if not (db and class and S.MAIN_TILES[class]) or db["mainSet" .. class] == true then return end
+    db["mainSet" .. class] = true
+    local kx, ky = S.MainKeys(class)
+    -- A paladin's twist place moved by hand is the main place already: no other tile's place is taken for it, but the
+    -- kept tiles' own places below still are.
+    local twistMoved = class == "PALADIN" and (db.tx ~= ns.DEFAULTS.tx or db.ty ~= ns.DEFAULTS.ty)
+    local mx, my
+    for _, key in ipairs(twistMoved and {} or S.MAIN_TILES[class]) do
+        local x, y = db[key .. "X"], db[key .. "Y"]
+        -- A paladin's tile drawn onto the twist tile's old place (0/-135, give or take a few) was put there to stand with
+        -- the twist tile: it follows the main place as the twist tile does.
+        local byTwist = class == "PALADIN" and type(x) == "number" and type(y) == "number"
+            and math.abs(x - 0) <= 12 and math.abs(y - (-135)) <= 12
+        if key ~= "@twist" and type(x) == "number" and type(y) == "number" and not byTwist
+            and (x ~= ns.DEFAULTS[key .. "X"] or y ~= ns.DEFAULTS[key .. "Y"]) then
+            mx, my = x, y
+            break
+        end
+    end
+    -- The tiles kept by a main tile: where the player had moved them, the same place as an offset.
+    local bx, by = mx or db[kx] or 0, my or db[ky] or 0
+    for key, rel in pairs(S.REL_TILES) do
+        if rel[1] == class then
+            local x, y = db[key .. "X"], db[key .. "Y"]
+            if type(x) == "number" and type(y) == "number" and (x ~= ns.DEFAULTS[key .. "X"] or y ~= ns.DEFAULTS[key .. "Y"]) then
+                db[key .. "DX"], db[key .. "DY"] = x - bx, y - by
+            end
+        end
+    end
+    if mx then db[kx], db[ky] = mx, my end
+end
+
+local function TwistDepth()
+    -- SampleExtent counts the entire footer, including the TWIST / SWING plaque.
+    if not (ns.Twist and ns.Twist.SampleExtent) then return 0 end
+    local _, _, _, bottom = ns.Twist.SampleExtent("build", true)
+    return bottom
+end
+
+-- Reserve attached rows even before they light up. Avoid bottomExtra here:
+-- the position of an independent chip is derived from this very stack.
+local function LayoutMainY(class)
+    local y = ns.LayoutY(ns.TwistScale())
+    local previous
+    for _, key in ipairs(S.MAIN_TILES[class] or {}) do
+        if MainStands(key) then
+            local a, h = S.anchors[key], MainHeight(key)
+            if previous then
+                y = y + (previous + h) / 2 + S.MAIN_GAP + (a and a.topExtra and a.topExtra() or 0)
+            end
+            if key == "@twist" then y = y + TwistDepth()
+            elseif a and a.attachedDepth then y = y + a.attachedDepth() end
+            previous = h
+        end
+    end
+    return y + math.max(0, (previous or 0) / 2 - 20)
+end
+
+-- The class's main place, in saved units. Whoever asks first after an update takes the player's own place over first
+-- (S.AdoptMain): the twist tile and the holy row as well as the anchors.
+-- readOnly: /hc check's look, which writes nothing.
+function S.MainPlace(class, readOnly)
+    if not readOnly and ns.db and class and ns.db["mainSet" .. class] ~= true then S.AdoptMain(class) end
+    local db = ns.db or {}
+    local kx, ky = S.MainKeys(class)
+    local x, y = db[kx], db[ky]
+    if type(x) ~= "number" then x = (class == "PALADIN") and (ns.DEFAULTS.tx or 0) or S.MAIN_X end
+    if type(y) ~= "number" then y = (class == "PALADIN") and (ns.DEFAULTS.ty or -190) or (S.MAIN_Y_OF[class] or S.MAIN_Y) end
+    if ns.LayoutAuto(kx, ky) then
+        local docked = false
+        for _, key in ipairs(S.MAIN_TILES[class] or {}) do
+            if ns.LayoutDocked(key) then docked = true; break end
+        end
+        for key, rel in pairs(S.REL_TILES) do
+            if rel[1] == class and ns.LayoutDocked(key) then docked = true; break end
+        end
+        if not docked then y = LayoutMainY(class) end
+    end
+    return x, y
+end
+
+-- How far under the main place a main tile's middle stands, in the tiles' units: none for the first that stands, under
+-- the ones before it for a later one.
+function S.MainDrop(key)
+    local m = mainOf[key]
+    if not m then return 0 end
+    local list = S.MAIN_TILES[m.class]
+    local drop, before = 0, nil
+    for i = 1, m.order - 1 do
+        local k = list[i]
+        if MainStands(k) then
+            local h = MainHeight(k)
+            if before == nil then drop = h / 2 else drop = drop + h end
+            drop = drop + S.MAIN_GAP
+            local ba = S.anchors[k]
+            if k == "@twist" and ns.LayoutAuto("tx", "ty", k) then
+                drop = drop + TwistDepth()
+            elseif ba and ba.bottomExtra then
+                local ok, v = pcall(ba.bottomExtra)
+                if ok and type(v) == "number" and v > 0 then drop = drop + v end
+            end
+            before = k
+        end
+    end
+    if before == nil then return 0 end
+    -- And what this tile keeps free over itself (the Protection shield tile's spell block strip, Prot.lua).
+    local a = S.anchors[key]
+    local over = 0
+    if a and a.topExtra then
+        local ok, v = pcall(a.topExtra)
+        if ok and type(v) == "number" then over = v end
+    end
+    return drop + MainHeight(key) / 2 + over
+end
+
+-- A warning row can remain active when its main tile is muted.
+local function HasChipRow(class, owner)
+    for _, chip in ipairs(S.chipAnchors[class] or {}) do
+        local a = chip.anchor
+        if a and a.chipOwnerKey == owner and (not a.enabled or a.enabled()) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Leave 4 units under the placement toolbar (108 high).
+-- Use the same positions while playing so entering the editor never moves a cue.
+function S.AutoTop(height)
+    if Plain(height) and type(height) == "number" and height >= 320 then
+        return height / 2 - ns.UI.ToolbarInset(height) - 112
+    end
+end
+
+local function RealCeiling(card)
+    local top = S.AutoTop(UIParent:GetHeight())
+    if top then return math.floor(top / S.AnchorScale(card) - card.h / 2) end
+end
+
+-- Where an anchor's middle stands, in saved units (x, y) and the extra drop in the tiles' units.
+local function AnchorPlace(a)
+    local db = ns.db or {}
+    if a.mainClass then
+        local x, y = S.MainPlace(a.mainClass)
+        return x, y, S.MainDrop(a.key)
+    end
+    if a.relClass then
+        local x, y = S.MainPlace(a.relClass)
+        local dx = db[a.key .. "DX"] or 0
+        local rel = S.REL_TILES[a.key]
+        if rel and rel[4] and dx == rel[2] and S.SideDockMode("protAurasDock") == "left" then dx = rel[4] end
+        return x + dx, y + (db[a.key .. "DY"] or 0), 0
+    end
+    local x, y = db[a.key .. "X"] or 0, db[a.key .. "Y"] or 0
+    if ns.LayoutAuto(a.key .. "X", a.key .. "Y", a.key) then
+        if a.chipClass then
+            y = LayoutMainY(a.chipClass) + 44
+            -- Hybrid builds can explicitly enable several owners sharing the same
+            -- horizontal chip positions. Keep each owner's hints in a separate row.
+            if a.chipOwnerKey then
+                for _, owner in ipairs(S.MAIN_TILES[a.chipClass] or {}) do
+                    if owner == a.chipOwnerKey then break end
+                    if HasChipRow(a.chipClass, owner) then y = y + S.TILE.TAG_H + S.CHIP_GAP end
+                end
+            end
+            if a.key == "roguePoison" or a.key == "rogueHemo" then x = -92
+            elseif a.key == "rogueRupture" then x = 92 end
+            return x, y, 0
+        elseif a.key == "tankCDs" then
+            y = math.max(y, ns.LayoutY(S.AnchorScale(a)) + 68)
+        elseif a.key == "pullOpener" then
+            local scale, timer, card = S.AnchorScale(a), S.anchors.combatTimer, S.anchors.realLoot
+            y = math.max(y, ns.LayoutY(scale) + 160)
+            local ceiling = S.AutoTop(UIParent:GetHeight())
+            if timer and db.combatTimer and ns.LayoutAuto("combatTimerX", "combatTimerY", timer.key) then
+                local _, timerY = AnchorPlace(timer)
+                ceiling = (timerY - timer.h / 2) * S.AnchorScale(timer) - 4
+            elseif card and db.realLoot ~= false and ns.LayoutAuto("realLootX", "realLootY", card.key) then
+                local _, cardY = AnchorPlace(card)
+                ceiling = (cardY - card.h / 2) * S.AnchorScale(card) - 4
+            end
+            if ceiling then y = math.min(y, math.floor(ceiling / scale - a.h / 2)) end
+        elseif a.key == "endgameProc" and S.MAIN_TILES[S.class] then
+            -- The shield auras, Cold Snap and Fire Nova reach the gear column when the CDM floor
+            -- pushes the main row up. Only untouched defaults can follow that row.
+            local gearScale = S.AnchorScale(a)
+            local gearLeft = (x - a.w / 2) * gearScale - 4
+            local kx, ky = S.MainKeys(S.class)
+            for _, key in ipairs(S.MAIN_TILES[S.class]) do
+                local row = S.anchors[key]
+                local nova = key == "eleTile" and "eleNovaDock" or key == "enhTile" and "enhNovaDock"
+                local dock = nova and S.SideDockMode(nova)
+                if (key == "protShield" or dock == "balanced" or dock == "right"
+                    or (dock and ns.TwistScale() > gearScale)
+                    or (row and row.gearReach and row.gearReach(row) * S.AnchorScale(row) > gearLeft))
+                    and ns.LayoutAuto(kx, ky, key) and MainStands(key) then
+                    local _, sy, drop = AnchorPlace(row)
+                    local extra = row.topExtra and row.topExtra() or 0
+                    local top = (sy - drop + row.h / 2 + extra) * S.AnchorScale(row)
+                    y = math.max(y, math.ceil((top + 8) / gearScale + a.h / 2))
+                end
+            end
+            -- A free side field can also reach the gear column at large HUD sizes.
+            for _, side in ipairs(S.sideAnchors) do
+                if S.Active(side.module) and (S.SideDockMode(side) == "free"
+                    or (side.key == "mageScorchDock" and side.noHost()))
+                    and ns.LayoutAuto(side.key .. "X", side.key .. "Y", side.key) and side.sideWanted() then
+                    local sx, sy = AnchorPlace(side)
+                    local scale = S.AnchorScale(side)
+                    if (sx + side.w / 2) * scale > gearLeft then
+                        y = math.max(y, math.ceil(((sy + side.h / 2) * scale + 8) / gearScale + a.h / 2))
+                    end
+                end
+            end
+            -- Gear can stay visible while the class row is muted. Keep its
+            -- clearance, including free side fields, across gear scale changes.
+            if not ns.ClassDisplaysOn() and a._classClearance then
+                y = math.max(y, math.ceil(a._classClearance / gearScale + a.h / 2))
+            end
+        elseif a.AutoPlace then
+            x, y = a.AutoPlace(x, y)
+        elseif a.key == "combatTimer" then
+            local scale, card = S.AnchorScale(a), S.anchors.realLoot
+            y = math.floor(y / scale)
+            if card and db.realLoot ~= false and ns.LayoutAuto("realLootX", "realLootY", card.key) then
+                local ceiling = RealCeiling(card)
+                if ceiling then
+                    local bottom = (ceiling - card.h / 2) * S.AnchorScale(card)
+                    y = math.min(y, math.floor((bottom - 10) / scale - a.h / 2))
+                end
+            end
+        elseif a.key == "realLoot" then
+            y = math.min(y, math.ceil(y / S.AnchorScale(a)), RealCeiling(a) or y)
+            local timer, opener = S.anchors.combatTimer, S.anchors.pullOpener
+            if timer and db.combatTimer and ns.LayoutAuto("combatTimerX", "combatTimerY", timer.key) then
+                local _, timerY = AnchorPlace(timer)
+                local timerTop = (timerY + timer.h / 2) * S.AnchorScale(timer)
+                y = math.max(y, math.ceil((timerTop + 10) / S.AnchorScale(a) + a.h / 2))
+            elseif opener and ns.LayoutAuto("pullOpenerX", "pullOpenerY", opener.key) and opener.enabled() then
+                -- Without a clock between them the card is the only ceiling for the banner.
+                local bottom = opener.h * S.AnchorScale(opener) + 8
+                y = math.max(y, math.ceil(bottom / S.AnchorScale(a) + a.h / 2))
+            end
+        elseif a.key == "specHint" or a.key == "raidMana" then
+            -- The longest active notice sets the right clearance; keep four units beside the gear procs.
+            local scale, width = S.AnchorScale(a), UIParent:GetWidth()
+            local hint = S.anchors.specHint
+            local maxW = S.WarnStackWidth and S.WarnStackWidth() or 176
+            if Plain(width) and type(width) == "number" and width >= 480 then
+                local left = math.min(265, math.floor((width / 2 - 4) / scale - maxW))
+                x = x + math.max(left, math.ceil(221 * ns.GlobalScale() / scale)) - 265
+            end
+            if a == hint then
+                local minY = math.ceil(-207 / scale + a.h / 2)
+                local ceilY = S.WarnCeiling and S.WarnCeiling()
+                local units = S.WarnColumnUnits and S.WarnColumnUnits() or (a.h + S.HINT.GAP + S.HINT.H)
+                if ceilY and (y + units - a.h / 2) * scale > ceilY then
+                    y = minY
+                else
+                    y = math.max(y, minY)
+                end
+            elseif hint and ns.LayoutAuto("specHintX", "specHintY", hint.key) then
+                local _, hy = AnchorPlace(hint)
+                y = math.max(y, hy + hint.h / 2 + S.HINT.GAP + a.h / 2)
+            end
+        end
+    end
+    local drop = 0
+    if a.chipOwnerKey then
+        local defX, defY = ns.DEFAULTS[a.key .. "X"], ns.DEFAULTS[a.key .. "Y"]
+        local autoDrop = type(db.chipAutoDrop) == "table" and db.chipAutoDrop[a.key] == true
+        if (x == defX and y == defY) or autoDrop then
+            drop = S.MainDrop(a.chipOwnerKey)
+        end
+    end
+    return x, y, drop
+end
+S.AnchorPlace = AnchorPlace
+
+-- Drop in screen units. A fitted automatic neighbour can return to its
+-- chosen scale on a free part of the screen. Solve for the same centre
+-- when saving the anchor and when reading its scale back after a reload.
+local centreFrames = { combatTimer = true, realLoot = true, pullLight = true, pullOpener = true }
+local function FreeScale(a, sx, sy)
+    local scale = ns.ElementScale(a.scaleKey)
+    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+    if not (Plain(w) and type(w) == "number" and w >= 480 and Plain(h) and type(h) == "number" and h >= 320) then return scale end
+    local left, right, top, bottom = (a.maxWidth or a.w) / 2, (a.maxWidth or a.w) / 2, a.h / 2, a.h / 2
+    if a.captionExtra then right = right + a.captionExtra() end
+    if a.key == "pullLight" then bottom = bottom + 36 end
+    local hw, hh = w / 2 - 4, h / 2 - 4
+    if sx then
+        scale = math.min(scale, (hw + sx) / left, (hw - sx) / right, (hh + sy) / bottom, (hh - sy) / top)
+    else
+        local x, y = ns.TwistUnits(ns.db[a.key .. "X"]), ns.TwistUnits(ns.db[a.key .. "Y"])
+        scale = math.min(scale, hw / math.max(left - x, right + x), hh / math.max(bottom - y, top + y))
+    end
+    return math.max(0.25, scale)
+end
+
+-- Moving an automatic warning out of the column restores its chosen size.
+-- Convert the destination with that size, even before writing either axis.
+local function DetachedScale(a, sx, sy)
+    if not ns.db.layoutV3 then return end
+    if centreFrames[a.key] then return FreeScale(a, sx, sy) end
+    if a.key == "specHint" or a.key == "raidMana" then return ns.WarningScale() end
+end
+
+-- A magnetic link freezes an automatic destination at its current position. Read
+-- it before the new link makes LayoutDocked true, in the owner's saved units.
+function S.PinDockTarget(key)
+    if not (key and ns.db and ns.db.layoutV3) then return end
+    local db, a = ns.db, S.anchors[key]
+    local class = key == "@twist" and "PALADIN" or (a and (a.mainClass or a.relClass))
+    if class then
+        local kx, ky = S.MainKeys(class)
+        if ns.LayoutAuto(kx, ky) then db[kx], db[ky] = S.MainPlace(class) end
+    elseif a then
+        local kx, ky = key .. "X", key .. "Y"
+        if ns.LayoutAuto(kx, ky, key) then
+            if a.OnPin then a.OnPin() end
+            local x, y = AnchorPlace(a)
+            local scale = S.AnchorScale(a)
+            local sx, sy = ns.TwistUnits(x) * scale, ns.TwistUnits(y) * scale
+            local free = DetachedScale(a, sx, sy)
+            if free then x, y = ns.TwistSaved(sx, free), ns.TwistSaved(sy, free) end
+            db[kx], db[ky] = x, y
+            if free then S.PlaceAnchor(a) end
+        end
+    end
+end
+
+-- Every main and kept tile of a class placed anew (its main place moved, a tile of it switched on or off).
+local placingMains = {}
+function S.PlaceMains(class)
+    if not class or placingMains[class] then return end
+    placingMains[class] = true
+    local ok, err = pcall(function()
+        for _, a in pairs(S.anchors) do
+            if (a.mainClass == class or a.relClass == class) and a.frame then S.PlaceAnchor(a) end
+        end
+        local chips = S.chipAnchors and S.chipAnchors[class]
+        if chips then
+            for i = 1, #chips do
+                local ca = chips[i].anchor
+                if ca and (ca.chipOwnerKey or ns.db.layoutV3) and ca.frame then S.PlaceAnchor(ca) end
+            end
+        end
+    end)
+    placingMains[class] = nil
+    if not ok then Fail({ key = "anchor" }, err) end
+end
+
+local viewportAnchors = { combatTimer = true, realLoot = true, pullLight = true, pullOpener = true, specHint = true, raidMana = true }
+local function ReflowViewport()
+    if not (ns.db and ns.db.layoutV3) then return end
+    for key in pairs(viewportAnchors) do
+        local a = S.anchors[key]
+        if a and a.frame then S.PlaceAnchor(a) end
+    end
+    if ns.MeleeRange and ns.MeleeRange.Place then pcall(ns.MeleeRange.Place) end
+    if S.class == "SHAMAN" and ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
+end
+S._reflowViewport = ReflowViewport
+
+function S.AnchorFrame(a)
+    if a.frame then return a.frame end
+    local f = CreateFrame("Frame", "HIVECombat" .. a.key, UIParent)
+    f:SetFrameStrata("MEDIUM")
+    f:SetSize(a.w, a.h)
+    a.frame, a._appliedScale = f, nil
+    if viewportAnchors[a.key] and ns.UI and ns.UI.WatchScale then
+        ns.UI.WatchScale(ReflowViewport)
+    end
+    if a.routine then
+        f.hcRoutineAlpha = 1
+        if not ns.ClassDisplaysOn() then f:SetAlpha(0) end
+    end
+    S.PlaceAnchor(a)
+    return f
+end
+
+-- The automatic centre column shares height between three independently
+-- sized frames. Leave the gaps and a few units for rounding their centres.
+-- Measure from settings only, never from another frame's position.
+local function FitCentre(a, scale)
+    local db = ns.db
+    if not (db and db.layoutV3) then return scale end
+    if not ns.LayoutAuto(a.key .. "X", a.key .. "Y", a.key) then return FreeScale(a) end
+    local light, card, timer, opener = S.anchors.pullLight, S.anchors.realLoot, S.anchors.combatTimer, S.anchors.pullOpener
+    local width, top = UIParent:GetWidth(), S.AutoTop(UIParent:GetHeight())
+    if not (Plain(width) and type(width) == "number" and width >= 480 and top and top > 32) then return scale end
+    local half = width / 2 - 12
+    if a == light then
+        -- Allow for the lamp, its list and one unit of horizontal rounding.
+        local side = half - 156 * ns.GlobalScale() - 2
+        return math.min(scale, math.max(0.5, side / (light.w + light.captionExtra() + 1)), top / (light.h + 36))
+    end
+    if light and db.pullLight ~= "off" and ns.LayoutAuto("pullLightX", "pullLightY", light.key) then
+        half = half - (light.w + light.captionExtra() + 1) * S.AnchorScale(light) - 2
+    end
+    local ch = card and db.realLoot ~= false and ns.LayoutAuto("realLootX", "realLootY", card.key) and card.h or 0
+    local th = timer and db.combatTimer and ns.LayoutAuto("combatTimerX", "combatTimerY", timer.key) and timer.h or 0
+    local oh = opener and ns.LayoutAuto("pullOpenerX", "pullOpenerY", opener.key) and opener.enabled() and opener.h or 0
+    local room, total = top - 24, ch + th + oh
+    local cs = ch > 0 and math.min(ns.ElementScale(card.scaleKey), 2 * half / card.w) or 0
+    local ts = th > 0 and ns.ElementScale(timer.scaleKey) or 0
+    if th > 0 and db.pos ~= "top" and db.ox == 0 and (ns.ProcCardsOn() or ns.MissCardsOn()) then
+        -- Use the widest time format so crossing an hour cannot change scale mid-fight.
+        ts = math.min(ts, 2 * (ns.SideCardInset() - 4) / timer.maxWidth)
+        if a == timer then scale = math.min(scale, ts) end
+    end
+    -- The reminder column is on the other side of the banner. Use the same
+    -- available banner width in each neighbour's share of the centre stack.
+    local bannerHalf = half
+    if oh > 0 and S.class == "SHAMAN" and ns.ShamanColumnWidth then
+        local column = ns.ShamanColumnWidth()
+        if column then bannerHalf = math.min(half, width / 2 - column - 24) end
+    end
+    local oscale = oh > 0 and math.min(ns.ElementScale(opener.scaleKey), 2 * bannerHalf / opener.w) or 0
+    if ch * cs + th * ts + oh * oscale > room then
+        -- Share unused space once. Two large neighbours must never both
+        -- spend the space saved by a third, smaller one.
+        local shared = room / total
+        if cs < shared then room, total = room - ch * cs, total - ch end
+        if ts < shared then room, total = room - th * ts, total - th end
+        if oscale < shared then room, total = room - oh * oscale, total - oh end
+        scale = math.min(scale, math.max(0.5, room / total))
+    end
+    if a == opener and th > 0 then
+        scale = math.min(scale, math.max(0.5, (ns.DEFAULTS.combatTimerY - ts * th / 2 - 8) / opener.h))
+    end
+    return math.min(scale, math.max(0.5, 2 * (a == opener and bannerHalf or half) / a.w))
+end
+
+function S.WarnStackWidth()
+    local ws = S.warnStack
+    local w = ws and ws.maxWidth
+    return (type(w) == "number" and w > 176) and w or 176
+end
+
+function S.WarnColumnUnits()
+    local ws = S.warnStack
+    local extra = (ws and ws.activeCount) or 0
+    local db = ns.db or {}
+    local mana = S.anchors.raidMana
+    if mana and mana.enabled and mana.enabled() and ns.LayoutAuto("raidManaX", "raidManaY", mana.key) then
+        extra = extra + 1
+    end
+    if S.class == "HUNTER" and db.combatWarnings ~= false and db.hunterPetLow ~= false then
+        extra = extra + 1
+    end
+    if extra < 1 then extra = 1 end
+    local hint = S.anchors.specHint
+    return (hint and hint.h or 80) + extra * (S.WARN_STEP or 28)
+end
+
+-- Upper screen-Y ceiling for the automatic right warning column. Only constrains
+-- against PullLight when PullLight is actually positioned over the right column.
+function S.WarnCeiling()
+    local width, height = UIParent:GetWidth(), UIParent:GetHeight()
+    if not (Plain(height) and type(height) == "number" and height >= 320) then return nil end
+    local ceilY = height / 2 - 12
+    local top = S.AutoTop(height)
+    local db = ns.db
+    if Plain(width) and type(width) == "number" and width >= 480 and top then
+        local toolbar = (db and db.largeText) and 384 or 360
+        if 221 * ns.GlobalScale() < toolbar then ceilY = math.min(ceilY, top) end
+    end
+    -- Keep the automatic right warning column below the standard right-side nameplate card corridor.
+    if db and (db.pos == nil or db.pos == "right") and (tonumber(db.ox) or 0) == 0
+        and ((ns.ProcCardsOn and ns.ProcCardsOn()) or (ns.MissCardsOn and ns.MissCardsOn())) then
+        local cardScale = ns.ElementScale and ns.ElementScale("scale") or ns.GlobalScale()
+        ceilY = math.min(ceilY, 120 - 32 * cardScale - 8)
+    end
+    local light = S.anchors.pullLight
+    if light and db and db.pullLight ~= "off" and ns.LayoutAuto("pullLightX", "pullLightY", light.key) then
+        local plScale = S.AnchorScale(light)
+        local plX, plY = AnchorPlace(light)
+        local plW, plH = light.w, light.h
+        if light.dockSize then
+            local okS, sw, sh = pcall(light.dockSize)
+            if okS and Plain(sw) and type(sw) == "number" and sw > 0 then plW = sw end
+            if okS and Plain(sh) and type(sh) == "number" and sh > 0 then plH = sh end
+        end
+        local extraR = light.captionExtra and light.captionExtra() or 0
+        local plRight = (plX + plW / 2 + extraR) * plScale
+        if plRight > 221 * ns.GlobalScale() - 4 then
+            local plTop = (plY + plH / 2) * plScale
+            local lampBot = (plY - plH / 2 - 36) * plScale
+            if db.pullStyle == "list" then
+                local maxH = (ns.PullLight and ns.PullLight.maxListHeight) or 250
+                local listBot = plTop - maxH * 0.5 * plScale
+                local lampRight = (plX + math.max(plW, 72) / 2) * plScale
+                local obsBot = lampRight > 221 * ns.GlobalScale() - 4 and math.min(listBot, lampBot) or listBot
+                ceilY = math.min(ceilY, obsBot - 8)
+            else
+                ceilY = math.min(ceilY, lampBot - 8)
+            end
+        end
+    end
+    return ceilY
+end
+
+function S.WarnColumnTop(light)
+    local db = ns.db
+    local hint = S.anchors.specHint
+    if not (db and db.layoutV3 and hint and ns.LayoutAuto("specHintX", "specHintY", hint.key)) then return nil end
+    local plScale = S.AnchorScale(light)
+    local plX = AnchorPlace(light)
+    local plW = light.w
+    if light.dockSize then
+        local okS, sw = pcall(light.dockSize)
+        if okS and Plain(sw) and type(sw) == "number" and sw > 0 then plW = sw end
+    end
+    local extraR = light.captionExtra and light.captionExtra() or 0
+    if (plX + plW / 2 + extraR) * plScale <= 221 * ns.GlobalScale() - 4 then return nil end
+    local scale = S.AnchorScale(hint)
+    local _, hy = AnchorPlace(hint)
+    return (hy + S.WarnColumnUnits() - hint.h / 2) * scale
+end
+
+local function FitWarning(a, scale)
+    local db = ns.db
+    if not (db and db.layoutV3) then return scale end
+    local hint = S.anchors.specHint
+    if not (hint and ns.LayoutAuto("specHintX", "specHintY", hint.key)) then return scale end
+    if a.key == "raidMana" and not ns.LayoutAuto("raidManaX", "raidManaY", a.key) then return scale end
+    local width = UIParent:GetWidth()
+    local maxW = S.WarnStackWidth()
+    if Plain(width) and type(width) == "number" and width >= 480 then
+        local availW = width / 2 - 4 - 221 * ns.GlobalScale()
+        scale = math.min(scale, math.max(0.5, availW / (maxW + 1)))
+    end
+    local ceilY = S.WarnCeiling()
+    if ceilY then
+        -- Add 1 unit to cover math.ceil rounding of specHint's saved Y.
+        scale = math.min(scale, math.max(0.5, (ceilY + 207) / (S.WarnColumnUnits() + 1)))
+    end
+    return scale
+end
+
+function S.AnchorScale(a)
+    if a and a.scaleKey and ns.ElementScale then
+        local scale = a.scaleKey == "warningScale" and ns.WarningScale() or ns.ElementScale(a.scaleKey)
+        if centreFrames[a.key] then scale = FitCentre(a, scale)
+        elseif a.key == "specHint" or a.key == "raidMana" then scale = FitWarning(a, scale) end
+        return a.scaleCap and math.min(scale, a.scaleCap) or scale
+    end
+    return ns.TwistScale and ns.TwistScale() or 1
+end
+
+local function FitMover(a)
+    if not a.mover then return end
+    -- A main anchor can reserve transparent space opposite a spell. Keep side groups clickable there.
+    local m, f = a.mover, a.moverTarget or a.frame
+    m:ClearAllPoints()
+    if a.rightExtra and a.rightExtra > 0 then
+        m:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+        m:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", a.rightExtra, 0)
+    else
+        m:SetAllPoints(f)
+    end
+end
+
+function S.PlaceAnchor(a)
+    local f = a.frame
+    if not (f and ns.db) then return end
+    -- A frame may hold the game's aura containers (a bear's Lacerate): nothing is moved in a fight; it
+    -- is placed as the fight ends. An anchor that holds none (a.free: the warnings') is placed at once, so a
+    -- first warning in a fight stands where it should.
+    if Locked() and not a.free then a.pending = true; return end
+    -- A paused spec has no visible main row. Reflowing its prepared frames now
+    -- would stack every hybrid tile at zero drop until the end of the next fight.
+    if a._appliedScale and not ns.ClassDisplaysOn() then
+        -- Warnings Only still allows moving individual warning chips.
+        local chip = a.chipClass and (not ns.ClassDisplaysEnabled()
+            or ns.LayoutAuto(a.key .. "X", a.key .. "Y", a.key))
+        if a.mainClass or a.relClass or a.side or chip then a.pending = true; return end
+    end
+    -- A frame of the addon's own; still, nothing is moved in a fight that need not be.
+    local scale = S.AnchorScale(a)
+    a._appliedScale = scale
+    f:SetScale(scale)
+    f:ClearAllPoints()
+    if a.mainClass then S.AdoptMain(a.mainClass) elseif a.relClass then S.AdoptMain(a.relClass) end
+    local x, y, drop = AnchorPlace(a)
+    if a.key == "specHint" then a._appliedX = x end
+    if a.key == "endgameProc" and ns.ClassDisplaysOn() then
+        a._classClearance = ns.LayoutAuto("endgameProcX", "endgameProcY", a.key) and (y - a.h / 2) * scale or nil
+    end
+    f:SetPoint("CENTER", UIParent, "CENTER", ns.TwistUnits(x), ns.TwistUnits(y) - drop)
+    a.pending = false
+    if a.mover then
+        a.mover:SetScale(scale)
+        FitMover(a)
+    end
+    if a.OnMove then
+        local ok, err = pcall(a.OnMove)
+        if not ok then Fail(a.module or { key = "anchor" }, err) end
+    end
+end
+
+local MOVER_EDGE = { 1.000, 0.812, 0.329 }
+-- Where an anchor's own content stands beyond its frame, for its name's tab, until its module says so
+-- itself (a.over, a.under, a.tabSide; the Protection taunt tile says its TAUNT's room itself, Prot.lua): the shield
+-- tile under the paladin's holy row, which is no mover, so its name hangs at its foot.
+S.MOVER_TABS = {
+    protShield = { side = "below" },
+}
+-- Reuse the editor's exact edges for docked groups after a resize, including
+-- a fresh login where no drag handles or lazy frames have been created yet.
+function S.DockItem(key)
+    local a = S.anchors[key]
+    if not a then return end
+    local function ExtraRight()
+        return (a.captionExtra and a.captionExtra() or a.rightExtra or 0) * S.AnchorScale(a)
+    end
+    local function Rect()
+        local f = a.frame
+        local scale = S.AnchorScale(a)
+        local x, y, drop = AnchorPlace(a)
+        local cx, cy = ns.TwistUnits(x) * scale, (ns.TwistUnits(y) - drop) * scale
+        local okW, w, okH, h
+        if f then
+            okW, w = pcall(f.GetWidth, f)
+            okH, h = pcall(f.GetHeight, f)
+        end
+        local dw, dh = a.w, a.h
+        if a.dockSize then
+            local okS, sw, sh = pcall(a.dockSize)
+            if okS and Plain(sw) and type(sw) == "number" and sw > 0 then dw = sw end
+            if okS and Plain(sh) and type(sh) == "number" and sh > 0 then dh = sh end
+        end
+        w = ((okW and Plain(w) and type(w) == "number" and w > 0) and w or dw) * scale
+        h = ((okH and Plain(h) and type(h) == "number" and h > 0) and h or dh) * scale
+        return cx - w / 2, cy - h / 2, cx + w / 2 + ExtraRight(), cy + h / 2, scale
+    end
+    local function SaveScreenPos(sx, sy, skipPropagate, dragged)
+        local scale, refit
+        if a.OnPin then scale, refit = a.OnPin(sx, sy, dragged) end
+        scale = scale or DetachedScale(a, sx, sy) or S.AnchorScale(a)
+        if not (type(scale) == "number" and scale > 0) then scale = 1 end
+        local x, y = ns.TwistSaved(sx, scale), ns.TwistSaved(sy, scale)
+        if a.mainClass then
+            local kx, ky = S.MainKeys(a.mainClass)
+            ns.SetOption(kx, x)
+            ns.SetOption(ky, y + S.MainDrop(a.key) * ns.TWIST_BASE)
+        elseif a.relClass then
+            local mx, my = S.MainPlace(a.relClass)
+            ns.SetOption(a.key .. "DX", x - mx)
+            ns.SetOption(a.key .. "DY", y - my)
+        else
+            ns.SetOption(a.key .. "X", x)
+            ns.SetOption(a.key .. "Y", y)
+            if a.chipOwnerKey and ns.db and type(ns.db.chipAutoDrop) == "table" then
+                ns.db.chipAutoDrop[a.key] = nil
+            end
+        end
+        if refit then
+            refit()
+        elseif a.mainClass then
+            S.PlaceMains(a.mainClass)
+            if a.mainClass == "PALADIN" then
+                if ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
+                if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
+            end
+        else
+            S.PlaceAnchor(a)
+        end
+        if not skipPropagate and ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks then
+            local link = dragged and type(ns.db.anchorDocks) == "table" and ns.db.anchorDocks[a.key]
+            pcall(ns.UI.Unlock.PropagateDocks, link and link.target or a.key)
+        end
+        if ns.unlocked and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+    end
+    local function GetScreenPos()
+        local scale = S.AnchorScale(a)
+        local x, y, drop = AnchorPlace(a)
+        return math.floor(ns.TwistUnits(x) * scale + 0.5), math.floor((ns.TwistUnits(y) - drop) * scale + 0.5)
+    end
+    return {
+        key = key, frame = a.frame, scaleKey = a.scaleKey or "twistScale",
+        getScale = function() return S.AnchorScale(a) end,
+        getRect = Rect, extraRight = ExtraRight,
+        getScreenPos = GetScreenPos, setScreenPos = SaveScreenPos,
+        onParentMove = a.OnDockParent,
+    }
+end
+
+-- Once after the update that took four of the twist tile's looks away (Core.lua, schema 20): the tile keeps its middle,
+-- but the row is wider and lower than they were. What was docked to its edges keeps its gap to them, and what hangs on
+-- that moves along. Out of a fight only.
+function S.FollowTwist()
+    local was, db = ns.twistWas, ns.db
+    if not (was and db) or S.inCombat or InCombatLockdown() then return end
+    ns.twistWas = nil
+    local docks = db.anchorDocks
+    if type(docks) ~= "table" or not (ns.Twist and ns.Twist.Size) then return end
+    local w, h = ns.Twist.Size()
+    local scale = ns.TwistScale()
+    local wide, tall = (w - was.w) / 2 * scale, (h - was.h) / 2 * scale
+    local plain = { meleeRange = { "rx", "ry" }, standIn = { "x", "y" } }   -- no anchors of this file: screen offsets
+    local seen = { ["@twist"] = true }
+    local function Shift(parent, px, py)
+        for key, d in pairs(docks) do
+            if type(d) == "table" and d.target == parent and not seen[key] then
+                seen[key] = true
+                local dx, dy = px, py
+                if parent == "@twist" then
+                    dx = d.side == "right" and wide or ((d.side == "left" or d.align == "leftEdge") and -wide or 0)
+                    dy = d.side == "top" and tall or (d.side == "bottom" and -tall or 0)
+                end
+                local item, own = S.DockItem(key), plain[key]
+                if item then
+                    local x, y = item.getScreenPos()
+                    item.setScreenPos(x + dx, y + dy, true)
+                elseif own and type(db[own[1]]) == "number" and type(db[own[2]]) == "number" then
+                    ns.SetOption(own[1], math.floor(db[own[1]] + dx + 0.5))
+                    ns.SetOption(own[2], math.floor(db[own[2]] + dy + 0.5))
+                end
+                Shift(key, dx, dy)
+            end
+        end
+    end
+    Shift("@twist", 0, 0)
+    if ns.PlaceAnchor then ns.PlaceAnchor() end
+    if ns.MeleeRange and ns.MeleeRange.Place then ns.MeleeRange.Place() end
+end
+
+local function Mover(a)
+    local f = S.AnchorFrame(a)
+    local m = CreateFrame("Frame", nil, UIParent)
+    m:SetFrameStrata("DIALOG")
+    m:SetAllPoints(a.moverTarget or f)
+    m:SetMovable(true)
+    m:EnableMouse(true)
+    m:RegisterForDrag("LeftButton")
+    local caption = a.label or (a.key == "specHint" and ns.L and ns.L.SPEC_HINT_ANCHOR) or a.key
+    -- The unlock look of every mover (UI.MoverChrome): the name in a tab over the frame's top left,
+    -- under it where another mover stands there (UI.LayMoverTabs). Its place read from the anchor's own numbers (what
+    -- S.PlaceAnchor sets), in UIParent's units from its middle; the client's measure of a frame need not be ready.
+    local item = S.DockItem(a.key)
+    local SaveScreenPos = item.setScreenPos
+    -- What a tile keeps over its frame (its tab clears it): a.over where the module names it (a label, a strip), else
+    -- S.MOVER_TABS' word for it, else for a class's tiles the highlight's room over its fields and what it keeps free
+    -- over itself (a.topExtra).
+    local known = S.MOVER_TABS[a.key] or {}
+    local function Over()
+        local v = a.over
+        if v == nil then v = known.over end
+        if v ~= nil then
+            if type(v) == "function" then
+                local ok, got = pcall(v)
+                v = ok and got or 0
+            end
+            return tonumber(v) or 0
+        end
+        if not (a.mainClass or a.relClass or a.side) then return 0 end
+        local _, up = S.GlowRoom(S.TILE.ICON_W, S.TILE.H)
+        local extra = 0
+        if a.topExtra then
+            local ok, kept = pcall(a.topExtra)
+            if ok and type(kept) == "number" then extra = kept end
+        end
+        return math.max(up or 0, extra)
+    end
+    local function Under()
+        local v = a.under
+        if v == nil then v = known.under end
+        if v == nil and (a.mainClass or a.relClass or a.side) then
+            local _, glow = S.GlowRoom(S.TILE.ICON_W, S.TILE.H)
+            return math.max(glow or 0, a.attachedDepth and a.attachedDepth() or 0)
+        end
+        if type(v) == "function" then
+            local ok, got = pcall(v)
+            v = ok and got or 0
+        end
+        return tonumber(v) or 0
+    end
+    local function Side()
+        local v = a.sideOver
+        if v == nil then v = known.sideOver end
+        if v == nil and (a.mainClass or a.relClass or a.side) then
+            local side = S.GlowRoom(S.TILE.ICON_W, S.TILE.H)
+            return side or 0
+        end
+        if type(v) == "function" then
+            local ok, got = pcall(v)
+            v = ok and got or 0
+        end
+        return tonumber(v) or 0
+    end
+    if ns.UI and ns.UI.MoverChrome then
+        local chrome = ns.UI.MoverChrome(m, { label = caption, color = MOVER_EDGE, px = 1, rect = item.getRect, over = Over,
+            under = Under, side = Side, tabSide = a.tabSide or known.side })
+        m.bg, m.edges, m.label, m.moverChrome = chrome.bg, chrome.edges, chrome.label, chrome
+    else
+        -- UI.lua missing until the game restarts: a plain gold ground, its name at 12 over it.
+        local bg = m:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(MOVER_EDGE[1], MOVER_EDGE[2], MOVER_EDGE[3], 0.18)
+        local label = m:CreateFontString(nil, "OVERLAY")
+        ns.SetFont(label, 12, "OUTLINE")
+        label:SetPoint("BOTTOMLEFT", m, "TOPLEFT", 0, 2)
+        label:SetText(caption)
+        m.bg, m.label = bg, label
+    end
+    if ns.UI and ns.UI.Unlock and ns.UI.Unlock.Register then
+        item.label, item.mover = caption, m
+        ns.UI.Unlock.Register(item)
+    end
+    local dragging = false
+    m:SetScript("OnMouseDown", function()
+        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.Select(a.key) end
+    end)
+    m:SetScript("OnDragStart", function()
+        -- The frame moves; the mover follows it (SetAllPoints). Never start a drag in combat.
+        if Locked() then return end
+        dragging = true
+        f:SetMovable(true)
+        if f.StartMoving then f:StartMoving() end
+        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.BeginDrag(a.key) end
+    end)
+    m:SetScript("OnHide", function()
+        local was = dragging
+        dragging = false
+        if f.StopMovingOrSizing then f:StopMovingOrSizing() end
+        if was then
+            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+            if Locked() then a.pending = true else S.PlaceAnchor(a) end
+        end
+    end)
+    m:SetScript("OnDragStop", function()
+        local was = dragging
+        dragging = false
+        if f.StopMovingOrSizing then f:StopMovingOrSizing() end
+        if not was or Locked() then
+            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+            return
+        end
+        local snappedX, snappedY
+        if ns.UI and ns.UI.Unlock then snappedX, snappedY = ns.UI.Unlock.EndDrag(false) end
+        if Plain(snappedX) and Plain(snappedY) and type(snappedX) == "number" and type(snappedY) == "number" then
+            SaveScreenPos(snappedX, snappedY, false, true)
+            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+            return
+        end
+        local scale = f:GetScale() or 1
+        local cx, cy = f:GetCenter()
+        local ux, uy = UIParent:GetCenter()
+        if Plain(scale) and Plain(cx) and Plain(cy) and Plain(ux) and Plain(uy)
+            and type(scale) == "number" and scale > 0 and type(cx) == "number" and type(ux) == "number" then
+            SaveScreenPos(cx * scale - ux, cy * scale - uy, false, true)
+        else
+            if a.mainClass then S.PlaceMains(a.mainClass) else S.PlaceAnchor(a) end
+            if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+        end
+        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+    end)
+    m:Hide()
+    a.mover = m
+    return m
+end
+
+-- Which anchors may be dragged now: those a module of the player's class shows (a.shown, set by the
+-- module where its frame is meant to show at all).
+local PREVIEW_SECS = 6
+local previewActive, previewToken, previewUntil, previewGuard = {}, 0, 0, nil
+
+-- Lift anchor content above HIGH windows (Intro, Options) during out-of-combat preview ("TOOLTIP")
+-- and unlock ("DIALOG", keeping movers above their frame), restoring the anchor's resting strata afterwards.
+local function LiftAnchorStrata(a, strata)
+    local f = a and a.frame
+    if not (f and f.SetFrameStrata) then return end
+    if a._restStrata == nil then
+        local cur = f.GetFrameStrata and f:GetFrameStrata() or "MEDIUM"
+        a._restStrata = (cur == "DIALOG" or cur == "TOOLTIP") and "MEDIUM" or cur
+    end
+    pcall(f.SetFrameStrata, f, strata)
+end
+
+local function RestoreAnchorStrata(a)
+    local f = a and a.frame
+    local rest = a and a._restStrata
+    if not rest then return end
+    a._restStrata = nil
+    if f and f.SetFrameStrata then pcall(f.SetFrameStrata, f, rest) end
+end
+
+function S.HidePreview(keepUnlock)
+    previewToken = previewToken + 1
+    previewUntil = 0
+    if previewGuard then
+        previewGuard:SetScript("OnUpdate", nil)
+        previewGuard:Hide()
+    end
+    local list = previewActive
+    previewActive = {}
+    for i = 1, #list do RestoreAnchorStrata(list[i]) end
+    if keepUnlock or ns.unlocked then return end
+    for i = 1, #list do
+        local a = list[i]
+        if a.OnUnlock then
+            local ok, err = pcall(a.OnUnlock, false)
+            if not ok then Fail(a.module or { key = "anchor" }, err) end
+        end
+    end
+end
+
+local function Filtered(a)
+    return ((a.routine or a.key == "tankCDs" or a.key == "raidMana") and not ns.ClassDisplaysOn())
+        or (a.chipClass and not ns.ClassDisplaysEnabled())
+        or (a.key == "endgameProc" and not ns.GearTimersOn())
+        or (ns.WarningsOnly() and (a.key == "pullOpener" or a.key == "realLoot"))
+end
+
+local previewPhase = { pullLight = "before", pullOpener = "before", realLoot = "after" }
+-- Show the selected phase at the real anchors for 6 s. Only an empty phase returns false: the
+-- menu can give feedback there without mistaking a lockdown or unlocked frames for empty settings.
+function S.Preview(phase)
+    phase = phase or "combat"
+    if Locked() or S.inCombat or ns.unlocked then return end
+    S.HidePreview()
+    local shown = {}
+    local class = ClassNow()
+    for _, a in pairs(S.anchors) do
+        local mine = a.module == nil or ActiveFor(a.module, class)
+        local wantedNow = mine and not Filtered(a) and (previewPhase[a.key] or "combat") == phase
+            and (a.enabled == nil or a.enabled())
+            and (a.previewWanted == nil or a.previewWanted())
+        if wantedNow and a.OnUnlock then
+            S.PlaceAnchor(a)
+            local ok, err = pcall(a.OnUnlock, true)
+            if ok then
+                LiftAnchorStrata(a, "TOOLTIP")
+                shown[#shown + 1] = a
+            else
+                Fail(a.module or { key = "anchor" }, err)
+                pcall(a.OnUnlock, false)
+            end
+        end
+    end
+    if phase == "combat" and ns.ClassDisplaysOn() and ns.RetShock and ns.RetShock.VengeanceWanted
+        and ns.RetShock.VengeanceWanted() and ns.RetShock.SetUnlocked then
+        pcall(ns.RetShock.SetUnlocked, true)
+        shown[#shown + 1] = {
+            OnUnlock = function(on)
+                if not on and ns.RetShock and ns.RetShock.SetUnlocked then pcall(ns.RetShock.SetUnlocked, false) end
+            end,
+        }
+    end
+    if phase == "combat" and ns.ClassDisplaysOn() and ns.Mage and ns.Mage.ScorchTimerOn
+        and ns.Mage.ScorchTimerOn() and ns.Mage.SetUnlocked then
+        pcall(ns.Mage.SetUnlocked, true)
+        shown[#shown + 1] = {
+            OnUnlock = function(on)
+                if not on and ns.Mage and ns.Mage.SetUnlocked then pcall(ns.Mage.SetUnlocked, false) end
+            end,
+        }
+    end
+    if #shown == 0 then return false end
+    previewActive = shown
+    previewToken = previewToken + 1
+    local token = previewToken
+    previewUntil = ns.Now() + PREVIEW_SECS
+    if not previewGuard then
+        previewGuard = CreateFrame("Frame", "HIVECombatSpecsPreview", UIParent)
+    end
+    previewGuard:Show()
+    previewGuard:SetScript("OnUpdate", function()
+        if Locked() or S.inCombat or ns.unlocked or ns.Now() >= previewUntil then
+            S.HidePreview(ns.unlocked)
+        end
+    end)
+    if ns.After then
+        ns.After(PREVIEW_SECS, function()
+            if token == previewToken then S.HidePreview() end
+        end)
+    end
+    return true
+end
+
+function S.PreviewObstacles()
+    local boxes = {}
+    local function addBox(l, b, r, t)
+        if type(l) == "number" and type(b) == "number" and type(r) == "number" and type(t) == "number"
+            and Plain(l) and Plain(b) and Plain(r) and Plain(t) and r > l and t > b then
+            boxes[#boxes + 1] = { l, b, r, t }
+        end
+    end
+    for i = 1, #previewActive do
+        local a = previewActive[i]
+        if a and a.key then
+            local scale = S.AnchorScale(a)
+            local x, y, drop = AnchorPlace(a)
+            local cx, cy = ns.TwistUnits(x) * scale, (ns.TwistUnits(y) - drop) * scale
+            local w, h = a.w or 120, a.h or 40
+            if a.frame then
+                local okW, fw = pcall(a.frame.GetWidth, a.frame)
+                local okH, fh = pcall(a.frame.GetHeight, a.frame)
+                if okW and Plain(fw) and type(fw) == "number" and fw > 0 then w = fw end
+                if okH and Plain(fh) and type(fh) == "number" and fh > 0 then h = fh end
+            end
+            if a.key == "specHint" then
+                local maxW = math.max(w, S.WarnStackWidth and S.WarnStackWidth() or 176, 176)
+                local colH = math.max(h + S.HINT.GAP + S.HINT.H, S.WarnColumnUnits and S.WarnColumnUnits() or h)
+                local l = cx - (w / 2) * scale
+                local b = cy - (h / 2) * scale
+                addBox(l, b, l + maxW * scale, b + colH * scale)
+            else
+                local over, under = 0, 0
+                if a.over then
+                    local okO, v = pcall(a.over)
+                    if okO and Plain(v) and type(v) == "number" and v > 0 then over = v end
+                end
+                if a.under then
+                    local okU, v = pcall(a.under)
+                    if okU and Plain(v) and type(v) == "number" and v > 0 then under = v end
+                end
+                local extraR = 0
+                if a.captionExtra then
+                    local okE, v = pcall(a.captionExtra)
+                    if okE and Plain(v) and type(v) == "number" and v > 0 then extraR = v end
+                elseif type(a.rightExtra) == "number" and a.rightExtra > 0 then
+                    extraR = a.rightExtra
+                end
+                addBox(cx - (w / 2) * scale, cy - (h / 2 + under) * scale, cx + (w / 2 + extraR) * scale, cy + (h / 2 + over) * scale)
+            end
+        end
+    end
+    local ux, uy
+    if UIParent and UIParent.GetCenter then
+        local okC, cx, cy = pcall(UIParent.GetCenter, UIParent)
+        if okC then ux, uy = cx, cy end
+    end
+    if Plain(ux) and Plain(uy) and type(ux) == "number" and type(uy) == "number" then
+        for _, name in ipairs({ "HIVECombatWindow", "HIVECombatIntro" }) do
+            local win = _G[name]
+            if win and win.IsShown and win.GetLeft then
+                local okS, shown = pcall(win.IsShown, win)
+                if okS and Plain(shown) and shown == true then
+                    local okR, l, b, r, t = pcall(function() return win:GetLeft(), win:GetBottom(), win:GetRight(), win:GetTop() end)
+                    if okR and Plain(l) and Plain(b) and Plain(r) and Plain(t)
+                        and type(l) == "number" and type(b) == "number" and type(r) == "number" and type(t) == "number" then
+                        addBox(l - ux, b - uy, r - ux, t - uy)
+                    end
+                end
+            end
+        end
+    end
+    return boxes
+end
+
+function S.SetUnlocked(unlock)
+    S.HidePreview(unlock == true)
+    local class = ClassNow()
+    for _, a in pairs(S.anchors) do
+        local mine = a.module == nil or ActiveFor(a.module, class)
+        local wantedNow = unlock and mine and not Filtered(a) and (a.enabled == nil or a.enabled())
+        if wantedNow then
+            local m = a.mover or Mover(a)
+            S.PlaceAnchor(a)
+            m:Show()
+        elseif a.mover then
+            a.mover:Hide()
+        end
+        if a.OnUnlock then
+            local ok, err = pcall(a.OnUnlock, unlock and wantedNow)
+            if not ok then Fail(a.module or { key = "anchor" }, err) end
+        end
+        if unlock and wantedNow then
+            LiftAnchorStrata(a, "DIALOG")
+            if a.mover and a.frame and a.mover.SetFrameLevel and a.frame.GetFrameLevel then
+                local wantLvl = (a.frame:GetFrameLevel() or 0) + 20
+                if (a.mover:GetFrameLevel() or 0) < wantLvl then a.mover:SetFrameLevel(wantLvl) end
+            end
+        else
+            RestoreAnchorStrata(a)
+        end
+    end
+    -- Every mover shown: each name's tab over its frame, or under it where another mover stands.
+    if unlock and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Warnings as notices (UI.Notice): obsidian, an edge of 3 at the left in the warning's signal, its
+-- icon, the word light in that signal; steady, with a pop and two pulses of the edge as it
+-- comes; a few seconds at a fight's start or when the reason arises. One column, every notice in it as wide as the
+-- widest, the newest at the foot, at most three.
+-- ---------------------------------------------------------------------------------------------
+-- UI.lua can be missing after an update without a restart of the game: the
+-- tokens then come from here and the kit draws its pieces plainly or not at all, never an error.
+local UIK = ns.UI or {}
+local SIGNAL = UIK.SIGNAL or {
+    now = { line = { 1.000, 0.812, 0.329 }, text = { 1.000, 0.859, 0.451 } },
+    run = { line = { 0.227, 0.816, 0.471 }, text = { 0.545, 0.922, 0.702 } },
+    miss = { line = { 0.941, 0.176, 0.294 }, text = { 1.000, 0.561, 0.600 } },
+    amber = { line = { 0.961, 0.620, 0.141 }, text = { 1.000, 0.780, 0.302 } },
+    guard = { line = { 0.302, 0.639, 1.000 }, text = { 0.620, 0.839, 1.000 } },
+    wait = { line = { 0.290, 0.322, 0.384 }, text = { 0.765, 0.788, 0.831 } },
+}
+local NOTICE = UIK.NOTICE or { H = 24, WORD = 14, SUB = 12 }
+-- The ground and the dim text (UI.COLOR.ink / UI.COLOR.dim) for every spec module and the coverage names
+-- (S.INK, S.DIM): their one fallback, here. UI.lua loads before this file and every module in the TOC; it is
+-- only missing after an update from 0.61.x or older with a /reload but no restart, as the game takes a TOC's new
+-- files at its start only. The modules read S.INK / S.DIM and carry no colour of their own.
+S.INK = UIK.COLOR and UIK.COLOR.ink or { 0.055, 0.067, 0.086 }
+S.DIM = UIK.COLOR and UIK.COLOR.dim or { 0.580, 0.616, 0.675 }
+-- The warnings' colours as the modules that draw their own read them (CombatGuard, RaidAssist, Hunter, Prot): the
+-- tokens (ink, miss, now), so that they look as the notices do.
+local WARN_INK, WARN_EDGE, WARN_TEXT = S.INK, SIGNAL.miss.line, SIGNAL.miss.text
+local GOLD_TEXT, GOLD_EDGE = SIGNAL.now.text, SIGNAL.now.line
+--
+local HINT_H, HINT_GAP, HINT_SIZE, SUB_SIZE = NOTICE.H, 4, NOTICE.WORD, NOTICE.SUB
+S.WARN = { ink = WARN_INK, edge = WARN_EDGE, text = WARN_TEXT, gold = GOLD_TEXT, goldEdge = GOLD_EDGE }
+S.HINT = { H = HINT_H, GAP = HINT_GAP, SIZE = HINT_SIZE, SUB = SUB_SIZE, MAX = 3 }
+-- Threat, a wrong shield or a missing seal can affect the very next hit.
+-- Tracking, party buffs and refresh reminders can stay still.
+S.HINT.URGENT = { protNoShield = true, warriorShield = true, protNoRF = true, cgPetTaunt = true, palSeal = true }
+
+-- Zone D: 335/-150, unified Combat Warnings anchor for both S.Hint and
+-- native CombatGuard buff alerts (NO AURA, NO RIGHTEOUS FURY and NO BLESSING share one consistent anchor and
+-- one scale).
+local hintAnchor = S.Anchor("specHint", ns.L and ns.L.SPEC_HINT_ANCHOR or "Warnings", 335, -150, 140, HINT_H * 3 + HINT_GAP * 2)
+hintAnchor.free = true   -- plates of the addon's own, no container of the game's
+hintAnchor.scaleKey = "warningScale"
+hintAnchor.h = HINT_H * S.HINT.MAX + HINT_GAP * (S.HINT.MAX - 1)   -- three notices and their gaps
+local hintMoveListeners = {}
+function S.OnHintAnchorMove(fn)
+    if type(fn) == "function" then hintMoveListeners[#hintMoveListeners + 1] = fn end
+end
+hintAnchor.OnMove = function()
+    for i = 1, #hintMoveListeners do pcall(hintMoveListeners[i]) end
+end
+function S.HintAnchor() return hintAnchor end
+local hints = { plates = {}, words = {}, byId = {}, shownA = {}, shownB = {} }
+
+-- Unified self-collapsing vertical warning stack above specHint.TOPLEFT.
+-- Chains native AuraContainer warnings ("missing" and "present") via Forever's FlowLayout
+-- (AnchorUtil.lua:746: empty container = 1x1, 1 aura with elementHeight = STEP+1 = 29 -> 29 px)
+-- so satisfied/absent alerts collapse to 0 px in combat with zero secret reads and zero gaps.
+-- Curve-only leaves (Hunter PET LOW, unmoved RaidAssist raidMana) dock to S.WarnStackTop().
+local warnStack = {
+    root = nil,
+    top = nil,
+    nodes = {},
+    ordered = {},
+    activeCount = 0,
+    pendingRelink = false,
+    pendingPlace = false,
+}
+S.warnStack = warnStack
+S.WARN_STEP = HINT_H + HINT_GAP
+
+local function SortWarnNodes(a, b)
+    if a.order ~= b.order then return a.order < b.order end
+    return a.key < b.key
+end
+
+local function RefreshWarnClips()
+    for _, node in pairs(warnStack.nodes) do
+        if node.active and node.mode == "missing" and node.clip
+            and type(node.clip.SetClipsChildren) == "function" then
+            pcall(node.clip.SetClipsChildren, node.clip, false)
+            pcall(node.clip.SetClipsChildren, node.clip, true)
+        end
+    end
+end
+
+function S.PlaceWarnStack()
+    if not warnStack.root then return end
+    if Locked() then warnStack.pendingPlace = true; return end
+    warnStack.pendingPlace = false
+    local hintF = S.AnchorFrame(hintAnchor)
+    local sc = (S.AnchorScale and S.AnchorScale(hintAnchor)) or (ns.WarningScale and ns.WarningScale()) or 1
+    warnStack.root:SetScale(sc)
+    warnStack.root:ClearAllPoints()
+    if hintF then
+        warnStack.root:SetPoint("TOPLEFT", hintF, "TOPLEFT", 0, 0)
+    else
+        warnStack.root:SetPoint("CENTER", UIParent, "CENTER", 335, -110)
+    end
+    RefreshWarnClips()
+end
+S.OnHintAnchorMove(S.PlaceWarnStack)
+
+local function EnsureWarnStack()
+    if warnStack.root and warnStack.top then return warnStack.root, warnStack.top end
+    if Locked() then warnStack.pendingPlace = true; return nil, nil end
+    local root = CreateFrame("Frame", "HIVECombatWarnStack", UIParent)
+    root:SetFrameStrata("MEDIUM")
+    root:SetSize(1, 1)
+    root:Show()
+    local top = CreateFrame("Frame", nil, root, "DisableUntrustedLayoutScriptsTemplate")
+    top:SetSize(1, 1)
+    top:SetPoint("TOPLEFT", root, "TOPLEFT", 0, 0)
+    top:Show()
+    warnStack.root, warnStack.top = root, top
+    S.PlaceWarnStack()
+    return root, top
+end
+
+function S.WarnStackRoot()
+    local root = EnsureWarnStack()
+    return root
+end
+
+function S.WarnStackTop()
+    local _, top = EnsureWarnStack()
+    return top
+end
+
+function S.RelinkWarnStack()
+    if Locked() then warnStack.pendingRelink = true; return end
+    local root, top = EnsureWarnStack()
+    if not (root and top) then warnStack.pendingRelink = true; return end
+    warnStack.pendingRelink = false
+    local list = warnStack.ordered
+    local n = 0
+    for _, node in pairs(warnStack.nodes) do
+        n = n + 1
+        list[n] = node
+    end
+    for i = n + 1, #list do list[i] = nil end
+    if n > 1 then table.sort(list, SortWarnNodes) end
+
+    local step = HINT_H + HINT_GAP
+    local prev = root
+    local activeN, maxW = 0, 176
+    for i = 1, n do
+        local node = list[i]
+        if node.active and node.container then
+            if not node.out then
+                local out = CreateFrame("Frame", nil, root, "DisableUntrustedLayoutScriptsTemplate")
+                out:SetSize(1, 1)
+                out:Show()
+                node.out = out
+            end
+            local ok = pcall(function()
+                if node.mode == "missing" then
+                    -- Empty (buff missing): c is 1x1 -> TOPLEFT=(X, Y+step+1), BOTTOMRIGHT=(X+1, Y+step) -> out=(X, Y+step), pill visible in clip.
+                    -- Active (buff present): c is (W+pad)x(step+1) -> TOPLEFT=(X-W-pad+1, Y+step+1) (pill clipped), BOTTOMRIGHT=(X+1, Y) -> out=(X, Y).
+                    node.container:ClearAllPoints()
+                    node.container:SetPoint("TOPRIGHT", prev, "TOPLEFT", 1, step + 1)
+                    if node.clip then
+                        node.clip:ClearAllPoints()
+                        node.clip:SetPoint("BOTTOMLEFT", prev, "TOPLEFT", 0, HINT_GAP)
+                        if type(node.clip.SetClipsChildren) == "function" then
+                            node.clip:SetClipsChildren(false)
+                            node.clip:SetClipsChildren(true)
+                        end
+                    end
+                    if node.pill then
+                        node.pill:ClearAllPoints()
+                        node.pill:SetPoint("TOPLEFT", node.container, "TOPLEFT", 0, -1)
+                    end
+                    node.out:ClearAllPoints()
+                    node.out:SetPoint("TOPLEFT", node.container, "BOTTOMRIGHT", -1, 0)
+                else
+                    -- Empty (buff absent): c is 1x1, BOTTOM=(Y-1) -> TOP=Y -> out=(X, Y).
+                    -- Active (buff present): c is Wx(step+1), BOTTOM=(Y-1) -> TOP=Y+step -> Notice [Y+4..Y+28], out=(X, Y+step).
+                    local hostFrame = node.wrap or node.container
+                    hostFrame:ClearAllPoints()
+                    hostFrame:SetPoint("BOTTOMLEFT", prev, "TOPLEFT", 0, -1)
+                    if node.wrap and node.container ~= node.wrap then
+                        node.container:ClearAllPoints()
+                        node.container:SetPoint("BOTTOMLEFT", node.wrap, "BOTTOMLEFT", 0, 0)
+                    end
+                    node.out:ClearAllPoints()
+                    node.out:SetPoint("TOPLEFT", node.container, "TOPLEFT", 0, 0)
+                end
+            end)
+            if ok then
+                activeN = activeN + 1
+                local src = node.clip or node.pill
+                if src and src.GetWidth then
+                    local okW, nw = pcall(src.GetWidth, src)
+                    if okW and Plain(nw) and type(nw) == "number" and nw > maxW then maxW = nw end
+                end
+                prev = node.out
+            end
+        end
+    end
+    warnStack.activeCount = activeN
+    warnStack.maxWidth = maxW
+    pcall(function()
+        top:ClearAllPoints()
+        top:SetPoint("TOPLEFT", prev, "TOPLEFT", 0, 0)
+    end)
+    S.SyncWarnBudget()
+end
+
+function S.SyncWarnBudget()
+    if Locked() or warnStack._reflowing or not (ns.db and ns.db.layoutV3) then return end
+    local wantScale = hintAnchor and S.AnchorScale(hintAnchor)
+    local sig = tostring(S.WarnColumnUnits()) .. ":" .. tostring(S.WarnStackWidth())
+    local scaleDiff = hintAnchor and hintAnchor.frame and hintAnchor._appliedScale ~= wantScale
+    if warnStack._budgetSig == sig and not scaleDiff then return end
+    warnStack._budgetSig = sig
+    warnStack._reflowing = true
+    pcall(function()
+        if hintAnchor and hintAnchor.frame and ns.LayoutAuto("specHintX", "specHintY", hintAnchor.key) then
+            S.PlaceAnchor(hintAnchor)
+        end
+        local mana = S.anchors.raidMana
+        if mana and mana.frame and ns.LayoutAuto("raidManaX", "raidManaY", mana.key) then
+            S.PlaceAnchor(mana)
+        end
+        local light = S.anchors.pullLight
+        if light and light.frame and ns.db.pullStyle == "list"
+            and ns.LayoutAuto("pullLightX", "pullLightY", light.key) then
+            S.PlaceAnchor(light)
+        end
+    end)
+    warnStack._reflowing = false
+end
+
+function S.RegisterWarnNode(key, spec)
+    if type(key) ~= "string" or type(spec) ~= "table" then return end
+    local existing = warnStack.nodes[key]
+    local node = existing or { key = key }
+    node.order = tonumber(spec.order) or 50
+    node.mode = spec.mode == "present" and "present" or "missing"
+    node.container = spec.container
+    node.clip = spec.clip
+    node.pill = spec.pill
+    node.wrap = spec.wrap
+    node.active = spec.active ~= false
+    warnStack.nodes[key] = node
+    if not spec.deferRelink then S.RelinkWarnStack() end
+end
+
+function S.SetWarnNodeActive(key, active, deferRelink)
+    local node = warnStack.nodes[key]
+    if not node then return end
+    local want = active == true
+    if node.active == want then return end
+    node.active = want
+    if not deferRelink then S.RelinkWarnStack() end
+end
+
+function S.UnregisterWarnNode(key, deferRelink)
+    if not warnStack.nodes[key] then return end
+    warnStack.nodes[key] = nil
+    if not deferRelink then S.RelinkWarnStack() end
+end
+
+-- Icons the game would not hand over (/hc check, "icons"): what was asked for, why, how often. A missing icon is drawn as
+-- none, never as a stand-in: better no icon than a wrong one.
+S.iconMisses = {}
+local function IconMiss(spec, why)
+    local key = type(spec) == "table" and ("item:" .. tostring(spec.item)) or tostring(spec)
+    local e = S.iconMisses[key]
+    if not e then
+        local n = 0
+        for _ in pairs(S.iconMisses) do n = n + 1 end
+        if n >= 12 then return end   -- a report, not a log
+        e = { n = 0 }
+        S.iconMisses[key] = e
+    end
+    e.n, e.why = e.n + 1, why
+end
+S.IconMiss = IconMiss
+
+-- An item's icon (weapon oils and stones, which have no spell of their own with a real icon: Brilliant Wizard Oil's
+-- 25122 carries Forever's placeholder TEMP, SpellMisc build 1.60.1.70959), as RaidAssist.lua and Extra.lua read it.
+local function ItemTexture(itemID)
+    if type(itemID) ~= "number" then return nil, "noId" end
+    local api = C_Item and C_Item.GetItemIconByID
+    local get = type(api) == "function" and api or _G.GetItemIcon
+    if type(get) ~= "function" then return nil, "noApi" end
+    local ok, tex = pcall(get, itemID)
+    if ok and tex ~= nil and Plain(tex) then return tex end
+    return nil, ok and "noTexture" or "error"
+end
+S.ItemTexture = ItemTexture
+
+-- Resolves a real WoW runtime texture for a spell ID, an S.RANKS key, { item = itemID } or { tex = fileID };
+-- never returns a placeholder. What cannot be resolved is noted for /hc check (S.iconMisses) and drawn as no icon.
+local function PlainTex(v)
+    return v ~= nil and Plain(v) and (type(v) == "number" or (type(v) == "string" and v ~= ""))
+end
+
+local function SpellTexture(spec)
+    if spec == nil then return nil end
+    if type(spec) == "table" then
+        if spec.item ~= nil then
+            local tex, why = ItemTexture(spec.item)
+            if tex then return tex end
+            if PlainTex(spec.tex) then return spec.tex end
+            IconMiss(spec, why)
+            return nil
+        end
+        if PlainTex(spec.tex) then return spec.tex end
+        IconMiss(spec, "noId")
+        return nil
+    end
+    local id = spec
+    if type(spec) == "string" then
+        local list = S.RANKS and S.RANKS[spec]
+        id = (S.Rank and S.Rank(spec)) or (list and list[1]) or nil
+    end
+    if type(id) ~= "number" then IconMiss(spec, "noId"); return nil end
+    local get = C_Spell and C_Spell.GetSpellTexture
+    if type(get) ~= "function" then IconMiss(spec, "noApi"); return nil end
+    local ok, tex = pcall(get, id)
+    if ok and tex ~= nil and Plain(tex) then return tex end
+    IconMiss(spec, ok and "noTexture" or "error")
+    return nil
+end
+S.SpellTexture = SpellTexture
+
+-- A chip of the kit's hollow plaques turned into the chip (UI.CHIP): the tone's line only as an edge of
+-- two at the left, the icon 14 (an 18 chip; 12 in a 16 one) at 4, the word 12 after it, left-aligned. What a module
+-- built as PlaqueFill(tag, PLAQUES.warn) + PlaqueText + S.DecoratePlaque looks so with no change of its own.
+local function ChipLook(tag, word, tex, h, centered)
+    local UI, K = ns.UI, S.Kit and S.Kit()
+    local C = UI.CHIP
+    local ic = math.max(8, math.min(C.ICON, h - 4))
+    -- The edge on warnings only, the icon two further in without it (UI.IsWarning).
+    local bare = not UI.IsWarning(UI.SIGNAL[rawget(tag, "hpTone")] or UI.SIGNAL.miss)
+    local iconX = bare and C.ICON_X_BARE or C.ICON_X
+    local icon = rawget(tag, "icon") or tag:CreateTexture(nil, "OVERLAY")
+    icon:ClearAllPoints()
+    icon:SetSize(ic, ic)
+    icon:SetPoint("TOPLEFT", tag, "TOPLEFT", iconX, -math.floor((h - ic) / 2))
+    icon:SetTexture(tex)
+    icon:SetTexCoord(C.CROP, 1 - C.CROP, C.CROP, 1 - C.CROP)
+    UI.Unsnap(icon)
+    icon:Show()
+    local sep = rawget(tag, "iconSep")
+    if sep then sep:Hide() end
+    local rim = rawget(tag, "hpRim")
+    if rim then
+        if rim.top then rim.top:Hide() end
+        if rim.right then rim.right:Hide() end
+        if rim.bottom then rim.bottom:Hide() end
+        if rim.left and not rawget(tag, "hpChip") then
+            local key, ink = rawget(tag, "hpPlaqueKey"), rawget(tag, "hpInk")
+            if key and ink then
+                key:Hide()
+                local _, _, tail = UI.SignalStrip(tag, C, UI.INK_ALPHA.chip, false, ink, rim.left)
+                tag.hpChipTail = tail
+            else
+                rim.left:SetWidth(C.EDGE)
+            end
+            rim.left:SetShown(not bare)
+        end
+    end
+    tag.icon, tag.hpChip = icon, true
+    if word then
+        local x = iconX + ic + 3
+        word:ClearAllPoints()
+        local anchor = centered and "CENTER" or "LEFT"
+        word:SetPoint(anchor, tag, anchor, centered and 0 or x, UI.FigureDrop(C.SIZE))
+        if word.SetJustifyH then word:SetJustifyH(anchor) end
+        local tw = tag.GetWidth and tag:GetWidth()
+        word.hpSize = C.SIZE
+        word.hpIconRoom = true
+        if Plain(tw) and type(tw) == "number" and tw > x then
+            word.hpRoom = math.max(16, tw - x - (centered and x or 4))
+        end
+        if K and K.FitPlaque then K.FitPlaque(word) end
+    end
+    return true
+end
+
+-- A spell's icon on a plaque (NO REND, NO SLICE, RAKE, MARK, CHEETAH ON, BARRIER ...): on a hollow plaque the chip of
+-- (ChipLook); on a filled one at its left with a black line beside it, the word moved over by as much.
+-- Does nothing (no empty box, no placeholder) when the client has no texture for the spell.
+function S.DecoratePlaque(tag, word, spec, centered)
+    local tex = SpellTexture(spec)
+    if not (tag and tex) then return false end
+    local h = (tag.GetHeight and tag:GetHeight()) or 16
+    if not (Plain(h) and type(h) == "number" and h >= 10) then h = 16 end
+    if rawget(tag, "hpHollow") and ns.UI and ns.UI.CHIP then return ChipLook(tag, word, tex, h, centered) end
+    -- Main calls keep the same centre as an undecorated word. Leave room for the emblem on both sides.
+    local ic = h - (centered and 4 or 2)
+    local icon = rawget(tag, "icon") or tag:CreateTexture(nil, "OVERLAY")
+    icon:ClearAllPoints()
+    icon:SetSize(ic, ic)
+    icon:SetPoint("TOPLEFT", tag, "TOPLEFT", 1, centered and -2 or -1)
+    icon:SetTexture(tex)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    icon:Show()
+    local sep = rawget(tag, "iconSep") or tag:CreateTexture(nil, "OVERLAY")
+    sep:ClearAllPoints()
+    sep:SetPoint("TOPLEFT", tag, "TOPLEFT", ic + 1, -1)
+    sep:SetPoint("BOTTOMLEFT", tag, "BOTTOMLEFT", ic + 1, 1)
+    sep:SetWidth(1)
+    sep:SetColorTexture(0, 0, 0, 1)
+    sep:Show()
+    tag.icon, tag.iconSep = icon, sep
+    if word then
+        local K = S.Kit and S.Kit()
+        local drop = (K and K.TEXT_DROP) or -1
+        word:ClearAllPoints()
+        word:SetPoint("CENTER", tag, "CENTER", centered and 0 or math.floor((ic + 2) / 2), drop)
+        local room = rawget(word, "hpRoom")
+        if type(room) ~= "number" then
+            local tw = tag.GetWidth and tag:GetWidth()
+            if type(tw) == "number" and tw > 6 then room = tw - 6 end
+        end
+        local size = rawget(word, "hpSize") or (K and K.BADGE_SIZE) or 14
+        if type(room) == "number" and not rawget(word, "hpIconRoom") then
+            word.hpIconRoom = true
+            word.hpIconTrim = centered and 2 * (ic + 1) or (ic + 2)
+            word.hpSize = size
+            word.hpRoom = math.max(16, room - word.hpIconTrim)
+            if K and K.FitPlaque then K.FitPlaque(word) end
+        end
+    end
+    return true
+end
+
+-- A warning's signal: true (until 0.80.0 "gold") a tip, a signal's name (UI.SIGNAL: now, miss, guard, amber, run)
+-- itself; anything else a warning (miss).
+local function HintTone(tone)
+    if tone == true then return "now" end
+    if type(tone) == "string" and ns.UI and ns.UI.Tone then
+        local _, key = ns.UI.Tone(tone)
+        if key then return key end
+    end
+    return "miss"
+end
+
+-- One notice of the column (UI.Notice), clickable where a hint asks for it.
+-- Stacks top-down from TOPLEFT so native CombatGuard pills docking directly above TOPLEFT leave zero gap.
+local function HintPlate(parent, index)
+    local plate = ns.UI.Notice(parent, { button = true })
+    plate:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -((index - 1) * (HINT_H + HINT_GAP)))
+    plate:EnableMouse(false)
+    if plate.RegisterForClicks then plate:RegisterForClicks("LeftButtonUp") end
+    local hover = ns.UI.Fill(plate, "ARTWORK", ns.UI.COLOR.menuHover, 0.08, 2)
+    hover:SetPoint("TOPLEFT", plate.ink, "TOPLEFT")
+    hover:SetPoint("BOTTOMRIGHT", plate.ink, "BOTTOMRIGHT")
+    hover:Hide()
+    plate.hover = hover
+    plate:SetScript("OnClick", function(self)
+        if self.onClick and not ns.unlocked then pcall(self.onClick) end
+    end)
+    plate:SetScript("OnEnter", function(self)
+        if not (self.onClick and not ns.unlocked) then return end
+        hover:Show()
+        if self.onTip then pcall(self.onTip, self) end
+    end)
+    plate:SetScript("OnLeave", function()
+        hover:Hide()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    return plate
+end
+
+local hintList = {}
+local function SortHints(a, b)
+    if a.at ~= b.at then return a.at > b.at end
+    return (a.order or 0) < (b.order or 0)
+end
+
+-- Only shrink the notice that would cross the right edge. Its anchor and the
+-- native stack above it stay put, including when a new hint appears in combat.
+local function FitHint(plate, i, w)
+    local room = hintAnchor.noticeRoom
+    local scale = room and math.min(1, room / w) or 1
+    if scale ~= (rawget(plate, "hintScale") or 1) then
+        plate.hintScale = scale
+        plate:SetScale(scale)
+        plate:ClearAllPoints()
+        plate:SetPoint("TOPLEFT", hintAnchor.frame, "TOPLEFT", 0, -(i - 1) * S.WARN_STEP / scale)
+    end
+    return w * scale
+end
+
+S.OnHintAnchorMove(function()
+    local a, width = hintAnchor, UIParent:GetWidth()
+    a.noticeRoom = nil
+    if ns.LayoutAuto("specHintX", "specHintY", a.key) and Plain(width) and type(width) == "number" and width >= 480 then
+        a.noticeRoom = math.max(1, (width / 2 - 4) / a._appliedScale - ns.TwistUnits(a._appliedX) + a.w / 2)
+    end
+    for i, plate in ipairs(hints.plates) do FitHint(plate, i, plate:GetWidth()) end
+end)
+
+local function Lay()
+    if not (ns.UI and ns.UI.Notice) then return end   -- UI.lua missing until the game restarts: no warnings drawn
+    local f = S.AnchorFrame(hintAnchor)
+    local shown, widest = 0, 0
+    local before = hints.shownIds or hints.shownA
+    local now = (before == hints.shownA) and hints.shownB or hints.shownA
+    for k in pairs(now) do now[k] = nil end
+    local hintById = hints.byId
+    for k in pairs(hintById) do hintById[k] = nil end
+    -- Newest at the top (tie-broken by insertion order); at most three at a time.
+    local n = 0
+    for id, h in pairs(hints.words) do n = n + 1; hintList[n] = h; h.id = id end
+    for i = n + 1, #hintList do hintList[i] = nil end
+    if n > 1 then table.sort(hintList, SortHints) end
+    for i = 1, S.HINT.MAX do
+        local h = hintList[i]
+        local plate = hints.plates[i]
+        if h then
+            if not plate then plate = HintPlate(f, i); hints.plates[i] = plate end
+            local pw = plate:SetNotice(h.word, h.sub, HintTone(h.gold), SpellTexture(h.icon), S.HINT.URGENT[h.id])
+            -- Dynamic width per warning: left-aligned, each bar sized cleanly
+            -- to its own text + right padding so short alerts like NO AURA / NO BLESSING never carry empty space.
+            plate:SetWidth(pw)
+            widest = math.max(widest, FitHint(plate, i, pw))
+            local click = h.action and h.action.onClick or nil
+            plate.onClick = click
+            plate.onTip = h.action and h.action.onTip or nil
+            plate:EnableMouse(click ~= nil and not ns.unlocked)
+            if not click or ns.unlocked then plate.hover:Hide() end
+            plate:Show()
+            if not before[h.id] then
+                ns.UI.Arrive(plate, nil, S.HINT.URGENT[h.id])
+            elseif before[h.id] ~= i then
+                ns.UI.StopArrival(plate)
+            end
+            now[h.id] = i
+            hintById[h.id] = plate
+            shown = shown + 1
+        elseif plate then
+            plate.onClick, plate.onTip = nil, nil
+            plate:EnableMouse(false)
+            plate.hover:Hide()
+            plate:Hide()
+        end
+    end
+    hints.shownIds, hints.width, hints.shownCount = now, widest, shown
+    f:SetShown(shown > 0)
+    if ns.unlocked and not Locked() then
+        -- Grow the editor outline only, preserving the left edge of the live notices.
+        hintAnchor.rightExtra = math.max(0, widest - hintAnchor.w)
+        FitMover(hintAnchor)
+    end
+end
+
+function S.HintSampleRows()
+    return hints.shownCount or 0
+end
+
+function S.RefreshFonts()
+    if Locked() then return end
+    for i = 1, S.HINT.MAX do
+        local plate = hints.plates[i]
+        if plate then
+            if plate.text then ns.SetFont(plate.text, HINT_SIZE, "") end
+            if plate.sub then ns.SetFont(plate.sub, SUB_SIZE, "") end
+        end
+    end
+    if next(hints.words) then Lay() end
+end
+
+function S.HintPlate(id) return hints.byId[id] end
+
+-- A warning: id keeps one per reason; word in capitals (English); sub a short grey line beside it;
+-- tone its signal: true or "now" a tip rather than a warning (TRACK HUMANOIDS, OIL LOW), "guard" a
+-- resource, "amber" a situation, anything else a warning (miss); the fourth argument was `gold` until 0.80.0 and still
+-- takes true. seconds how long, nil until S.Unhint;
+-- action optional { onClick = fn, onTip = fn } for clickable non-secure hints (e.g. C_Minimap.SetTracking);
+-- icon optional spell ID or S.RANKS key resolved live via C_Spell.GetSpellTexture (never a placeholder).
+-- Hints follow their own switches (each module asks its own setting), as the twist tile's NO BLESSING; the
+-- messages' switch is the cards'.
+function S.Hint(id, word, sub, tone, seconds, action, icon)
+    if not ns.db then return end
+    if ns.db.combatWarnings == false and id ~= "__sample" then return end
+    local prev = hints.words[id]
+    local same = prev and prev.word == word
+    -- One count for every hint ever shown: a timer of a hint taken away and shown anew must not end the new one
+    -- (else TRACK is gone a second after it comes back). Preserve original at/order when updating the same hint
+    -- (e.g. ticking countdown subtext) so two warnings never swap rows or evict older alerts.
+    hints.seq = (hints.seq or 0) + 1
+    local h = prev or {}
+    h.word, h.sub, h.gold, h.run = word, sub, tone, hints.seq
+    if not same then h.at, h.order = ns.Now(), hints.seq end
+    h.action, h.icon = action, icon
+    hints.words[id] = h
+    Lay()
+    if seconds then
+        local run = h.run
+        ns.After(seconds, function()
+            local now = hints.words[id]
+            if now and now.run == run then hints.words[id] = nil; Lay() end
+        end)
+    end
+end
+
+function S.Unhint(id)
+    if hints.words[id] then hints.words[id] = nil; Lay() end
+end
+
+function S.ClearLiveHints()
+    local cleared = false
+    for id in pairs(hints.words) do
+        if id ~= "__sample" then hints.words[id] = nil; cleared = true end
+    end
+    if cleared then Lay() end
+end
+
+function S.Hinting(id) return hints.words[id] ~= nil end
+
+-- A warning as a preview draws it (the class guide's scenes, Options.lua): the same notice, painted as Lay paints it,
+-- on a parent of the caller's; no anchor, no timer, no click, nothing of the live warnings touched.
+function S.SampleHint(parent, word, sub, tone, icon)
+    local holder = CreateFrame("Frame", nil, parent)
+    if not (ns.UI and ns.UI.Notice) then holder:SetSize(1, HINT_H); return holder end
+    local plate = HintPlate(holder, 1)
+    local pw = plate:SetNotice(word, sub, HintTone(tone), SpellTexture(icon))
+    plate:SetWidth(pw)
+    plate:EnableMouse(false)
+    holder:SetSize(pw, HINT_H)
+    holder.plate = plate
+    return holder
+end
+
+-- The chips under a tile as a preview draws them (the class guide's scenes): what the game's own aura containers show
+-- live (RAKE/RIP, MF/IS, COR/BOA/SL, NO REND, NO FLAME ...), here as the same chip (UI.Chip), side by side
+-- with the tiles' gap. words: { { word, width, spellIcon, tone }, ... } (width: without the icon; the icon adds its
+-- room, the word's own width at 12 is the least); no container, nothing read, nothing registered.
+function S.SampleTags(parent, words)
+    local UI = ns.UI
+    local holder = CreateFrame("Frame", nil, parent)
+    if not (UI and UI.Chip) then holder:SetSize(1, S.TILE.TAG_H); return holder end
+    local C = UI.CHIP
+    local gap, x = S.TILE.GAP, 0
+    for i, def in ipairs(words) do
+        local tex = def[3] ~= nil and SpellTexture(def[3]) or nil
+        local chip = UI.Chip(holder, { tone = def[4] or "miss" })
+        local natural = chip:SetChip(def[1], def[4] or "miss", tex)
+        local w = math.max((def[2] or 36) + (tex and (C.TEXT_X - C.TEXT_BARE) or 0), natural)
+        chip:SetWidth(w)
+        chip:SetPoint("TOPLEFT", holder, "TOPLEFT", x, 0)
+        x = x + w + (i < #words and gap or 0)
+    end
+    holder:SetSize(x, C.H)
+    return holder
+end
+
+hintAnchor.enabled = function()
+    if ns.db and ns.db.combatWarnings == false then return false end
+    -- A shaman's class warnings stand in the reminders' column (Reminders.lua); only show this mover
+    -- for Shaman when the optional Consumable Bar is enabled with warning pills active.
+    local cls = (ns.PlayerClass and ns.PlayerClass()) or S.class
+    if cls == "SHAMAN" then
+        return ns.Consumables and ns.Consumables.Enabled() and ns.db.consumableWarnPills ~= false
+    end
+    if cls == "PALADIN" then return true end
+    for _, m in ipairs(S.modules) do
+        if m.hints and S.Active(m) then return true end
+    end
+    return false
+end
+hintAnchor.OnUnlock = function(on)
+    if on then
+        local class = (ns.PlayerClass and ns.PlayerClass()) or S.class or "PALADIN"
+        local cg = ns.CombatGuard
+        local weaponWord, weaponIcon
+        if cg and cg.WeaponSample then weaponWord, weaponIcon = cg.WeaponSample(class) end
+        local weapon = weaponWord and { weaponWord, weaponIcon } or { "OIL LOW", { item = 20749 } }
+        local samples = {
+            HUNTER  = { "NO PET",           883 },
+            ROGUE   = { "NO MH POISON",     2818 },
+            WARLOCK = { "NO PET",           688 },
+        }
+        local pick = (class == "SHAMAN"
+            and hintAnchor.enabled() and { "NO FLASK", { item = 13512 } })
+            or (class ~= "SHAMAN" and ((class == "DRUID" and S.Has("moonkinForm") and { "NO MOONKIN", 24858 })
+            or (class == "HUNTER" and S.Has("loneWolf") and { "PET OUT", 883 })
+            or (class == "HUNTER" and S.Knows("callPet") == false and S.Knows("tameBeast") == false and weapon)
+            or (class == "PALADIN" and S.Has("holyShield") and { "NO RIGHTEOUS FURY", 25780 })
+            or (class == "PALADIN" and not (ns.PaladinHolyHealer and ns.PaladinHolyHealer()) and { "NO BLESSING", 19740 })
+            or samples[class] or weapon)) or nil
+        hints.words.__sample = pick and { word = pick[1], at = 1e12, icon = pick[2] } or nil
+        if class == "PALADIN" and S.Has("holyShield") then
+            hints.words.__sample2 = { word = "NO BLESSING", at = 1e12 - 1, icon = 19740 }
+        else
+            hints.words.__sample2 = nil
+        end
+    else
+        hints.words.__sample = nil
+        hints.words.__sample2 = nil
+    end
+    Lay()
+    if ns.CombatGuard and ns.CombatGuard.SetUnlocked then pcall(ns.CombatGuard.SetUnlocked, on == true) end
+    if not on then hintAnchor.rightExtra = nil end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- A spell's readiness, as Hammer.lua tells it (its comments hold the measurements): isActive is plain
+-- in a fight; isOnGCD only in the answer to SPELL_UPDATE_COOLDOWN; a cast seen without a readable
+-- answer counts down from the spell's longest cooldown. "ready", "cooling" or nil (not known).
+-- ---------------------------------------------------------------------------------------------
+local WATCH_CLASS = SPELL_CLASS
+local cdIdx = { byClass = {}, any = {}, byId = {}, shareGroup = {}, shareByClass = {}, shareAny = {}, shareById = {},
+    nonMatch = {}, snap = {}, snapGen = 0, snapApi = nil }
+S._resetNames = function()
+    names = {}
+    cdIdx.nonMatch = {}
+end
+S._bumpCdSnap = function()
+    cdIdx.snapGen = cdIdx.snapGen + 1
+end
+local function AddKeyToIdMap(map, id, key)
+    local cur = map[id]
+    if cur == nil then
+        map[id] = key
+    elseif type(cur) == "table" then
+        for i = 1, #cur do if cur[i] == key then return end end
+        cur[#cur + 1] = key
+    elseif cur ~= key then
+        map[id] = { cur, key }
+    end
+end
+function S.Watch(key, base)
+    local w = watches[key]
+    if not w then
+        w = { key = key, base = base or 0 }
+        watches[key] = w
+        local owner = WATCH_CLASS[key]
+        if owner then
+            local bucket = cdIdx.byClass[owner]
+            if not bucket then bucket = {}; cdIdx.byClass[owner] = bucket end
+            bucket[#bucket + 1] = key
+        else
+            cdIdx.any[#cdIdx.any + 1] = key
+        end
+        local list = S.RANKS[key]
+        if list then
+            for i = 1, #list do AddKeyToIdMap(cdIdx.byId, list[i], key) end
+        end
+        cdNameMaps = {}
+        cdIdx.nonMatch = {}
+    end
+    return w
+end
+
+-- Spells that share one cooldown category in Forever's spell data (traps, shocks, Fire Blast and Ice Lance): name a
+-- word of our own, then their rank keys, watched or not. A cooldown answer named for one of them answers for the
+-- others too (S.CooldownEvent, scope "shared"), so a category that talents shorten (Survivalist's Discipline,
+-- Reverberation, Improved Fire Blast) frees the partner as the client says, not at the untalented maximum (#15).
+local shareOf = {}
+function S.Share(name, ...)
+    local group = cdIdx.shareGroup[name]
+    if not group then group = {}; cdIdx.shareGroup[name] = group end
+    for i = 1, select("#", ...) do
+        local key = select(i, ...)
+        if shareOf[key] ~= name then
+            shareOf[key] = name
+            group[#group + 1] = key
+            local owner = WATCH_CLASS[key]
+            if owner then
+                local bucket = cdIdx.shareByClass[owner]
+                if not bucket then bucket = {}; cdIdx.shareByClass[owner] = bucket end
+                bucket[#bucket + 1] = key
+            else
+                cdIdx.shareAny[#cdIdx.shareAny + 1] = key
+            end
+            local list = S.RANKS[key]
+            if list then
+                for j = 1, #list do cdIdx.shareById[list[j]] = name end
+            end
+            cdNameMaps = {}
+            cdIdx.nonMatch = {}
+        end
+    end
+end
+
+-- The highest rank the player knows, else the first.
+-- A rank matched by its name (S.Is) that the player has learned comes first: it is newer than the list
+-- (else a new Raptor Strike rank is told by its name, yet its cooldown is asked of rank 1).
+function S.Rank(key)
+    local f = _G.IsPlayerSpell
+    if f == rankAsk then
+        local kept = rankOf[key]
+        if kept then return kept end
+    else
+        rankOf, rankAsk = {}, f
+    end
+    local list = S.RANKS[key]
+    if not list then return nil end
+    local sure = true
+    if f then
+        local named = matched[key]
+        if named then
+            for id, yes in pairs(named) do
+                if yes then
+                    local ok, known = pcall(f, id)
+                    if ok and Plain(known) and known == true then rankOf[key] = id; return id end
+                    if not (ok and Plain(known)) then sure = false end
+                end
+            end
+        end
+        for i = #list, 1, -1 do
+            local ok, known = pcall(f, list[i])
+            if ok and Plain(known) and known == true then rankOf[key] = list[i]; return list[i] end
+            if not (ok and Plain(known)) then sure = false end
+        end
+    end
+    if sure and f then rankOf[key] = list[1] end
+    return list[1]
+end
+
+local function CooldownInfo(id)
+    local cSpell = _G.C_Spell
+    local get = cSpell and cSpell.GetSpellCooldown
+    if type(get) ~= "function" then return nil, nil end
+    local ok, info = pcall(get, id)
+    if ok and Plain(info) and type(info) == "table" then return info, get end
+    return nil, get
+end
+
+-- scope: "full" in the answer to SPELL_UPDATE_COOLDOWN for this spell (or all), "shared" in one for a spell of its
+-- shared category (S.Share), "gcd" in one for the global cooldown's category; nil a look in between. As Hammer.lua
+-- (CooldownScope, Cooldown): isOnGCD is believed in any answer, a cast is acknowledged by a full one; a shared one
+-- acknowledges it only on positive evidence, its own cooldown active and not the global one (a foreign event never
+-- makes a pending cast ready on an inactive answer).
+function S.Ready(key, scope, rankId)
+    if scope == true then scope = "full" end
+    local scoped = scope ~= nil
+    local w = watches[key]
+    if not w then return nil end
+    local id = rankId or S.Rank(key)
+    local active
+    local info = id and CooldownInfo(id) or nil
+    if info then
+        local a = info.isActive
+        if Plain(a) and type(a) == "boolean" then active = a end
+        if active == true and scoped then
+            local gcd = info.isOnGCD
+            if Plain(gcd) and gcd == true then w.cd = "gcd"
+            elseif Plain(gcd) and gcd == false then w.cd = "cooling"
+            else w.cd = nil end
+        end
+    end
+    local dur = w.castDur or w.base
+    if w.castPending then
+        local now = ns.Now()
+        if (scope == "full" and (active == true or (active ~= nil and now > w.castAt)))
+            or (scope == "shared" and active == true and w.cd == "cooling")
+            or now >= w.castAt + dur then
+            w.castPending = nil
+        else
+            w.cd = "cooling"
+            return "cooling"
+        end
+    end
+    if active == false then w.cd = "ready"; return "ready" end
+    if active == true then
+        if w.cd == "gcd" then return "ready" end
+        if w.cd == "cooling" then return "cooling" end
+        return nil
+    end
+    if w.castAt then return ns.Now() < w.castAt + dur and "cooling" or "ready" end
+    if w.cd == "ready" then return "ready" end
+    return nil
+end
+
+-- The player cast a rank of it (optional dur overrides w.base for an asymmetric shared-category cooldown).
+function S.Cast(key, dur)
+    local w = watches[key]
+    if not w then return end
+    w.castAt = ns.Now()
+    w.castDur = (type(dur) == "number" and dur > 0) and dur or nil
+    w.castPending = true
+    w.cd = "cooling"
+    local snap = cdIdx.snap[key]
+    if snap then snap.gen = -1 end
+end
+
+-- Clear a watch's local cast/cooldown state immediately (e.g. Rogue Preparation resetting Shank).
+function S.ResetCooldown(key)
+    local w = watches[key]
+    if not w then return end
+    w.castAt, w.castDur, w.castPending = nil, nil, nil
+    w.cd = "ready"
+    local snap = cdIdx.snap[key]
+    if snap then snap.gen = -1 end
+    local id = S.Rank(key)
+    local info = id and CooldownInfo(id)
+    if info then
+        local a, gcd = info.isActive, info.isOnGCD
+        if Plain(a) and a == true and Plain(gcd) and gcd == true then
+            w.cd = "gcd"
+        end
+    end
+end
+
+-- Remaining seconds from an observed cast while cooling, or nil when ready or unknown.
+function S.CooldownLeft(key, now, knownReady)
+    if (knownReady or S.Ready(key)) ~= "cooling" then return nil end
+    local w = watches[key]
+    local dur = w and (w.castDur or w.base)
+    if not (w and w.castAt and dur and dur > 0) then return nil end
+    local left = w.castAt + dur - (now or ns.Now())
+    if left < 0 then return nil end
+    return left
+end
+
+-- A cooldown event: which watches it may answer for (its spell's ranks, or all where it names none).
+-- SPELL_UPDATE_COOLDOWN's spellID, baseSpellID, category and startRecoveryCategory (not only the first: the base ID
+-- and the global cooldown's category answer for a spell too, Hammer.lua CooldownScope).
+-- A spell of a shared category (S.Share) answers for its partners too, as "shared".
+local cooldownRead
+local function MatchIdBucket(hit, key)
+    if hit == nil then return false end
+    if hit == key then return true end
+    if type(hit) == "table" then
+        for i = 1, #hit do if hit[i] == key then return true end end
+    end
+    return false
+end
+local function ReadyList(list, all, gcd, shared, id, base, directHit, directBase, needName)
+    if not list then return end
+    if not directHit and not directBase and not shared and not needName then
+        if all or gcd then
+            local scope = all and "full" or "gcd"
+            for i = 1, #list do S.Ready(list[i], scope) end
+        end
+        return
+    end
+    for i = 1, #list do
+        local key = list[i]
+        if all or MatchIdBucket(directHit, key) or MatchIdBucket(directBase, key)
+            or (needName and (S.Is(key, id) or S.Is(key, base))) then
+            S.Ready(key, "full")
+        elseif shared and shareOf[key] == shared then
+            S.Ready(key, "shared")
+        elseif gcd then
+            S.Ready(key, "gcd")
+        end
+    end
+end
+-- Unrelated cooldowns are common. Only scan ranks for a localized name that
+-- belongs to a watch or one of its partners. Leave late names on the retry
+-- list until the client supplies them. A hit still takes the normal S.Is path,
+-- including learning a new rank and resolving a shared cooldown in list order.
+local function IndexNames(index, list)
+    if not list then return end
+    for i = 1, #list do
+        local key = list[i]
+        local name = S.Name(key)
+        if name then index.names[name] = true
+        else index.pending[key] = true; index.hasPending = true end
+    end
+end
+local function WatchesName(class, first, second)
+    if not (first or second) then return false, true end
+    if not class then return true, false end
+    local index = cdNameMaps[class]
+    if not index then
+        index = { names = {}, pending = {}, hasPending = false, retryAt = 0 }
+        IndexNames(index, cdIdx.byClass[class])
+        IndexNames(index, cdIdx.any)
+        IndexNames(index, cdIdx.shareByClass[class])
+        IndexNames(index, cdIdx.shareAny)
+        cdNameMaps[class] = index
+    elseif index.hasPending then
+        local now = ns.Now and ns.Now() or 0
+        if now >= index.retryAt then
+            index.retryAt = now + 1.5
+            local still = false
+            for key in pairs(index.pending) do
+                local name = S.Name(key)
+                if name then index.names[name], index.pending[key] = true, nil
+                else still = true end
+            end
+            index.hasPending = still
+        end
+    end
+    return index.names[first] or index.names[second], not index.hasPending
+end
+local function FindSharedIn(list, id, base)
+    if not list then return nil end
+    for i = 1, #list do
+        local key = list[i]
+        if S.Is(key, id) or S.Is(key, base) then return shareOf[key] end
+    end
+end
+local function ReadyDirectHit(hit)
+    if type(hit) == "string" then
+        S.Ready(hit, "full")
+    elseif type(hit) == "table" then
+        for i = 1, #hit do S.Ready(hit[i], "full") end
+    end
+end
+local function ReadyForeignHit(hit, class)
+    if type(hit) == "string" then
+        if WATCH_CLASS[hit] and WATCH_CLASS[hit] ~= class then S.Ready(hit, "full") end
+    elseif type(hit) == "table" then
+        for i = 1, #hit do
+            local k = hit[i]
+            if WATCH_CLASS[k] and WATCH_CLASS[k] ~= class then S.Ready(k, "full") end
+        end
+    end
+end
+function S.CooldownHandled()
+    return dispatching ~= nil and cooldownRead == dispatching
+end
+function S.CooldownEvent(id, base, _, recovery)
+    -- The same event handed to several modules of a class (a warrior's Arms, Fury and tank tile): its answers are read
+    -- once (else every watch's cooldown is asked three times an event). Outside a hand-out, every call reads.
+    if dispatching then
+        if cooldownRead == dispatching then return end
+        cooldownRead = dispatching
+    end
+    -- No table or closure per event (a fight's steady events allocate nothing).
+    local plainId = Plain(id) and type(id) == "number" and id or nil
+    local plainBase = Plain(base) and type(base) == "number" and base or nil
+    local all = Plain(id) and id == nil
+    local constants = _G.Constants
+    local consts = constants and constants.SpellCooldownConsts
+    local gcdCategory = consts and consts.GLOBAL_RECOVERY_CATEGORY
+    local gcd = type(gcdCategory) == "number" and Plain(gcdCategory) and type(recovery) == "number" and Plain(recovery) and recovery == gcdCategory
+    local class = ClassNow()
+    if all then
+        cdIdx.snapGen = cdIdx.snapGen + 1
+        if class then
+            ReadyList(cdIdx.byClass[class], true)
+            ReadyList(cdIdx.any, true)
+        else
+            for key in pairs(watches) do S.Ready(key, "full") end
+        end
+        return
+    end
+    if plainBase == plainId then plainBase = nil end
+    local directHit = plainId and cdIdx.byId[plainId] or nil
+    local directBase = plainBase and cdIdx.byId[plainBase] or nil
+    local shared = (plainId and cdIdx.shareById[plainId]) or (plainBase and cdIdx.shareById[plainBase]) or nil
+    local needName = false
+    if not directHit and not directBase and not shared then
+        -- O(1) negative cache for known unrelated foreign spell IDs (invalidated on ForgetNames / Watch / Share / API swap).
+        local nm = cdIdx.nonMatch
+        local cSpell = _G.C_Spell
+        local get = cSpell and cSpell.GetSpellName
+        if get == spellNameApi and (not plainId or nm[plainId]) and (not plainBase or nm[plainBase]) then
+            if not gcd then return end
+        else
+            local n1 = plainId and SpellName(plainId) or nil
+            local n2 = plainBase and SpellName(plainBase) or nil
+            local matchedName, complete = WatchesName(class, n1, n2)
+            needName = matchedName == true
+            if not needName and complete and class then
+                if plainId and n1 then nm[plainId] = true end
+                if plainBase and n2 then nm[plainBase] = true end
+            end
+        end
+    end
+    if not (needName or directHit or directBase or shared or gcd) then return end
+    cdIdx.snapGen = cdIdx.snapGen + 1
+    -- O(1) direct fast-path: single known watched spell without GCD or shared category.
+    if not gcd and not shared and not needName then
+        if directHit then ReadyDirectHit(directHit) end
+        if directBase then ReadyDirectHit(directBase) end
+        return
+    end
+    if needName then
+        -- Unknown ID (e.g. a future rank matched by localized name): check only the player's class shares.
+        if class then
+            shared = FindSharedIn(cdIdx.shareByClass[class], id, base) or FindSharedIn(cdIdx.shareAny, id, base)
+        else
+            for key, name in pairs(shareOf) do
+                if S.Is(key, id) or S.Is(key, base) then shared = name; break end
+            end
+        end
+    end
+    if class then
+        ReadyList(cdIdx.byClass[class], false, gcd, shared, id, base, directHit, directBase, needName)
+        ReadyList(cdIdx.any, false, gcd, shared, id, base, directHit, directBase, needName)
+        -- If a direct ID hit belongs to another class (e.g. direct unit test call), still honor that O(1) hit.
+        if directHit then ReadyForeignHit(directHit, class) end
+        if directBase then ReadyForeignHit(directBase, class) end
+        if shared then
+            local grp = cdIdx.shareGroup[shared]
+            if grp then
+                for i = 1, #grp do
+                    local k = grp[i]
+                    if watches[k] and WATCH_CLASS[k] and WATCH_CLASS[k] ~= class
+                        and not MatchIdBucket(directHit, k) and not MatchIdBucket(directBase, k) then
+                        S.Ready(k, "shared")
+                    end
+                end
+            end
+        end
+    else
+        for key in pairs(watches) do
+            if MatchIdBucket(directHit, key) or MatchIdBucket(directBase, key)
+                or (needName and (S.Is(key, id) or S.Is(key, base))) then
+                S.Ready(key, "full")
+            elseif shared and shareOf[key] == shared then
+                S.Ready(key, "shared")
+            elseif gcd then
+                S.Ready(key, "gcd")
+            end
+        end
+    end
+end
+
+-- The game's sweep and seconds on a Cooldown frame (Hammer.lua, Sweep): its duration object, never read.
+function S.Sweep(cooldown, key)
+    if not (cooldown and C_Spell and C_Spell.GetSpellCooldownDuration) then return false end
+    local id = S.Rank(key)
+    if not id then return false end
+    local ok, duration = pcall(C_Spell.GetSpellCooldownDuration, id, true)
+    if not ok or not duration then return false end
+    local okSet = pcall(cooldown.SetCooldownFromDurationObject, cooldown, duration, true)
+    return okSet
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- /hc check: one block for the specs. Profiles and talents, events, the lines, every module's state
+-- and last decisions, and the probes. Words and counts only.
+-- ---------------------------------------------------------------------------------------------
+local function TF(v)
+    if v == true then return "T" elseif v == false then return "F" end
+    return "?"
+end
+
+-- The probes' names, for the reader of a report.
+local PROBES = {
+    "BLOCK flags", "aura bars", "threat state", "enemy auras", "extra-attack colour", "Judgement miss colour",
+    "power curve", "stance/form", "Death Mark lines", "Hunter's Mark aura", "pet in combat", "tracking/creature",
+    "own kill colour", "weave timing",
+}
+
+-- Lines of at most 80 characters (CheckWindow sizes itself by them), each "SP " first: a label, then
+-- its parts, carried on to further lines where they do not fit.
+local CHECK_W = 80
+-- prefix: "SP" for this block; Events.lua's own block ("HC") takes the same way.
+local function Wrap(out, label, parts, prefix)
+    prefix = prefix or "SP"
+    local line = prefix .. " " .. label .. ":"
+    for _, part in ipairs(parts) do
+        part = tostring(part):sub(1, CHECK_W - 6)
+        if #line + 1 + #part > CHECK_W then
+            out[#out + 1] = line
+            line = prefix .. "  " .. part
+        else
+            line = line .. " " .. part
+        end
+    end
+    out[#out + 1] = line
+end
+S.Wrap = Wrap
+
+-- Seconds since a moment of ns.Now(), for the report ("12s"); "?" where there is none.
+function S.Ago(at)
+    if type(at) ~= "number" then return "?" end
+    return string.format("%.0fs", math.max(0, math.min(9999, ns.Now() - at)))
+end
+
+-- A setting's value in a few plain characters: T/F, a short number, a short word.
+function S.Short(v)
+    if v == true then return "T" elseif v == false then return "F" end
+    if type(v) == "number" then return (string.format("%.2f", v):gsub("0+$", ""):gsub("%.$", "")) end
+    if type(v) == "string" then return v:sub(1, 16) end
+    return "?"
+end
+
+-- A module's settings that differ from their defaults (only keys of its own defaults; places and the addon's
+-- own keys left out): "armsDance=F".
+function S.ChangedOptions(keys)
+    local db, out = ns.db, {}
+    if not db then return out end
+    local list = {}
+    for key in pairs(keys) do list[#list + 1] = key end
+    table.sort(list)
+    for _, key in ipairs(list) do
+        local default, v = ns.DEFAULTS[key], db[key]
+        if v ~= nil and v ~= default and not (ns.INTERNAL_KEYS and ns.INTERNAL_KEYS[key]) then
+            out[#out + 1] = key .. "=" .. S.Short(v)
+        end
+    end
+    return out
+end
+
+-- Each talent's class, for the report.
+local TALENT_CLASS = {
+    holyShield = "PALADIN", holyShock = "PALADIN", divineFavor = "PALADIN", infusionOfLight = "PALADIN", lightsVigil = "PALADIN",
+    shieldsworn = "PALADIN", reckoning = "PALADIN", redoubt = "PALADIN", swiftJudgement = "PALADIN", templarsBulwark = "PALADIN",
+    sealOfCommand = "PALADIN", sacredArbiter = "PALADIN", vengeance = "PALADIN", championOfTheLight = "PALADIN",
+    unsealedWrath = "PALADIN", improvedJudgement = "PALADIN",
+    shieldSlam = "WARRIOR", defiance = "WARRIOR", lastStand = "WARRIOR", recklessSwings = "WARRIOR", flurry = "WARRIOR",
+    goreDrinker = "WARRIOR", improvedWhirlwind = "WARRIOR", weaponmaster = "WARRIOR",
+    mortalStrike = "WARRIOR", bloodthrill = "WARRIOR", spearingStrike = "WARRIOR", tacticalMastery = "WARRIOR", bloodthirst = "WARRIOR",
+    lacerate = "DRUID", primalBite = "DRUID", shiftingPower = "DRUID", omenOfClarity = "DRUID", eclipse = "DRUID",
+    moonkinForm = "DRUID", dreamstate = "DRUID", wildGrowth = "DRUID", swiftmend = "DRUID",
+    deathMark = "ROGUE", venom = "ROGUE", mutilate = "ROGUE", bloodSplatter = "ROGUE",
+    adrenalineRush = "ROGUE", bladeFlurry = "ROGUE", riposte = "ROGUE", hackAndSlash = "ROGUE",
+    flashOfSteel = "ROGUE", bootKnife = "ROGUE", ghostlyStrike = "ROGUE", hemorrhage = "ROGUE", premeditation = "ROGUE",
+    improvedSliceAndDice = "ROGUE",
+    exposePrey = "HUNTER", striderKick = "HUNTER", laceratingStrikes = "HUNTER",
+    loneWolf = "HUNTER", improvedTracking = "HUNTER", rapidKilling = "HUNTER", summonHawk = "HUNTER", sniperShot = "HUNTER",
+    maelstromWeapon = "SHAMAN", stormstrike = "SHAMAN", trialByFire = "SHAMAN",
+    lightningMastery = "SHAMAN", elementalFocus = "SHAMAN", waterShield = "SHAMAN", manaTideTotem = "SHAMAN", riptide = "SHAMAN",
+    missileBarrage = "MAGE", heatingUp = "MAGE", fingersOfFrost = "MAGE", iceBarrier = "MAGE", coldSnap = "MAGE",
+    arcanePower = "MAGE", presenceOfMind = "MAGE", wintersChill = "MAGE", improvedScorch = "MAGE",
+    wrack = "WARLOCK", nightfall = "WARLOCK", demonicPact = "WARLOCK", demonicBrand = "WARLOCK",
+    conflagrate = "WARLOCK", baneOfHavoc = "WARLOCK", decimation = "WARLOCK", shadowAndFlame = "WARLOCK",
+    shadowform = "PRIEST", improvedMindFlay = "PRIEST", earlyDemise = "PRIEST",
+    prayerOfMending = "PRIEST", penance = "PRIEST", innerFocus = "PRIEST", powerInfusion = "PRIEST",
+}
+S.TALENT_CLASS = TALENT_CLASS
+
+-- ---------------------------------------------------------------------------------------------
+-- What each feature of the class does, as far as its switch and the talents tell it (a copy of /hc check says for
+-- every module whether it is on, and why not). Each entry: { part, switch, talents, but }:
+--   switch    the setting, "auto"/"on"/"off" or true/false; nil where the feature has none
+--   talents   any one of them makes "auto" (or a switch that is on) live; "known:<key>" a known spell (S.Knows);
+--             nil: no talent asked (the role or the form decide, the module's own check says which)
+--   but       why "auto" leaves it off although a talent speaks for it (a build it is not for), else nil
+-- Mirrors the modules' own TileOn/…On (Arms.lua, Mage.lua, …); a module may say it better through m.State(m) ->
+-- on, why. Not a second decision: nothing shown depends on it, the report only.
+-- ---------------------------------------------------------------------------------------------
+S.FEATURES = {
+    arms = { { "tile", "armsTile", { "mortalStrike", "bloodthrill", "spearingStrike" } } },
+    fury = { { "tile", "furyTile", { "recklessSwings", "flurry", "goreDrinker", "bloodthirst" } },
+        { "rotation", "furyRotation", { "bloodthirst" } }, { "reckless", "furyReckless", { "recklessSwings" } },
+        { "flurry", "furyFlurry", { "flurry" } }, { "goreDrinker", "furyGoreDrinker", { "goreDrinker" } },
+        { "spear", "furySpear", { "spearingStrike" } } },
+    warriorTank = { { "tile", "warriorTauntTile", { "shieldSlam", "defiance" } },
+        { "card", "warriorTauntCard", { "shieldSlam", "defiance" } }, { "block", "warriorBlock", { "shieldSlam", "defiance" } } },
+    prot = { { "shield", "protShield", { "holyShield" } }, { "taunt", "protTaunt", { "holyShield" } } },
+    bearTank = { { "tile", "bearGrowlTile" }, { "card", "bearGrowlCard" }, { "loose", "bearLoose" } },
+    feral = { { "tile", "feralTile", { "shiftingPower", "omenOfClarity" } } },
+    balance = { { "tile", "balanceTile", { "eclipse" } }, { "noMoonkin", "balanceNoMoonkin", { "moonkinForm" } } },
+    rogue = {
+        { "assa", "rogueAssaTile", { "mutilate", "venom", "bloodSplatter" } },
+        { "combat", "rogueCombatTile", { "adrenalineRush", "bladeFlurry", "flashOfSteel", "hackAndSlash", "riposte", "known:shank" } },
+        { "sub", "rogueSubTile", { "deathMark", "hemorrhage", "ghostlyStrike" } },
+        { "mark", "rogueDeathMark", { "deathMark" } },
+    },
+    hunter = { { "weave", "hunterWeave", { "striderKick", "exposePrey" }, function()
+            local on, why = ns.Hunter.WeaveWhy()
+            return on == false and why or nil
+        end }, { "hawk", "hunterHawk", { "summonHawk" } },
+        { "sniper", "hunterSniper", { "sniperShot" } }, { "petOut", "hunterPetOut", { "loneWolf" } },
+        { "noPet", "hunterNoPet", { "known:callPet", "known:tameBeast" } }, { "track", "hunterTrack", { "improvedTracking" } } },
+    enhancement = { { "tile", "enhTile", { "maelstromWeapon", "stormstrike" } } },
+    elemental = { { "tile", "eleTile", { "lightningMastery", "elementalFocus" } } },
+    healers = {
+        { "holyPaladin", "healPaladin", { "infusionOfLight", "lightsVigil" } },
+        { "restoShaman", "healShaman", { "riptide" } },
+        { "restoDruid", "healDruid", { "wildGrowth", "swiftmend" } },
+        { "healerPriest", "healPriest", { "prayerOfMending", "penance", "powerInfusion" } },
+    },
+    raidAssist = { { "mana", "raidMana" } },
+    mage = { { "arcane", "mageArcane", { "arcanePower", "missileBarrage" } }, { "fire", "mageFire", { "heatingUp" } },
+        { "frost", "mageFrost", { "fingersOfFrost", "iceBarrier" }, function()
+            local on, why = ns.Mage.FrostWhy()
+            return on == false and why or nil
+        end },
+        { "scorch", "mageScorch", { "improvedScorch" } }, { "scorchTimer", "mageScorchTimer", { "improvedScorch" } } },
+    warlock = { { "aff", "wlAff", { "wrack", "nightfall" } }, { "demo", "wlDemo", { "demonicBrand" } },
+        { "destro", "wlDestro", { "conflagrate", "baneOfHavoc" } } },
+    priest = { { "tile", "priestTile", { "shadowform", "improvedMindFlay", "known:mindFlay" } } },
+    extra = { { "cards", "xaShow" } },
+    interrupts = { { "cards", "interruptCard" } },
+    pull = { { "light", "pullLight" } },
+    realLoot = { { "reminder", "realLoot" } },
+    combatGuard = { { "guard", "combatGuard" } },
+    endgameProcs = { { "procs", "endgameProcs" }, { "potions", "combatPotions" } },
+    pullOpener = { { "opener", "pullOpener" } },
+    combatTimer = { { "timer", "combatTimer" } },
+    consumables = { { "bar", "consumables" } },
+    trinkets = { { "dock", "trinkets" } },
+    tankCDs = { { "timers", "tankCDTimers" } },
+}
+
+-- The specs of each class by their talents (the head of /hc check): { short name, talents }.
+S.SPECS = {
+    WARRIOR = { { "arms", { "mortalStrike", "bloodthrill", "spearingStrike" } },
+        { "fury", { "bloodthirst", "recklessSwings", "flurry", "goreDrinker" } }, { "prot", { "shieldSlam", "defiance" } } },
+    PALADIN = { { "prot", { "holyShield" } },
+        { "ret", { "unsealedWrath", "championOfTheLight", "vengeance", "sacredArbiter" } },
+        { "holy", { "holyShock", "infusionOfLight", "lightsVigil" } } },
+    DRUID = { { "bear", { "lacerate", "primalBite" } }, { "feral", { "shiftingPower", "omenOfClarity" } },
+        { "balance", { "eclipse", "moonkinForm" } }, { "resto", { "wildGrowth", "swiftmend" } } },
+    ROGUE = {
+        { "assa", { "mutilate", "venom", "bloodSplatter" } },
+        { "combat", { "adrenalineRush", "bladeFlurry", "flashOfSteel", "hackAndSlash", "riposte" } },
+        { "sub", { "deathMark", "hemorrhage", "ghostlyStrike" } },
+    },
+    HUNTER = { { "surv", { "striderKick", "exposePrey" } }, { "bm", { "summonHawk" } }, { "mm", { "sniperShot" } } },
+    SHAMAN = { { "enh", { "maelstromWeapon", "stormstrike" } }, { "ele", { "lightningMastery", "elementalFocus" } },
+        { "resto", { "riptide", "manaTideTotem" } } },
+    MAGE = { { "arcane", { "arcanePower", "missileBarrage" } }, { "fire", { "heatingUp" } },
+        { "frost", { "fingersOfFrost", "iceBarrier" } } },
+    WARLOCK = { { "aff", { "wrack", "nightfall" } }, { "demo", { "demonicBrand", "demonicPact" } },
+        { "destro", { "conflagrate", "baneOfHavoc" } } },
+    PRIEST = { { "shadow", { "shadowform", "improvedMindFlay" } }, { "holy", { "prayerOfMending" } },
+        { "disc", { "penance", "powerInfusion" } } },
+}
+
+-- Whether any of the talents is there: true, false (all read, none), nil (none there, one or more unread).
+local function AnyTalent(list)
+    local unread = false
+    for _, key in ipairs(list) do
+        local known = key:match("^known:(.+)$")
+        local v
+        if known then v = S.known[known] else v = S.talent[key] end
+        if v == true then return true end
+        if v == nil then unread = true end
+    end
+    if unread then return nil end
+    return false
+end
+
+-- The specs the talents show, "arms+prot", or "none" ("?" where nothing could be read).
+local WARRIOR_ARMS_DEEP = { "mortalStrike", "bloodthrill" }
+function S.SpecLabel(class)
+    class = class or ns.PlayerClass() or S.class
+    local list, unread = {}, false
+    for _, spec in ipairs(S.SPECS[class] or {}) do
+        -- 17/34/0 Fury takes Spearing Strike alongside Bloodthirst: count Spearing Strike as Arms only without Bloodthirst.
+        local talents = (class == "WARRIOR" and spec[1] == "arms" and S.Has("bloodthirst")) and WARRIOR_ARMS_DEEP or spec[2]
+        local any = AnyTalent(talents)
+        if any == true then list[#list + 1] = spec[1] elseif any == nil then unread = true end
+    end
+    if #list > 0 then
+        local label = table.concat(list, "+")
+        if #label > 20 then label = label:gsub("balance", "bal") end
+        return label
+    end
+    -- A paladin without Holy Shield plays Retribution's twist (no talent of its own decides it).
+    if class == "PALADIN" and not unread then return "ret" end
+    return unread and "?" or "none"
+end
+
+-- One feature's state: "on", "off(option)", "off(noTalent)", "?(unread)".
+local function FeatureState(f)
+    local db = ns.db or {}
+    local v = f[2] and db[f[2]]
+    if f[2] and (v == false or v == "off") then return false, "option:" .. f[2] end
+    if v == "on" or not f[3] then return true end
+    local any = AnyTalent(f[3])
+    if any == true then
+        local own = f[4] and f[4]()
+        if own then return false, own end
+        return true
+    end
+    local first = f[3][1]:gsub("^known:", "")
+    if any == nil then return nil, "unread:" .. first end
+    return false, "noTalent:" .. first
+end
+
+-- A module's state for the report: on (true/false/nil), why, and its features' parts ("arcane=on").
+function S.ModuleState(m)
+    local parts = {}
+    if not (ns.db and ns.db.enabled ~= nil) then return nil, "noSettings", parts end
+    if m.State then
+        local ok, on, why, extra = pcall(m.State, m)
+        if ok then return on, why, type(extra) == "table" and extra or parts end
+        Fail(m, on)
+    end
+    -- A module that says its own state in its check ("active=yes" / "active=no why=…"): that answer, so that the head's
+    -- "HC modules" and the module's own line agree.
+    if m.Check then
+        local said
+        pcall(m.Check, m, function(part)
+            if said == nil then
+                local yes, rest = tostring(part):match("^active=(%a+)%s*(.*)$")
+                if yes == "yes" or yes == "no" then said = { yes == "yes", rest:match("why=(%S+)") } end
+            end
+        end)
+        if said then return said[1], (not said[1]) and said[2] or nil, parts end
+    end
+    local list = S.FEATURES[m.key]
+    if not list then return true, nil, parts end
+    local anyOn, firstWhy, unread = false, nil, false
+    for _, f in ipairs(list) do
+        local on, why = FeatureState(f)
+        if #list > 1 then parts[#parts + 1] = f[1] .. "=" .. (on == true and "on" or (on == false and "off" or "?")) end
+        if on == true then anyOn = true elseif on == nil then unread = true end
+        firstWhy = firstWhy or why
+    end
+    if anyOn then return true, nil, parts end
+    if unread then return nil, firstWhy, parts end
+    return false, firstWhy, parts
+end
+
+-- The modules of the player's class (and those of every class), in their order.
+function S.MyModules()
+    local list = {}
+    for _, m in ipairs(S.modules) do if S.Active(m) then list[#list + 1] = m end end
+    return list
+end
+
+function S.CheckLines()
+    local out = {}
+    local class = ns.PlayerClass() or S.class or "?"
+    -- Only the player's own class's talents: a report a player can read, not every class's list (/hc check is usable
+    -- for every spec).
+    local keys = {}
+    for key in pairs(S.TALENTS) do
+        if TALENT_CLASS[key] == class then keys[#keys + 1] = key end
+    end
+    table.sort(keys)
+    local talents = {}
+    for _, key in ipairs(keys) do talents[#talents + 1] = key .. "=" .. TF(S.talent[key]) end
+    if #talents == 0 then talents[1] = "none of this class" end
+    Wrap(out, "talents " .. tostring(class):sub(1, 12) .. (S.refreshPending and " (pending)" or ""), talents)
+    local missing = {}
+    for event in pairs(wanted) do if S.registered[event] == false then missing[#missing + 1] = event end end
+    table.sort(missing)
+    Wrap(out, "events", #missing == 0 and { "all heard" } or missing)
+    Wrap(out, "own lines", { S.linesWhy == nil and "on" or tostring(S.linesWhy),
+        "digits=" .. (ns.specDigitsOn and "on" or "off") })
+    -- Icons the game did not hand over (S.IconMiss): drawn as none; the spell ID, rank key or item and why.
+    local misses = {}
+    for key, e in pairs(S.iconMisses) do misses[#misses + 1] = key:sub(1, 24) .. "=" .. tostring(e.why) .. "x" .. e.n end
+    table.sort(misses)
+    Wrap(out, "icons", #misses == 0 and { "all resolved" } or misses)
+    -- The warnings' column (notices), while one shows: each by its reason and signal, and the column's one
+    -- width (no line without one: the spec block keeps its length).
+    local warned = {}
+    for id, plate in pairs(hints.byId) do
+        warned[#warned + 1] = tostring(id):sub(1, 18) .. "=" .. tostring(rawget(plate, "hpTone") or "?")
+    end
+    table.sort(warned)
+    if #warned > 0 then
+        warned[#warned + 1] = "w=" .. tostring(hints.width or 0)
+        Wrap(out, "warnings", warned)
+    end
+    if next(warnStack.nodes) then
+        local wsParts = { "active=" .. tostring(warnStack.activeCount or 0) }
+        local activeKeys = {}
+        for i = 1, #warnStack.ordered do
+            local node = warnStack.ordered[i]
+            if node and node.active then activeKeys[#activeKeys + 1] = tostring(node.key):sub(1, 20) end
+        end
+        if #activeKeys > 0 then wsParts[#wsParts + 1] = "order=" .. table.concat(activeKeys, ",") end
+        if warnStack.pendingRelink then wsParts[#wsParts + 1] = "relink=pending" end
+        Wrap(out, "warn stack", wsParts)
+    end
+    local layoutParts = {}
+    local dockMode = S.SideDockMode()
+    if dockMode ~= "balanced" then layoutParts[#layoutParts + 1] = "dock=" .. dockMode end
+    for _, a in ipairs(S.sideAnchors) do
+        local link = ns.db and ns.db[a.key .. "Link"]
+        if (link == "free" or link == "main") and S.Active(a.module) then
+            layoutParts[#layoutParts + 1] = a.key .. "=" .. link
+        end
+    end
+    if ns.db and type(ns.db.tileOrder) == "table" then
+        local oKeys = {}
+        for k in pairs(ns.db.tileOrder) do oKeys[#oKeys + 1] = k end
+        table.sort(oKeys)
+        for _, k in ipairs(oKeys) do
+            local list = ns.db.tileOrder[k]
+            if type(list) == "table" and #list > 0 then
+                layoutParts[#layoutParts + 1] = "order:" .. tostring(k) .. "=" .. table.concat(list, ",")
+            end
+        end
+    end
+    if #layoutParts > 0 then Wrap(out, "tile layout", layoutParts) end
+    -- The class's main place (S.MAIN_TILES): where it is, and which main tiles stand there now, each with how far under
+    -- the place it stands (a hybrid's second tile). Places only, nothing of a fight.
+    if S.MAIN_TILES[class] then
+        local mx, my = S.MainPlace(class, true)
+        local stands = {}
+        for _, key in ipairs(S.MAIN_TILES[class]) do
+            if MainStands(key) then
+                local drop = key ~= "@twist" and S.MainDrop(key) or 0
+                stands[#stands + 1] = key:gsub("^@", "") .. (drop > 0 and ("-" .. math.floor(drop + 0.5)) or "")
+            end
+        end
+        Wrap(out, "main place", { ("%s=%d,%d"):format(class:sub(1, 3), math.floor(mx + 0.5), math.floor(my + 0.5)),
+            "stands=" .. (#stands > 0 and table.concat(stands, ",") or "none"),
+            "adopted=" .. TF(ns.db and ns.db["mainSet" .. class]) })
+    end
+    -- Every module of the class, on or off with its reason, then its own check, its settings
+    -- that differ from the defaults, its last decisions and its last error.
+    for _, m in ipairs(S.MyModules()) do
+        local on, why, parts = S.ModuleState(m)
+        local head = on == true and "on" or (on == false and "off" or "?")
+        table.insert(parts, 1, head .. (why and (" why=" .. tostring(why):sub(1, 40)) or ""))
+        local hears, event = S.Hears(m)
+        if not hears then parts[#parts + 1] = "noEvent=" .. tostring(event) end
+        if m.Check then
+            local ok, err = pcall(m.Check, m, function(part) parts[#parts + 1] = tostring(part) end)
+            if not ok then
+                Fail(m, err)
+                parts[#parts + 1] = "check failed " .. ns.ErrorText(err):sub(1, 40)
+            end
+        end
+        -- A module that knows its own state better says so in its check ("active=yes", "active=no why=form"): that
+        -- answer stands in the head, once (else two heads can disagree for the tank modules).
+        for i = 2, #parts do
+            local yes, rest = tostring(parts[i]):match("^active=(%a+)%s*(.*)$")
+            if yes == "yes" or yes == "no" then
+                local own = rest:match("why=(%S+)")
+                parts[1] = yes == "yes" and "on" or ("off" .. (own and (" why=" .. own:sub(1, 40)) or ""))
+                rest = rest:gsub("why=%S+%s*", "", 1)
+                if rest ~= "" then parts[i] = rest else table.remove(parts, i) end
+                break
+            end
+        end
+        if m.defaults then
+            local changed = S.ChangedOptions(m.defaults)
+            if #changed > 0 then parts[#parts + 1] = "opt " .. table.concat(changed, " ") end
+        end
+        Wrap(out, m.key, parts)
+        -- Newest first; the same decision again and again (a module that notes each tick) stands once, with its count
+        -- and the newest time.
+        local list, prev, count = {}, nil, 0
+        local function flush()
+            if prev then
+                list[#list + 1] = string.format("%.0fs:%s%s;", math.min(9999, ns.Now() - prev.at), prev.what,
+                    count > 1 and (" x" .. count) or "")
+            end
+        end
+        for i = 0, RECENT - 1 do
+            local e = m.recent[((m.next - 1 - i - 1) % RECENT) + 1]
+            if e then
+                if prev and e.what == prev.what then count = count + 1
+                else flush(); prev, count = e, 1 end
+            end
+        end
+        flush()
+        if #list > 0 then Wrap(out, m.key .. " last", list) end
+        local e = ns.errors and ns.errors[m.key]
+        if e then Wrap(out, m.key .. " err", { "n=" .. e.n, S.Ago(e.at), tostring(e.msg):sub(1, 60) }) end
+    end
+    local probes = {}
+    for n = 1, #PROBES do
+        local p = S.probes[n]
+        if p then probes[#probes + 1] = n .. "=" .. p.result .. (p.why and ("(" .. p.why .. ")") or "") end
+    end
+    Wrap(out, "probes", #probes > 0 and probes or { "none seen yet" })
+    if lastError then Wrap(out, "error", { tostring(lastError):sub(1, 70) }) end
+    return out
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- The tile kit: the twist tile's pieces (Twist.lua, T.Kit) for the features' tiles, so that they look
+-- as it does. Built on demand: Twist.lua loads before this file.
+-- ---------------------------------------------------------------------------------------------
+-- Shared tile geometry across every spec and class (32 px row height,
+-- 44 x 32 wide icons, 32 x 32 square fields, 34 x 34 HUD signets), keeping every edge on whole pixels at 1.0.
+S.TILE = { H = 32, ICON_W = 44, FIELD = 32, SMALL = 26, MID = 80, GAP = 4, GROUP_GAP = 10, PLAQUE_H = 18, PLAQUE_SIZE = 14,
+    PLAQUE_MIN = 12,                         -- FitPlaque shrinks a plaque's word to 12 at most, then shortens it
+    -- One measure for the same piece in every spec (the same building blocks, sizes and gaps for every class).
+    -- Modules take them with their old value as a fallback (S.TILE.SEC_W or 24).
+    LABEL_H = 16, LABEL_SIZE = 13,           -- LABEL_H: the TAUNT plaque's height of 0.75.0 (a label is a word now)
+    LABEL_ROW = 14, LABEL_GAP = 6,           -- A state's word over a field (S.Label): 13 OUTLINE in a row of 14, 6 over it
+    TAUNT_W = 58,                            -- TAUNT / TAUNTS as a plaque of 0.75.0 (warrior, bear, Protection paladin)
+    PLATE_W = 84, PLATE_SMALL_W = 56,        -- the plaque in a tile's middle (84 x 18; the small one 56 x 18)
+    TIMED_W = 104, TIME_INSET = 19,          -- 66 for FREE HEAL plus room for two seconds digits on either side
+    -- One figure one place: the time in the middle of its field (16 in a 32, 14 in a 26 or beside a corner chip, 16
+    -- in a 34 HUD signet), the count in the corner chip at the bottom right (13 on raised, 16 high, 13 / 19 wide).
+    TIME_SIZE = 16, TIME_SMALL = 14, TIME_CHIP = 14, TIME_SIGNET = 16, TIME_MINI = 13,
+    COUNT_SIZE = 13, COUNT_H = 16, COUNT_W = 13, COUNT_WIDE = 19,
+    WAIT_SHADE = 0.56,                       -- Waiting: drained and darkened to 0.56, opaque
+    SWIPE = 0.45,                            -- the sweep at most this dark
+    RUN_H = 2,                               -- Running: the foot line in the signal, inside the key line
+    SEC_W = 30, SEC_H = 16, SEC_SIZE = 14,   -- the seconds' shaded field of 0.75.0 (top left); v2: TIME_* in the middle
+    STACK_SIZE = 16,                         -- the stack count of 0.75.0 (top right); v2: COUNT_* in the corner chip
+    TAG_H = 18, TAG_SIZE = 12,               -- Chips under a tile
+    MARK_H = 18, MARK_SIZE = 12,             -- the MARK chip beside the target's nameplate
+    MARKS_H = 3, MARKS_GAP = 2,              -- Marks under a plaque (UI.Marks)
+    HINT_H = 24,                             -- A notice
+    SIGNET = 34, PLATE_SIGNET = 26,          -- A signet in the HUD, at a nameplate (26)
+    BAR_H = 32, BAR_TITLE_SIZE = 13,         -- HUD bars; title as a blade's head
+    BAR_ICON = 26, BAR_TAG_SIZE = 12,        -- the bar's icon and its small tag left of the timer
+}
+
+-- A blade, the banner (UI.Banner): the floating HUD card with an icon at the left, a head
+-- over a status line, a meta at the right on the head's line and a foot that counts down (the Pre-Cast Timer, the Loot
+-- Real card, the ticket). 46 high; the icon 34 at LEAD 10, the text at LEAD + ICON + GAP (53), PAD 10 to the right; the
+-- head 13 in the signal, the status 18, the meta and second line 12 dim, the foot 2. The compact one (OUT OF RANGE, the
+-- combat log's hint): 32 high, the icon 24 at 8, the head 12, the line 14. (LEAD/GAP/PAD 9, MAIN 17, SUB 11,
+-- CLOCK 13, BAR 3.)
+S.BLADE = {
+    H = 46, ICON = 34, EDGE = 3, LEAD = 10, GAP = 9, PAD = 10,
+    HEAD = 13, MAIN = 18, SUB = 12, CLOCK = 12,
+    BAR = 2,
+    COMPACT_H = 32, COMPACT_ICON = 24, COMPACT_LEAD = 8, COMPACT_HEAD = 12, COMPACT_LINE = 14,
+}
+
+function S.Kit() return ns.Twist and ns.Twist.Kit end
+
+-- The time's size in a field h high: 16 in a 32+, 14 in a 26 or beside a corner chip, 13 smaller.
+function S.TimeSize(h, besideChip)
+    local T = S.TILE
+    if besideChip then return T.TIME_CHIP end
+    if not (Plain(h) and type(h) == "number") or h >= T.FIELD then return T.TIME_SIZE end
+    if h >= T.SMALL then return T.TIME_SMALL end
+    return T.TIME_MINI or 13
+end
+
+local function Measure(region, fallbackW, fallbackH)
+    local okW, w = pcall(region.GetWidth, region)
+    local okH, h = pcall(region.GetHeight, region)
+    w = (okW and Plain(w) and type(w) == "number" and w > 0) and w or fallbackW
+    h = (okH and Plain(h) and type(h) == "number" and h > 0) and h or fallbackH
+    return w, h
+end
+
+-- A field: the key line round an icon cut to 0.15-0.85, on whole pixels; the game's sweep over
+-- it at most 0.45 dark and, where it shows, the game's own countdown in the house font (16 in a 34, 14 in a 28, 13
+-- smaller), with noCooldownCount so that OmniCC, EllesmereUI or ElvUI lay no second figure over it (UI.Cooldown). Its
+-- states and figures come on demand: S.Lit / S.FieldState (ready, running, waiting, missing), S.SetTime (the time in the
+-- middle), S.SetCount / S.NativeCount (the count in the corner chip), S.SetRun (the running foot line), S.SetMiss.
+function S.Field(parent, size, iconKey)
+    local UI = ns.UI
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(size, size)
+    local key = f:CreateTexture(nil, "BACKGROUND")
+    key:SetColorTexture(0, 0, 0, 1)
+    key:SetAllPoints()
+    f.hpKey = key
+    local icon = f:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("TOPLEFT", 1, -1)
+    icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
+    if UI then UI.Unsnap(key); UI.Unsnap(icon) end
+    f.icon = icon
+    if iconKey then S.SetIcon(f, iconKey) end
+    local cooldown
+    if UI and UI.Cooldown then
+        cooldown = UI.Cooldown(f, { size = S.TimeSize(size), swipe = S.TILE.SWIPE })
+    else
+        -- UI.lua missing until the game restarts: the game's own sweep and figure, left alone by OmniCC as well.
+        local okC, made = pcall(CreateFrame, "Cooldown", nil, f, "CooldownFrameTemplate")
+        if okC and made then
+            made.noCooldownCount = true
+            if made.SetHideCountdownNumbers then made:SetHideCountdownNumbers(false) end
+            cooldown = made
+        end
+    end
+    if cooldown then
+        cooldown:SetAllPoints(icon)
+        f.cooldown = cooldown
+    end
+    return f
+end
+
+-- What stands over a field's icon and sweep (time, count, foot line, missing frame): one frame a few levels over it.
+local function Over(field)
+    local over = rawget(field, "hpOver")
+    if over then return over end
+    over = CreateFrame("Frame", nil, field)
+    over:SetAllPoints(field)
+    over:SetFrameLevel(field:GetFrameLevel() + 4)
+    field.hpOver = over
+    return over
+end
+
+-- The time in the middle of the field, white, OUTLINE, the figures' drop (UI.FigureDrop); in a field 40 and wider
+-- with a corner chip, in the middle of the room left of the chip and at 14, so that "3.8" keeps air to it (Holy Shield,
+-- Maelstrom); a 34 field with a count shows its time as the running foot line instead (S.SetRun). opts: { size, chip }.
+local function Drop(size)
+    if ns.UI and ns.UI.FigureDrop then return ns.UI.FigureDrop(size) end
+    return -math.floor(size * 0.1 + 0.5)
+end
+
+-- A signal by its name (UI.Tone), from this file's tokens where UI.lua is missing.
+local function SpecTone(t, fallback)
+    if ns.UI and ns.UI.Tone then return ns.UI.Tone(t, fallback) end
+    local key = (t == true and "now") or (type(t) == "string" and SIGNAL[t] and t) or fallback
+    return key and SIGNAL[key], key
+end
+
+function S.FieldTime(field, opts)
+    opts = opts or {}
+    local fs = rawget(field, "hpTime")
+    if not fs then
+        fs = Over(field):CreateFontString(nil, "OVERLAY")
+        fs:SetTextColor(1, 1, 1)
+        field.hpTime = fs
+    end
+    local w, h = Measure(field, S.TILE.FIELD, S.TILE.FIELD)
+    local chip = opts.chip
+    if chip == nil then chip = rawget(field, "hpCount") ~= nil end
+    local beside = chip and w >= 40
+    local size = opts.size or S.TimeSize(h, beside)
+    ns.SetFont(fs, size, "OUTLINE")
+    fs:ClearAllPoints()
+    if beside then
+        local room = w - (S.TILE.COUNT_W + 2)
+        fs:SetPoint("CENTER", field, "LEFT", math.floor(room / 2 + 0.5), Drop(size))
+    else
+        fs:SetPoint("CENTER", field, "CENTER", 0, Drop(size))
+    end
+    fs.hpSize, fs.hpBeside = size, beside
+    return fs
+end
+
+-- seconds: a plain number (UI.TimeText: whole from 10 on, one decimal under it), a text as it is, nil to clear.
+function S.SetTime(field, value)
+    local fs = rawget(field, "hpTime") or S.FieldTime(field)
+    if value == nil or value == false then
+        if field._timeKey ~= false then
+            fs:SetText(""); fs:Hide()
+            field._timeKey = false
+        end
+        return fs
+    end
+    local nextKey
+    if type(value) == "number" then
+        if Plain(value) then
+            local key = value >= 10 and (1000 + math.floor(value)) or math.floor(math.max(0, value) * 10 + 1e-6)
+            if field._timeKey == key then return fs end
+            fs:SetText(ns.UI and ns.UI.TimeText(value) or ("%d"):format(math.floor(value)))
+            nextKey = key
+        else
+            fs:SetText("")
+            nextKey = nil
+        end
+    else
+        local s = tostring(value)
+        if field._timeKey == s then return fs end
+        fs:SetText(s)
+        nextKey = s
+    end
+    fs:Show()
+    field._timeKey = nextKey
+    return fs
+end
+
+-- The count of the addon's own (charges of Shield Block, Holy Shield, Reckless Swings) in the corner chip, shown
+-- from 1: the last charge is the most important figure. opts: { wide }.
+function S.FieldCount(field, opts)
+    local chip = rawget(field, "hpCount")
+    if chip then return chip end
+    if not (ns.UI and ns.UI.CountChip) then return nil end
+    chip = ns.UI.CountChip(Over(field), { field = field, wide = opts and opts.wide })
+    chip:Hide()
+    field.hpCount = chip
+    -- A time already there moves beside the chip (a field 40 and wider).
+    if rawget(field, "hpTime") then S.FieldTime(field) end
+    return chip
+end
+
+function S.SetCount(field, count)
+    local chip = S.FieldCount(field)
+    if chip then chip:SetCount(count) end
+    return chip
+end
+
+-- The game's stack count of a native aura container's button (Redoubt, Flurry, Lacerate, Eclipse, Demonic Brand,
+-- Maelstrom ...) in a corner chip of the field `host`. Called in the container's initializeFrame. The chip stands on a
+-- bar the game shows from `min` (2) stacks on, as Reckoning's (Prot.lua): the game hides its figure at 1, and an empty
+-- chip would stand there. Returns the chip, the bar, and whether the game took both. opts.formatter: the game's count
+-- formatter, handed to SetApplicationCount with the chip in the one call (Fingers of Frost keeps its last stack's "1").
+function S.NativeCount(button, host, opts)
+    opts = opts or {}
+    if not (ns.UI and ns.UI.CountChip) then return nil, nil, false end
+    local gate = CreateFrame("StatusBar", nil, opts.parent or button)
+    gate:SetAllPoints(host or button)
+    local chip = ns.UI.CountChip(gate, { field = gate, wide = opts.wide })
+    local okCount = pcall(button.SetApplicationCount, button, chip.text, opts.formatter and { formatter = opts.formatter } or {})
+        or (opts.formatter and pcall(button.SetApplicationCount, button, chip.text, {}))
+        or pcall(button.SetApplicationCount, button, chip.text)
+    local okBar = pcall(button.SetApplicationBar, button, gate,
+        { minApplications = opts.min or 2, maxApplications = opts.max or 9 })
+    return chip, gate, okCount and okBar
+end
+
+-- Compact 32x32 stack+timer aura face (Redoubt, Vengeance):
+-- full-width 2 px top duration bar over a dark track + 1 px black divider, subtle top contrast shade over the icon,
+-- 13 px OUTLINE remaining seconds at top-left (completely clear of the 15x16 corner chip at bottom-right).
+-- Works identically for live AuraContainer buttons (via S.BindTimedStack) and static unlock/options samples.
+function S.TimedStackFace(parent, opts)
+    opts = opts or {}
+    local UI = ns.UI
+    local size = opts.size or S.TILE.FIELD
+    local runH = S.TILE.RUN_H or 2
+    local face = CreateFrame("Frame", nil, parent)
+    if opts.fillParent then
+        face:SetAllPoints(parent)
+    else
+        local align = opts.align or "TOPLEFT"
+        face:SetSize(size, size)
+        face:SetPoint(align, parent, align, 0, 0)
+    end
+    local key = face:CreateTexture(nil, "BACKGROUND")
+    key:SetColorTexture(0, 0, 0, 1)
+    key:SetAllPoints(face)
+    local icon = face:CreateTexture(nil, "ARTWORK", nil, 0)
+    icon:SetPoint("TOPLEFT", face, "TOPLEFT", 1, -1)
+    icon:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -1, 1)
+    icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
+    if opts.icon and C_Spell and type(C_Spell.GetSpellTexture) == "function" then
+        local okTex, tex = pcall(C_Spell.GetSpellTexture, opts.icon)
+        if okTex and Plain(tex) and tex then icon:SetTexture(tex) end
+    end
+    local shade = face:CreateTexture(nil, "ARTWORK", nil, 1)
+    shade:SetPoint("TOPLEFT", face, "TOPLEFT", 1, -1)
+    shade:SetPoint("TOPRIGHT", face, "TOPRIGHT", -1, -1)
+    shade:SetHeight(math.floor(size * 0.56))
+    shade:SetColorTexture(1, 1, 1, 1)
+    local okGrad = type(_G.CreateColor) == "function" and shade.SetGradient
+        and pcall(shade.SetGradient, shade, "VERTICAL", _G.CreateColor(0, 0, 0, 0), _G.CreateColor(0, 0, 0, 0.52))
+    if not okGrad then shade:SetColorTexture(0, 0, 0, 0.28) end
+    local barBack = face:CreateTexture(nil, "ARTWORK", nil, 2)
+    barBack:SetColorTexture(0, 0, 0, 0.90)
+    barBack:SetPoint("TOPLEFT", face, "TOPLEFT", 1, -1)
+    barBack:SetPoint("TOPRIGHT", face, "TOPRIGHT", -1, -1)
+    barBack:SetHeight(runH + 1)
+    local trackCol = (UI and UI.COLOR and UI.COLOR.track) or { 0.133, 0.157, 0.200 }
+    local barTrack = face:CreateTexture(nil, "ARTWORK", nil, 3)
+    barTrack:SetColorTexture(trackCol[1], trackCol[2], trackCol[3], 1)
+    barTrack:SetPoint("TOPLEFT", face, "TOPLEFT", 1, -1)
+    barTrack:SetPoint("TOPRIGHT", face, "TOPRIGHT", -1, -1)
+    barTrack:SetHeight(runH)
+    if UI and UI.Unsnap then
+        UI.Unsnap(key); UI.Unsnap(shade); UI.Unsnap(barBack); UI.Unsnap(barTrack)
+    end
+    local bar = CreateFrame("StatusBar", nil, face)
+    bar:SetFrameLevel(face:GetFrameLevel() + 1)
+    bar:SetPoint("TOPLEFT", face, "TOPLEFT", 1, -1)
+    bar:SetPoint("TOPRIGHT", face, "TOPRIGHT", -1, -1)
+    bar:SetHeight(runH)
+    bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    local tone = SpecTone(opts.tone, "run")
+    local col = (tone and tone.line) or { 0.227, 0.816, 0.471 }
+    bar:SetStatusBarColor(col[1], col[2], col[3])
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(opts.barShare or 1)
+    local textHolder = CreateFrame("Frame", nil, face)
+    textHolder:SetAllPoints(face)
+    textHolder:SetFrameLevel(bar:GetFrameLevel() + 2)
+    local secs = textHolder:CreateFontString(nil, "OVERLAY")
+    ns.SetFont(secs, S.TILE.TIME_MINI or 13, "OUTLINE")
+    secs:SetTextColor(1, 1, 1)
+    secs:SetJustifyH("LEFT")
+    secs:SetPoint("TOPLEFT", textHolder, "TOPLEFT", 3, -4)
+    if opts.secs ~= nil then secs:SetText(tostring(opts.secs)) end
+    local chip
+    if opts.stacks ~= nil and UI and UI.CountChip then
+        chip = UI.CountChip(textHolder, { field = face })
+        chip:SetFrameLevel(textHolder:GetFrameLevel() + 1)
+        chip:SetCount(opts.stacks)
+    end
+    return {
+        frame = face, icon = icon, shade = shade, barBack = barBack, barTrack = barTrack,
+        bar = bar, textHolder = textHolder, secs = secs, chip = chip,
+    }
+end
+
+-- Binds a native AuraContainer button to a S.TimedStackFace (icon, top duration bar, top-left whole seconds,
+-- bottom-right corner chip from opts.min to opts.max).
+function S.BindTimedStack(button, faceObj, opts)
+    opts = opts or {}
+    pcall(button.SetIcon, button, faceObj.icon)
+    local running = _G.Enum and _G.Enum.StatusBarTimerDirection and _G.Enum.StatusBarTimerDirection.RemainingTime
+    local okBar = pcall(button.SetDurationBar, button, faceObj.bar, running ~= nil and { direction = running } or {})
+    local secFmt, stackFmt
+    local su = _G.C_StringUtil
+    if su and type(su.CreateNumericRuleFormatter) == "function" then
+        local ok1, f1 = pcall(su.CreateNumericRuleFormatter)
+        if ok1 and f1 and pcall(f1.SetBreakpoints, f1, { { threshold = 0, step = 1, format = "%d" } }) then
+            secFmt = f1
+        end
+        local ok2, f2 = pcall(su.CreateNumericRuleFormatter)
+        if ok2 and f2 and pcall(f2.SetBreakpoints, f2, { { threshold = 0, format = "" }, { threshold = 1, format = "%d" } }) then
+            stackFmt = f2
+        end
+    end
+    local okTime = (secFmt and pcall(button.SetDurationText, button, faceObj.secs, { textFormatter = secFmt }))
+        or pcall(button.SetDurationText, button, faceObj.secs, {})
+    local chip, gate, okCount = S.NativeCount(button, faceObj.frame, {
+        parent = faceObj.frame,
+        min = opts.min or 1,
+        max = opts.max or 5,
+        formatter = stackFmt,
+    })
+    if gate and gate.SetFrameLevel then
+        gate:SetFrameLevel(faceObj.textHolder:GetFrameLevel() + 1)
+        if chip and chip.SetFrameLevel then chip:SetFrameLevel(gate:GetFrameLevel() + 1) end
+    end
+    return chip, gate, okCount == true, okTime == true, okBar == true
+end
+
+-- Base plates and every native overlay use the same point. Only a row with
+-- real charge marks needs space underneath its word.
+function S.PlacePlaque(plate, row, marks)
+    if marks then plate:SetPoint("TOP", row, "TOP", 0, -3)
+    else plate:SetPoint("CENTER", row, "CENTER", 0, 0) end
+end
+
+-- Native timed plaque face inside an AuraContainer button (e.g. Clearcasting FREE CAST on Enhancement/Elemental):
+-- stays inside the plaque bounds shared with higher-priority BOLT/MASTERY overlays, adds
+-- a 2 px native SetDurationBar foot line over a dark contrast track and native whole-second SetDurationText on the
+-- right. The word always shares the tile's axis, even if the client declines SetDurationText.
+do
+    local wholeSecFmt
+    local function WholeSecFormatter()
+        if wholeSecFmt ~= nil then return wholeSecFmt or nil end
+        wholeSecFmt = false
+        local su = _G.C_StringUtil
+        if su and type(su.CreateNumericRuleFormatter) == "function" then
+            local ok, f = pcall(su.CreateNumericRuleFormatter)
+            if ok and f and pcall(f.SetBreakpoints, f, { { threshold = 0, step = 1, format = "%d" } }) then
+                wholeSecFmt = f
+            end
+        end
+        return wholeSecFmt or nil
+    end
+
+    function S.BindTimedPlaque(button, wrap, wordText, paletteKey, opts)
+        local K = S.Kit()
+        local pal = K and K.PLAQUES and (K.PLAQUES[paletteKey or "swing"] or K.PLAQUES.swing)
+        local face = CreateFrame("Frame", nil, button, "DisableUntrustedLayoutScriptsTemplate")
+        face:SetAllPoints(wrap)
+        face:SetFrameLevel(wrap:GetFrameLevel() + 1)
+        K.PlaqueFill(face, pal)
+
+        local runH = S.TILE.RUN_H or 2
+        local barBack = face:CreateTexture(nil, "ARTWORK", nil, 3)
+        barBack:SetColorTexture(0, 0, 0, 0.85)
+        if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(barBack) end
+        barBack:SetPoint("BOTTOMLEFT", face, "BOTTOMLEFT", 1, 1)
+        barBack:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -1, 1)
+        barBack:SetHeight(runH + 1)
+
+        local bar = CreateFrame("StatusBar", nil, face)
+        bar:SetFrameLevel(face:GetFrameLevel() + 1)
+        bar:SetPoint("BOTTOMLEFT", face, "BOTTOMLEFT", 1, 1)
+        bar:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -1, 1)
+        bar:SetHeight(runH)
+        bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+        bar:SetStatusBarColor(0.800, 1.000, 0.878)
+        bar:SetMinMaxValues(0, 1)
+        bar:SetValue(1)
+
+        local okBar = false
+        if type(button.SetDurationBar) == "function" then
+            local running = _G.Enum and _G.Enum.StatusBarTimerDirection and _G.Enum.StatusBarTimerDirection.RemainingTime
+            local ok, res = pcall(button.SetDurationBar, button, bar, running ~= nil and { direction = running } or {})
+            okBar = ok and res ~= false
+        end
+        if not okBar then
+            bar:Hide()
+            barBack:Hide()
+        end
+
+        local minSize = S.TILE.PLAQUE_MIN or 12
+        local yOff = okBar and 1 or (K.TEXT_DROP or 0)
+        local secs = face:CreateFontString(nil, "OVERLAY")
+        ns.SetFont(secs, minSize, "")
+        local ink = (pal and pal.text) or { 0.016, 0.071, 0.039 }
+        secs:SetTextColor(ink[1], ink[2], ink[3])
+        secs:SetShadowOffset(0, 0)
+        secs:SetWordWrap(false)
+        if secs.SetMaxLines then secs:SetMaxLines(1) end
+        secs:SetJustifyH("RIGHT")
+        secs:SetPoint("RIGHT", face, "RIGHT", -3, yOff)
+
+        local okTime = false
+        if type(button.SetDurationText) == "function" then
+            local fmt = WholeSecFormatter()
+            local ok, res
+            if fmt then ok, res = pcall(button.SetDurationText, button, secs, { textFormatter = fmt }) end
+            if not (ok and res ~= false) then ok, res = pcall(button.SetDurationText, button, secs, {}) end
+            okTime = ok and res ~= false
+        end
+        if not okTime then secs:Hide() end
+
+        local word = K.PlaqueText(face, wordText, pal, K.BADGE_SIZE)
+        word:SetPoint("CENTER", face, "CENTER", 0, yOff)
+        if okTime then
+            local pw = (opts and opts.width) or S.TILE.TIMED_W
+            word.hpRoom = math.max(16, pw - 2 * S.TILE.TIME_INSET)
+            word.hpFull = wordText
+        end
+        if K.FitPlaque then K.FitPlaque(word) end
+
+        face.bar, face.barBack, face.secs, face.word = bar, barBack, secs, word
+        return face, okTime, okBar
+    end
+
+    -- Reusable lazy OOC timed plaque sibling frame on UIParent, centred on the tile so it
+    -- shares the exact tile plaque spot while the tile sits at alpha 0 out of combat. Used consistently across
+    -- every Clearcasting spec (Shaman Enhancement/Elemental, Druid Balance/Feral/Restoration).
+    function S.OocPlaque(opts)
+        local p = {
+            built = false, failed = false, pending = false, retry = false,
+            why = "none", arm = "idle", time = nil, bar = nil,
+            wrap = nil, box = nil, scale = nil, scalePending = false,
+        }
+
+        function p.SyncScale()
+            if not p.wrap then return end
+            local scale = ns.TwistScale and ns.TwistScale() or 1
+            if p.scale == scale then return end
+            if Locked() then p.scalePending = true; return end
+            p.scalePending = false
+            p.scale = scale
+            p.wrap:SetScale(scale)
+        end
+
+        function p.Attach(parent)
+            if not parent or p.built or p.failed then return end
+            if Locked() or (S.AurasClosed and S.AurasClosed()) then
+                p.pending = true
+                if not Locked() and not p.retry and ns.After then
+                    p.retry = true
+                    ns.After(1, function()
+                        p.retry = false
+                        if p.pending then
+                            p.Attach(parent)
+                            if opts.onRetry then pcall(opts.onRetry) end
+                        end
+                    end)
+                end
+                return
+            end
+            p.pending = false
+            local okA, whyA = S.EnsureAuraContainer()
+            if not okA then p.failed, p.why = true, whyA; return end
+            local K = S.Kit()
+            local ids = {}
+            for _, id in ipairs(S.RANKS[opts.rankKey] or {}) do ids[id] = true end
+            local pw = opts.width or S.TILE.TIMED_W
+            local ok, err = pcall(function()
+                local wrap = CreateFrame("Frame", nil, UIParent)
+                wrap:SetFrameStrata("MEDIUM")
+                wrap:SetSize(pw, K.BADGE_H)
+                local scale = ns.TwistScale and ns.TwistScale() or 1
+                wrap:SetScale(scale)
+                S.PlacePlaque(wrap, parent)
+                wrap:SetFrameLevel(parent:GetFrameLevel() + (opts.level or 8))
+                wrap:Show()
+                wrap:SetAlpha(0)
+                local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+                box:SetSize(1, 1)
+                box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
+                if box:SetUnit("player") == false then error("unit refused") end
+                local added = box:AddAuraGroup(opts.group, "HELPFUL|PLAYER", {
+                    maxFrameCount = 1,
+                    candidateFilters = { includeSpellIDs = ids },
+                    layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
+                    initializeFrame = function(b)
+                        b:SetSize(1, 1)
+                        b:EnableMouse(false)
+                        local _, okTime, okBar = S.BindTimedPlaque(b, wrap, opts.word or "FREE CAST", opts.palette or "swing", { width = pw })
+                        p.time, p.bar = okTime, okBar
+                    end,
+                })
+                if added == false then error("group refused") end
+                box:Show()
+                p.wrap, p.box, p.scale = wrap, box, scale
+            end)
+            if not ok then
+                p.failed, p.why = true, tostring(err):sub(1, 32)
+                S.RetryAura(p, function()
+                    if p.built or not p.failed then return end
+                    p.failed = false
+                    p.Attach(parent)
+                    if p.built and opts.onRetry then pcall(opts.onRetry) end
+                end)
+                return
+            end
+            p.built, p.why = true, "built"
+        end
+
+        function p.Sync(parent, on, optOn, unlocked, skipWhy)
+            local wantOoc = on == true and optOn == true and not S.inCombat and not unlocked and ns.ClassDisplaysOn()
+            if wantOoc and parent and not p.built and not p.failed then
+                p.Attach(parent)
+            elseif on == true and optOn == true and S.inCombat and parent and not p.built and not p.failed then
+                p.pending = true
+            elseif not (on == true and optOn == true) then
+                p.pending = false
+            end
+            p.SyncScale()
+            if p.wrap then S.Visible(p.wrap, wantOoc) end
+            local arm
+            if not optOn then arm = "option"
+            elseif not on then arm = skipWhy or "tileOff"
+            elseif S.inCombat then arm = "fight"
+            elseif unlocked then arm = "unlocked"
+            elseif p.built then arm = "armed"
+            elseif p.failed then arm = "failed"
+            elseif p.pending then arm = "pending"
+            else arm = "idle" end
+            p.arm = arm
+            return arm
+        end
+
+        function p.Status()
+            if p.built then return "built" end
+            if p.failed then return "failed:" .. tostring(p.why):sub(1, 24) end
+            if p.pending then return "pending" end
+            return "none"
+        end
+
+        function p.Reset()
+            p.built, p.failed, p.pending, p.retry = false, false, false, false
+            p.why, p.arm, p.time, p.bar = "none", "idle", nil, nil
+            p.wrap, p.box, p.scale, p.scalePending = nil, nil, nil, false
+        end
+
+        return p
+    end
+end
+
+-- Running: a foot line of 2 in the signal (run by default) inside the key line, a black line over it; a StatusBar
+-- the module (or the game: SetDurationBar) runs from 1 to 0. It is no count: counts are figures (S.SetCount).
+function S.FieldRun(field, tone)
+    local bar = rawget(field, "hpRun")
+    if not bar then
+        local over = Over(field)
+        local back = over:CreateTexture(nil, "ARTWORK")
+        back:SetColorTexture(0, 0, 0, 0.85)
+        if ns.UI then ns.UI.Unsnap(back) end
+        back:SetPoint("BOTTOMLEFT", field, "BOTTOMLEFT", 1, 1)
+        back:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -1, 1)
+        back:SetHeight(S.TILE.RUN_H + 1)
+        bar = CreateFrame("StatusBar", nil, over)
+        bar:SetPoint("BOTTOMLEFT", field, "BOTTOMLEFT", 1, 1)
+        bar:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -1, 1)
+        bar:SetHeight(S.TILE.RUN_H)
+        bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+        bar:SetMinMaxValues(0, 1)
+        bar:SetValue(1)
+        bar.back = back
+        bar:Hide(); back:Hide()
+        field.hpRun = bar
+        tone = tone or "run"
+    end
+    if tone and bar.hpTone ~= tone then
+        local t, keyName = SpecTone(tone, "run")
+        if bar._runCol ~= t.line then
+            bar._runCol = t.line
+            bar:SetStatusBarColor(t.line[1], t.line[2], t.line[3])
+        end
+        bar.hpTone = keyName
+    end
+    return bar
+end
+
+-- share: what is left (0..1), nil hides the line.
+function S.SetRun(field, share, tone)
+    local bar = S.FieldRun(field, tone)
+    if not (Plain(share) and type(share) == "number") then
+        if bar._runShown ~= false then
+            bar:Hide(); bar.back:Hide()
+            bar._runShown, bar._runVal = false, nil
+        end
+        return bar
+    end
+    local v = math.max(0, math.min(1, share))
+    if bar._runVal ~= v then
+        bar:SetValue(v)
+        bar._runVal = v
+    end
+    if bar._runShown ~= true then
+        bar:Show(); bar.back:Show()
+        bar._runShown = true
+    end
+    return bar
+end
+
+-- Missing: a frame of one unit in ember on the key line (and a notice says what is missing).
+local MISS_EDGE_KEYS = { "top", "left", "right", "bottom" }
+function S.SetMiss(field, on)
+    local want = on == true
+    local lines = rawget(field, "hpMiss")
+    if not lines then
+        if not (want and ns.UI and ns.UI.Lines) then return end
+        lines = ns.UI.Lines(Over(field), SIGNAL.miss.line, 0, "OVERLAY", 7)
+        field.hpMiss = lines
+    elseif field.hpMissing == want then
+        return
+    end
+    for i = 1, 4 do lines[MISS_EDGE_KEYS[i]]:SetShown(want) end
+    field.hpMissing = want
+end
+
+-- In one call: "ready" (lit; the module shows its glow), "run" (lit, the foot line at share in tone), "wait"
+-- (drained and darkened, opaque), "miss" (lit, the ember frame), "off" or nil (lit, nothing more).
+function S.FieldState(field, state, share, tone)
+    S.Lit(field, state ~= "wait")
+    if state == "miss" or rawget(field, "hpMiss") then S.SetMiss(field, state == "miss") end
+    if state == "run" then
+        S.SetRun(field, share or 1, tone)
+    elseif rawget(field, "hpRun") then
+        S.SetRun(field, nil)
+    end
+    field.hpState = state
+end
+
+-- A word over a field only where it tells a state (TAUNT under Seal of Fury, TAUNTS, x2): 13 OUTLINE, its foot
+-- 6 over the field or the highlight's room (S.GlowRoom), whichever is more; gold for ready (now), light ember for a
+-- warning (miss), dim otherwise. Static names (SWIFT, TRAP, NOVA, SPEAR, SNAP) are none. nil or "" hides it.
+function S.Label(field, word, tone)
+    local fs = rawget(field, "hpLabel")
+    if not fs then
+        fs = field:CreateFontString(nil, "OVERLAY")
+        ns.SetFont(fs, S.TILE.LABEL_SIZE, "OUTLINE")
+        if fs.SetWordWrap then fs:SetWordWrap(false) end
+        field.hpLabel = fs
+    end
+    if word == nil or word == "" then
+        if fs._lblWord ~= "" then
+            fs._lblWord, fs._lblTone, fs._lblGlow = "", nil, nil
+            fs:SetText(""); fs:Hide()
+        end
+        return fs
+    end
+    local gk = S.GlowKind()
+    if fs._lblWord == word and fs._lblTone == tone and fs._lblGlow == gk then return fs end
+    local w, h = Measure(field, S.TILE.FIELD, S.TILE.FIELD)
+    local _, up = S.GlowRoom(w, h)
+    fs:ClearAllPoints()
+    fs:SetPoint("BOTTOM", field, "TOP", 0, math.max(S.TILE.LABEL_GAP, up or 0))
+    local _, name = SpecTone(tone)
+    local c = name == "now" and SIGNAL.now.line or (name == "miss" and SIGNAL.miss.text) or S.DIM
+    fs:SetTextColor(c[1], c[2], c[3])
+    fs:SetText(word)
+    fs:Show()
+    fs.hpTone = name
+    fs._lblWord, fs._lblTone, fs._lblGlow = word, tone, gk
+    return fs
+end
+
+-- Marks under a plaque (UI.Marks), the carrier 3 under its foot.
+function S.MarksUnder(plate, n, opts)
+    if not (ns.UI and ns.UI.Marks) then return nil end
+    local m = ns.UI.Marks(plate:GetParent(), n, opts)
+    m:SetPoint("TOP", plate, "BOTTOM", 0, -3)
+    m:SetFrameLevel(plate:GetFrameLevel())
+    return m
+end
+
+function S.SetIcon(field, key)
+    local id = S.Rank(key)
+    local get = C_Spell and C_Spell.GetSpellTexture
+    if id and type(get) == "function" then
+        local ok, texture = pcall(get, id)
+        if ok and texture then field.icon:SetTexture(texture) end
+    end
+end
+
+-- Bright and lit, or waiting: drained and darkened to S.TILE.WAIT_SHADE, opaque, so the world does not
+-- show through it (alpha 0.45 until 0.80.0: milky on a bright world). field.hpShade: the shade it has.
+function S.Lit(field, on)
+    local lit = on == true
+    if field._lit == lit then return end
+    field._lit = lit
+    local v = lit and 1 or S.TILE.WAIT_SHADE
+    field.icon:SetDesaturated(not lit)
+    field.icon:SetVertexColor(v, v, v)
+    field.icon:SetAlpha(1)
+    field.hpShade = v
+end
+
+-- Settings the tile kit follows: the tile look's highlight (Tile look page).
+function S.GlowKind() return ns.db and ns.db.twistGlow or "corners" end
+function S.GlowColor() return ns.db and ns.db.twistGlowColor or "gold" end
+-- The room the chosen highlight wants beside a lit field of w x h (h defaults to w), and over it for a
+-- label: every tile keeps its neighbours that far, so a highlight never lies on another field (Twist.lua,
+-- GlowRoomFor). Without the kit: the corner brackets' room.
+function S.GlowRoom(w, h)
+    local kit = S.Kit()
+    if kit and kit.GlowRoom then return kit.GlowRoom(S.GlowKind(), w, h or w) end
+    return 6, 5
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Dynamic balanced side-tile docking & manual slot ordering.
+-- Keeps auxiliary tiles balanced left/right (max 2 per side in "balanced" mode), lets players
+-- pick Left / Right / Free (independent movable anchor in /hc unlock), and lets multi-slot
+-- classes reorder their fields manually out of combat.
+-- ---------------------------------------------------------------------------------------------
+-- Unedited groups inherit the user's original setting. Only an explicit move in the
+-- editor overrides it, even on an existing all-free profile. No migration of coordinates.
+S.sideAnchors = {}
+function S.SideDockMode(key)
+    local db = ns.db
+    local v = db and db.tileSideDock
+    if key and db then
+        local a = type(key) == "table" and key or S.anchors[key]
+        local link = a and db[a.linkKey]
+        if link == "free" then return "free" end
+        if link == "main" and v == "free" then return "balanced" end
+    end
+    if v == "left" or v == "right" or v == "free" then return v end
+    return "balanced"
+end
+
+-- Half a two-icon tile with a timed plaque, including its glow clearance,
+-- then the room around a single side field (also used by Fire Nova).
+function S.SideRoom()
+    local T = S.TILE
+    return T.ICON_W + T.TIMED_W / 2 + 2 * S.GlowRoom(T.ICON_W, T.H), S.GlowRoom(T.FIELD, T.H)
+end
+
+-- Give simultaneously available groups separate places even before the first
+-- drag. Use fixed slots so talent changes never shift the other free group.
+local secondSide = { mageScorchDock = true, eleNovaDock = true, furySpearDock = true }
+function S.SideAnchor(key, label, x, y, w, h, mod, enabledFn)
+    local a = S.Anchor(key, label, x, y, w, h)
+    a.module, a.routine, a.side, a.linkKey = mod, true, true, key .. "Link"
+    ns.DEFAULTS[a.linkKey] = "auto"
+    S.sideAnchors[#S.sideAnchors + 1] = a
+    a.AutoPlace = function(defaultX)
+        local base = ns.LayoutY(S.AnchorScale(a))
+        if key == "holySpellsDock" then
+            local _, _, lift = ns.Hammer.RowPlace(true)
+            return 0, LayoutMainY("PALADIN") + lift + h / 2
+        end
+        if key == "retShockVeng" then return 120, base + h + S.MAIN_GAP end
+        local reach, gap = S.SideRoom()
+        local first = reach + gap + w / 2
+        if secondSide[key] then first = first + S.TILE.FIELD + 2 * gap end
+        return math.max(defaultX, first), base
+    end
+    a.sideWanted = enabledFn or function() return true end
+    a.enabled = function()
+        return a.sideWanted() == true and (S.SideDockMode(a) == "free" or (a.noHost and a.noHost()) or false)
+    end
+    return a
+end
+
+-- Anchors a single side attachment (SPEAR, TRAP, NOVA, SNAP, SACRIFICE) according to tileSideDock.
+-- Returns the effective dock mode so callers can track layout invalidation cleanly.
+function S.AttachSide(child, host, gap, freeAnchor, yOff)
+    local mode = S.SideDockMode(freeAnchor)
+    if not (child and host) then return mode end
+    if freeAnchor then freeAnchor.sideTarget = child end
+    child:ClearAllPoints()
+    if mode == "free" and freeAnchor then
+        local holder = S.AnchorFrame(freeAnchor)
+        child:SetPoint("CENTER", holder, "CENTER", 0, 0)
+    elseif mode == "left" then
+        child:SetPoint("RIGHT", host, "LEFT", -(gap or 6), yOff or 0)
+    else
+        child:SetPoint("LEFT", host, "RIGHT", gap or 6, yOff or 0)
+    end
+    return mode
+end
+
+S.TileOrders = {}
+local tileOrderCache = {}
+function S.RegisterTileOrder(def)
+    if type(def) ~= "table" or not def.key then return end
+    tileOrderCache[def.key] = nil
+    for i = 1, #S.TileOrders do
+        if S.TileOrders[i].key == def.key then S.TileOrders[i] = def; return end
+    end
+    S.TileOrders[#S.TileOrders + 1] = def
+end
+
+function S.TileOrder(groupKey, defaults)
+    local saved = ns.db and type(ns.db.tileOrder) == "table" and ns.db.tileOrder[groupKey] or false
+    local cached = tileOrderCache[groupKey]
+    if cached and cached.saved == saved and cached.defaults == defaults then
+        return cached.list
+    end
+    local out, seen = {}, {}
+    local allowed = {}
+    for i = 1, #defaults do allowed[defaults[i]] = true end
+    if type(saved) == "table" then
+        for i = 1, #saved do
+            local k = saved[i]
+            if allowed[k] and not seen[k] then
+                seen[k] = true
+                out[#out + 1] = k
+            end
+        end
+    end
+    for i = 1, #defaults do
+        local k = defaults[i]
+        if not seen[k] then
+            seen[k] = true
+            out[#out + 1] = k
+        end
+    end
+    tileOrderCache[groupKey] = { saved = saved, defaults = defaults, list = out, sig = table.concat(out, ",") }
+    return out
+end
+
+function S.TileOrderSig(groupKey, defaults)
+    S.TileOrder(groupKey, defaults)
+    return tileOrderCache[groupKey].sig
+end
+
+function S.SwapTileOrder(groupKey, defaults, i, j)
+    if not ns.db then return end
+    local cur = S.TileOrder(groupKey, defaults)
+    if not (cur[i] and cur[j]) then return end
+    local list = {}
+    for k = 1, #cur do list[k] = cur[k] end
+    list[i], list[j] = list[j], list[i]
+    if type(ns.db.tileOrder) ~= "table" then ns.db.tileOrder = {} end
+    ns.db.tileOrder[groupKey] = list
+    tileOrderCache[groupKey] = nil
+    S.OnOption()
+end
+
+function S.ResetTileOrder(groupKey)
+    if not ns.db or type(ns.db.tileOrder) ~= "table" then return end
+    ns.db.tileOrder[groupKey] = nil
+    if not next(ns.db.tileOrder) then ns.db.tileOrder = nil end
+    tileOrderCache[groupKey] = nil
+    S.OnOption()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Independent movable reminder chip anchors: every class's missing-buff / missing-debuff
+-- reminder chip sits on its own UIParent anchor (scaled with twistScale), with a static sample
+-- for /hc unlock & Preview, alpha-only toggling in combat and through global pauses, OOC retirement
+-- of individually disabled chips, and automatic SetClipsChildren refresh after OOC moves.
+-- ---------------------------------------------------------------------------------------------
+do
+    S.CHIP_Y = -225       -- right below default main tile (-190, h 32 -> bottom -206) with 10 px glow clearance
+    S.CHIP_ROW2_Y = -247  -- row 2 beneath S.CHIP_Y (18 px chip + 4 px gap)
+    S.CHIP_GAP = 6
+    S.chipAnchors = {}
+
+    function S.SyncMains(class)
+        if not class or Locked() then return end
+        S.PlaceMains(class)
+    end
+
+    -- Unified chip face (UI.Chip when UI.lua is loaded, K.PlaqueFill + S.DecoratePlaque fallback).
+    -- fixedW = true preserves the exact configured chip width (used by compact fixed-width chips like COR/BOA/SL
+    -- or NO REND/NO IMMOLATE/NO PAIN); otherwise measures the rendered word (even width, fallbackW minimum).
+    function S.NativeChip(parent, word, decor, fallbackW, opts)
+        local h = (opts and opts.h) or S.TILE.TAG_H or 18
+        local tone = (opts and opts.tone) or "miss"
+        local plaqueKind = (opts and opts.plaqueKind) or (tone == "now" and "now" or "warn")
+        local fixedW = opts and opts.fixedW == true
+        local UI = ns.UI
+        if not fixedW and UI and UI.Chip then
+            local tag = CreateFrame("Frame", nil, parent, "DisableUntrustedLayoutScriptsTemplate")
+            local chip = UI.Chip(tag, { tone = tone })
+            chip:SetAllPoints(tag)
+            local natural = chip:SetChip(word, tone, S.SpellTexture and S.SpellTexture(decor) or nil)
+            local least = UI.CHIP.TEXT_X + UI.CHIP.PAD_R
+            local w = natural > least and 2 * math.ceil(natural / 2) or fallbackW
+            tag:SetSize(w, h)
+            tag.chip, tag.word, tag.hpTone = chip, chip.word, chip.hpTone
+            tag.hpChip, tag.hpHollow = chip.hpChip, chip.hpHollow
+            return tag, w
+        end
+        local K = S.Kit()
+        local palette = K and K.PLAQUES and (K.PLAQUES[plaqueKind] or K.PLAQUES.warn)
+        local tag = CreateFrame("Frame", nil, parent, "DisableUntrustedLayoutScriptsTemplate")
+        tag:SetSize(fallbackW, h)
+        if K and palette then
+            K.PlaqueFill(tag, palette)
+            local text = K.PlaqueText(tag, word, palette, S.TILE.TAG_SIZE or 12)
+            text:SetPoint("CENTER", 0, K.TEXT_DROP)
+            S.DecoratePlaque(tag, text, decor)
+            tag.word = text
+        end
+        return tag, fallbackW
+    end
+
+    -- Reserve vertical room below a standing class tile for any enabled chip anchor sitting directly beneath it
+    -- so a second simultaneously active main tile (manual hybrid) never overlaps the chips.
+    function S.ChipBottomExtra(tileAnchor, class)
+        local list = class and S.chipAnchors[class]
+        if not (tileAnchor and list and #list > 0) then return 0 end
+        local tx, ty, tDrop = AnchorPlace(tileAnchor)
+        local tileX = ns.TwistUnits(tx or 0)
+        local tileY = ns.TwistUnits(ty or 0) - (tDrop or 0)
+        local tileH = tileAnchor.h or S.TILE.H
+        local tileW = math.max(tileAnchor.w or S.TILE.W or 148, S.TILE.W or 148)
+        local tileBottom = tileY - tileH / 2
+        local gap = S.MAIN_GAP or 10
+        local reach = 0
+        for i = 1, #list do
+            local ch = list[i]
+            local a = ch.anchor
+            if a and not ch.failed and (a.enabled == nil or a.enabled() == true)
+                and (not a.chipOwnerKey or a.chipOwnerKey == tileAnchor.key) then
+                local sx, sy, sDrop = AnchorPlace(a)
+                local chipX, chipY = ns.TwistUnits(sx or 0), ns.TwistUnits(sy or 0) - (sDrop or 0)
+                local chipW = ch.w or a.w or 60
+                local chipH = ch.h or a.h or S.TILE.TAG_H or 18
+                local chipTop, chipBot = chipY + chipH / 2, chipY - chipH / 2
+                local nextBot = tileBottom - reach - gap - tileH
+                local overlapX = math.abs(tileX - chipX) < (tileW + chipW) / 2 + 4
+                if overlapX and chipBot < tileBottom and chipTop > nextBot - 4 then
+                    local below = tileBottom - chipBot
+                    if below > reach then reach = below end
+                end
+            end
+        end
+        return reach
+    end
+
+    -- Extra vertical drop for non-chip indicators still docked under a tile (e.g. Arms DUMP RAGE, Ele
+    -- NO FIRE TOTEM / LOW MANA, Shadow LOW HP) so they step below any enabled independent chip anchor
+    -- sitting directly underneath (iteratively across stacked rows), and snap flush back once moved away.
+    function S.ChipClearDrop(tileAnchor, totalW, up, class)
+        local drop = math.max(4, up or 0)
+        local list = class and S.chipAnchors[class]
+        if not (tileAnchor and totalW and totalW > 0 and list and #list > 0) then return drop end
+        local tx, ty, tDrop = AnchorPlace(tileAnchor)
+        local tileX = ns.TwistUnits(tx or 0)
+        local tileY = ns.TwistUnits(ty or 0) - (tDrop or 0)
+        local tileH = tileAnchor.h or S.TILE.H
+        local tileBottom = tileY - tileH / 2
+        local tagH = S.TILE.TAG_H or 18
+        for _ = 1, 6 do
+            local rowTop = tileBottom - drop
+            local rowBot = rowTop - tagH
+            local bumped = false
+            for i = 1, #list do
+                local ch = list[i]
+                local a = ch.anchor
+                if a and not ch.failed and (a.enabled == nil or a.enabled() == true) then
+                    local sx, sy, sDrop = AnchorPlace(a)
+                    local chipX, chipY = ns.TwistUnits(sx or 0), ns.TwistUnits(sy or 0) - (sDrop or 0)
+                    local chipW = ch.w or a.w or 60
+                    local chipH = ch.h or a.h or tagH
+                    local chipTop, chipBot = chipY + chipH / 2, chipY - chipH / 2
+                    local overlapX = math.abs(tileX - chipX) < (totalW + chipW) / 2 + 4
+                    local overlapY = rowTop + 4 > chipBot and rowBot - 4 < chipTop
+                    if overlapX and overlapY then
+                        local below = tileBottom - (chipBot - 4)
+                        if below > drop then
+                            drop = below
+                            bumped = true
+                        end
+                    end
+                end
+            end
+            if not bumped then break end
+        end
+        return drop
+    end
+
+    local function Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
+    local function Vis(f)
+        if not f then return "-" end
+        local okS, shown = pcall(f.IsShown, f)
+        local okA, alpha = pcall(f.GetAlpha, f)
+        if not (okS and Plain(shown)) then return "?" end
+        if shown ~= true then return "F" end
+        if okA and Plain(alpha) and type(alpha) == "number" then return alpha > 0 and "T" or "F" end
+        return "T"
+    end
+
+    function S.ChipAnchor(opts)
+        local h = opts.h or S.TILE.TAG_H or 18
+        local a = S.Anchor(opts.key, opts.label, opts.x, opts.y, opts.w, h)
+        a.module = opts.module
+        a.enabled = function() return ns.ClassDisplaysEnabled() and (not opts.enabled or opts.enabled()) end
+        a.chipClass = opts.class
+        a.chipOwnerKey = opts.ownerKey
+        a.tabSide = opts.tabSide or "below"
+        local ch = {
+            key = opts.key,
+            anchor = a,
+            class = opts.class,
+            w = opts.w,
+            h = h,
+            built = false,
+            failed = false,
+            pending = false,
+            unlocked = false,
+            why = "none",
+            armWhy = "none",
+        }
+        if opts.class then
+            local bucket = S.chipAnchors[opts.class]
+            if not bucket then bucket = {}; S.chipAnchors[opts.class] = bucket end
+            bucket[#bucket + 1] = ch
+        end
+
+        function ch.RefreshClip()
+            if Locked() then return end
+            if ch.win and type(ch.win.SetClipsChildren) == "function" then
+                pcall(ch.win.SetClipsChildren, ch.win, false)
+                pcall(ch.win.SetClipsChildren, ch.win, true)
+            end
+        end
+
+        local function ResolveIDs()
+            if type(opts.idsFn) == "function" then return opts.idsFn() end
+            local ids = {}
+            local ranks = opts.ranks
+            if type(ranks) == "table" then
+                for i = 1, #ranks do
+                    for _, id in ipairs(S.RANKS[ranks[i]] or {}) do ids[id] = true end
+                end
+            elseif type(ranks) == "string" then
+                for _, id in ipairs(S.RANKS[ranks] or {}) do ids[id] = true end
+            end
+            return ids
+        end
+
+        function ch.Ensure()
+            if ch.built or ch.failed then return ch.frame end
+            if opts.module and not S.Active(opts.module) then return nil end
+            if Locked() then ch.pending = true; return nil end
+            ch.pending = false
+            local f = S.AnchorFrame(a)
+            ch.frame = f
+            local faceOpts = { h = h, tone = opts.tone, plaqueKind = opts.plaqueKind, fixedW = opts.fixedW }
+            if not ch.sample then
+                local sample, sw = S.NativeChip(f, opts.word, opts.decor, opts.w, faceOpts)
+                sample:ClearAllPoints()
+                sample:SetPoint("CENTER", f, "CENTER", 0, 0)
+                sample:Show()
+                S.Visible(sample, false)
+                ch.sample = sample
+                ch.w = sw
+                a.w, a.h = sw, h
+                f:SetSize(sw, h)
+            end
+            local util = _G.AnchorUtil
+            local axis = util and util.FlowLayoutAxis and util.FlowLayoutAxis.Horizontal
+            local flow = util and util.FlowDirection
+            if not (axis and flow and flow.Right and flow.Down) then
+                ch.failed, ch.why = true, "no flow layout"
+                S.Visible(f, false)
+                return f
+            end
+            local okA, whyA = S.EnsureAuraContainer()
+            if not okA then
+                ch.failed, ch.why = true, whyA
+                S.Visible(f, false)
+                return f
+            end
+            local ids = ResolveIDs()
+            local half
+            local ok, err = pcall(function()
+                local win = CreateFrame("Frame", nil, f, "DisableUntrustedLayoutScriptsTemplate")
+                half = win
+                win:SetPoint("CENTER", f, "CENTER", 0, 0)
+                win:SetClipsChildren(true)
+                win:Show()
+                win:SetAlpha(0)
+                local tagParent = win
+                local hpWrap
+                if opts.hpWrap then
+                    hpWrap = CreateFrame("Frame", nil, win, "DisableUntrustedLayoutScriptsTemplate")
+                    hpWrap:SetAllPoints(win)
+                    hpWrap:Show()
+                    hpWrap:SetAlpha(1)
+                    tagParent = hpWrap
+                end
+                local tag, w = S.NativeChip(tagParent, opts.word, opts.decor, opts.w, faceOpts)
+                win:SetSize(w, h)
+                f:SetSize(w, h)
+                a.w, a.h = w, h
+                if ch.sample then ch.sample:SetSize(w, h) end
+                local c = CreateFrame("AuraContainer", nil, win, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+                if c:SetUnit(opts.unit or "target") == false then error("unit refused") end
+                c:SetFlowLayoutAxis(axis)
+                c:SetFlowLayoutAnchorPoint("TOPLEFT")
+                c:SetFlowLayoutGrowthDirection(flow.Right, flow.Down)
+                c:SetSize(1, h)
+                c:SetPoint("TOPRIGHT", win, "TOPLEFT", 1, 0)
+                local added = c:AddAuraGroup(opts.group, opts.filter or "HARMFUL|PLAYER", {
+                    maxFrameCount = 1,
+                    candidateFilters = { includeSpellIDs = ids },
+                    layout = { elementWidth = w + 1, elementHeight = h, elementSpacing = -1 },
+                    initializeFrame = function(b)
+                        b:SetSize(w + 1, h)
+                        b:SetAlpha(0)
+                        b:EnableMouse(false)
+                    end,
+                })
+                if added == false then error("group refused") end
+                c:Show()
+                tag:SetPoint("TOP", c, "TOPLEFT", w / 2, 0)
+                ch.win, ch.container, ch.tag, ch.hpWrap, ch.w = win, c, tag, hpWrap, w
+                ch.filtered = ids
+            end)
+            S.Visible(f, false)
+            if not ok then
+                local msg = tostring(err):match(":%s*([^:]+)$") or tostring(err)
+                ch.failed, ch.why = true, msg:sub(1, 32)
+                if half then half:Hide() end
+                S.RetryAura(ch, function()
+                    if ch.built or not ch.failed then return end
+                    ch.failed = false
+                    ch.Ensure()
+                    if opts.onRetry then pcall(opts.onRetry) end
+                end)
+                return f
+            end
+            ch.built, ch.why = true, "built"
+            ch.RefreshClip()
+            if opts.class then S.SyncMains(opts.class) end
+            return f
+        end
+
+        local isTargetChip = (opts.unit or "target") == "target"
+        function ch.Apply(isWanted, liveReady)
+            local want = isWanted == true
+            if want and not (ch.built or ch.failed) then ch.Ensure() end
+            local win = ch.win
+            local winShown = win ~= nil and win:IsShown() == true
+            local inCombat = S.inCombat == true
+            local pvpPaused = isTargetChip
+                and want and inCombat and liveReady == true
+                and ns.db ~= nil and ns.db.pvpHideTargetChips == true
+                and S.InPvP() == true
+            ch.pvpPaused = pvpPaused
+            local showLive = want and inCombat and winShown and liveReady == true and not pvpPaused
+            local sample = ch.sample
+            local f = ch.frame
+            if inCombat and (not f or f:IsShown() == true) and (not win or winShown == want)
+                and (not sample or sample:IsShown() == false) then
+                -- Fast-path in combat: addon-owned frames only change alpha (zero Show/Hide/InCombatLockdown calls).
+                local alpha = showLive and 1 or 0
+                if f then
+                    if rawget(f, "hcRoutineAlpha") then
+                        f.hcRoutineAlpha = alpha
+                        if not ns.ClassDisplaysOn() then alpha = 0 end
+                    end
+                    local cur = f:GetAlpha()
+                    if not (Plain(cur) and cur == alpha) then f:SetAlpha(alpha) end
+                end
+                if win then
+                    local wa = showLive and 1 or 0
+                    if rawget(win, "hcRoutineAlpha") then
+                        win.hcRoutineAlpha = wa
+                        if not ns.ClassDisplaysOn() then wa = 0 end
+                    end
+                    local cur = win:GetAlpha()
+                    if not (Plain(cur) and cur == wa) then win:SetAlpha(wa) end
+                end
+                if sample then
+                    local cur = sample:GetAlpha()
+                    if not (Plain(cur) and cur == 0) then sample:SetAlpha(0) end
+                end
+                return showLive, winShown, pvpPaused
+            end
+            local showUnlock = (not inCombat) and ch.unlocked == true and want and sample ~= nil
+            if ch.frame then
+                S.Visible(ch.frame, showLive or showUnlock)
+            end
+            if win then
+                S.Visible(win, showLive)
+            end
+            if sample then
+                S.Visible(sample, showUnlock)
+            end
+            -- A global pause only mutes a prepared native window. Retire
+            -- individual choices out of combat when the module is active.
+            local winNeed = win ~= nil and winShown ~= want and (want or ns.ClassDisplaysEnabled())
+            local sampleNeed = sample ~= nil and (sample:IsShown() == true) ~= showUnlock
+            if (winNeed or sampleNeed) and not Locked() then
+                if winNeed then
+                    win:SetShown(want)
+                    if want then ch.RefreshClip() end
+                end
+                if sampleNeed then sample:SetShown(showUnlock) end
+            end
+            return showLive, winShown, pvpPaused
+        end
+
+        function ch.RefreshTarget()
+            if ch.container and ch.container.UpdateAllAuras then
+                local ok = pcall(ch.container.UpdateAllAuras, ch.container)
+                return ok
+            end
+            return true
+        end
+
+        function ch.Refilter(ids)
+            if not ch.container or Locked() then return false end
+            ids = ids or ResolveIDs()
+            local ok = pcall(ch.container.SetAuraGroupCandidateFilters, ch.container, opts.group, { includeSpellIDs = ids })
+            if ok then ch.filtered = ids end
+            return ok
+        end
+
+        function ch.Status()
+            if ch.built then return "built" end
+            if ch.failed then return "failed:" .. tostring(ch.why):sub(1, 16) end
+            if ch.pending then return "pending" end
+            return "none"
+        end
+
+        function ch.CheckLine(name, armWhy)
+            local db = ns.db or {}
+            local why = ch.pvpPaused and "pvp" or armWhy or ch.armWhy or "none"
+            return ("%s=%s vis=%s pos=%s,%s w=%s why=%s"):format(
+                name or opts.key, ch.Status(), Vis(ch.win),
+                Coord(db[opts.key .. "X"]), Coord(db[opts.key .. "Y"]),
+                Coord(ch.w), tostring(why))
+        end
+
+        function ch.PosTag(name)
+            local db = ns.db or {}
+            return ("%s:%s,%s"):format(name or opts.key, Coord(db[opts.key .. "X"]), Coord(db[opts.key .. "Y"]))
+        end
+
+        function ch.Reset()
+            ch.built, ch.failed, ch.pending, ch.unlocked = false, false, false, false
+            ch.why, ch.armWhy = "none", "none"
+            ch.win, ch.container, ch.tag, ch.hpWrap, ch.sample, ch.filtered = nil, nil, nil, nil, nil, nil
+            ch.frame = nil
+            a.frame = nil
+        end
+
+        a.OnUnlock = function(on)
+            ch.unlocked = on == true
+            if opts.onUnlock then
+                opts.onUnlock(on == true)
+            elseif on or ch.frame then
+                local want = opts.enabled == nil or opts.enabled() == true
+                ch.Apply(want, false)
+            end
+        end
+        a.OnMove = function()
+            ch.RefreshClip()
+            if opts.class then S.SyncMains(opts.class) end
+            if opts.onMove then opts.onMove() end
+        end
+
+        return ch
+    end
+end
+
+-- The talents and gear are read again whenever they change, with or without a feature.
+S.Want({ PLAYER_EQUIPMENT_CHANGED = true, ACTIVE_COMBAT_CONFIG_CHANGED = true, ACTIVE_TALENT_GROUP_CHANGED = true, TRAIT_CONFIG_CREATED = true })
+
+return S
