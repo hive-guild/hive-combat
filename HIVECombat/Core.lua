@@ -10,7 +10,7 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.5.0"
+ns.VERSION = "1.5.1"
 
 -- Diagnostics belong to the local development addon. Windfury damage is a normal feature;
 -- its renderer validates the client's fonts and combat-log format before showing any line.

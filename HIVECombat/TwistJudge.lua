@@ -9,7 +9,8 @@
 --   "soon"  JUDGE hollow, dimmed: hold the seal, Judgement comes first
 --   nil     TWIST and SWING, as without this file. Also wherever something here cannot be told.
 -- What it is told by, all plain in a fight: the player's own casts (which seal is up, Judgement's cast), PLAYER_SWING
--- with the swing's length, C_Spell.GetSpellCooldown's isActive (S.Ready) and IsSpellUsable. No aura is read in a fight.
+-- with the swing's length, the casts that restart the swing (S.RestartsSwing), C_Spell.GetSpellCooldown's isActive
+-- (S.Ready) and IsSpellUsable. No aura is read in a fight.
 -- Between two swings Judgement's time and the swing's run down together, so the answer only changes with a swing, a
 -- cast or Judgement coming ready, and never flickers.
 local _, ns = ...
@@ -47,6 +48,7 @@ local EVENTS = {
     PLAYER_ENTERING_WORLD = true,
     PLAYER_TARGET_CHANGED = true,
     PLAYER_SWING = true,
+    UNIT_SPELLCAST_START = true,
     UNIT_SPELLCAST_SUCCEEDED = true,
     SPELL_UPDATE_COOLDOWN = true,
 }
@@ -185,15 +187,20 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         if not (Plain(a1) and a1 == "player") then return end
         -- A cast that cannot be read may have been a seal: what is up is no longer known.
         if not Num(a3) then st.seal, st.sealEnds = nil, nil; Update(); return end
+        -- A swing seen before starts over with the cast; none seen stays none.
+        local restarted = st.swingAt ~= nil and S.RestartsSwing(a2, a3)
+        if restarted then st.swingAt = ns.Now() end
         local seal = T.SealCast(a3)
         if seal then
             st.seal, st.sealEnds = seal, ns.Now() + C.SEAL_TIME
         elseif S.Is("judgement", a3) then
             S.Cast("judgement")
-        else
+        elseif not restarted then
             return
         end
         Update()
+    elseif event == "UNIT_SPELLCAST_START" then
+        if Plain(a1) and a1 == "player" then S.CastBegan(a2, a3) end
     elseif event == "PLAYER_SWING" then
         if Num(a1) and a1 > 0 and Num(a2) and a2 == C.MAIN_HAND then
             st.swingAt, st.swingDur = ns.Now(), a1
@@ -255,7 +262,8 @@ function m.Check(_, add)
         .. " t1=" .. tostring(st.pieces or 0))
     add("usable=" .. tostring(u) .. (noPower and "(oom)" or "") .. " range=" .. tostring(S.InRange("judgement"))
         .. " target=" .. (Enemy() and "ok" or "no"))
-    add("swing=" .. (st.swingAt and ("%.1f/%.1f"):format(NextSwing(now), st.swingDur) or "none"))
+    add("swing=" .. (st.swingAt and ("%.1f/%.1f"):format(NextSwing(now), st.swingDur) or "none")
+        .. " restart=" .. S.SwingRestartText())
     if errors > 0 then add("errors=" .. errors) end
 end
 

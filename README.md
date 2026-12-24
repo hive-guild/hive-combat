@@ -50,4 +50,4 @@ python3 -I tools/package.py     # dist/HIVECombat-<version>.zip
 
 Most of the code is written with AI tools. I decide what goes in and what stays out.
 
-[MIT](LICENSE), except for the fonts, the HIVE logo and Blizzard's artwork. My other addon: [HIVE Farm](https://github.com/hive-guild/hive-farm).
+[MIT](LICENSE), except for the fonts, the HIVE logo and a few other files named there. My other addon: [HIVE Farm](https://github.com/hive-guild/hive-farm).

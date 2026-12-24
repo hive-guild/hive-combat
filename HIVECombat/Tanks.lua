@@ -265,7 +265,7 @@ end
 local FIELD, SMALL, GAP = S.TILE.FIELD, S.TILE.SMALL, S.TILE.GAP
 local ROW_H = FIELD
 -- The Signal design: the row of fields is the tile, 34 high, its middle on the anchor's (the class's main place,
--- -190, as Arms and Fury; until 0.75.0 the row stood 11 lower under a fixed head room for the TAUNT plaque). TAUNT is a
+-- -190, as Arms and Fury). TAUNT is a
 -- word over the taunt's field, shown only while the taunt is ready (S.Label: 13 OUTLINE, gold, 6 or the highlight's
 -- room over it), so it takes no room of the row: the gaps beside the taunt are the highlight's room alone (the bear
 -- 14 -> 6). BLOCK keeps its plaque (54 x 18, word 14; filled only while it is the one to press), Shield Block's
@@ -411,7 +411,7 @@ end
 
 -- The fields from left to right; the big piece (BLOCK, else the taunt) stands in the middle whatever its place here,
 -- which only settles a tie (TK.SplitSides). Warrior: Taunt | Shield Block BLOCK | Mocking Blow, Challenging Shout,
--- Revenge (until 0.75.0 BLOCK first, left of the middle).
+-- Revenge.
 local WARRIOR_ORDER = { "taunt", "block", "reserves", "revenge" }
 -- Bear balanced default: Lacerate (left) | Growl/TAUNT (center) | Challenging Roar (right).
 local BEAR_ORDER = { "lacerate", "taunt", "reserves" }
@@ -489,8 +489,7 @@ local function LayFace(parent, face, show)
     -- Every field that stands, one by one in the chosen order (the reserves each on their own: a group of two is
     -- what tipped the balance). w: its width; lreq/rreq: the room it wants from a neighbour on that side (a highlight's
     -- reach and air); edgeL/edgeR: its room at the tile's edge; core: the big piece's middle from the unit's left; icons:
-    -- how many of its own icons stand left of that middle. The taunt's room is its highlight's alone (
-    -- until 0.75.0 the 58 wide TAUNT plaque asked 14 on either side).
+    -- how many of its own icons stand left of that middle. The taunt's room is its highlight's alone.
     local tauntRoom = side
     local units = {}
     local function Unit(kind, w, lreq, rreq, edgeL, edgeR, extra)

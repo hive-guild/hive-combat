@@ -386,7 +386,7 @@ DT.BuildPicker = BuildPicker
 DT.Picker = function() return st.picker end
 
 -- Detach hlWin from the secret StatusBar fill back onto the public strip before moving or restyling
--- (matches CreatureDisplay.lua 0.59.1: avoids secret-rect layout corruption across target switches).
+-- (as CreatureDisplay.lua: avoids secret-rect layout corruption across target switches).
 local function DetachHighlight(f)
     if not (f and f.hlWin and f.strip) then return end
     f.hlWin:ClearAllPoints()

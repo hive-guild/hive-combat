@@ -236,7 +236,7 @@ local C = {
     -- The tile: shared row geometry (Specs.lua, S.TILE; matching Twist.lua Row), 176 by 34, icons 46 wide.
     -- The shared measures (Specs.lua, S.TILE; the fallbacks are the same values).
     W = S.TILE.ICON_W * 2 + S.TILE.MID, H = S.TILE.H, ICON = S.TILE.ICON_W, PLATE_W = S.TILE.PLATE_W or 72,
-    -- MARK / NO STING as chips: 18 high, the word 12; MARK_W / STING_W the widths of 0.75.0, the
+    -- MARK / NO STING as chips: 18 high, the word 12; MARK_W / STING_W the least widths, the
     -- least while the client has no width for the word yet (NativeChip).
     MARK_W = 54, STING_W = 78, CHIP_GAP = 4, MARK_H = S.TILE.MARK_H or 18, MARK_SIZE = S.TILE.MARK_SIZE or 12,
     HAWK_DUR = 18.0,       -- Summon Hawk duration (wowsims/forever a73af71451, max 2 hawks, 6 s shared CD with Arcane Shot)
@@ -1166,8 +1166,8 @@ local function BuildTile(parent)
     -- No marks under the plaque (the melee swing's and ability's "ready" marks only doubled
     -- the right field and the plaque).
     -- Fire trap reminder beside the weave tile (shown in melee while Immolation or Explosive
-    -- Trap is off cooldown; spaced by both fields' S.GlowRoom so highlights never touch). No TRAP label over it since
-    -- 0.80.0 (a static name); it lights when it is to be dropped.
+    -- Trap is off cooldown; spaced by both fields' S.GlowRoom so highlights never touch). No TRAP label over it
+    -- (a static name); it lights when it is to be dropped.
     local trap = S.Field(parent, C.H)
     local tTop, tPick = K.Glow(trap, nil, C.H, C.H)
     trap.glowTop, trap.glow = tTop, tPick
@@ -2921,6 +2921,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not (Plain(a1) and a1 == "player" and Num(a3)) then return end
         local id = a3
+        if W.meleeAt and S.RestartsSwing(a2, id) then W.meleeAt = now end
         if S.Is("autoShot", id) then
             local wasAutoMelee = W.autoMelee == true
             MM.Spend(now, true)
@@ -3045,7 +3046,8 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         elseif a2 == MAIN_HAND or a2 == OFF_HAND then
             W.counts.melee = W.counts.melee + 1
             W.fightMelee = (W.fightMelee or 0) + 1
-            W.meleeAt, W.meleeDur = now, type(a1) == "number" and a1 or nil
+            -- Raptor Strike goes with the main hand's next swing: only that hand sets its clock.
+            if a2 == MAIN_HAND then W.meleeAt, W.meleeDur = now, type(a1) == "number" and a1 or nil end
             W.Melee(now)
             if W.trip then W.trip.swung = true end
         end
@@ -3400,6 +3402,8 @@ do
         end
         local c = W.counts
         add(("shots cast=%d swing=%d melee=%d"):format(c.casts, c.ranged, c.melee))
+        add(("meleeSwing=%s restart=%s"):format(W.meleeAt and W.meleeDur
+            and ("%.1f/%.1f"):format(math.max(0, W.meleeAt + W.meleeDur - ns.Now()), W.meleeDur) or "none", S.SwingRestartText()))
         add(("fight gaps=%d melee=%d src=%s"):format(W.fightGaps or 0, W.fightMelee or 0, tostring(W.source or "-")))
         add((W.shown and ("tile=" .. tostring(W.state)) or ("tile=hidden last=" .. tostring(W.state)))
             .. " fresh=" .. TF(W.ShotFresh(ns.Now())) .. " why=" .. tostring(W.why or "-"))

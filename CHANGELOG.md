@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.1
+
+Healing potions and some spells start your melee swing over. Now HIVE Combat knows that, too.
+
+- **What was wrong:** After a healing potion, Repentance, Riptide, Totemic Call and a few more, the addon kept counting the old swing. Until your next hit it could be off by up to a whole swing.
+- **Retribution:** If Judgement still fits in after one of these, the tile now says **JUDGE** instead of sending you to **TWIST** too early.
+- **Enhancement:** The seconds and the bar of your two-hander start over with the cast.
+- **Survival Hunter:** When you weave, **HIT** for Raptor Strike waits for the swing that is really next. With two weapons only your main hand counts, because Raptor Strike goes with that one.
+- **Trinket Menu, tidied up:** Keys and riding on the left, look and list on the right, automatic swaps below. Less scrolling, and **Quick Bind** has its own row.
+- **A quick `/reload` is enough** if you're coming from 1.4.4 or newer. From older versions, please restart WoW once.
+
+---
+
+Heiltränke und manche Zauber lassen deinen Nahkampfschwung von vorn beginnen. Das weiß HIVE Combat jetzt auch.
+
+- **Was falsch war:** Nach einem Heiltrank, Buße, Springflut, Totemischem Ruf und ein paar anderen hat das Addon den alten Schwung weitergezählt. Bis zu deinem nächsten Treffer lag es dann um bis zu einen ganzen Schwung daneben.
+- **Vergelter:** Passt Richturteil danach noch dazwischen, zeigt die Kachel jetzt **JUDGE**, statt dich zu früh zum **TWIST** zu schicken.
+- **Verstärker:** Sekunden und Balken deiner Zweihandwaffe beginnen mit dem Zauber neu.
+- **Überlebens-Jäger:** Beim Weaving wartet **HIT** für Raptorstoß auf den Schwung, der wirklich als Nächstes kommt. Mit zwei Waffen zählt nur die Haupthand, denn Raptorstoß geht mit ihr raus.
+- **Trinket-Menü aufgeräumt:** Links Tasten und Reiten, rechts Aussehen und Auswahl, darunter das automatische Wechseln. Du scrollst weniger, und die **Schnell-Tasten** haben eine eigene Zeile.
+- **Von 1.4.4 oder neuer aus reicht ein kurzes `/reload`.** Kommst du von einer älteren Version, starte WoW bitte einmal neu.
+
 ## 1.5.0
 
 Every spec gets its own trinkets, and HIVE Combat is now open source.

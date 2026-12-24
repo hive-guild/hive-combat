@@ -70,11 +70,8 @@ S.Text({
     TRK_PAGE_SUB = { "Swap trinkets with a click", "Trinkets per Klick wechseln" },
     TRK_ANCHOR = { "Trinket Menu", "Trinket-Menü" },
     TRK_SEC_MAIN = { "Keys", "Tasten" },
-    TRK_ENABLE_TIP = {
-        "Left-click uses a trinket, right-click swaps it. Alt+Right-click pauses automatic swaps.",
-        "Linksklick benutzt ein Trinket, Rechtsklick wechselt es. Alt+Rechtsklick pausiert die Automatik.",
-    },
     TRK_KB_BTN = { "Quick Bind", "Schnell-Tasten" },
+    TRK_KB_START = { "Start", "Starten" },
     TRK_KB_TIP = {
         "Hover a trinket and press a key, Mouse 3–5 or the wheel. Right-click clears, ESC exits.",
         "Fahr über ein Trinket und drück eine Taste, Maus 3–5 oder das Mausrad. Rechtsklick löscht, ESC beendet.",

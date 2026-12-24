@@ -3648,7 +3648,7 @@ local function BuildRetPage(seals)
     ToggleRow(seals, "seals", L.SHOW_SEALS, L.SEALS_TIP, L.SHOW_SEALS_HINT)
     SegmentRow(seals, "minProcs", L.RELEASES_FROM, L.MIN_PROCS_TIP, 180, { { 1, L.MIN_1 }, { 2, "2+" }, { 3, "3+" } }).dimBy = "seals"
     ToggleRow(seals, "whiff", L.WHIFF, L.WHIFF_TIP).dimBy = "seals"
-    -- Every seal hit a card, or releases alone as up to 0.17.1 (AllSeals.lua).
+    -- Every seal hit a card, or releases alone (AllSeals.lua).
     ToggleRow(seals, "allSeals", L.ALL_SEALS, L.ALL_SEALS_TIP, L.ALL_SEALS_HINT).dimBy = "seals"
 
     -- Twist tile: the rotation, each seal with the count it is switched away at in one row.

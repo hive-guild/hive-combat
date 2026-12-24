@@ -900,8 +900,7 @@ end
 -- paints the full-colour class icon with an emerald active rim directly on top while covered).
 -- (the signet of 24): the key line outside, a line of one in its signal inside it, the class icon 2 in.
 -- Missing: the ember line and the icon drained and darkened (0.56, opaque); covered: the game's button lays the
--- "läuft" line, the class icon in full colour and the foot of 2 over it. (Until 0.80.0 a 20 dot with an ember ring, the
--- icon at alpha 0.38 and a red corner pip.)
+-- "läuft" line, the class icon in full colour and the foot of 2 over it.
 CFG.MISS_RING = 1
 CFG.COVER_OK = { 0.227, 0.816, 0.471 }   -- UI.SIGNAL.run.line
 CFG.MISS_LINE = { 0.941, 0.176, 0.294 }  -- UI.SIGNAL.miss.line
@@ -959,7 +958,7 @@ function H.Plate(parent, row, word, template, anchor, spellID, opaque)
         plate:Hide()
         return plate
     end
-    -- UI.lua missing until the game restarts: the plain look of 0.75.0, steady.
+    -- UI.lua missing until the game restarts: a plain look, steady.
     local face = CreateFrame("Frame", nil, plate, template)
     face:SetAllPoints(plate)
     H.Solid(face, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
@@ -2749,7 +2748,7 @@ end
 
 -- The mover (UI.MoverChrome) shown ONLY while frames are unlocked (never in a fight): gold at 0.10,
 -- a gold and a black line, the name in a gold tab over its top left corner (or under it, where another mover stands:
--- UI.LayMoverTabs). Until 0.80.0 its own chrome with the name left of the column.
+-- UI.LayMoverTabs).
 function H.ChromeParts(chrome)
     local parts = { chrome.bg, chrome.tab }
     for i = 1, 4 do parts[#parts + 1] = chrome.edges and chrome.edges[i] end

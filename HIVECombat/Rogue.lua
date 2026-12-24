@@ -55,7 +55,7 @@ local C = {
     H = S.TILE.H,
     ICON = S.TILE.ICON_W,
     PLATE_W = S.TILE.PLATE_W or 72,
-    -- The chips' widths of 0.75.0, the least while the client has no width of the word yet (NativeChip).
+    -- The chips' least widths, while the client has no width of the word yet (NativeChip).
     SLICE_W = 78,
     SLICE_Y = -225, -- sits right below the default Rogue tile (-190, h 32 -> bottom -206) with 10 px clearance for all 8 glow styles
     POISON_W = 82,

@@ -13,10 +13,10 @@
 --     Active Fire totem checked via GetTotemDuration(1) in combat (matching Reminders.lua) with strict OOC
 --     GetTotemInfo(1) and Searing/Magma/Totemic-Recall fallback.
 --   * Flame Shock: 8050..29228 (native HARMFUL aura container on target for optional NO FLAME reminder).
---   * 2H Swing timer: tracked from own MainHand PLAYER_SWING events (plain in combat), drawn as the left field's
---     bar. The tile waits for 5 Maelstrom stacks; the old "2H Weave" mode (WEAVE for 3-4 stack hardcasts after a
---     slow swing) is gone (no guide or sim plays it). Saves drop enhMode/enhWeaveWindow
---     as unknown settings (Core.lua, ns.InitDB).
+--   * 2H Swing timer: tracked from own MainHand PLAYER_SWING events (plain in combat) and the casts that restart it
+--     (S.RestartsSwing), drawn as the left field's bar. The tile waits for 5 Maelstrom stacks; the old "2H Weave" mode
+--     (WEAVE for 3-4 stack hardcasts after a slow swing) is gone (no guide or sim plays it). Saves drop
+--     enhMode/enhWeaveWindow as unknown settings (Core.lua, ns.InitDB).
 --   * Instant Maelstrom card: on Forever, Maelstrom Weapon (408505) reduces only Lightning Bolt (ClassFlags
 --     Mask[0]=1, not Chain Lightning). A 5-stack Lightning Bolt is instant — UNIT_SPELLCAST_SUCCEEDED arrives
 --     without a preceding UNIT_SPELLCAST_START for that spell. Paired with the player's own SPELL_DAMAGE line
@@ -49,7 +49,7 @@ local C = {
     ICON = S.TILE.ICON_W,
     -- The shared measures (Specs.lua, S.TILE; the fallbacks are the same values).
     PLATE_W = S.TILE.TIMED_W,
-    FLAME_W = 78,                    -- NO FLAME's width of 0.75.0: the least while the client has no width of the word
+    FLAME_W = 78,                    -- NO FLAME's least width, while the client has no width of the word
     FLAME_H = S.TILE.TAG_H or 18,
     TAG_SIZE = S.TILE.TAG_SIZE or 12,
 }
@@ -152,7 +152,7 @@ local function Short(v) return ((("%.1f"):format(v)):gsub("%.", L.NUMBER_DOT or 
 
 -- A chip (UI.Chip) on a frame of the layout template Blizzard demands of what hangs on its container
 -- (Blizzard_CustomAuraContainer.lua:317): hollow, an ember edge, the spell's icon, the word 12; as wide as its word as
--- the client draws it (even), the width of 0.75.0 while the client has no width for it yet. Returns tag, width.
+-- the client draws it (even), the least width while the client has no width for it yet. Returns tag, width.
 local function NativeChip(win, word, decor, fallbackW)
     local UI = ns.UI
     local tag = CreateFrame("Frame", nil, win, "DisableUntrustedLayoutScriptsTemplate")
@@ -230,6 +230,7 @@ local callFire = {} -- page (1..3) -> "searing" | "magma" | "long" | false (empt
 local MAX_TOTEMS = 4
 local st = {
     swingAt = nil, swingDur = nil,
+    restartAt = nil,       -- a cast since that swing that started it over (S.RestartsSwing); no swing itself
     otherCastAt = nil,
     hitMeAt = nil,
     fireTotemUntil = nil,
@@ -340,7 +341,7 @@ E.FireTotemUp = FireTotemUp
 
 local function SwingLeft(now)
     if not (st.swingAt and st.swingDur and st.swingDur > 0) then return nil end
-    return math.max(0, st.swingAt + st.swingDur - now)
+    return math.max(0, (st.restartAt or st.swingAt) + st.swingDur - now)
 end
 
 -- Decide base-layer state (when Maelstrom 5-stack native overlay is not covering the tile).
@@ -482,7 +483,7 @@ local function AttachMaelstrom(t)
                     t.mwChip, st.mwCount = chip, took and "chip" or "chip?"
                     return
                 end
-                -- UI.lua missing until the game restarts: the game's figure as before 0.80.0.
+                -- UI.lua missing until the game restarts: the game's own figure.
                 local count = b:CreateFontString(nil, "OVERLAY")
                 ns.SetFont(count, S.TILE.COUNT_SIZE or 13, "OUTLINE")
                 count:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -3, 4)
@@ -1000,8 +1001,7 @@ driver:SetScript("OnUpdate", function(_, elapsed)
     acc = acc + (elapsed or 0)
     if acc < C.TICK then return end
     if acc < 0.2 then
-        local swinging = st.swingAt ~= nil and st.swingDur ~= nil and (ns.Now() - st.swingAt) < st.swingDur
-        if not swinging then return end
+        if (SwingLeft(ns.Now()) or 0) <= 0 then return end
     end
     acc = 0
     if not (ns.db and S.Active(m) and S.inCombat) then driver:Hide(); return end
@@ -1046,6 +1046,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         if event ~= "PLAYER_ENTERING_WORLD" then return end
     end
     if event == "UNIT_SPELLCAST_START" then
+        if Plain(a1) and a1 == "player" then S.CastBegan(a2, a3) end
         if Plain(a1) and a1 == "player" and Num(a3) and S.Is("lightningBolt", a3) then
             st.casting[a3] = now
             if Plain(a2) and type(a2) == "string" and a2 ~= "" then st.castingGuid[a2] = now end
@@ -1063,6 +1064,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not (Plain(a1) and a1 == "player" and Num(a3)) then return end
         local id = a3
+        if st.swingAt and S.RestartsSwing(a2, id) then st.restartAt = now end
         local page = CALLS[id]
         if page then
             local slot = callFire[page]
@@ -1152,7 +1154,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     elseif event == "PLAYER_SWING" then
         if (E.TileOn() or st.pendingCard or (S.Has("maelstromWeapon") and Db().enhCard ~= false))
             and Plain(a1) and Plain(a2) and a2 == MAIN_HAND and type(a1) == "number" and a1 > 0 then
-            st.swingAt, st.swingDur = now, a1
+            st.swingAt, st.swingDur, st.restartAt = now, a1, nil
             if st.pendingCard then st.pendingCard.competing = true end
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
@@ -1181,7 +1183,7 @@ function m.OnCombat(_, entering)
     if entering then
         -- Keep in-progress hardcast tracking across PLAYER_REGEN_DISABLED (a hardcast Lightning Bolt pull
         -- can enter combat before SUCCEEDED and must not be mistaken for a 5-stack instant cast).
-        st.swingAt = nil
+        st.swingAt, st.restartAt = nil, nil
         if FlameOn() then flameChip.RefreshTarget() end
         Update(now)
         return
@@ -1307,7 +1309,10 @@ function m.Check(_, add)
         add(("nova=%s vis=%s fireTotem=%s"):format(tostring(st.novaWhy or "-"), Vis(t and t.nova), TF(FireTotemUp())))
         add(("noFlame=%s box=%s %s"):format(db.enhFlameShock ~= true and "option" or tostring(st.flameArm or "idle"),
             flameChip.Status(), flameChip.PosTag("pos")))
-        add(("swing=%s cd=ss:%s/fs:%s/es:%s/nv:%s"):format(st.swingDur and Short(st.swingDur) or "-",
+        local left = SwingLeft(ns.Now())
+        add(("swing=%s/%s restart=%s"):format(left and Short(left) or "-", st.swingDur and Short(st.swingDur) or "-",
+            S.SwingRestartText()))
+        add(("cd=ss:%s/fs:%s/es:%s/nv:%s"):format(
             tostring(S.Ready("stormstrike") or "?"):sub(1, 4), tostring(S.Ready("flameShock") or "?"):sub(1, 4),
             tostring(S.Ready("earthShock") or "?"):sub(1, 4), tostring(S.Ready("fireNova") or "?"):sub(1, 4)))
     end

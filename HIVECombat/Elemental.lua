@@ -51,7 +51,7 @@ local C = {
     TAG_H = S.TILE.TAG_H or 18,
     TAG_SIZE = S.TILE.TAG_SIZE or 12,
     CHIP_GAP = 4,                    -- beside each other and between the two rows
-    -- The chips' widths of 0.75.0: the least while the client has no width of the word yet (Chip).
+    -- The chips' least widths, used while the client has no width of the word yet (Chip).
     FLAME_W = 78,
     TOTEM_W = 104,
     LOW_W = 80,
@@ -146,7 +146,7 @@ local function Num(v) return Plain(v) and type(v) == "number" end
 -- A chip (UI.Chip) in `holder` (a frame of the layout template Blizzard demands of what hangs on its
 -- container, Blizzard_CustomAuraContainer.lua:317, or a plain one): hollow, an edge in its tone (ember: missing;
 -- guard: the mana; now: the tip), the spell's icon, the word 12; as wide as its word as the client draws it (even),
--- the width of 0.75.0 while the client has no width for it yet. Returns the chip (or plaque) and its width.
+-- the least width while the client has no width for it yet. Returns the chip (or plaque) and its width.
 local function ChipIn(holder, word, tone, decor, fallbackW)
     local UI = ns.UI
     if UI and UI.Chip then

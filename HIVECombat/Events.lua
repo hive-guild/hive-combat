@@ -4998,7 +4998,7 @@ function CheckReport()
             for i = 1, #seal do add(seal[i]) end
         end
     end
-    -- The spec features of 0.50.0 (Specs.lua): profiles, talents, states, last decisions, probes.
+    -- The spec features (Specs.lua): profiles, talents, states, last decisions, probes.
     if ns.Specs and ns.Specs.CheckLines then
         local okSpecs, specs = pcall(ns.Specs.CheckLines)
         if okSpecs and type(specs) == "table" then

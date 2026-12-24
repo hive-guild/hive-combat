@@ -300,7 +300,7 @@ S.RANKS = {
     stealth = { 1784, 1785, 1786, 1787 },
     sealOfCommand = { 20375, 20915, 20918, 20919, 20920 },
     sealOfRighteousness = { 21084, 20287, 20288, 20289, 20290, 20291, 20292, 20293 },
-    -- Gear Procs (0.68.0 as Endgame Proc Radar; signets, EndgameProcs.lua): Revelation (8217)
+    -- Gear Procs (EndgameProcs.lua): Revelation (8217)
     revelationMage = { 1248808 },
     revelationPriest = { 1323377 },
     revelationWarlock = { 1323392 },
@@ -3388,7 +3388,7 @@ function S.DecoratePlaque(tag, word, spec, centered)
     return true
 end
 
--- A warning's signal: true (until 0.80.0 "gold") a tip, a signal's name (UI.SIGNAL: now, miss, guard, amber, run)
+-- A warning's signal: true a tip, a signal's name (UI.SIGNAL: now, miss, guard, amber, run)
 -- itself; anything else a warning (miss).
 local function HintTone(tone)
     if tone == true then return "now" end
@@ -3529,8 +3529,8 @@ function S.HintPlate(id) return hints.byId[id] end
 
 -- A warning: id keeps one per reason; word in capitals (English); sub a short grey line beside it;
 -- tone its signal: true or "now" a tip rather than a warning (TRACK HUMANOIDS, OIL LOW), "guard" a
--- resource, "amber" a situation, anything else a warning (miss); the fourth argument was `gold` until 0.80.0 and still
--- takes true. seconds how long, nil until S.Unhint;
+-- resource, "amber" a situation, anything else a warning (miss); tone may also be
+-- true, as now. seconds how long, nil until S.Unhint;
 -- action optional { onClick = fn, onTip = fn } for clickable non-secure hints (e.g. C_Minimap.SetTracking);
 -- icon optional spell ID or S.RANKS key resolved live via C_Spell.GetSpellTexture (never a placeholder).
 -- Hints follow their own switches (each module asks its own setting), as the twist tile's NO BLESSING; the
@@ -3706,6 +3706,83 @@ function S.Watch(key, base)
         cdIdx.nonMatch = {}
     end
     return w
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Casts that restart the melee swing. The client sends no PLAYER_SWING for it: from the cast on the main hand waits
+-- one full swing. The spell data states it: SpellInterrupts.InterruptFlags 0x8, not with Attributes[2] 0x20000, and
+-- with Attributes[6] 0x2000000 only where the cast took time. Measured in wowsims/forever, EV-0334, and in recordings
+-- of this client (Repentance, Healing Potion). Listed from build 1.60.1.71619 for the classes with a swing clock:
+-- their own spells, the races', and what can be used from the bags in a fight. Channels are not measured and left out.
+-- ---------------------------------------------------------------------------------------------
+do
+    local ALWAYS, TIMED = {}, {}
+    local function Add(set, ids) for i = 1, #ids do set[ids[i]] = true end end
+    -- Paladin: Holy Light, Divine Light, Flash of Light, Light's Vigil, Holy Wrath, Turn Undead, Repentance
+    Add(ALWAYS, { 635, 639, 647, 1026, 1042, 3472, 10328, 10329, 25292, 458856,
+        19750, 19939, 19940, 19941, 19942, 19943, 1310911, 1311590, 1311595, 2812, 10318, 2878, 5627, 10326, 20066 })
+    -- Hammer of Wrath
+    Add(TIMED, { 24239, 24274, 24275 })
+    -- Shaman: Riptide, Healing Rain, Ghost Wolf, Totemic Call, Lightning Mastery, the three Calls
+    Add(ALWAYS, { 408521, 1239242, 1239243, 415236, 2645, 437009, 16166, 66842, 66843, 66844 })
+    -- Lightning Bolt, Chain Lightning, Healing Wave, Lesser Healing Wave, Chain Heal
+    Add(TIMED, { 403, 529, 548, 915, 943, 6041, 10391, 10392, 15207, 15208, 421, 930, 2860, 10605,
+        331, 332, 547, 913, 939, 959, 8005, 10395, 10396, 25357, 8004, 8008, 8010, 10466, 10467, 10468, 1064, 10622, 10623 })
+    -- Hunter: Feign Death, Trueshot Aura, Scare Beast, Dismiss Pet, Revive Pet
+    Add(ALWAYS, { 5384, 1299346, 1299348, 19506, 20905, 20906, 1513, 14326, 14327, 2641, 982 })
+    -- Races: War Stomp, Shadowmeld, Escape Artist, Read Leyline, Skysight
+    Add(ALWAYS, { 20549, 20580, 20589, 1259705, 1259686 })
+    -- Potions: healing, discolored, restored, the draughts, Restorative, Wildvine, sleep, Gift of Arthas, Noggenfogger
+    Add(ALWAYS, { 439, 440, 441, 2024, 4042, 17534, 450106, 450107, 1244863, 1244864, 1244865, 1244866, 1244867, 1231578,
+        1312698, 1312702, 21393, 21394, 11359, 11387, 15822, 24360, 6512, 11371, 16589 })
+    -- Scrolls: Protection, Intellect, Stamina, Spirit, Agility, Strength; Cryoblast, Confuse Beast, Rebuke Elemental
+    Add(ALWAYS, { 8091, 8094, 8095, 12175, 8096, 8097, 8098, 12176, 8099, 8100, 8101, 12178, 8112, 8113, 8114, 12177,
+        8115, 8116, 8117, 12174, 8118, 8119, 8120, 12179, 440212, 1302309, 1309788, 1302301, 434754, 460928 })
+    -- Oil of Immolation, Juju, crystals, anti-venom, Whipper Root Tuber, Lily Root, Magic Candle, Brimstone, sleep dusts
+    Add(ALWAYS, { 11350, 16323, 16327, 16329, 15229, 15231, 15279, 7932, 7933, 23786, 1259326, 15700, 18832, 1337177, 143,
+        700, 1090, 1337178 })
+    -- Drinks and sweets; not 11008 and 11009, which the rums set off without being the cast
+    Add(ALWAYS, { 5020, 5021, 5909, 11007, 11629, 26389, 19199, 24930, 29041, 27720, 27721, 27722, 27723,
+        29332, 29333, 29334, 29335, 30018 })
+    -- Gear and gadgets: cloaking devices, Goblin Mortar, Magnetic Displacer, Poultryizer, Ultra-Shrinker, Alarm-O-Bot,
+    -- Burst of Knowledge, Eidolon Talisman, Abyss Shard, the transporters and the like
+    Add(ALWAYS, { 4079, 13237, 1226001, 1270941, 23359, 23004, 15712, 443265, 29443, 1287768, 1289866, 6084, 8277, 21332,
+        15646, 1302362, 1322303, 25112, 23442, 23453, 1269339 })
+    -- Weapon and shield: oils, sharpening stones and weightstones, imbues; the familiars
+    Add(ALWAYS, { 3594, 3595, 25117, 25118, 25119, 25120, 25121, 25122, 25123, 28898, 28891, 469647, 2828, 2829, 2830,
+        9900, 16138, 22756, 430392, 3112, 3113, 3114, 9903, 16622, 463868, 471401, 6296, 1295720, 1296225, 1302217, 1302219,
+        1302227, 1302283, 1302284, 1302304, 1302305, 1302306, 1302307, 1302308, 1302310, 1302311, 1302312,
+        1296202, 1302285, 1302303 })
+    S.SWING_RESTART = { always = ALWAYS, timed = TIMED }
+
+    local MIN_CAST = 0.1    -- a cast that took time: begun at least this long before it went off
+    local begun = {}        -- the cast that runs: guid, id, at
+    local last = {}         -- the last restart, for /hc check: id, at
+    local function Guid(v) return Plain(v) and type(v) == "string" and v ~= "" and v or nil end
+
+    -- The player's UNIT_SPELLCAST_START, from a module whose class has spells of the second kind.
+    function S.CastBegan(guid, id)
+        begun.guid, begun.id, begun.at = Guid(guid), Plain(id) and id or nil, ns.Now()
+    end
+
+    -- Whether this UNIT_SPELLCAST_SUCCEEDED of the player's restarts the melee swing; a yes is kept for /hc check.
+    -- Unread, or not known to have taken time where that decides: no. It is no swing: a clock takes it, nothing that
+    -- counts or matches swings does.
+    function S.RestartsSwing(guid, id)
+        if not (Plain(id) and type(id) == "number") then return false end
+        local now = ns.Now()
+        if not ALWAYS[id] then
+            if not TIMED[id] then return false end
+            guid = Guid(guid)
+            if not (guid and begun.guid == guid and begun.id == id and now - begun.at >= MIN_CAST) then return false end
+        end
+        last.id, last.at = id, now
+        return true
+    end
+
+    function S.SwingRestartText()
+        return last.id and ("%d/%.1fs"):format(last.id, ns.Now() - last.at) or "none"
+    end
 end
 
 -- Spells that share one cooldown category in Forever's spell data (traps, shocks, Fire Blast and Ice Lance): name a
@@ -4515,9 +4592,9 @@ S.TILE = { H = 32, ICON_W = 44, FIELD = 32, SMALL = 26, MID = 80, GAP = 4, GROUP
     PLAQUE_MIN = 12,                         -- FitPlaque shrinks a plaque's word to 12 at most, then shortens it
     -- One measure for the same piece in every spec (the same building blocks, sizes and gaps for every class).
     -- Modules take them with their old value as a fallback (S.TILE.SEC_W or 24).
-    LABEL_H = 16, LABEL_SIZE = 13,           -- LABEL_H: the TAUNT plaque's height of 0.75.0 (a label is a word now)
+    LABEL_H = 16, LABEL_SIZE = 13,           -- LABEL_H: the height of a label's row
     LABEL_ROW = 14, LABEL_GAP = 6,           -- A state's word over a field (S.Label): 13 OUTLINE in a row of 14, 6 over it
-    TAUNT_W = 58,                            -- TAUNT / TAUNTS as a plaque of 0.75.0 (warrior, bear, Protection paladin)
+    TAUNT_W = 58,                            -- the room TAUNT / TAUNTS takes (warrior, bear, Protection paladin)
     PLATE_W = 84, PLATE_SMALL_W = 56,        -- the plaque in a tile's middle (84 x 18; the small one 56 x 18)
     TIMED_W = 104, TIME_INSET = 19,          -- 66 for FREE HEAL plus room for two seconds digits on either side
     -- One figure one place: the time in the middle of its field (16 in a 32, 14 in a 26 or beside a corner chip, 16
@@ -4527,8 +4604,8 @@ S.TILE = { H = 32, ICON_W = 44, FIELD = 32, SMALL = 26, MID = 80, GAP = 4, GROUP
     WAIT_SHADE = 0.56,                       -- Waiting: drained and darkened to 0.56, opaque
     SWIPE = 0.45,                            -- the sweep at most this dark
     RUN_H = 2,                               -- Running: the foot line in the signal, inside the key line
-    SEC_W = 30, SEC_H = 16, SEC_SIZE = 14,   -- the seconds' shaded field of 0.75.0 (top left); v2: TIME_* in the middle
-    STACK_SIZE = 16,                         -- the stack count of 0.75.0 (top right); v2: COUNT_* in the corner chip
+    SEC_W = 30, SEC_H = 16, SEC_SIZE = 14,   -- the seconds' shaded field (top left); v2: TIME_* in the middle
+    STACK_SIZE = 16,                         -- the stack count (top right); v2: COUNT_* in the corner chip
     TAG_H = 18, TAG_SIZE = 12,               -- Chips under a tile
     MARK_H = 18, MARK_SIZE = 12,             -- the MARK chip beside the target's nameplate
     MARKS_H = 3, MARKS_GAP = 2,              -- Marks under a plaque (UI.Marks)
@@ -5210,7 +5287,7 @@ function S.SetIcon(field, key)
 end
 
 -- Bright and lit, or waiting: drained and darkened to S.TILE.WAIT_SHADE, opaque, so the world does not
--- show through it (alpha 0.45 until 0.80.0: milky on a bright world). field.hpShade: the shade it has.
+-- show through it (transparent it looks milky on a bright world). field.hpShade: the shade it has.
 function S.Lit(field, on)
     local lit = on == true
     if field._lit == lit then return end

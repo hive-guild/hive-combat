@@ -112,8 +112,8 @@ local function BuildAutoQueueEditor(page, kit)
     kit.Place(page, wrap, 48)
 
     local box = CreateFrame("Frame", nil, wrap)
-    box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 12, -2)
-    box:SetPoint("TOPRIGHT", wrap, "TOPRIGHT", -12, -2)
+    box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 8, -2)
+    box:SetPoint("TOPRIGHT", wrap, "TOPRIGHT", -8, -2)
     box.bg = UI.Fill(box, "BACKGROUND", COL.inset, 0.95)
     box.bg:SetAllPoints()
     UI.Border(box, COL.line, 1, "BORDER", 1)
@@ -451,15 +451,16 @@ S.Page({
     build = function(page, kit)
         local L2 = kit.L
 
-        local main = kit.Row(page, L2.TRK_SEC_MAIN, L2.TRK_ENABLE_TIP)
-        local kb = kit.Button(main, L2.TRK_KB_BTN, 148, false, function()
-            if TRK.ToggleQuickBind then TRK.ToggleQuickBind() end
-        end, L2.TRK_KB_TIP)
-        main.control, main.setting = kb, "trinketMenu"
-
+        -- Keys and Riding share the left column, as high together as Look & List beside them; the lists go across below.
+        kit.Heading(page, L2.TRK_SEC_MAIN, "INV_Misc_Key_03")
         -- Dedicated Hotkey rows for BOTH trinket slots (synced with Quick bind & WoW Key Bindings)
         kit.KeybindRow(page, TRK.BIND_13, L2.TRK_BIND_13, L2.TRK_BIND_TIP).dimBy = Off
         kit.KeybindRow(page, TRK.BIND_14, L2.TRK_BIND_14, L2.TRK_BIND_TIP).dimBy = Off
+        local main = kit.Row(page, L2.TRK_KB_BTN, L2.TRK_KB_TIP)
+        local kb = kit.Button(main, L2.TRK_KB_START, 196, false, function()
+            if TRK.ToggleQuickBind then TRK.ToggleQuickBind() end
+        end, L2.TRK_KB_TIP)
+        main.control, main.setting = kb, "trinketMenu"
 
         kit.Heading(page, L2.TRK_SEC_LOOK, "INV_Jewelry_Talisman_01")
         kit.SegmentRow(page, "trinketLayout", L2.TRK_LAYOUT, L2.TRK_LAYOUT_TIP, 210, {
@@ -480,10 +481,6 @@ S.Page({
         kit.ToggleRow(page, "trinketShowBuff", L2.TRK_SHOW_BUFF, L2.TRK_SHOW_BUFF_TIP).dimBy = Off
         kit.ToggleRow(page, "trinketShowEquipCd", L2.TRK_SHOW_EQ, L2.TRK_SHOW_EQ_TIP).dimBy = Off
         kit.ToggleRow(page, "trinketShowReady", L2.TRK_SHOW_READY, L2.TRK_SHOW_READY_TIP).dimBy = Off
-
-        kit.Heading(page, L2.TRK_SEC_AQ, "INV_Misc_Gem_Ruby_01")
-        BuildAutoQueueEditor(page, kit)
-        kit.ToggleRow(page, "trinketPreSwap30", L2.TRK_PRESWAP, L2.TRK_PRESWAP_TIP).dimBy = Off
 
         kit.Heading(page, L2.TRK_SEC_MOUNT, "INV_Misc_PocketWatch_01")
         kit.ToggleRow(page, "trinketMountSwap", L2.TRK_MOUNT_SWAP, L2.TRK_MOUNT_SWAP_TIP).dimBy = Off
@@ -518,6 +515,10 @@ S.Page({
             self.label:SetText(L2.TRK_MOUNT_PICK .. ": " .. (id > 0 and ItemNameSafe(id) or L2.TRK_MOUNT_AUTO))
         end
         mPickRow:Refresh()
+
+        kit.Heading(page, L2.TRK_SEC_AQ, "INV_Misc_Gem_Ruby_01")
+        BuildAutoQueueEditor(page, kit)
+        kit.ToggleRow(page, "trinketPreSwap30", L2.TRK_PRESWAP, L2.TRK_PRESWAP_TIP).dimBy = Off
 
         page._trkRefreshExtras = function()
             if mPickRow.Refresh then mPickRow:Refresh() end

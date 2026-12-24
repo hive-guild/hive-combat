@@ -7,7 +7,7 @@
 --   * Plain-API guards via S.Hint:
 --       - Rogue MH & OH weapon poisons missing in combat or low (< 3 min / <= 5 charges) OOC
 --         (C_Item.GetWeaponEnchantInfo is plain in combat; Reminders.lua).
---         (Temporary weapon oils & sharpening stones moved to the optional Consumable Bar, 0.84.0.)
+--         (Temporary weapon oils & sharpening stones: the optional Consumable Bar.)
 --       - Instance pet-taunt guard (Hunter Growl / Warlock Torment autocast in dungeons & raids).
 --   * Native AuraContainer guards (zero secret reads, docked onto unified Combat Warnings anchor):
 --       - Priest: NO SHADOWFORM (when Shadowform talented), NO INNER FIRE

@@ -4493,7 +4493,7 @@ end
 -- comes: the guess by its time is only for a client that does not tell.
 -- totem: Events.lua found it Windfury Totem's proc by its name, of whatever rank (TotemProc).
 -- Windfury Totem at a shaman's Stormstrike: no white swing roots it (CooldownSign looks for
--- one), so the proc went without a card (a tester's check, 0.17.0: 6 totem events, 4 cards).
+-- one), so the proc went without a card (measured: 6 totem events, 4 cards).
 -- The Stormstrike's own record takes it; its lines go to ShamanTotem like a swing's.
 ShamanStormTotem = function(now)
     local batch = state.weaponBatch
@@ -7170,7 +7170,7 @@ end
 -- README client captures: a landed extra's line is in its swing frame; its
 -- UNIT_COMBAT result is delayed and cannot name a group member's miss reliably.
 -- Inspect only once that entire frame has arrived. SPELL_DAMAGE / next-swing
--- casts veto nohit even when their amount cannot be assigned (WCL section B2).
+-- casts veto nohit even when their amount cannot be assigned.
 local function SpellMiss(event)
     if not event then return nil end
     local r = K.SPELL_MISS_REASON[event]

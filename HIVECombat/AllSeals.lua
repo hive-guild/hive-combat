@@ -4,7 +4,7 @@
 -- Wrath's icon in its corner (Detect.lua Publish, Display.lua).
 -- A setting on the Seals page ("Show all seal procs", db.allSeals), on for new installations; a saved
 -- choice stays. Off, or without this file, the addon shows releases of stored copies only, unmarked,
--- as up to 0.17.1. Asked at every card, so that a switch works at once, with no /reload.
+-- alone. Asked at every card, so that a switch works at once, with no /reload.
 local _, ns = ...
 
 function ns.AllSealsOn()

@@ -550,8 +550,8 @@ local function NewMessage(parent)
 
     f.main = NewText(f, D_LAY.MAIN_SIZE)
     -- The caption: one text over the damage, the kind in capitals and behind it what the message
-    -- tells beside its damage, set in one go (Head). Until 0.80.0 these were two texts side by side, the second hung on
-    -- where the first ended, and in the client COMMAND ran into its 2/3. The two parts stay texts of their own as they
+    -- tells beside its damage, set in one go (Head). As two texts side by side, the second hung on
+    -- where the first ends, COMMAND runs into its 2/3 in the client. The two parts stay texts of their own as they
     -- were set (the kind; what follows it, formatted by the engine first), never drawn: alpha 0, no place.
     f.head = NewText(f, D_LAY.HEAD_SIZE)
     f.kindText = NewText(f, D_LAY.HEAD_SIZE)

@@ -547,7 +547,7 @@ local function BuildTile(parent, isSample)
         t.band = ns.UI.Band(parent)
         t.band:Span(parent, parent)
     else
-        -- UI.lua missing until the game restarts: the ground of 0.75.0.
+        -- UI.lua missing until the game restarts: a plain ground.
         K.Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
         local middle = K.Solid(parent, "BORDER", INK)
         middle:SetPoint("TOPLEFT", C.ICON + 1, -1)

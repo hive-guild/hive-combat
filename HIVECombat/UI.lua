@@ -27,7 +27,7 @@ local COLOR = {
     track    = { 0.133, 0.157, 0.200 },   -- stone3
     text     = { 0.933, 0.941, 0.953 },
     navText  = { 0.835, 0.855, 0.886 },
-    dim      = { 0.686, 0.722, 0.780 },   -- text3 (lifted 0.82.0 for crisp readability on obsidian)
+    dim      = { 0.686, 0.722, 0.780 },   -- text3, light enough to read on the dark ground
     muted    = { 0.565, 0.608, 0.675 },
     accent   = { 0.941, 0.176, 0.294 },   -- ember
     solid    = { 0.784, 0.102, 0.224 },   -- emberSolid
@@ -91,7 +91,7 @@ local TONE_ALIAS = {
     slate = "wait", grey = "wait", gray = "wait",
 }
 function UI.Tone(t, fallback)
-    if t == true then return SIGNAL.now, "now" end   -- a "gold" flag of before 0.80.0: a tip
+    if t == true then return SIGNAL.now, "now" end   -- a plain flag: a tip
     local ty = type(t)
     if ty == "string" then
         local sig = SIGNAL[t]

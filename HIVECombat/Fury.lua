@@ -510,7 +510,7 @@ local function RetryFlurry() RetryAura(flurry, FlurryOn, BuildFlurry, SetFlurry)
 local function RetryGoreDrinker() RetryAura(gore, GoreDrinkerOn, BuildGoreDrinker, SetGoreDrinker) end
 
 -- The row's ground: the band under the whole row, as high as its fields; without UI.lua (an update before the
--- game restarts) a black ground with a dark middle, as until 0.75.0.
+-- game restarts) a black ground with a dark middle.
 local function Ground(f)
     if ns.UI and ns.UI.Band then
         local band = ns.UI.Band(f)
@@ -569,7 +569,7 @@ BuildFlurry = function(t)
                 b:SetFrameLevel(c:GetFrameLevel() + 1)
                 b:SetAllPoints(c)
                 b:EnableMouse(false)
-                -- Inside the field's key line, as every field's icon (until 0.75.0 Flurry had no edge).
+                -- Inside the field's key line, as every field's icon.
                 local icon = b:CreateTexture(nil, "ARTWORK")
                 icon:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
                 icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)

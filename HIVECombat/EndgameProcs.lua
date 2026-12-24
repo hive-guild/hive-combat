@@ -1,4 +1,4 @@
--- EndgameProcs.lua: Procs & Potions (0.68.0 as "Endgame Proc Radar", 0.68.2 "Gear Procs", 0.82.2 "Procs & Potions"),
+-- EndgameProcs.lua: Procs & Potions,
 -- WoW Forever (Interface 16001).
 --
 -- A small signet per gear proc (weapon enchant, weapon proc or Tier 0/0.5 set bonus) or active combat potion that puts
@@ -70,7 +70,7 @@ local C = {
     GAP = 4,           -- between two signets
     MAX = 3,           -- the mover's width in signets (two weapons, each with an enchant's and its own proc, rarely more)
     TONE = "run",      -- procs & combat potions are "run" everywhere
-    ICON_FALLBACK = 20007,   -- Holy Strength (Crusader), the gear proc's own icon; until 0.75.0 Arcane Power's (12042)
+    ICON_FALLBACK = 20007,   -- Holy Strength (Crusader), the gear proc's own icon
     POTION_FALLBACK = 1251932, -- Major Spellblasting Potion (Forever 1.60.1.71139)
     -- Dual Crusader glow: native 2-instance detector via FlowLayout + SetClipsChildren (zero secret reads).
     -- 2 px halo keeps 2 px air before the next signet (GAP = 4) and stays inside the 76x38 clip window.
@@ -182,7 +182,7 @@ local SET_PROCS = {
 EP.SET_PROCS = SET_PROCS
 
 S.Text({
-    -- 0.68.2: "Gear Procs" (from "Endgame procs"); 0.82.2: "Procs & Potions" (adds Forever & Classic combat potions).
+    -- Procs & Potions: gear procs and Forever & Classic combat potions.
     EP_MODE = { "Item Procs", "Item-Procs" },
     EP_MODE_TIP = {
         "Seconds left on weapon, enchant and set bonus procs. Auto only watches what you wear.",

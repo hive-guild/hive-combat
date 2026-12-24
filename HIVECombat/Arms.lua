@@ -34,7 +34,7 @@ local FORM_DEFENSIVE = { [18] = true }
 -- The Signal design: the tile and Spearing Strike beside it on one band (UI.Band) as high as the fields;
 -- OVERPOWER, MORTAL and EXECUTE filled yellow (now), SPEAR filled green (Spearing Strike's window open, its glow on
 -- its field), WAIT hollow slate; no static SPEAR over the field and no marks that only doubled the fields'
--- state (the two dots of 0.75.0); x2 a state's word over Spearing Strike (13 OUTLINE, gold), drawn by the game;
+-- state; x2 a state's word over Spearing Strike (13 OUTLINE, gold), drawn by the game;
 -- NO REND and DUMP RAGE chips under the tile, hollow with an ember edge, the spell's icon, the word 12.
 local GOLD = (ns.UI and ns.UI.SIGNAL and ns.UI.SIGNAL.now and ns.UI.SIGNAL.now.line) or { 1.00, 0.81, 0.33 }
 local INK = S.INK   -- obsidian (UI.COLOR.ink; its fallback in Specs.lua)
@@ -541,7 +541,7 @@ local function BuildTile(parent, isSample)
         -- The band under the tile and Spearing Strike docked beside it (t.Lay spans it).
         t.band = ns.UI.Band(parent)
     else
-        -- UI.lua missing until the game restarts: the ground of 0.75.0.
+        -- UI.lua missing until the game restarts: a plain ground.
         K.Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
         local middle = K.Solid(parent, "BORDER", INK)
         middle:SetPoint("TOPLEFT", C.ICON + 1, -1)

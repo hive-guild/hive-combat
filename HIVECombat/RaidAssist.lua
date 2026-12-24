@@ -583,7 +583,7 @@ function R.Sample(parent)
         local sig = p.BuildExecSignet(eTag, initSz)
         sig:SetPoint("LEFT", eTag, "LEFT", 0, 0)
         local label = eTag:CreateFontString(nil, "OVERLAY")
-        ns.SetFont(label, ns.UI.TYPE.LABEL, "OUTLINE")   -- 13 (11 before 0.80.0: nothing under 12)
+        ns.SetFont(label, ns.UI.TYPE.LABEL, "OUTLINE")   -- 13
         label:SetPoint("LEFT", sig, "RIGHT", 5, 0)
         ns.UI.Tint(label, ns.UI.COLOR.text)
         label:SetText("EXEC")
@@ -731,7 +731,7 @@ S.Page({
     build = function(page, kit)
         local L2 = kit.L
         if ns.EndgameProcs then
-            kit.Section(page, L2.MOD_GEAR, nil, nil, 20007)   -- Holy Strength (Crusader); 12042 until 0.75.0
+            kit.Section(page, L2.MOD_GEAR, nil, nil, 20007)   -- Holy Strength (Crusader)
             kit.SegmentRow(page, "endgameProcs", L2.EP_MODE, L2.EP_MODE_TIP, 180,
                 { { "auto", L2.EP_AUTO }, { "on", L2.EP_ON }, { "off", L2.EP_OFF } })
             if L2.EP_POTIONS then

@@ -293,7 +293,7 @@ local function ExecFbWidth(s)
 end
 
 -- A signet's word or figure: 14 (UI.TYPE.WORD) from a signet of 24 up, 12 under it and for a
--- threat of 100 % and more (three figures in 36). Nothing under 12 (until 0.80.0 a ratio of the size, 10 to 20).
+-- threat of 100 % and more (three figures in 36). Nothing under 12.
 local function WordSize(s, wide)
     if wide or (s or C.SIGNET_S) < 24 then return (ns.UI and ns.UI.TYPE.MICRO) or 12 end
     return (ns.UI and ns.UI.TYPE.WORD) or 14
@@ -2064,7 +2064,7 @@ local function Paint(slot, word, info, inPass)
         if wasShown and ns.RestackCards then ns.RestackCards(slot.plate) end
     end
     -- A signet that comes (or another in its place) pops and its line pulses twice, after it is shown; nothing
-    -- pulses on and on (until 0.80.0 LOOSE, a hot % and OP breathed a white veil).
+    -- pulses on and on.
     if word == "TAUNT" then
         PaintTauntFace(slot.tauntPlate)
         if switched and prevState ~= "TAUNT" and slot.tauntPlate then UIT.Arrive(slot.tauntPlate) end

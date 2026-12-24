@@ -161,7 +161,7 @@ end
 local RefreshSoon   -- the running text set anew (below, at ns.SetBodyFont)
 
 -- The addon's own font as it stands now: Highway once it stands, Overpass before it (the step
--- between, as before 0.80.0; a text set while neither stands keeps the game's font until one does).
+-- between; a text set while neither stands keeps the game's font until one does).
 local function House()
     return highway and HIGHWAY or OVERPASS
 end
