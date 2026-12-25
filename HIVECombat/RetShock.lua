@@ -331,7 +331,7 @@ local function AttachVengeance()
                 b:SetFrameLevel(box:GetFrameLevel() + 1)
                 b:SetAllPoints(box)
                 b:EnableMouse(false)
-                local obj = S.TimedStackFace(b, { size = C.SIDE, fillParent = true, foot = true })
+                local obj = S.TimedStackFace(b, { size = C.SIDE, fillParent = true, foot = true, clockAbove = true, art = S.VENGEANCE_ART })
                 S.BindTimedStack(b, obj, { min = 1, max = 5 })
                 veng.face = obj
                 JoinVengeance()
@@ -403,6 +403,7 @@ local function VengeanceHost(forUnlock)
     return S.AnchorFrame(vengSideAnchor), "free", 0, false
 end
 
+vengSideAnchor.topExtra = function() return S.CARD.HEAD end
 vengSideAnchor.noHost = function()
     local host, kind = VengeanceHost(true)
     return not host or kind == "free"
@@ -680,7 +681,7 @@ local function BuildVengSample(parent, withChrome)
     f:SetSize(C.SIDE, C.SIDE)
     if S.TimedStackFace then
         f.face = S.TimedStackFace(f, {
-            size = C.SIDE, fillParent = true, icon = C.VENG_ICON, secs = "24", stacks = 5, barShare = 0.8, foot = true,
+            size = C.SIDE, fillParent = true, art = S.VENGEANCE_ART, clockAbove = true, secs = "24", stacks = 5, barShare = 0.8, foot = true,
         })
     end
     if withChrome and ns.UI and ns.UI.MoverChrome then
@@ -690,7 +691,7 @@ local function BuildVengSample(parent, withChrome)
         cf:EnableMouse(true)
         f.chromeFrame = cf
         f.chrome = ns.UI.MoverChrome(cf, {
-            label = L.ANCHOR_SIDE_VENG or "Vengeance",
+            label = L.ANCHOR_SIDE_VENG or "Vengeance", over = vengSideAnchor.topExtra,
             tabSide = "above",
             tip = L.MOVER_DOCKED_TIP,
         })

@@ -554,7 +554,7 @@ local function Beside(part, side, to, gap)
 end
 
 -- The shield tile's face, the card (Specs.lua), as wide on either side: [Reckoning] [seal] [Holy Shield under the head]
--- [Holy Strike] [Redoubt], the outer two gray until they are up, and a plain field where a talent is missing. The head is Shieldsworn's spell block while the shield stands.
+-- [Holy Strike] [Redoubt], the outer two gray until they are up, with unlearned fields left transparent. The head is Shieldsworn's spell block while the shield stands.
 -- Holy Shield's charges are a count in the picture's corner, from 1, its time stands in the middle; the Holy Strikes since the
 -- shield are marks at its foot.
 local ProtVengeanceWant   -- defined below with FlowLayout helpers; reused by ShieldFace:Lay()
@@ -563,8 +563,6 @@ local ProtVengeanceWant   -- defined below with FlowLayout helpers; reused by Sh
 local function RedoubtWanted(mode)
     return S.Has("redoubt") and (S.Has("reckoning") or not ProtVengeanceWant(mode))
 end
--- The compact guide has just one buff opposite the seal. Match the hybrid's Vengeance there.
-local VENGEANCE_ART = 132275 -- Forever spell 20050
 local JoinReckoning       -- the game's own field of it, one piece with what stands beside it
 
 local function ShieldFace(parent, sealParent, isPageSample)
@@ -789,7 +787,7 @@ local function ShieldFace(parent, sealParent, isPageSample)
                 pic:SetColorTexture(1, 1, 1, 1)
                 if ns.UI and ns.UI.Blend then ns.UI.Blend(pic, kit.TRACK, kit.RAISED) end
             else
-                pic:SetTexture(Texture(spell))
+                pic:SetTexture(key == "veng" and S.VENGEANCE_ART or Texture(spell))
             end
         end
         for key, shown in pairs({ redoubt = redoubtShow, veng = vengShow, reck = reckShow }) do
@@ -818,7 +816,8 @@ local function ShieldFace(parent, sealParent, isPageSample)
                 Beside(face.places.veng, aurasSide, redoubtShow and face.places.redoubt or At(aurasSide) or face.card, side)
             end
         end
-        -- As many places at one side as at the other: a plain one at the end of the shorter.
+        -- Keep the two wings equal for layout only. The movable Vengeance preview is a separate
+        -- frame at this very position; an opaque spacer would cover its icon but not its text.
         local row = { left = { At("left") or nil }, right = { At("right") or nil } }
         if docked and redoubtShow then table.insert(row[aurasSide], face.redoubt) end
         if docked and vengShow then table.insert(row[aurasSide], face.places.veng) end
@@ -829,7 +828,7 @@ local function ShieldFace(parent, sealParent, isPageSample)
                 if rawget(blank, "hpBlank") then
                     blank:ClearAllPoints()
                     Beside(blank, at, list[i - 1] or face.card, side)
-                    kit.Join(blank.hpCell, blank, side < 0 and (at == "left" and "right" or "left") or nil, i > 1)
+                    blank:SetAlpha(0)
                 end
             end
         end
@@ -1148,7 +1147,7 @@ local function BuildAuraFlow(host)
                 b:SetSize(step, C.FIELD)
                 b:EnableMouse(false)
                 local curAlign = natives.flowAlign or align
-                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign, foot = true })
+                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign, foot = true, clockAbove = true })
                 local chip, _, took = S.BindTimedStack(b, obj, { min = 1, max = 5 })
                 RegFace(rFaces, obj.frame, b, obj.cell)
                 natives.redoubtChip = chip and (took and "native" or "refused") or "none"
@@ -1164,10 +1163,8 @@ local function BuildAuraFlow(host)
                 b:SetSize(step, C.FIELD)
                 b:EnableMouse(false)
                 local curAlign = natives.flowAlign or align
-                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign, foot = true })
-                -- This group only ever hosts Vengeance. Keep its artwork independent of the native timer and stacks.
-                obj.icon:SetTexture(VENGEANCE_ART)
-                local chip, _, took = S.BindTimedStack(b, obj, { min = 1, max = 5, fixedIcon = true })
+                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign, foot = true, clockAbove = true, art = S.VENGEANCE_ART })
+                local chip, _, took = S.BindTimedStack(b, obj, { min = 1, max = 5 })
                 RegFace(vFaces, obj.frame, b, obj.cell)
                 natives.vengChip = chip and (took and "native" or "refused") or "none"
             end,
@@ -1229,7 +1226,7 @@ local function Natives(face)
         if not flowOk then
             natives.redoubt = natives.redoubt or Container(face.redoubt, S.RANKS.redoubtBuff, function(button)
                 if S.TimedStackFace and S.BindTimedStack then
-                    local obj = S.TimedStackFace(button, { size = C.FIELD, fillParent = true, foot = true })
+                    local obj = S.TimedStackFace(button, { size = C.FIELD, fillParent = true, foot = true, clockAbove = true })
                     local chip, _, took = S.BindTimedStack(button, obj, { min = 1, max = 5 })
                     natives.redoubtChip = chip and (took and "native" or "refused") or "none"
                 else
@@ -1321,6 +1318,7 @@ manaAnchor.enabled = function() return Active() and ManaShare() > 0 end
 local aurasAnchor = S.SideAnchor("protAurasDock", L.ANCHOR_SIDE_PROTAURAS or "Redoubt & Reckoning", 150, -205, C.FIELD * 2 + C.GAP, C.FIELD, m, function()
     return ShieldOn() and Db().protAuras ~= false and (S.Has("redoubt") or S.Has("reckoning"))
 end)
+aurasAnchor.topExtra = function() return S.CARD.HEAD end
 P.aurasAnchor = aurasAnchor
 local holyAnchor = S.SideAnchor("holySpellsDock", L.ANCHOR_SIDE_HOLY or "Holy spells", 150, -275, C.FIELD * 3 + 6, C.FIELD, m, function()
     return ns.sealClass == true and ns.Hammer.SampleWidth() > 0
@@ -1854,7 +1852,7 @@ PaintShieldSample = function(face)
     icon:SetTexture(Texture(20423))
     time:SetText("21")
     if S.TimedStackFace then
-        local rFace = S.TimedStackFace(face.redoubt, { foot = true,
+        local rFace = S.TimedStackFace(face.redoubt, { foot = true, clockAbove = true,
             size = C.FIELD, fillParent = true, icon = 20128, secs = "8", stacks = 4, barShare = 0.8,
         })
         face.redoubtFace = rFace
@@ -1892,7 +1890,9 @@ PaintShieldSample = function(face)
         face.reck:SetShown((face.isPageSample and sw) or (not face.isPageSample and aurasOn and S.Has("reckoning")))
         if face.isPageSample and face.redoubtFace then
             local hybrid = not sw and S.Has("vengeance")
-            face.redoubtFace.icon:SetTexture(hybrid and VENGEANCE_ART or Texture(20128))
+            face.redoubtFace.icon:SetTexture(hybrid and S.VENGEANCE_ART or Texture(20128))
+            face.redoubtFace.secs:SetText(hybrid and "24" or "8")
+            face.redoubtFace.chip:SetCount(hybrid and 5 or 4)
         end
         S.SetCount(face.hs, db.protCharges ~= false and 3 or nil)
     end

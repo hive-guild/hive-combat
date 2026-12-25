@@ -4865,6 +4865,7 @@ end
 -- 13 px OUTLINE remaining seconds at top-left (completely clear of the 15x16 corner chip at bottom-right).
 -- opts.foot: Vengeance, a field of the twist row and the same wherever else it stands: rounded, the bar at the foot, the seconds 14 and the count a plain figure over it.
 -- Works identically for live AuraContainer buttons (via S.BindTimedStack) and static unlock/options samples.
+S.VENGEANCE_ART = 132275 -- Forever spell 20050, shared by the live aura and movable samples
 function S.TimedStackFace(parent, opts)
     opts = opts or {}
     local UI = ns.UI
@@ -4893,7 +4894,9 @@ function S.TimedStackFace(parent, opts)
     icon:SetPoint("TOPLEFT", face, "TOPLEFT", 1, -1)
     icon:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -1, 1)
     icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-    if opts.icon and C_Spell and type(C_Spell.GetSpellTexture) == "function" then
+    if opts.art then
+        icon:SetTexture(opts.art)
+    elseif opts.icon and C_Spell and type(C_Spell.GetSpellTexture) == "function" then
         local okTex, tex = pcall(C_Spell.GetSpellTexture, opts.icon)
         if okTex and Plain(tex) and tex then icon:SetTexture(tex) end
     end
@@ -4947,8 +4950,14 @@ function S.TimedStackFace(parent, opts)
     local secs = textHolder:CreateFontString(nil, "OVERLAY")
     ns.SetFont(secs, opts.foot and S.TILE.TIME_CHIP or S.TILE.TIME_MINI or 13, "OUTLINE")
     secs:SetTextColor(1, 1, 1)
-    secs:SetJustifyH("LEFT")
-    secs:SetPoint("TOPLEFT", textHolder, "TOPLEFT", opts.foot and 4 or 3, opts.foot and -3 or -4)
+    if opts.clockAbove then
+        -- Use the card's header row, outside the icon and its bottom-right stack count.
+        secs:SetJustifyH("CENTER")
+        secs:SetPoint("CENTER", textHolder, "TOP", 0, (S.CARD.H - size) / 2)
+    else
+        secs:SetJustifyH("LEFT")
+        secs:SetPoint("TOPLEFT", textHolder, "TOPLEFT", opts.foot and 4 or 3, opts.foot and -3 or -4)
+    end
     if opts.secs ~= nil then secs:SetText(tostring(opts.secs)) end
     local chip
     if opts.stacks ~= nil and UI and UI.CountChip then
@@ -4959,7 +4968,7 @@ function S.TimedStackFace(parent, opts)
     end
     face.hpBar, face.hpChip = bar, chip   -- as measured by the tests with every other field's
     return {
-        frame = face, cell = cell, icon = icon, shade = shade, barBack = barBack, barTrack = barTrack,
+        frame = face, cell = cell, icon = icon, fixedIcon = opts.art ~= nil, shade = shade, barBack = barBack, barTrack = barTrack,
         bar = bar, textHolder = textHolder, secs = secs, chip = chip, chipUp = opts.foot and S.CARD.COUNT or nil,
     }
 end
@@ -4968,7 +4977,7 @@ end
 -- bottom-right corner chip from opts.min to opts.max).
 function S.BindTimedStack(button, faceObj, opts)
     opts = opts or {}
-    if not opts.fixedIcon then pcall(button.SetIcon, button, faceObj.icon) end
+    if not faceObj.fixedIcon then pcall(button.SetIcon, button, faceObj.icon) end
     local running = _G.Enum and _G.Enum.StatusBarTimerDirection and _G.Enum.StatusBarTimerDirection.RemainingTime
     local okBar = pcall(button.SetDurationBar, button, faceObj.bar, running ~= nil and { direction = running } or {})
     local secFmt, stackFmt

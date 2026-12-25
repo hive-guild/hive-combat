@@ -1832,7 +1832,10 @@ local function BuildStage(parent)
     local specSamples = {}
     s.specPage = false
     function s:Pick(page)
-        local palLook = page.key == "look" and PaladinLookKey() or nil
+        -- The Ret tab also configures the seal and Vengeance on Holy Shield builds.
+        local protRet = page.key == "seals" and Paladin() and ns.Prot and ns.Prot.Active()
+            and ns.Specs.Has("holyShield") and not ns.TwistOn()
+        local palLook = protRet and "prot" or page.key == "look" and PaladinLookKey() or nil
         local retShockStage = page.key == "seals" and Paladin() and not (ns.TwistOn and ns.TwistOn()) and RetShockTile()
         self.twist = page.tile == true and Paladin() and not palLook and not retShockStage
         self.sealsOnly, self.missOnly = page.key == "seals", page.key == "misses"

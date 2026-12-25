@@ -3517,7 +3517,8 @@ do
                 local side = ns.Specs.GlowRoom(a.h, a.h)
                 return side
             end
-            chrome = UI.MoverChrome(m, { label = a.label, over = Glow, under = Glow, side = GlowSide })
+            local function Above() return math.max(Glow(), a.topExtra and a.topExtra() or 0) end
+            chrome = UI.MoverChrome(m, { label = a.label, over = Above, under = Glow, side = GlowSide })
         end
         local proxy = CreateFrame("Frame", nil, UIParent)
         proxy:SetFrameStrata("FULLSCREEN")

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.4
+
+Protection Paladins no longer see empty placeholders, Vengeance now shows in the unlocked layout, and the remaining seconds for Redoubt and Vengeance sit above the icons instead of being crammed next to the stack count. In the Retribution tab, 0/21/30 builds now see Holy Shield instead of an inactive twist preview.
+
 ## 1.5.3
 
 Protection Paladins, your bar is whole again: we fixed the empty slot to the right of Holy Shield in the class preview, along with the numbers that showed up in-game without a visible icon.
