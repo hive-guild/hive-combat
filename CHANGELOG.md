@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.3
+
+Protection Paladins, your bar is whole again: we fixed the empty slot to the right of Holy Shield in the class preview, along with the numbers that showed up in-game without a visible icon.
+
 ## 1.5.2
 
 All nine classes get new tiles, and Retribution learns when to judge.

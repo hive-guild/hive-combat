@@ -4968,7 +4968,7 @@ end
 -- bottom-right corner chip from opts.min to opts.max).
 function S.BindTimedStack(button, faceObj, opts)
     opts = opts or {}
-    pcall(button.SetIcon, button, faceObj.icon)
+    if not opts.fixedIcon then pcall(button.SetIcon, button, faceObj.icon) end
     local running = _G.Enum and _G.Enum.StatusBarTimerDirection and _G.Enum.StatusBarTimerDirection.RemainingTime
     local okBar = pcall(button.SetDurationBar, button, faceObj.bar, running ~= nil and { direction = running } or {})
     local secFmt, stackFmt

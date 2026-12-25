@@ -563,6 +563,8 @@ local ProtVengeanceWant   -- defined below with FlowLayout helpers; reused by Sh
 local function RedoubtWanted(mode)
     return S.Has("redoubt") and (S.Has("reckoning") or not ProtVengeanceWant(mode))
 end
+-- The compact guide has just one buff opposite the seal. Match the hybrid's Vengeance there.
+local VENGEANCE_ART = 132275 -- Forever spell 20050
 local JoinReckoning       -- the game's own field of it, one piece with what stands beside it
 
 local function ShieldFace(parent, sealParent, isPageSample)
@@ -733,7 +735,7 @@ local function ShieldFace(parent, sealParent, isPageSample)
         local db = Db()
         local aurasOn = face.isPageSample or db.protAuras ~= false
         local redoubtShow = aurasOn and (face.isPageSample or RedoubtWanted())
-        local reckShow = aurasOn and (face.isPageSample or S.Has("reckoning"))
+        local reckShow = aurasOn and ((face.isPageSample and sw) or (not face.isPageSample and S.Has("reckoning")))
         local activeList, inactiveList = {}, {}
         if redoubtShow then activeList[#activeList + 1] = face.redoubt else inactiveList[#inactiveList + 1] = face.redoubt end
         if reckShow then activeList[#activeList + 1] = face.reck else inactiveList[#inactiveList + 1] = face.reck end
@@ -1163,7 +1165,9 @@ local function BuildAuraFlow(host)
                 b:EnableMouse(false)
                 local curAlign = natives.flowAlign or align
                 local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign, foot = true })
-                local chip, _, took = S.BindTimedStack(b, obj, { min = 1, max = 5 })
+                -- This group only ever hosts Vengeance. Keep its artwork independent of the native timer and stacks.
+                obj.icon:SetTexture(VENGEANCE_ART)
+                local chip, _, took = S.BindTimedStack(b, obj, { min = 1, max = 5, fixedIcon = true })
                 RegFace(vFaces, obj.frame, b, obj.cell)
                 natives.vengChip = chip and (took and "native" or "refused") or "none"
             end,
@@ -1884,8 +1888,12 @@ PaintShieldSample = function(face)
         face.seal:SetShown(sealOn)
         if face.sealShown ~= sealOn or face.blockPart ~= (sw and db.protBlock ~= false) then face.sealShown = sealOn; face.Lay() end
         if sw then face.SetHead("STRIKE 3", "wait", 3) else face.SetHead("SHIELD", "run") end
-        face.redoubt:SetShown(aurasOn and (face.isPageSample or RedoubtWanted()))
-        face.reck:SetShown(aurasOn and (face.isPageSample or S.Has("reckoning")))
+        face.redoubt:SetShown(face.isPageSample or (aurasOn and RedoubtWanted()))
+        face.reck:SetShown((face.isPageSample and sw) or (not face.isPageSample and aurasOn and S.Has("reckoning")))
+        if face.isPageSample and face.redoubtFace then
+            local hybrid = not sw and S.Has("vengeance")
+            face.redoubtFace.icon:SetTexture(hybrid and VENGEANCE_ART or Texture(20128))
+        end
         S.SetCount(face.hs, db.protCharges ~= false and 3 or nil)
     end
     face.Refresh()
