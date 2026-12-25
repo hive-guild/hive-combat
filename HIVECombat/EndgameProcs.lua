@@ -1,4 +1,4 @@
--- EndgameProcs.lua: Procs & Potions,
+-- EndgameProcs.lua: Potions & Buffs,
 -- WoW Forever (Interface 16001).
 --
 -- A small signet per gear proc (weapon enchant, weapon proc or Tier 0/0.5 set bonus) or active combat potion that puts
@@ -50,7 +50,8 @@
 -- so HELPFUL (matching combat potions and Fist of Shahram) avoids silently dropping item-triggered procs when Forever
 -- omits sourceUnit == "player". Combat potions share one native HELPFUL AuraContainer (max 2) in its own wrapper
 -- (ui.potWrap) anchored OOC after ui.gearBox so gear procs and potions toggle independently without ever touching
--- Blizzard's AuraContainers once built. Active buffs stay visible before, during and after combat until they expire.
+-- Blizzard's AuraContainers once built. Fear Ward on you has a third wrapper (ui.wardWrap) behind those, last in
+-- the row because it can stand for minutes. Active buffs stay visible before, during and after combat until they expire.
 -- Nothing protected is built or registered in a fight or while auras are closed (bounded OOC retry).
 local _, ns = ...
 if ns.legacyPresent then return end
@@ -72,6 +73,7 @@ local C = {
     TONE = "run",      -- procs & combat potions are "run" everywhere
     ICON_FALLBACK = 20007,   -- Holy Strength (Crusader), the gear proc's own icon
     POTION_FALLBACK = 1251932, -- Major Spellblasting Potion (Forever 1.60.1.71139)
+    FEAR_WARD = 6346,  -- Fear Ward: 3 min, one charge, from any priest (SpellMisc/SpellAuraOptions 1.60.1.71619)
     -- Dual Crusader glow: native 2-instance detector via FlowLayout + SetClipsChildren (zero secret reads).
     -- 2 px halo keeps 2 px air before the next signet (GAP = 4) and stays inside the 76x38 clip window.
     DUAL_PAD = 2,
@@ -182,7 +184,7 @@ local SET_PROCS = {
 EP.SET_PROCS = SET_PROCS
 
 S.Text({
-    -- Procs & Potions: gear procs and Forever & Classic combat potions.
+    -- Potions & Buffs: gear procs, Forever & Classic combat potions and Fear Ward.
     EP_MODE = { "Item Procs", "Item-Procs" },
     EP_MODE_TIP = {
         "Seconds left on weapon, enchant and set bonus procs. Auto only watches what you wear.",
@@ -190,6 +192,11 @@ S.Text({
     },
     EP_POTIONS = { "Combat Potions", "Kampftränke" },
     EP_POTIONS_TIP = { "Seconds left until the potion runs out.", "Restsekunden, bis der Trank ausläuft." },
+    EP_WARD = { "Fear Ward", "Furchtzauberschutz" },
+    EP_WARD_TIP = {
+        "Shows while Fear Ward is on you. Gone once a fear uses it up.",
+        "Zeigt, solange der Schutz auf dir ist. Weg, sobald ein Fear ihn verbraucht.",
+    },
     EP_AUTO = { "Auto", "Auto" },
     EP_ON = { "On", "An" },
     EP_OFF = { "Off", "Aus" },
@@ -243,6 +250,7 @@ local m = S.Module({
     defaults = {
         endgameProcs = "auto",
         combatPotions = true,
+        fearWard = true,
     },
     events = EVENTS,
     WantsEvent = function(_, event, class)
@@ -1223,6 +1231,10 @@ local function PotionsOn()
     return Db().combatPotions ~= false and ns.GearTimersOn()
 end
 
+local function WardOn()
+    return Db().fearWard ~= false and ns.GearTimersOn()
+end
+
 -- Whether an enchant's signet is wanted: on shows every enchant this class can have a buff of, auto only the worn.
 local function Want(def)
     local mode = Mode()
@@ -1238,7 +1250,7 @@ local function GearActive()
 end
 
 local function ActiveNow()
-    return PotionsOn() or GearActive()
+    return PotionsOn() or WardOn() or GearActive()
 end
 EP.Active = ActiveNow
 
@@ -1260,7 +1272,8 @@ local ui = {
     chain = nil,     -- gear-proc AuraContainer's own addon wrapper (alpha-controlled without touching game containers)
     gearBox = nil,   -- single shared FlowLayout AuraContainer hosting one AddAuraGroup per wanted gear proc
     potWrap = nil,   -- combat-potion AuraContainer's own addon wrapper (chained OOC after ui.gearBox)
-    boxes = {},      -- key -> its AuraContainer (gear proc keys -> ui.gearBox; "potions" -> potion AuraContainer)
+    wardWrap = nil,  -- Fear Ward AuraContainer's own addon wrapper (chained OOC behind the potions)
+    boxes = {},      -- key -> its AuraContainer (gear proc keys -> ui.gearBox; "potions" and "fearWard" -> their own)
     crusaderDual = nil, -- native 2-instance Crusader glow detector & clipped gold overlay ({ clip, box, carrier, slots })
     sample = nil,
     secs = {},       -- every signet's seconds (EP.RefreshFonts)
@@ -1535,11 +1548,26 @@ local function BuildPotionContainer()
     return box
 end
 
+-- One slot; HELPFUL without PLAYER, because the priest who cast it is somebody else.
+local function BuildWardContainer()
+    local box, why = CreateFlowContainer(ui.wardWrap)
+    if not box then return nil, why end
+    local ok, gWhy = AddSignetGroup(box, "fearWard", "HELPFUL", 1, { [C.FEAR_WARD] = true }, C.FEAR_WARD)
+    if not ok then
+        pcall(function() box:Hide() end)
+        return nil, gWhy
+    end
+    return box
+end
+
+local SAMPLE_WARD = { buff = C.FEAR_WARD, isWard = true }
+
 local function SamplePotionDef(class)
     return { buff = POTION_SAMPLE_ICON[class or Class() or ""] or C.POTION_FALLBACK, isPotion = true }
 end
 
--- The mover's preview while unlocked: worn gear procs plus a class combat potion when enabled.
+-- The mover's preview while unlocked: worn gear procs plus a class combat potion when enabled, and Fear Ward where
+-- one of the mover's places is left.
 -- Wearing two Crusader weapons shows both Crusader signets with their gold dual-proc glow right in the unlock preview.
 local function SampleDefs()
     local list = {}
@@ -1558,7 +1586,8 @@ local function SampleDefs()
             end
         end
         if #list == 0 then
-            local limit = potOn and 1 or 2
+            -- An example proc only fills up: potion and Fear Ward are on, a proc of nothing worn is not.
+            local limit = 2 - (potOn and 1 or 0) - (WardOn() and 1 or 0)
             for _, def in ipairs(ENCHANTS) do
                 if BuffOf(def) and #list < limit then list[#list + 1] = def end
             end
@@ -1567,14 +1596,16 @@ local function SampleDefs()
     if potOn and #list < C.MAX then
         list[#list + 1] = SamplePotionDef()
     end
+    if WardOn() and #list < C.MAX then list[#list + 1] = SAMPLE_WARD end
     return list
 end
 
-local function BuildSampleRow(parent, defs)
+local function BuildSampleRow(parent, defs, count)
+    count = count or C.MAX
     local row = CreateFrame("Frame", nil, parent)
-    row:SetSize(C.W, C.H)
+    row:SetSize(count * C.SIG + (count - 1) * C.GAP, C.H)
     row.signets = {}
-    for i = 1, C.MAX do
+    for i = 1, count do
         local s = CreateFrame("Frame", nil, row)
         s:SetSize(C.SIG, C.SIG)
         s:SetPoint("TOPLEFT", row, "TOPLEFT", (i - 1) * (C.SIG + C.GAP), 0)
@@ -1584,23 +1615,22 @@ local function BuildSampleRow(parent, defs)
         s.dualGlow = BuildSignetGlow(s)
         s.dualGlow:SetFrameLevel(signet:GetFrameLevel() + 6)
         s.dualGlow:SetLit(false)
-        s.isPotion = (defs[i] and defs[i].isPotion) == true
-        s.secs:SetText(({ "12", "8", "26" })[i])
-        signet:SetFoot(({ 0.8, 0.45, 0.87 })[i])
+        s.secs:SetText(({ "12", "8", "26", "95" })[i])
+        signet:SetFoot(({ 0.8, 0.45, 0.87, 0.53 })[i])
         row.signets[i] = s
     end
     function row.Paint(list)
         for i, s in ipairs(row.signets) do
             local def = list[i]
             if def then
-                s.isPotion = def.isPotion == true
+                s.isPotion, s.isWard = def.isPotion == true, def.isWard == true
                 local tex = S.SpellTexture(BuffOf(def))
                     or S.SpellTexture(def.isPotion and C.POTION_FALLBACK or C.ICON_FALLBACK)
                 if tex then s.icon:SetTexture(tex) end
                 s.dualGlow:SetLit(def.dualGlow == true)
                 s:Show()
             else
-                s.isPotion = false
+                s.isPotion, s.isWard = false, false
                 s.dualGlow:SetLit(false)
                 s:Hide()
             end
@@ -1620,6 +1650,17 @@ local function AnchorPotWrap()
         if ok then return end
     end
     ui.potWrap:SetPoint("TOPLEFT", ui.frame, "TOPLEFT", 0, 0)
+end
+
+-- Fear Ward's wrapper stands behind the last row that is on. A row switched off keeps its width while a buff of it
+-- runs, so it is skipped and not anchored to.
+local function AnchorWardWrap()
+    if S.Locked() or not ui.wardWrap then return end
+    local prev = PotionsOn() and st.built.potions and ui.boxes.potions
+        or (Mode() ~= "off" and HasBuiltGear() and ui.gearBox)
+    ui.wardWrap:ClearAllPoints()
+    if prev and pcall(ui.wardWrap.SetPoint, ui.wardWrap, "TOPLEFT", prev, "TOPRIGHT", 0, 0) then return end
+    ui.wardWrap:SetPoint("TOPLEFT", ui.frame, "TOPLEFT", 0, 0)
 end
 
 local EnsureFrames, Update
@@ -1666,6 +1707,9 @@ EnsureFrames = function()
         ui.potWrap = CreateFrame("Frame", nil, f, "DisableUntrustedLayoutScriptsTemplate")
         ui.potWrap:SetSize(C.SIG * 2 + C.GAP, C.H)
         ui.potWrap:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+        ui.wardWrap = CreateFrame("Frame", nil, f, "DisableUntrustedLayoutScriptsTemplate")
+        ui.wardWrap:SetSize(C.SIG, C.H)
+        ui.wardWrap:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
         ui.sample = BuildSampleRow(f, SampleDefs())
         ui.sample:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
         ui.sample:Hide()
@@ -1737,17 +1781,28 @@ EnsureFrames = function()
             needRetry = true
         end
     end
+    if WardOn() and not st.built.fearWard and not st.failed.fearWard then
+        local box, why = BuildWardContainer()
+        if box then
+            ui.boxes.fearWard, st.built.fearWard = box, true
+            st.tries.fearWard, st.lastErr.fearWard = nil, nil
+        elseif RecordFail("fearWard", why) then
+            needRetry = true
+        end
+    end
     if needRetry then
         st.pending = true
         ScheduleRetry()
     end
     AnchorPotWrap()
+    AnchorWardWrap()
 end
 
 local function FrameShown()
     if not ui.frame then return false end
     local gearOn, potOn = Mode() ~= "off", PotionsOn()
     return (gearOn and (GearActive() or HasBuiltGear())) or (potOn and st.built.potions == true)
+        or (WardOn() and st.built.fearWard == true)
 end
 
 Update = function()
@@ -1756,6 +1811,7 @@ Update = function()
         if ui.frame and ui.sample then
             S.Visible(ui.chain, false)
             S.Visible(ui.potWrap, false)
+            S.Visible(ui.wardWrap, false)
             ui.sample.Paint(SampleDefs())
             ui.sample:Show()
             S.Visible(ui.frame, true)
@@ -1765,12 +1821,14 @@ Update = function()
     if ui.sample then ui.sample:Hide() end
     if not ui.frame then return end
     AnchorPotWrap()
+    AnchorWardWrap()
     -- Containers stay in their chain once built and show whatever buff is up — also out of combat on pre-pot or
     -- after a fight while a proc/potion is still running (empty AuraContainers draw nothing and take no room).
     -- Only our own addon wrapper frames are shown or dimmed, never Blizzard's containers.
     local gearOn, potOn = Mode() ~= "off", PotionsOn()
     S.Visible(ui.chain, gearOn)
     S.Visible(ui.potWrap, potOn)
+    S.Visible(ui.wardWrap, WardOn())
     S.Visible(ui.frame, FrameShown())
     if gearOn then RefreshCrusaderClip() end
 end
@@ -2169,7 +2227,7 @@ end
 
 function m.State()
     local mode = Mode()
-    local pot = PotionsOn()
+    local pot = PotionsOn() or WardOn()
     if mode == "off" and not pot then return false, "option:endgameProcs" end
     if mode == "on" or pot or GearActive() then return true, nil end
     return false, "noEnchant"
@@ -2207,9 +2265,12 @@ function m.Check(_, add)
     end
     local pb = FormatBoxState("potions")
     if pb then boxes[#boxes + 1] = pb end
+    local wb = FormatBoxState("fearWard")
+    if wb then boxes[#boxes + 1] = wb end
     -- Each field its own part, so that S.Wrap breaks between them instead of cutting a long line.
     add("mode=" .. Mode())
     add("pot=" .. (PotionsOn() and "T" or "F"))
+    add("ward=" .. (WardOn() and "T" or "F"))
     add("worn=" .. (#worn > 0 and table.concat(worn, ",") or "-"))
     if #boxes == 0 then
         add("boxes=-")
@@ -2271,7 +2332,7 @@ function m.Check(_, add)
     end
 end
 
--- The raid page's & intro's preview: two class gear procs + one class combat potion in one row.
+-- The raid page's & intro's preview: two class gear procs, one class combat potion and Fear Ward in one row.
 function EP.Sample(parent)
     local class = Class()
     local defs = {}
@@ -2282,14 +2343,16 @@ function EP.Sample(parent)
         if #defs < (C.MAX - 1) and def ~= rev and BuffOf(def, class) then defs[#defs + 1] = def end
     end
     defs[#defs + 1] = SamplePotionDef(class)
-    local f = BuildSampleRow(parent, defs)
+    defs[#defs + 1] = SAMPLE_WARD
+    local f = BuildSampleRow(parent, defs, #defs)
     function f.Refresh()
-        local gearOn, potOn = Mode() ~= "off", PotionsOn()
-        local bothOff = not gearOn and not potOn
-        f:SetAlpha(bothOff and ns.GearTimersOn() and 0.4 or 1)   -- the module's switch dims the whole stage
+        local gearOn, potOn, wardOn = Mode() ~= "off", PotionsOn(), WardOn()
+        local allOff = not (gearOn or potOn or wardOn)
+        f:SetAlpha(allOff and ns.GearTimersOn() and 0.4 or 1)   -- the module's switch dims the whole stage
         for _, s in ipairs(f.signets) do
-            local on = bothOff or (s.isPotion and potOn) or (not s.isPotion and gearOn)
-            s:SetAlpha(on and 1 or 0.35)
+            local on = gearOn
+            if s.isPotion then on = potOn elseif s.isWard then on = wardOn end
+            s:SetAlpha((on or allOff) and 1 or 0.35)
         end
     end
     function f.Extent() return 0, 2, 0, 2 end

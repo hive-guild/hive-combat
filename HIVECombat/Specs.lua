@@ -567,6 +567,20 @@ function S.InRange(key)
     return nil
 end
 
+-- The target stands out of the spell's own range, told in so many words: unread or without a target it does not.
+function S.Far(key) return S.InRange(key) == false end
+
+-- The game leaves out the figure of a single stack; this formatter keeps it.
+local keepOne
+function S.KeepOne()
+    if keepOne then return keepOne end
+    local su = _G.C_StringUtil
+    if not (su and type(su.CreateNumericRuleFormatter) == "function") then return nil end
+    local ok, fmt = pcall(su.CreateNumericRuleFormatter)
+    if ok and fmt and pcall(fmt.SetBreakpoints, fmt, { { threshold = 0, format = "" }, { threshold = 1, format = "%d" } }) then keepOne = fmt end
+    return keepOne
+end
+
 -- Ready and readably castable now: every recommendation of a tile, a plate or a card asks this (else the gold advice
 -- stands for spells without the mana or rage for them). Consistent across every class.
 function S.Castable(key)
@@ -2011,12 +2025,20 @@ local function RealCeiling(card)
     if top then return math.floor(top / S.AnchorScale(card) - card.h / 2) end
 end
 
+-- What a main tile drops from its place. In the older layout its foot stays where it was: the card is taller than the row
+-- those places were made for, and grows upward, not onto the hints under it. (Holy Shock's stands where the
+-- seal's display does, at the twist tile's place; the automatic layout counts the height itself.)
+function S.PlaceDrop(a)
+    local lift = (ns.db and ns.db.layoutV3 or a.key == "retShockTile") and 0 or (S.CARD.H - S.TILE.H) / 2
+    return S.MainDrop(a.key) - lift
+end
+
 -- Where an anchor's middle stands, in saved units (x, y) and the extra drop in the tiles' units.
 local function AnchorPlace(a)
     local db = ns.db or {}
     if a.mainClass then
         local x, y = S.MainPlace(a.mainClass)
-        return x, y, S.MainDrop(a.key)
+        return x, y, S.PlaceDrop(a)
     end
     if a.relClass then
         local x, y = S.MainPlace(a.relClass)
@@ -2055,17 +2077,15 @@ local function AnchorPlace(a)
             end
             if ceiling then y = math.min(y, math.floor(ceiling / scale - a.h / 2)) end
         elseif a.key == "endgameProc" and S.MAIN_TILES[S.class] then
-            -- The shield auras, Cold Snap and Fire Nova reach the gear column when the CDM floor
+            -- The shield auras and the scorch timer reach the gear column when the CDM floor
             -- pushes the main row up. Only untouched defaults can follow that row.
             local gearScale = S.AnchorScale(a)
             local gearLeft = (x - a.w / 2) * gearScale - 4
             local kx, ky = S.MainKeys(S.class)
             for _, key in ipairs(S.MAIN_TILES[S.class]) do
                 local row = S.anchors[key]
-                local nova = key == "eleTile" and "eleNovaDock" or key == "enhTile" and "enhNovaDock"
-                local dock = nova and S.SideDockMode(nova)
-                if (key == "protShield" or dock == "balanced" or dock == "right"
-                    or (dock and ns.TwistScale() > gearScale)
+                if (key == "protShield"
+                    or (row and row.w / 2 * S.AnchorScale(row) > gearLeft)
                     or (row and row.gearReach and row.gearReach(row) * S.AnchorScale(row) > gearLeft))
                     and ns.LayoutAuto(kx, ky, key) and MainStands(key) then
                     local _, sy, drop = AnchorPlace(row)
@@ -2073,6 +2093,11 @@ local function AnchorPlace(a)
                     local top = (sy - drop + row.h / 2 + extra) * S.AnchorScale(row)
                     y = math.max(y, math.ceil((top + 8) / gearScale + a.h / 2))
                 end
+            end
+            -- The twist tile's row: Vengeance at its right.
+            if S.class == "PALADIN" and ns.TwistJudge and ns.RetShock and ns.RetShock.TwistDocked() then
+                local reach, top = ns.TwistJudge.Reach()
+                if reach > gearLeft then y = math.max(y, math.ceil((top + 8) / gearScale + a.h / 2)) end
             end
             -- A free side field can also reach the gear column at large HUD sizes.
             for _, side in ipairs(S.sideAnchors) do
@@ -2121,8 +2146,9 @@ local function AnchorPlace(a)
             local hint = S.anchors.specHint
             local maxW = S.WarnStackWidth and S.WarnStackWidth() or 176
             if Plain(width) and type(width) == "number" and width >= 480 then
-                local left = math.min(265, math.floor((width / 2 - 4) / scale - maxW))
-                x = x + math.max(left, math.ceil(221 * ns.GlobalScale() / scale)) - 265
+                -- Room for three signets where the screen has it, for two in any case.
+                local fit, unit = math.floor((width / 2 - 4) / scale - maxW), ns.GlobalScale() / scale
+                x = x + math.max(math.min(265, fit), math.min(math.ceil(259 * unit), fit), math.ceil(221 * unit)) - 265
             end
             if a == hint then
                 local minY = math.ceil(-207 / scale + a.h / 2)
@@ -2519,7 +2545,7 @@ function S.DockItem(key)
         if a.mainClass then
             local kx, ky = S.MainKeys(a.mainClass)
             ns.SetOption(kx, x)
-            ns.SetOption(ky, y + S.MainDrop(a.key) * ns.TWIST_BASE)
+            ns.SetOption(ky, y + S.PlaceDrop(a) * ns.TWIST_BASE)
         elseif a.relClass then
             local mx, my = S.MainPlace(a.relClass)
             ns.SetOption(a.key .. "DX", x - mx)
@@ -3865,6 +3891,7 @@ end
 -- (CooldownScope, Cooldown): isOnGCD is believed in any answer, a cast is acknowledged by a full one; a shared one
 -- acknowledges it only on positive evidence, its own cooldown active and not the global one (a foreign event never
 -- makes a pending cast ready on an inactive answer).
+-- A spell off the global cooldown (watch.offGCD: Judgement) gets no isOnGCD from the client at all: active is its own.
 function S.Ready(key, scope, rankId)
     if scope == true then scope = "full" end
     local scoped = scope ~= nil
@@ -3880,7 +3907,7 @@ function S.Ready(key, scope, rankId)
             local gcd = info.isOnGCD
             if Plain(gcd) and gcd == true then w.cd = "gcd"
             elseif Plain(gcd) and gcd == false then w.cd = "cooling"
-            else w.cd = nil end
+            else w.cd = w.offGCD and "cooling" or nil end
         end
     end
     local dur = w.castDur or w.base
@@ -3898,7 +3925,7 @@ function S.Ready(key, scope, rankId)
     if active == false then w.cd = "ready"; return "ready" end
     if active == true then
         if w.cd == "gcd" then return "ready" end
-        if w.cd == "cooling" then return "cooling" end
+        if w.cd == "cooling" or w.offGCD then return "cooling" end
         return nil
     end
     if w.castAt then return ns.Now() < w.castAt + dur and "cooling" or "ready" end
@@ -4309,7 +4336,7 @@ S.FEATURES = {
     pull = { { "light", "pullLight" } },
     realLoot = { { "reminder", "realLoot" } },
     combatGuard = { { "guard", "combatGuard" } },
-    endgameProcs = { { "procs", "endgameProcs" }, { "potions", "combatPotions" } },
+    endgameProcs = { { "procs", "endgameProcs" }, { "potions", "combatPotions" }, { "ward", "fearWard" } },
     pullOpener = { { "opener", "pullOpener" } },
     combatTimer = { { "timer", "combatTimer" } },
     consumables = { { "bar", "consumables" } },
@@ -4596,7 +4623,7 @@ S.TILE = { H = 32, ICON_W = 44, FIELD = 32, SMALL = 26, MID = 80, GAP = 4, GROUP
     LABEL_ROW = 14, LABEL_GAP = 6,           -- A state's word over a field (S.Label): 13 OUTLINE in a row of 14, 6 over it
     TAUNT_W = 58,                            -- the room TAUNT / TAUNTS takes (warrior, bear, Protection paladin)
     PLATE_W = 84, PLATE_SMALL_W = 56,        -- the plaque in a tile's middle (84 x 18; the small one 56 x 18)
-    TIMED_W = 104, TIME_INSET = 19,          -- 66 for FREE HEAL plus room for two seconds digits on either side
+    TIME_ROOM = 16,                          -- two digits of seconds at a head's right
     -- One figure one place: the time in the middle of its field (16 in a 32, 14 in a 26 or beside a corner chip, 16
     -- in a 34 HUD signet), the count in the corner chip at the bottom right (13 on raised, 16 high, 13 / 19 wide).
     TIME_SIZE = 16, TIME_SMALL = 14, TIME_CHIP = 14, TIME_SIGNET = 16, TIME_MINI = 13,
@@ -4652,13 +4679,21 @@ end
 -- smaller), with noCooldownCount so that OmniCC, EllesmereUI or ElvUI lay no second figure over it (UI.Cooldown). Its
 -- states and figures come on demand: S.Lit / S.FieldState (ready, running, waiting, missing), S.SetTime (the time in the
 -- middle), S.SetCount / S.NativeCount (the count in the corner chip), S.SetRun (the running foot line), S.SetMiss.
-function S.Field(parent, size, iconKey)
+function S.Field(parent, size, iconKey, timeSize)
     local UI = ns.UI
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(size, size)
-    local key = f:CreateTexture(nil, "BACKGROUND")
-    key:SetColorTexture(0, 0, 0, 1)
-    key:SetAllPoints()
+    -- Black round the icon, its corners cut by a step (the twist tile's ground); without the kit a plain square.
+    local kit = S.Kit()
+    local key
+    if kit and kit.Cell then
+        f.hpCell = kit.Cell(f)
+        key = f.hpCell.ground
+    else
+        key = f:CreateTexture(nil, "BACKGROUND")
+        key:SetColorTexture(0, 0, 0, 1)
+        key:SetAllPoints()
+    end
     f.hpKey = key
     local icon = f:CreateTexture(nil, "ARTWORK")
     icon:SetPoint("TOPLEFT", 1, -1)
@@ -4666,10 +4701,11 @@ function S.Field(parent, size, iconKey)
     icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
     if UI then UI.Unsnap(key); UI.Unsnap(icon) end
     f.icon = icon
+    if UI and UI.IconVignette then UI.IconVignette(f, icon, 1) end
     if iconKey then S.SetIcon(f, iconKey) end
     local cooldown
     if UI and UI.Cooldown then
-        cooldown = UI.Cooldown(f, { size = S.TimeSize(size), swipe = S.TILE.SWIPE })
+        cooldown = UI.Cooldown(f, { size = timeSize or S.TimeSize(size), swipe = S.TILE.SWIPE })
     else
         -- UI.lua missing until the game restarts: the game's own sweep and figure, left alone by OmniCC as well.
         local okC, made = pcall(CreateFrame, "Cooldown", nil, f, "CooldownFrameTemplate")
@@ -4723,15 +4759,20 @@ function S.FieldTime(field, opts)
     local w, h = Measure(field, S.TILE.FIELD, S.TILE.FIELD)
     local chip = opts.chip
     if chip == nil then chip = rawget(field, "hpCount") ~= nil end
-    local beside = chip and w >= 40
-    local size = opts.size or S.TimeSize(h, beside)
+    -- A card's own picture is wide enough for both; its square field has the time at the top left then, as Vengeance has.
+    local card = rawget(field, "hpCardW")
+    local beside = chip and w >= 40 and not card
+    local corner = chip and card == S.CARD.FIELD
+    local size = opts.size or (corner and S.TILE.TIME_CHIP) or (rawget(field, "hpCard") and S.CARD.TIME) or S.TimeSize(h, beside)
     ns.SetFont(fs, size, "OUTLINE")
     fs:ClearAllPoints()
-    if beside then
+    if corner then
+        fs:SetPoint("TOPLEFT", field, "TOPLEFT", 4, -3)
+    elseif beside then
         local room = w - (S.TILE.COUNT_W + 2)
         fs:SetPoint("CENTER", field, "LEFT", math.floor(room / 2 + 0.5), Drop(size))
     else
-        fs:SetPoint("CENTER", field, "CENTER", 0, Drop(size))
+        fs:SetPoint("CENTER", field, "CENTER", 0, Drop(size) + S.CardUp(field))
     end
     fs.hpSize, fs.hpBeside = size, beside
     return fs
@@ -4775,7 +4816,8 @@ function S.FieldCount(field, opts)
     local chip = rawget(field, "hpCount")
     if chip then return chip end
     if not (ns.UI and ns.UI.CountChip) then return nil end
-    chip = ns.UI.CountChip(Over(field), { field = field, wide = opts and opts.wide })
+    chip = ns.UI.CountChip(Over(field), { field = field, wide = opts and opts.wide, up = S.CardFoot(field), plain = true })
+    if rawget(field, "hpCardW") then S.CardCount(chip) end
     chip:Hide()
     field.hpCount = chip
     -- A time already there moves beside the chip (a field 40 and wider).
@@ -4789,6 +4831,15 @@ function S.SetCount(field, count)
     return chip
 end
 
+-- The figure of a count the game writes from its first stack on (Maelstrom, Heating Up), at the place of every count: a
+-- plain one, so nothing stands there while it is empty. The field alone: hpCardW says it is one of a card.
+function S.CountFigure(field)
+    local chip = S.FieldCount(field)
+    if not chip then return S.FieldTime(field) end
+    chip:Show()
+    return chip.text
+end
+
 -- The game's stack count of a native aura container's button (Redoubt, Flurry, Lacerate, Eclipse, Demonic Brand,
 -- Maelstrom ...) in a corner chip of the field `host`. Called in the container's initializeFrame. The chip stands on a
 -- bar the game shows from `min` (2) stacks on, as Reckoning's (Prot.lua): the game hides its figure at 1, and an empty
@@ -4799,7 +4850,8 @@ function S.NativeCount(button, host, opts)
     if not (ns.UI and ns.UI.CountChip) then return nil, nil, false end
     local gate = CreateFrame("StatusBar", nil, opts.parent or button)
     gate:SetAllPoints(host or button)
-    local chip = ns.UI.CountChip(gate, { field = gate, wide = opts.wide })
+    local chip = ns.UI.CountChip(gate, { field = gate, wide = opts.wide, up = opts.up or host and S.CardFoot(host) or S.TILE.RUN_H, plain = true })
+    if opts.up == S.CARD.COUNT or host and rawget(host, "hpCardW") then S.CardCount(chip) end
     local okCount = pcall(button.SetApplicationCount, button, chip.text, opts.formatter and { formatter = opts.formatter } or {})
         or (opts.formatter and pcall(button.SetApplicationCount, button, chip.text, {}))
         or pcall(button.SetApplicationCount, button, chip.text)
@@ -4811,6 +4863,7 @@ end
 -- Compact 32x32 stack+timer aura face (Redoubt, Vengeance):
 -- full-width 2 px top duration bar over a dark track + 1 px black divider, subtle top contrast shade over the icon,
 -- 13 px OUTLINE remaining seconds at top-left (completely clear of the 15x16 corner chip at bottom-right).
+-- opts.foot: Vengeance, a field of the twist row and the same wherever else it stands: rounded, the bar at the foot, the seconds 14 and the count a plain figure over it.
 -- Works identically for live AuraContainer buttons (via S.BindTimedStack) and static unlock/options samples.
 function S.TimedStackFace(parent, opts)
     opts = opts or {}
@@ -4825,9 +4878,17 @@ function S.TimedStackFace(parent, opts)
         face:SetSize(size, size)
         face:SetPoint(align, parent, align, 0, 0)
     end
-    local key = face:CreateTexture(nil, "BACKGROUND")
-    key:SetColorTexture(0, 0, 0, 1)
-    key:SetAllPoints(face)
+    local kit = opts.foot and S.Kit() or nil
+    if opts.foot then face.hpCardW = size end   -- one of the fields beside a card
+    local key, cell
+    if kit and kit.Cell then
+        cell = kit.Cell(face)
+        key = cell.ground
+    else
+        key = face:CreateTexture(nil, "BACKGROUND")
+        key:SetColorTexture(0, 0, 0, 1)
+        key:SetAllPoints(face)
+    end
     local icon = face:CreateTexture(nil, "ARTWORK", nil, 0)
     icon:SetPoint("TOPLEFT", face, "TOPLEFT", 1, -1)
     icon:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -1, 1)
@@ -4844,25 +4905,36 @@ function S.TimedStackFace(parent, opts)
     local okGrad = type(_G.CreateColor) == "function" and shade.SetGradient
         and pcall(shade.SetGradient, shade, "VERTICAL", _G.CreateColor(0, 0, 0, 0), _G.CreateColor(0, 0, 0, 0.52))
     if not okGrad then shade:SetColorTexture(0, 0, 0, 0.28) end
-    local barBack = face:CreateTexture(nil, "ARTWORK", nil, 2)
-    barBack:SetColorTexture(0, 0, 0, 0.90)
-    barBack:SetPoint("TOPLEFT", face, "TOPLEFT", 1, -1)
-    barBack:SetPoint("TOPRIGHT", face, "TOPRIGHT", -1, -1)
-    barBack:SetHeight(runH + 1)
-    local trackCol = (UI and UI.COLOR and UI.COLOR.track) or { 0.133, 0.157, 0.200 }
-    local barTrack = face:CreateTexture(nil, "ARTWORK", nil, 3)
-    barTrack:SetColorTexture(trackCol[1], trackCol[2], trackCol[3], 1)
-    barTrack:SetPoint("TOPLEFT", face, "TOPLEFT", 1, -1)
-    barTrack:SetPoint("TOPRIGHT", face, "TOPRIGHT", -1, -1)
-    barTrack:SetHeight(runH)
-    if UI and UI.Unsnap then
-        UI.Unsnap(key); UI.Unsnap(shade); UI.Unsnap(barBack); UI.Unsnap(barTrack)
+    local barBack, barTrack
+    -- Both ends of the bar: along the top, or on the card's strip at the foot.
+    local edge, up, inset, high = "TOP", -1, cell and 2 or 1, runH
+    if opts.foot and kit and UI and UI.MARKS then
+        edge, up, inset, high = "BOTTOM", S.CARD.LINE, S.CARD.IN, UI.MARKS.H
+        barBack = S.CardStrip(face, face)
+        barTrack = barBack[3]
+        icon:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -1, 8)
     end
+    local function Along(region, by)
+        region:SetPoint(edge .. "LEFT", face, edge .. "LEFT", by, up)
+        region:SetPoint(edge .. "RIGHT", face, edge .. "RIGHT", -by, up)
+    end
+    if not barBack then
+        barBack = face:CreateTexture(nil, "ARTWORK", nil, 2)
+        barBack:SetColorTexture(0, 0, 0, 0.90)
+        Along(barBack, 1)
+        barBack:SetHeight(runH + 1)
+        local trackCol = (UI and UI.COLOR and UI.COLOR.track) or { 0.133, 0.157, 0.200 }
+        barTrack = face:CreateTexture(nil, "ARTWORK", nil, 3)
+        barTrack:SetColorTexture(trackCol[1], trackCol[2], trackCol[3], 1)
+        Along(barTrack, inset)
+        barTrack:SetHeight(runH)
+        if UI and UI.Unsnap then UI.Unsnap(barBack); UI.Unsnap(barTrack) end
+    end
+    if UI and UI.Unsnap then UI.Unsnap(key); UI.Unsnap(shade) end
     local bar = CreateFrame("StatusBar", nil, face)
     bar:SetFrameLevel(face:GetFrameLevel() + 1)
-    bar:SetPoint("TOPLEFT", face, "TOPLEFT", 1, -1)
-    bar:SetPoint("TOPRIGHT", face, "TOPRIGHT", -1, -1)
-    bar:SetHeight(runH)
+    Along(bar, inset)
+    bar:SetHeight(high)
     bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
     local tone = SpecTone(opts.tone, "run")
     local col = (tone and tone.line) or { 0.227, 0.816, 0.471 }
@@ -4873,20 +4945,22 @@ function S.TimedStackFace(parent, opts)
     textHolder:SetAllPoints(face)
     textHolder:SetFrameLevel(bar:GetFrameLevel() + 2)
     local secs = textHolder:CreateFontString(nil, "OVERLAY")
-    ns.SetFont(secs, S.TILE.TIME_MINI or 13, "OUTLINE")
+    ns.SetFont(secs, opts.foot and S.TILE.TIME_CHIP or S.TILE.TIME_MINI or 13, "OUTLINE")
     secs:SetTextColor(1, 1, 1)
     secs:SetJustifyH("LEFT")
-    secs:SetPoint("TOPLEFT", textHolder, "TOPLEFT", 3, -4)
+    secs:SetPoint("TOPLEFT", textHolder, "TOPLEFT", opts.foot and 4 or 3, opts.foot and -3 or -4)
     if opts.secs ~= nil then secs:SetText(tostring(opts.secs)) end
     local chip
     if opts.stacks ~= nil and UI and UI.CountChip then
-        chip = UI.CountChip(textHolder, { field = face })
+        chip = UI.CountChip(textHolder, { field = face, up = opts.foot and S.CARD.COUNT or nil, plain = opts.foot })
         chip:SetFrameLevel(textHolder:GetFrameLevel() + 1)
+        if opts.foot then S.CardCount(chip) end
         chip:SetCount(opts.stacks)
     end
+    face.hpBar, face.hpChip = bar, chip   -- as measured by the tests with every other field's
     return {
-        frame = face, icon = icon, shade = shade, barBack = barBack, barTrack = barTrack,
-        bar = bar, textHolder = textHolder, secs = secs, chip = chip,
+        frame = face, cell = cell, icon = icon, shade = shade, barBack = barBack, barTrack = barTrack,
+        bar = bar, textHolder = textHolder, secs = secs, chip = chip, chipUp = opts.foot and S.CARD.COUNT or nil,
     }
 end
 
@@ -4916,6 +4990,7 @@ function S.BindTimedStack(button, faceObj, opts)
         min = opts.min or 1,
         max = opts.max or 5,
         formatter = stackFmt,
+        up = faceObj.chipUp,
     })
     if gate and gate.SetFrameLevel then
         gate:SetFrameLevel(faceObj.textHolder:GetFrameLevel() + 1)
@@ -4924,11 +4999,479 @@ function S.BindTimedStack(button, faceObj, opts)
     return chip, gate, okCount == true, okTime == true, okBar == true
 end
 
--- Base plates and every native overlay use the same point. Only a row with
--- real charge marks needs space underneath its word.
-function S.PlacePlaque(plate, row, marks)
-    if marks then plate:SetPoint("TOP", row, "TOP", 0, -3)
-    else plate:SetPoint("CENTER", row, "CENTER", 0, 0) end
+-- ---------------------------------------------------------------------------------------------
+-- The card: every class's tile, built as the twist tile is. One picture under a head: both name the same spell, the one to press
+-- next. Beside it stands only what the action bar does not tell (stacks, procs, windows, the swing), as wide at the left as at the right,
+-- all of it flush on one line at the foot. A filled head (gold: now, green: it runs) brings the frame round the whole card with it,
+-- also where the game draws it.
+-- ---------------------------------------------------------------------------------------------
+-- One size for every spec, the twist tile's: 66 wide. LINE: where every foot line and every mark stands, over the field's foot,
+-- and IN from its sides. A time stands in the middle of the picture that is seen (UP over the field's own middle where a line or marks
+-- stand at the foot), a count clear over them (COUNT), at the same height on every field, also on one without a line.
+S.CARD = { LINE = 3, IN = 4, UP = 3, COUNT = 6, W = 66, H = 50, FIELD = 34, HEAD = 17, SIZE = 12, TIME = 18, ZOOM = 0.18, MID = 0.45 }
+S.CARD.T = S.CARD.W + 2 * (S.CARD.FIELD - 1)
+do
+    local D = S.CARD
+    local rims = setmetatable({}, { __mode = "k" })   -- the frames the heads bring: in the colour chosen, or none
+    local seen = {}
+    local function Golds() return ns.Twist and ns.Twist.GLOW_COLORS or {} end
+    -- As on the twist tile nothing reaches out of its field: the brackets are the frame. Only the game's own glow stays outside.
+    local function Rimmed(kind) return kind ~= "proc" and kind ~= "none" end
+    local function DressRim(rim)
+        local on = Rimmed(S.GlowKind()) and (rim.over or rawget(rim.host, "hpMeant") ~= nil)
+        local c = rim.now and Golds()[rawget(rim.host, "hpMeant") or S.GlowColor()] or rim.color
+        rim.on, rim.c = on, c
+        for i = 1, #rim do
+            rim[i]:SetShown(on)
+            rim[i]:SetVertexColor(c[1], c[2], c[3])
+        end
+    end
+    function S.SyncCardRims()
+        local kind, color = S.GlowKind(), S.GlowColor()
+        if (seen.kind == kind and seen.color == color) or Locked() then return end
+        local all = true
+        for _, rim in pairs(rims) do if not pcall(DressRim, rim) then all = false end end
+        if all then seen.kind, seen.color = kind, color end
+    end
+
+    -- Every head stands at the same place, the addon's own as those the game shows.
+    function S.PlacePlaque(plate, row) plate:SetPoint("TOP", row, "TOP", 0, 0) end
+
+    -- Whether the picture itself is what the head means now, and in which colour (nil: it is not). One of the addon's own heads
+    -- frames the card only then; a head that points to a field beside it leaves the frame to that field.
+    local function Mean(host, color)
+        if rawget(host, "hpMeant") == color then return end
+        host.hpMeant = color
+        for _, rim in ipairs(rawget(host, "hpHeadRims") or {}) do DressRim(rim) end
+    end
+
+    -- What does not fit over the picture says the same in one short word.
+    S.HEAD_WORDS = {
+        ["OVERPOWER"] = "OP", ["VIGIL SHOCK"] = "SHOCK", ["INNER FOCUS"] = "FOCUS", ["HOLY LIGHT"] = "LIGHT", ["CRIT SHOCK"] = "CRIT",
+        ["FREE CAST"] = "FREE", ["FREE HEAL"] = "FREE", ["HOLD BLAST"] = "HOLD", ["ARCANE BLAST"] = "ARCANE", ["SHADOWBURN"] = "BURN",
+        ["COOL"] = "SNIPER", ["BUILD"] = "FIRE BLAST", ["ADRENALINE"] = "RUSH", ["DEATH MARK"] = "MARK", ["BLOODTHIRST"] = "BLOOD", ["WHIRLWIND"] = "WHIRL",
+    }
+    -- While nothing is due a card names the spell it waits for, in gray.
+    S.WAIT_WORDS = {
+        shank = "SHANK", holyShock = "SHOCK", riptide = "RIPTIDE", manaTideTotem = "MANA TIDE", wildGrowth = "GROWTH", swiftmend = "MEND",
+        innervate = "INNERVATE", penance = "PENANCE", prayerOfMending = "MENDING", powerInfusion = "INFUSION", innerFocus = "FOCUS",
+        mortalStrike = "MORTAL", spearingStrike = "SPEAR", overpower = "OP", stormstrike = "STORM", earthShock = "SHOCK", shred = "SHRED",
+        wrack = "WRACK", shadowBolt = "BOLT", shiftingPower = "SHIFT", summonHawk = "HAWK", mindBlast = "BLAST", conflagrate = "CONFLAG", divineFavor = "FAVOR",
+    }
+    function S.HeadWord(word, spell)
+        return (word == "WAIT" or word == "DOTS") and S.WAIT_WORDS[spell] or S.HEAD_WORDS[word] or word
+    end
+
+    -- The foot of a field on which something runs down, the same as under the marks: a ground of ink that closes the picture off
+    -- with a black line, and on it the track of what is gone. layer: over what it is drawn. Returns its pieces.
+    function S.CardStrip(parent, field, layer)
+        local K, T = S.Kit(), {}
+        for i, p in ipairs({ { K and K.INK, 1, 1, 6 }, { { 0, 0, 0 }, 1, 7, 1 }, { K and K.TRACK, D.IN, D.LINE, ns.UI and ns.UI.MARKS.H or 3 } }) do
+            local t = K.Solid(parent, layer or "ARTWORK", p[1])
+            t:SetDrawLayer(layer or "ARTWORK", 1 + i)
+            t:SetPoint("BOTTOMLEFT", field, "BOTTOMLEFT", p[2], p[3])
+            t:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -p[2], p[3])
+            t:SetHeight(p[4])
+            T[i] = t
+        end
+        function T.Show(_, on)
+            for i = 1, 3 do T[i]:SetShown(on ~= false) end
+        end
+        function T.Hide() T.Show(T, false) end
+        return T
+    end
+
+    -- A head's colours and its word. over: it lies over the others (the game's or a curve's) and covers their frame too:
+    -- "picture", where its word is the picture's spell, brings one of its own, "beside" none. "alone": it stands without its
+    -- card (out of a fight), in a box of its own. host: the tile, for a head of the addon's own.
+    function S.HeadFill(plate, palette, word, over, host)
+        local K = S.Kit()
+        plate.hpPlaque, plate.hpHead = palette.name, true
+        if over == "alone" then K.Cell(plate) end
+        local fill, light = K.Solid(plate, "ARTWORK", { 1, 1, 1 }), K.Solid(plate, "ARTWORK", { 1, 1, 1 }, palette.hollow and K.LIGHT or K.SHINE)
+        fill:SetPoint("TOPLEFT", 1, -1)
+        fill:SetPoint("BOTTOMRIGHT", -1, 1)
+        light:SetDrawLayer("ARTWORK", 1)
+        light:SetPoint("TOPLEFT", 1, -1)
+        light:SetPoint("TOPRIGHT", -1, -1)
+        light:SetHeight(1)
+        plate.hpFill, plate.hpLight = fill, light
+        if palette.hollow then
+            plate.hpHollow, plate.hpTone = true, palette.tone
+            K.Blend(fill, K.TRACK, K.RAISED)
+        else
+            K.Blend(fill, K.Lit(palette.fill))
+        end
+        if over ~= "alone" then
+            -- On the head itself, so that what lies over what stays the heads' own order.
+            local framed = over == "picture" and not palette.hollow
+            local rim = { plate = plate, over = over ~= nil, host = host or {}, now = framed and palette.name == "twist" or not over and palette.name ~= "swing",
+                color = over and not framed and { 0, 0, 0 } or palette.fill or palette.line }
+            if host and not over then
+                host.hpHeadRims = rawget(host, "hpHeadRims") or {}
+                host.hpHeadRims[#host.hpHeadRims + 1] = rim
+            end
+            local foot = D.HEAD - (host and rawget(host, "hpCardTall") or D.H)
+            for i, p in ipairs({ { "TOPLEFT", 1, -1, "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, foot + 1, "BOTTOMRIGHT", -1, foot + 1 },
+                { "TOPLEFT", 1, -1, "BOTTOMLEFT", 1, foot + 1 }, { "TOPRIGHT", -1, -1, "BOTTOMRIGHT", -1, foot + 1 } }) do
+                local line = plate:CreateTexture(nil, "ARTWORK", nil, 3)
+                line:SetTexture("Interface\\Buttons\\WHITE8X8")
+                if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(line) end
+                line:SetPoint(p[1], plate, p[1], p[2], p[3])
+                line:SetPoint(p[4], plate, p[4], p[5], p[6])
+                if i <= 2 then line:SetHeight(1) else line:SetWidth(1) end
+                rim[i] = line
+            end
+            plate.hpCardRim = rim
+            rims[plate] = rim
+            DressRim(rim)
+            for _, p in ipairs({ { "BOTTOMLEFT", 1 }, { "BOTTOMRIGHT", -1 } }) do
+                local dot = K.Solid(plate, "OVERLAY", { 0, 0, 0 })
+                dot:SetPoint(p[1], plate, p[1], p[2], foot + 1)
+                dot:SetSize(1, 1)
+            end
+        end
+        for _, p in ipairs({ { "TOPLEFT", 1 }, { "TOPRIGHT", -1 } }) do
+            local dot = K.Solid(plate, "OVERLAY", { 0, 0, 0 })
+            dot:SetPoint(p[1], p[2], -1)
+            dot:SetSize(1, 1)
+        end
+        local text = K.PlaqueText(plate, S.HeadWord(word or ""), palette, D.SIZE)
+        text:SetPoint("CENTER", K.TEXT_NUDGE, K.TEXT_DROP)
+        text.hpRoom = (host and rawget(host, "hpCardWide") or D.W) - 2
+        if K.FitPlaque then K.FitPlaque(text) end
+        plate.word = text
+        return text
+    end
+    -- One of the addon's own heads, or one that a frame of the addon's own shows over them (over).
+    function S.Head(parent, palette, word, over)
+        local plate = CreateFrame("Frame", nil, parent)
+        plate:SetSize(rawget(parent, "hpCardWide") or D.W, D.HEAD)
+        S.PlacePlaque(plate, parent)
+        return plate, S.HeadFill(plate, palette, word, over, parent)
+    end
+
+    function S.CardCrop(texture, field)
+        local w = rawget(field, "hpCardW") or D.FIELD
+        if rawget(field, "hpCard") then S.Kit().Crop(texture, w - 2, (rawget(field, "hpCardH") or D.FIELD) - 2 - (rawget(field, "hpMarks") or 0), D.ZOOM, D.MID)
+        else texture:SetTexCoord(0.15, 0.85, 0.15, 0.85) end
+    end
+    -- The highlight of one of its fields in the host's frame (button: the game's, which plays it). The picture has its frame
+    -- from the head; a field beside it one of its own.
+    -- own: the module's own highlight of it, which says too whether the heads frame the card.
+    function S.CardGlow(host, button, field, own)
+        local K, smallPick, bigPick = S.Kit(), nil, nil
+        local function Build(card)
+            local at = CreateFrame("Frame", nil, host, button and "DisableUntrustedLayoutScriptsTemplate" or nil)
+            at:SetAllPoints(card or field)
+            at:SetFrameLevel(host:GetFrameLevel())
+            return K.Glow(at, button, card and card.hpW or rawget(field, "hpCardH") or D.FIELD,
+                card and card.hpF + D.H - D.FIELD or rawget(field, "hpCardH") or D.FIELD)
+        end
+        -- What it is as it is built; a field that changes its place later (S.CardShape) gets the other then.
+        local top
+        if rawget(field, "hpCard") then top, bigPick = Build(field.hpCard) else top, smallPick = Build() end
+        return top, function(kind, color)
+            S.SyncCardRims()
+            local card = rawget(field, "hpCard")
+            if card and own then Mean(card:GetParent(), kind ~= nil and kind ~= "none" and (color or "gold") or nil) end
+            if kind == nil or Rimmed(kind) then kind = card and "none" or "rim" end
+            if card and not bigPick then bigPick = select(2, Build(card))
+            elseif not card and not smallPick then smallPick = select(2, Build()) end
+            if bigPick then bigPick(card and kind or "none", color) end
+            if smallPick then smallPick(card and "none" or kind, color) end
+        end
+    end
+    -- w: how wide, S.CARD.W unless given (S.CardWide changes it later, the heads with it).
+    function S.CardWide(parent, card, w)
+        card.hpW, parent.hpCardWide = w, w
+        card:SetWidth(w)
+        for _, rim in ipairs(rawget(parent, "hpHeadRims") or {}) do
+            rim.plate:SetWidth(w)
+            rim.plate.word.hpRoom = w - 2
+        end
+    end
+    -- field: how high its picture and what stands there is, S.CARD.FIELD unless given.
+    function S.CardFrame(parent, w, field)
+        local card = CreateFrame("Frame", nil, parent)
+        card.hpF = field or D.FIELD
+        parent.hpCardTall = card.hpF + D.H - D.FIELD
+        card:SetFrameLevel(parent:GetFrameLevel())
+        card:SetSize(D.W, parent.hpCardTall)
+        S.CardWide(parent, card, w or D.W)
+        card:SetPoint("TOP", parent, "TOP", 0, 0)
+        card.hpCell = S.Kit().Cell(card)
+        return card
+    end
+    -- A field made the card's picture, or (no card) one that stands beside it. Out of a fight only.
+    function S.CardShape(f, card, size)
+        local h = card and card.hpF or size or D.FIELD
+        local w = card and card.hpW or h
+        if rawget(f, "hpCardW") == w and rawget(f, "hpCard") == card then return end
+        f.hpCard, f.hpCardW, f.hpCardH = card, w, h
+        f:SetSize(w, h)
+        local cell = f.hpCell
+        S.Kit().Join(cell, f, nil)
+        -- The black under the picture and its cut corners are the card's.
+        cell.ground:SetShown(card == nil); cell.sides:SetShown(card == nil)
+        if card then
+            cell.dots[1]:Hide(); cell.dots[2]:Hide()
+            f:ClearAllPoints()
+            f:SetPoint("BOTTOM", card, "BOTTOM", 0, 0)
+        end
+        S.CardCrop(f.icon, f)
+        if rawget(f, "hpTime") then S.FieldTime(f) end
+        if rawget(f, "cooldown") and ns.UI and ns.UI.CountdownFont then ns.UI.CountdownFont(f.cooldown, card and D.TIME or S.TimeSize(h)) end
+    end
+    -- Its highlight in a frame over it (host: what it hangs in, the field unless given; hung in the game's curves it frames
+    -- nothing by itself, the head those show does).
+    function S.CardLights(f, host)
+        local wrap = CreateFrame("Frame", nil, host or f)
+        wrap:SetAllPoints(f)
+        wrap:SetFrameLevel(f:GetFrameLevel() + 6)   -- over what stands at the foot: the frame is closed there too
+        local _, pick = S.CardGlow(wrap, nil, f, host == nil)
+        f.glowTop, f.glow = wrap, pick
+        pick("none")
+        return wrap, pick
+    end
+    -- t.left and t.right, one of them the card's picture (main), the other the field at its left. nested: "left" or
+    -- "right", whose highlight hangs in two frames for the game's curves (open: shown until they are set).
+    function S.CardFields(t, main, nested, open)
+        local parent = t.parent
+        t.card = S.CardFrame(parent)
+        for _, name in ipairs({ "left", "right" }) do
+            local big = name == main
+            local f = S.Field(parent, D.FIELD, nil, big and D.TIME or nil)
+            S.CardShape(f, big and t.card or nil)
+            if big then t.main, t.mainKey = f, name else t.side, t.sideKey = f, name end
+            local host
+            if nested == name then
+                f.glowReady = CreateFrame("Frame", nil, f)
+                f.glowReady:SetAllPoints(f)
+                f.glowMana = CreateFrame("Frame", nil, f.glowReady)
+                f.glowMana:SetAllPoints(f)
+                if not open then f.glowReady:SetAlpha(0); f.glowMana:SetAlpha(0) end
+                host = f.glowMana
+            end
+            S.CardLights(f, host)
+            t[name] = f
+        end
+        S.CardLay(t)
+    end
+    -- The card alone: one picture, always the spell the head names. t.main, its highlight, t.Lay's S.CardLay.
+    function S.CardOnly(t)
+        t.card = S.CardFrame(t.parent)
+        t.main = S.Field(t.parent, D.FIELD, nil, D.TIME)
+        S.CardShape(t.main, t.card)
+        S.CardLights(t.main)
+        S.CardLay(t)
+        return t.main
+    end
+    -- The picture's spell. A card shows no cooldown, the action bar does; taunt: a tank's taunts and block alone run theirs
+    -- (sweep false: not now). Anew only where it changed; S.CardSpell(f) after a cast or SPELL_UPDATE_COOLDOWN sets the
+    -- sweep of the same spell again.
+    function S.CardSpell(f, key, sweep, taunt)
+        if key == nil then
+            if f.hpSpell and f.hpSweep and f.cooldown then S.Sweep(f.cooldown, f.hpSpell) end
+            return
+        end
+        sweep = taunt == true and sweep ~= false
+        if f.hpSpell == key and f.hpSweep == sweep then return end
+        if f.hpSpell ~= key then S.SetIcon(f, key) end
+        f.hpSpell, f.hpSweep = key, sweep
+        if not f.cooldown then return end
+        if sweep then S.Sweep(f.cooldown, key) else pcall(f.cooldown.Clear, f.cooldown) end
+    end
+    -- The picture that goes with a head the game or a curve shows over the card (face: that head's frame, over = "picture" in
+    -- S.HeadFill): it covers the card's own picture and all that stands on it. spell: a key of S.RANKS or a spell's ID;
+    -- strip: closed off at the foot for a line of its own. Returns the frame that measures it (nothing is drawn on it).
+    function S.HeadPicture(face, spell, strip)
+        local K = S.Kit()
+        local at = CreateFrame("Frame", nil, face, "DisableUntrustedLayoutScriptsTemplate")
+        at:SetPoint("TOPLEFT", face, "TOPLEFT", 0, D.FIELD - D.H)
+        at:SetSize(D.W, D.FIELD)
+        at.hpCardW = D.W
+        local ground = K.Solid(face, "BACKGROUND", { 0, 0, 0 })
+        ground:SetPoint("TOPLEFT", at, "TOPLEFT", 1, 0)
+        ground:SetPoint("BOTTOMRIGHT", at, "BOTTOMRIGHT", -1, 1)
+        local icon = face:CreateTexture(nil, "BORDER")
+        icon:SetPoint("TOPLEFT", at, "TOPLEFT", 1, -1)
+        icon:SetPoint("BOTTOMRIGHT", at, "BOTTOMRIGHT", -1, strip and 8 or 1)
+        if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(icon) end
+        K.Crop(icon, D.W - 2, D.FIELD - 2 - (strip and 7 or 0), D.ZOOM, D.MID)
+        local id = type(spell) == "number" and spell or S.Rank(spell) or (S.RANKS[spell] or {})[1]
+        local get = C_Spell and C_Spell.GetSpellTexture
+        if id and type(get) == "function" then
+            local ok, texture = pcall(get, id)
+            if ok and texture then icon:SetTexture(texture) end
+        end
+        if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(face, icon, 0):SetDrawLayer("BORDER", 1) end
+        if strip then S.CardStrip(face, at, "BORDER") end
+        face.hpPicture, face.hpPictureAt = icon, at
+        return at
+    end
+    -- A third field (Fire Nova, a trap, Cold Snap ...), at the card's right.
+    function S.CardThird(parent)
+        local f = S.Field(parent, D.FIELD)
+        S.CardShape(f)
+        S.CardLights(f)
+        return f
+    end
+    -- Plain fields where a side has fewer than the other (a talent not learned): a row is as wide at the left as at the
+    -- right. owner keeps them; S.CardFill(owner, parent, left, right) fills the shorter list at its end.
+    function S.CardFill(owner, parent, left, right)
+        local blanks = rawget(owner, "hpBlanks") or {}
+        owner.hpBlanks = blanks
+        local short, miss = #left < #right and left or right, math.abs(#left - #right)
+        for i = 1, math.max(miss, #blanks) do
+            local f = blanks[i]
+            if not f and i <= miss then
+                f = S.Field(parent, D.FIELD)
+                f.icon:SetColorTexture(1, 1, 1, 1)
+                if ns.UI and ns.UI.Blend then ns.UI.Blend(f.icon, S.Kit().TRACK, S.Kit().RAISED) end
+                S.CardShape(f)
+                f.hpBlank, blanks[i] = true, f
+            end
+            f:SetShown(i <= miss)
+            if i <= miss then short[#short + 1] = f end
+        end
+    end
+    -- Any number of fields beside the card, both lists from it outwards; the card in the middle of the parent, which
+    -- is as wide on both sides. Returns the width.
+    function S.CardRow(parent, card, left, right)
+        local gap, K = S.CardRoom(), S.Kit()
+        S.CardFill(parent, parent, left, right)
+        for _, side in ipairs({ { left, "BOTTOMRIGHT", "BOTTOMLEFT", -gap, "right" }, { right, "BOTTOMLEFT", "BOTTOMRIGHT", gap, "left" } }) do
+            local to = card
+            for i, f in ipairs(side[1]) do
+                f:ClearAllPoints()
+                f:SetPoint(side[2], to, side[3], side[4], 0)
+                if rawget(f, "hpCell") then K.Join(f.hpCell, f, gap < 0 and side[5] or nil, i > 1) end
+                to = f
+            end
+        end
+        local w = D.W + 2 * math.max(#left, #right) * (D.FIELD + gap)
+        parent:SetSize(w, D.H)
+        S.SyncCardRims()
+        return w
+    end
+    -- What the picture counts (charges, copies): marks along its foot, as the twist tile's. most: LayMarks may set up to
+    -- so many later. m.On(on) shows them or gives the picture its whole height again.
+    function S.CardMarks(f, n, most)
+        if not (ns.UI and ns.UI.Marks) then return nil end
+        local strip = S.CardStrip(f, f)
+        strip[3]:SetAlpha(0)   -- the marks bring their own
+        local m = ns.UI.Marks(f, n, { max = most })
+        -- However many, they fill the foot as far as a line does, 2 apart, on whole points: where that leaves one over it goes to
+        -- the outer ones.
+        local lay, all = m.LayMarks, D.W - 2 * D.IN
+        function m:LayMarks(count)
+            lay(self, count)
+            local function Edge(i)
+                local at = i * (all + 2) / count
+                return at < (all + 2) / 2 and math.ceil(at) or math.floor(at)
+            end
+            for i = 1, count do
+                local x = Edge(i - 1)
+                self.segs[i]:SetSize(Edge(i) - 2 - x, ns.UI.MARKS.H)
+                self.segs[i]:SetPoint("TOPLEFT", self, "TOPLEFT", 1 + x, -1)
+            end
+            self:SetSize(all + 2, ns.UI.MARKS.H + 2)
+        end
+        m:LayMarks(n)
+        m.carrier:SetAlpha(0)
+        m:SetPoint("BOTTOM", f, "BOTTOM", 0, D.LINE - 1)
+        m:SetFrameLevel(f:GetFrameLevel() + 3)
+        function m.On(on)
+            if m.on == on then return end
+            m.on, f.hpMarks = on, on and 7 or nil
+            if rawget(f, "hpTime") then S.FieldTime(f) end
+            f.icon:SetPoint("BOTTOMRIGHT", -1, on and 8 or 1)
+            S.CardCrop(f.icon, f)
+            strip:Show(on)
+            m:SetShown(on)
+        end
+        m.On(true)
+        return m
+    end
+    -- How far over a field's middle its time stands: in the middle of the picture that is seen, so over the middle where marks or a
+    -- line stand at the foot, else right in it.
+    function S.CardUp(f) return (rawget(f, "hpMarks") or rawget(f, "hpCardW") and rawget(f, "hpRun")) and D.UP or 0 end
+    -- A count on a card: as large as the time at the other corner, and as far from its sides.
+    function S.CardCount(chip)
+        ns.SetFont(chip.text, S.TILE.TIME_CHIP, "OUTLINE")
+        chip.text:ClearAllPoints()
+        chip.text:SetPoint("BOTTOMRIGHT", chip, "BOTTOMRIGHT", -4, 2)
+        chip.text:SetJustifyH("RIGHT")
+        return chip
+    end
+    -- How far over a field's foot its count stands: over the line or the marks there, at one height on every field of a tile.
+    function S.CardFoot(f) return rawget(f, "hpCardW") and D.COUNT or S.TILE.RUN_H end
+    -- The seal's display keeps its cut corners beside the card, as it stands alone out of a fight: a seam over both closes them
+    -- (the twist tile's own, T.Seam; mirrored: the steps alone).
+    function S.CardSeam(card, side, on)
+        card.hpSeams = rawget(card, "hpSeams") or {}
+        local seam = card.hpSeams[side]
+        if not seam then
+            if not on then return end
+            if side == "LEFT" and ns.Twist and ns.Twist.Seam then
+                seam = ns.Twist.Seam(card)
+                seam:SetSize(3, D.FIELD)
+                seam:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", -1, 0)
+                for i, part in ipairs(seam.parts) do part.across:SetSize(i == 2 and 3 or 2, 1) end
+            else
+                seam = CreateFrame("Frame", nil, card)
+                for _, y in ipairs({ 0, D.FIELD - 2 }) do
+                    local step = S.Kit().Solid(seam, "ARTWORK", { 0, 0, 0 })
+                    step:SetSize(2, 2)
+                    step:SetPoint("BOTTOM" .. side, card, "BOTTOM" .. side, side == "LEFT" and -1 or 1, y)
+                end
+            end
+            seam:SetFrameLevel(card:GetFrameLevel() + 20)
+            card.hpSeams[side] = seam
+        end
+        seam:SetShown(on == true)
+    end
+    -- From the card to a field beside it: one black line for both, or the room of the game's own glow.
+    function S.CardRoom() return Rimmed(S.GlowKind()) and -1 or S.GlowKind() == "none" and -1 or (S.GlowRoom(D.W, D.H)) end
+    -- A field as high as the side ones (or its frame), docked at the card or placed freely. Returns where it stands.
+    function S.CardDock(t, child, anchor, field)
+        local gap, mode = S.CardRoom(), S.SideDockMode(anchor)
+        if mode == "left" then S.AttachSide(child, t.side, gap, anchor)
+        else S.AttachSide(child, t.card, gap, anchor, (D.FIELD - D.H) / 2) end
+        field = field or child
+        t.over = mode == "left" and D.FIELD + gap or 0   -- how far it reaches out of the tile's frame
+        local free = gap >= 0 or (mode == "free" and anchor ~= nil)
+        S.Kit().Join(field.hpCell, field, not free and (mode == "left" and "right" or "left") or nil, mode == "left")
+        return mode
+    end
+    -- The tile's size and where its fields stand, from the highlight chosen. It holds the game's aura containers: laid out
+    -- of a fight only. Returns the width and the room under it.
+    -- t.sealed: the seal's display stands at the left (Holy Shock): t.side goes to the right, and the tile is the card alone as the
+    -- twist tile's is, what is beside it hangs on it.
+    function S.CardLay(t)
+        local gap = S.CardRoom()
+        local w = D.W + ((t.sealed or not t.side) and 0 or 2 * (D.FIELD + gap))
+        t.parent:SetSize(w, D.H)
+        if t.side then
+            t.side:ClearAllPoints()
+            if t.sealed then t.side:SetPoint("BOTTOMLEFT", t.card, "BOTTOMRIGHT", gap, 0)
+            else t.side:SetPoint("BOTTOMRIGHT", t.card, "BOTTOMLEFT", -gap, 0) end
+            S.Kit().Join(t.side.hpCell, t.side, gap < 0 and (t.sealed and "left" or "right") or nil)
+        end
+        t.width, t.layKind = w, S.GlowKind()
+        local _, up = S.GlowRoom(D.W, D.H)
+        t.belowGap = math.max(4, up)
+        S.SyncCardRims()
+        return w, up
+    end
+    -- Where a field with a frame of its own (the scorch timer, Vengeance) stands from the tile's edge: x and y for its
+    -- LEFT at the tile's RIGHT, or its RIGHT at the tile's LEFT.
+    function S.CardEdge(side)
+        local y = (D.FIELD - D.H) / 2
+        if side == "left" then return -S.CardRoom(), y end
+        return -D.FIELD, y
+    end
 end
 
 -- Native timed plaque face inside an AuraContainer button (e.g. Clearcasting FREE CAST on Enhancement/Elemental):
@@ -4956,20 +5499,22 @@ do
         local face = CreateFrame("Frame", nil, button, "DisableUntrustedLayoutScriptsTemplate")
         face:SetAllPoints(wrap)
         face:SetFrameLevel(wrap:GetFrameLevel() + 1)
-        K.PlaqueFill(face, pal)
+        wordText = S.HeadWord(wordText)
+        local word = S.HeadFill(face, pal, wordText, opts and opts.over or "beside")
+        if opts and opts.picture then return S.TimedPicture(button, face, word, pal, opts) end
 
         local runH = S.TILE.RUN_H or 2
         local barBack = face:CreateTexture(nil, "ARTWORK", nil, 3)
         barBack:SetColorTexture(0, 0, 0, 0.85)
         if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(barBack) end
-        barBack:SetPoint("BOTTOMLEFT", face, "BOTTOMLEFT", 1, 1)
-        barBack:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -1, 1)
+        barBack:SetPoint("BOTTOMLEFT", face, "BOTTOMLEFT", 2, 1)
+        barBack:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -2, 1)
         barBack:SetHeight(runH + 1)
 
         local bar = CreateFrame("StatusBar", nil, face)
         bar:SetFrameLevel(face:GetFrameLevel() + 1)
-        bar:SetPoint("BOTTOMLEFT", face, "BOTTOMLEFT", 1, 1)
-        bar:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -1, 1)
+        bar:SetPoint("BOTTOMLEFT", face, "BOTTOMLEFT", 2, 1)
+        bar:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -2, 1)
         bar:SetHeight(runH)
         bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
         bar:SetStatusBarColor(0.800, 1.000, 0.878)
@@ -4988,7 +5533,7 @@ do
         end
 
         local minSize = S.TILE.PLAQUE_MIN or 12
-        local yOff = okBar and 1 or (K.TEXT_DROP or 0)
+        local yOff = K.TEXT_DROP or 0   -- in the middle of what the line leaves
         local secs = face:CreateFontString(nil, "OVERLAY")
         ns.SetFont(secs, minSize, "")
         local ink = (pal and pal.text) or { 0.016, 0.071, 0.039 }
@@ -5009,16 +5554,50 @@ do
         end
         if not okTime then secs:Hide() end
 
-        local word = K.PlaqueText(face, wordText, pal, K.BADGE_SIZE)
-        word:SetPoint("CENTER", face, "CENTER", 0, yOff)
-        if okTime then
-            local pw = (opts and opts.width) or S.TILE.TIMED_W
-            word.hpRoom = math.max(16, pw - 2 * S.TILE.TIME_INSET)
-            word.hpFull = wordText
-        end
+        -- In the middle; a word too long to stand there beside its seconds in the middle of what they leave.
+        word:ClearAllPoints()
+        local time = okTime and S.TILE.TIME_ROOM or 0
+        local long = okTime and #wordText > 6
+        word:SetPoint("CENTER", face, "CENTER", long and -math.floor(time / 2) or K.TEXT_NUDGE, yOff)
+        word.hpRoom, word.hpFull = S.CARD.W - 2 - (long and time or 2 * time), wordText
         if K.FitPlaque then K.FitPlaque(word) end
 
         face.bar, face.barBack, face.secs, face.word = bar, barBack, secs, word
+        return face, okTime, okBar
+    end
+
+    -- The same with its own picture (opts.picture: its spell): the word alone in the head, its seconds in the middle of the
+    -- picture and its line at the foot, as on every field.
+    function S.TimedPicture(button, face, word, pal, opts)
+        local at = S.HeadPicture(face, opts.picture, true)
+        local bar = CreateFrame("StatusBar", nil, face)
+        bar:SetFrameLevel(face:GetFrameLevel() + 1)
+        bar:SetPoint("BOTTOMLEFT", at, "BOTTOMLEFT", S.CARD.IN, S.CARD.LINE)
+        bar:SetPoint("BOTTOMRIGHT", at, "BOTTOMRIGHT", -S.CARD.IN, S.CARD.LINE)
+        bar:SetHeight(ns.UI and ns.UI.MARKS.H or S.TILE.RUN_H)
+        bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+        local tone = pal and pal.fill or { 1, 1, 1 }
+        bar:SetStatusBarColor(tone[1], tone[2], tone[3])
+        bar:SetMinMaxValues(0, 1)
+        bar:SetValue(1)
+        local running = _G.Enum and _G.Enum.StatusBarTimerDirection and _G.Enum.StatusBarTimerDirection.RemainingTime
+        local okBar, took = pcall(button.SetDurationBar, button, bar, running ~= nil and { direction = running } or {})
+        okBar = okBar and took ~= false
+        if not okBar then bar:Hide() end
+        local over = CreateFrame("Frame", nil, face, "DisableUntrustedLayoutScriptsTemplate")
+        over:SetAllPoints(at)
+        over:SetFrameLevel(face:GetFrameLevel() + 2)
+        local secs = over:CreateFontString(nil, "OVERLAY")
+        ns.SetFont(secs, S.CARD.TIME, "OUTLINE")
+        secs:SetTextColor(1, 1, 1)
+        local drop = ns.UI and ns.UI.FigureDrop and ns.UI.FigureDrop(S.CARD.TIME) or 0
+        secs:SetPoint("CENTER", at, "CENTER", 0, drop + S.CARD.UP)
+        local fmt, okTime, res = WholeSecFormatter(), false, nil
+        if fmt then okTime, res = pcall(button.SetDurationText, button, secs, { textFormatter = fmt }) end
+        if not (okTime and res ~= false) then okTime, res = pcall(button.SetDurationText, button, secs, {}) end
+        okTime = okTime and res ~= false
+        if not okTime then secs:Hide() end
+        face.bar, face.secs, face.word = bar, secs, word
         return face, okTime, okBar
     end
 
@@ -5061,14 +5640,12 @@ do
             p.pending = false
             local okA, whyA = S.EnsureAuraContainer()
             if not okA then p.failed, p.why = true, whyA; return end
-            local K = S.Kit()
             local ids = {}
             for _, id in ipairs(S.RANKS[opts.rankKey] or {}) do ids[id] = true end
-            local pw = opts.width or S.TILE.TIMED_W
             local ok, err = pcall(function()
                 local wrap = CreateFrame("Frame", nil, UIParent)
                 wrap:SetFrameStrata("MEDIUM")
-                wrap:SetSize(pw, K.BADGE_H)
+                wrap:SetSize(S.CARD.W, S.CARD.HEAD)
                 local scale = ns.TwistScale and ns.TwistScale() or 1
                 wrap:SetScale(scale)
                 S.PlacePlaque(wrap, parent)
@@ -5086,7 +5663,7 @@ do
                     initializeFrame = function(b)
                         b:SetSize(1, 1)
                         b:EnableMouse(false)
-                        local _, okTime, okBar = S.BindTimedPlaque(b, wrap, opts.word or "FREE CAST", opts.palette or "swing", { width = pw })
+                        local _, okTime, okBar = S.BindTimedPlaque(b, wrap, opts.word or "FREE CAST", opts.palette or "swing", { over = "alone" })
                         p.time, p.bar = okTime, okBar
                     end,
                 })
@@ -5154,22 +5731,31 @@ function S.FieldRun(field, tone)
     local bar = rawget(field, "hpRun")
     if not bar then
         local over = Over(field)
-        local back = over:CreateTexture(nil, "ARTWORK")
-        back:SetColorTexture(0, 0, 0, 0.85)
-        if ns.UI then ns.UI.Unsnap(back) end
-        back:SetPoint("BOTTOMLEFT", field, "BOTTOMLEFT", 1, 1)
-        back:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -1, 1)
-        back:SetHeight(S.TILE.RUN_H + 1)
+        local card = rawget(field, "hpCardW") ~= nil
+        local inset, up, high = card and S.CARD.IN or 2, card and S.CARD.LINE or 1, card and ns.UI and ns.UI.MARKS.H or S.TILE.RUN_H
+        local back
+        if card then
+            back = S.CardStrip(over, field)
+        else
+            back = over:CreateTexture(nil, "ARTWORK")
+            back:SetColorTexture(0, 0, 0, 0.85)
+            if ns.UI then ns.UI.Unsnap(back) end
+            back:SetPoint("BOTTOMLEFT", field, "BOTTOMLEFT", 1, 1)
+            back:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -1, 1)
+            back:SetHeight(S.TILE.RUN_H + 1)
+        end
         bar = CreateFrame("StatusBar", nil, over)
-        bar:SetPoint("BOTTOMLEFT", field, "BOTTOMLEFT", 1, 1)
-        bar:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -1, 1)
-        bar:SetHeight(S.TILE.RUN_H)
+        -- Clear of the points that cut the field's corners.
+        bar:SetPoint("BOTTOMLEFT", field, "BOTTOMLEFT", inset, up)
+        bar:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -inset, up)
+        bar:SetHeight(high)
         bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
         bar:SetMinMaxValues(0, 1)
         bar:SetValue(1)
         bar.back = back
         bar:Hide(); back:Hide()
         field.hpRun = bar
+        if card and rawget(field, "hpTime") then S.FieldTime(field) end   -- the middle over it
         tone = tone or "run"
     end
     if tone and bar.hpTone ~= tone then
@@ -5193,6 +5779,7 @@ function S.SetRun(field, share, tone)
         end
         return bar
     end
+    if rawget(field, "hpMarks") then return bar end   -- its foot is the marks': the time stands as a figure
     local v = math.max(0, math.min(1, share))
     if bar._runVal ~= v then
         bar:SetValue(v)
@@ -5213,6 +5800,15 @@ function S.SetMiss(field, on)
     if not lines then
         if not (want and ns.UI and ns.UI.Lines) then return end
         lines = ns.UI.Lines(Over(field), SIGNAL.miss.line, 0, "OVERLAY", 7)
+        -- Along the key line, whose corners are cut.
+        if rawget(field, "hpCell") then
+            for _, side in ipairs({ { "top", "TOPLEFT", "TOPRIGHT", 2, 0 }, { "bottom", "BOTTOMLEFT", "BOTTOMRIGHT", 2, 0 },
+                { "left", "TOPLEFT", "BOTTOMLEFT", 0, 2 }, { "right", "TOPRIGHT", "BOTTOMRIGHT", 0, 2 } }) do
+                local line, x, y = lines[side[1]], side[4], side[5]
+                line:SetPoint(side[2], field, side[2], x, -y)
+                line:SetPoint(side[3], field, side[3], -x, y)
+            end
+        end
         field.hpMiss = lines
     elseif field.hpMissing == want then
         return
@@ -5266,15 +5862,6 @@ function S.Label(field, word, tone)
     fs.hpTone = name
     fs._lblWord, fs._lblTone, fs._lblGlow = word, tone, gk
     return fs
-end
-
--- Marks under a plaque (UI.Marks), the carrier 3 under its foot.
-function S.MarksUnder(plate, n, opts)
-    if not (ns.UI and ns.UI.Marks) then return nil end
-    local m = ns.UI.Marks(plate:GetParent(), n, opts)
-    m:SetPoint("TOP", plate, "BOTTOM", 0, -3)
-    m:SetFrameLevel(plate:GetFrameLevel())
-    return m
 end
 
 function S.SetIcon(field, key)
@@ -5333,16 +5920,15 @@ function S.SideDockMode(key)
     return "balanced"
 end
 
--- Half a two-icon tile with a timed plaque, including its glow clearance,
--- then the room around a single side field (also used by Fire Nova).
+-- Half a card with a field beside it, including its glow clearance,
+-- then the room around a single side field.
 function S.SideRoom()
-    local T = S.TILE
-    return T.ICON_W + T.TIMED_W / 2 + 2 * S.GlowRoom(T.ICON_W, T.H), S.GlowRoom(T.FIELD, T.H)
+    return S.CARD.W / 2 + S.CARD.FIELD + math.max(0, S.CardRoom()) + S.GlowRoom(S.CARD.FIELD), S.GlowRoom(S.CARD.FIELD)
 end
 
 -- Give simultaneously available groups separate places even before the first
 -- drag. Use fixed slots so talent changes never shift the other free group.
-local secondSide = { mageScorchDock = true, eleNovaDock = true, furySpearDock = true }
+local secondSide = { mageScorchDock = true }
 function S.SideAnchor(key, label, x, y, w, h, mod, enabledFn)
     local a = S.Anchor(key, label, x, y, w, h)
     a.module, a.routine, a.side, a.linkKey = mod, true, true, key .. "Link"
@@ -5356,9 +5942,9 @@ function S.SideAnchor(key, label, x, y, w, h, mod, enabledFn)
         end
         if key == "retShockVeng" then return 120, base + h + S.MAIN_GAP end
         local reach, gap = S.SideRoom()
-        local first = reach + gap + w / 2
-        if secondSide[key] then first = first + S.TILE.FIELD + 2 * gap end
-        return math.max(defaultX, first), base
+        local first = math.max(defaultX, reach + gap + w / 2)
+        if secondSide[key] then first = first + S.CARD.FIELD + 2 * gap end
+        return first, base
     end
     a.sideWanted = enabledFn or function() return true end
     a.enabled = function()
@@ -5458,7 +6044,7 @@ end
 -- of individually disabled chips, and automatic SetClipsChildren refresh after OOC moves.
 -- ---------------------------------------------------------------------------------------------
 do
-    S.CHIP_Y = -225       -- right below default main tile (-190, h 32 -> bottom -206) with 10 px glow clearance
+    S.CHIP_Y = -225       -- right below default main tile (foot at -206, S.PlaceDrop) with 10 px glow clearance
     S.CHIP_ROW2_Y = -247  -- row 2 beneath S.CHIP_Y (18 px chip + 4 px gap)
     S.CHIP_GAP = 6
     S.chipAnchors = {}
@@ -5496,7 +6082,7 @@ do
         if K and palette then
             K.PlaqueFill(tag, palette)
             local text = K.PlaqueText(tag, word, palette, S.TILE.TAG_SIZE or 12)
-            text:SetPoint("CENTER", 0, K.TEXT_DROP)
+            text:SetPoint("CENTER", K.TEXT_NUDGE, K.TEXT_DROP)
             S.DecoratePlaque(tag, text, decor)
             tag.word = text
         end

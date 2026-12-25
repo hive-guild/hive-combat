@@ -1,5 +1,4 @@
--- Fury.lua: Reckless Swings counted,
--- and Flurry as the game draws it.
+-- Fury.lua: the next strike as the card, Reckless Swings counted, and Flurry as the game draws it.
 --
 -- Reckless Swings is a cast (wowsims/forever 2bdcfc4 sim/warrior/talents_fury.go, registerRecklessSwings:
 -- a spell of its own with a health cost, whose effect puts the aura 1329555 up at its full stacks). Its
@@ -37,36 +36,15 @@ local GORE_DRINKER_ICON = 135727
 local MAIN_HAND = Enum and Enum.PlayerSwingType and Enum.PlayerSwingType.MainHand or 0
 -- A ranged shot (a warrior's throw or bow) is no melee swing: Reckless Swings counts none.
 local RANGED = Enum and Enum.PlayerSwingType and Enum.PlayerSwingType.Ranged or 2
-local FIELD = S.TILE.FIELD
--- The tile (the Signal design): Reckless Swings, Flurry, and the optional Bloodthirst / Whirlwind / Execute cue
--- in one 34 high row on a band (UI.Band), spaced by S.GlowRoom(FIELD) so highlights never overlap. One figure, one
--- place: Reckless Swings' charges in the field's corner chip (the addon's own count, shown from 1), its 8 s as the
--- running foot line (in a 34 field with a count the time is the line); Flurry's stacks in the game's corner chip from 2
--- (S.NativeCount) over its own icon, dim while it is down (as Lacerate's, Tanks.lua). The cue names no spell in words:
--- its icon says which, its highlight that it is due.
-local TILE_H = S.TILE.H
-local INK = S.INK   -- obsidian (UI.COLOR.ink; its fallback in Specs.lua)
+local FIELD = S.CARD.FIELD
+-- The tile is the card (Specs.lua): the spell to press next (Overpower, Spearing Strike, Whirlwind, Execute, Bloodthirst) is
+-- its picture, named in its head; without any of them Reckless Swings is. On either side of it at most one field of what the
+-- action bar does not count: Reckless Swings left; right Gore Drinker where it is learned, else Flurry (passive: no strike
+-- waits for it). Reckless Swings' charges in the field's corner (the addon's own count, shown from 1), its 8 s as the running
+-- foot line; Flurry's stacks in the game's corner chip from 2 (S.NativeCount) over its own icon, dim while it is down.
+local TILE_H = S.CARD.H
 local COUNT_SIZE = S.TILE.COUNT_SIZE or 13
-local CD = ns.CreatureDisplay
-local SP = {
-    GIANT = 5,
-    DRAGONKIN = 2,
-    CD = 15,
-    X2_W = 30,
-    X2_H = S.TILE.LABEL_ROW or 14,
-    LABEL_SIZE = S.TILE.LABEL_SIZE or 13,
-    GOLD = (ns.UI and ns.UI.SIGNAL and ns.UI.SIGNAL.now and ns.UI.SIGNAL.now.line) or { 1.00, 0.81, 0.33 },
-}
-local function Gap() return S.GlowRoom(FIELD, FIELD) end
-local function RowWidth(n)
-    n = math.max(1, n or 2)
-    return n * FIELD + (n - 1) * Gap()
-end
-local function TileWidth(cue, gore)
-    return RowWidth(2 + (cue and 1 or 0) + (gore and 1 or 0))
-end
-F.TileWidth = TileWidth
-local TILE_W = RowWidth(2)
+local TILE_W = S.CARD.T
 
 S.Text({
     FURY_PAGE = { "Fury", "Furor" },
@@ -82,18 +60,20 @@ S.Text({
     FURY_OFF = { "Off", "Aus" },
     FURY_RECKLESS = { "Reckless Swings", "Reckless Swings" },
     FURY_RECKLESS_TIP = {
-        "Charges and time left, then the cooldown.",
-        "Ladungen und Restzeit, danach die Abklingzeit.",
+        "Charges and time left.",
+        "Ladungen und Restzeit.",
     },
     FURY_RECKLESS_HINT = { "", "" },
     FURY_FLURRY = { "Flurry", "Schlaghagel" },
-    FURY_FLURRY_TIP = { "Your stacks.", "Deine Stapel." },
+    FURY_FLURRY_TIP = { "Your stacks. With Gore Drinker you see that instead.", "Deine Stapel. Mit Gore Drinker siehst du stattdessen den." },
     FURY_GORE_DRINKER = { "Gore Drinker", "Gore Drinker" },
     FURY_GORE_DRINKER_TIP = { "Your healing charges, up to 3.", "Deine Heilladungen, bis zu 3." },
     FURY_ROT = { "Next Strike", "Nächster Schlag" },
     FURY_ROT_TIP = {
-        "Bloodthirst, Whirlwind or Execute, whichever is ready first in your order.",
-        "Blutdurst, Wirbelwind oder Hinrichten, je nachdem was in deiner Reihenfolge zuerst bereit ist.",
+        "OP for Overpower, then BLOOD, WHIRL or EXECUTE in your order. In Berserker Stance OP only shows while a swap "
+            .. "costs you little rage.",
+        "OP für Überwältigen, danach BLOOD, WHIRL oder EXECUTE in deiner Reihenfolge. In Berserkerhaltung kommt OP nur, "
+            .. "wenn dich der Wechsel wenig Wut kostet.",
     },
     FURY_PRIO = { "First Strike", "Zuerst" },
     FURY_PRIO_TIP = {
@@ -106,26 +86,28 @@ S.Text({
     FURY_PRIO_BT = { "Bloodthirst", "Blutdurst" },
     FURY_SPEAR = { "Spearing Strike", "Spearing Strike" },
     FURY_SPEAR_TIP = {
-        "x2 on giants and dragonkin. In Berserker Stance it waits until Bloodthirst and Whirlwind are on cooldown.",
-        "x2 bei Riesen und Drachkin. In Berserkerhaltung wartet es, bis Blutdurst und Wirbelwind abklingen.",
+        "SPEAR, with x2 on giants and dragonkin. It comes first in Battle Stance, in Berserker Stance once Bloodthirst "
+            .. "and Whirlwind are on cooldown.",
+        "SPEAR, mit x2 bei Riesen und Drachkin. In Kampfhaltung kommt es zuerst, in Berserkerhaltung, sobald Blutdurst "
+            .. "und Wirbelwind abklingen.",
     },
     FURY_REND = { "No Rend", "Kein Verwunden" },
     FURY_REND_TIP = {
         "NO REND in combat, for when you weave it in. Gone below 20% target health.",
         "NO REND im Kampf, falls du es mit reinnimmst. Unter 20 % Zielleben ist Schluss.",
     },
-    ANCHOR_SIDE_FURY_SPEAR = { "Fury: Spearing Strike", "Furor: Spearing Strike" },
     FURY_TILE = { "Reckless Swings", "Reckless Swings" },
 })
 
-S.WatchKnown("bloodthirst", "whirlwind", "execute", "spearingStrike")
+S.WatchKnown("bloodthirst", "whirlwind", "execute", "spearingStrike", "overpower")
+S.Watch("overpower", 5)
 S.Watch("bloodthirst", 6)
 S.Watch("whirlwind", 10)
 -- Reckless Swings' own cooldown, 15 s (wowsims/forever c83d90c spells_auto_gen.go 1329555: CooldownMs 15000,
 -- DurationMs 8000): once its charges are gone the field shows the game's sweep until it is back.
 S.Watch("recklessSwings", 15)
 -- Spearing Strike: 15 s CD, 0 cost / +15 rage, Battle Stance (wowsims/forever PR #1613 / Hotfix 115073).
-S.Watch("spearingStrike", SP.CD)
+S.Watch("spearingStrike", 15)
 
 local m = S.Module({
     key = "fury",
@@ -176,7 +158,8 @@ local function GoreDrinkerOn()
     if not db then return false end
     local mode = TileMode(db)
     if mode == "off" then return false end
-    return db.furyGoreDrinker ~= false and (mode == "on" or S.Has("goreDrinker"))
+    -- Learned, also with the tile forced on: it takes Flurry's place.
+    return db.furyGoreDrinker ~= false and S.Has("goreDrinker")
 end
 -- The cue is Fury's: Bloodthirst learned. Arms at 60 takes Reckless Swings too (32/19; wowsims arms.apl.json casts
 -- 1329555) and has its own tile with Execute; it keeps only the charges here.
@@ -204,9 +187,6 @@ local function TargetEnemy()
     local okD, dead = pcall(_G.UnitIsDead, "target")
     if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
     return attack == true and dead ~= true
-end
-local function ExecUsable()
-    return S.Knows("execute") == true and S.Usable("execute") == true and S.InRange("execute") ~= false
 end
 -- 17/34/0 Fury weaves Spearing Strike (Battle Stance, 15 s CD, +15 rage). Keep silent when the Arms tile already owns it,
 -- and in "auto" require at least one Fury talent so a leveling Arms warrior who turns armsTile off doesn't get a lone spear.
@@ -240,65 +220,6 @@ local function SpearWhy(preDef)
     if def == nil then def = DefensiveStance() end
     if def then return "stance:defensive" end
     return "on"
-end
--- Native target-HP step curve for Fury Spearing Strike: hidden at <= 20% HP (Execute phase), visible above 20% HP,
--- completely independent of current Rage so spending all rage on Execute never causes the weave cue to flicker back in.
-local spearHpCurve, spearHpUtil
-local function SpearHpCurve()
-    local util = _G.C_CurveUtil
-    local step = _G.Enum and _G.Enum.LuaCurveType and _G.Enum.LuaCurveType.Step
-    if not (util and type(util.CreateCurve) == "function" and step) then return nil end
-    if spearHpCurve and spearHpUtil == util then return spearHpCurve end
-    local ok, cv = pcall(function()
-        local c = util.CreateCurve()
-        c:SetType(step)
-        c:AddPoint(0, 0)
-        c:AddPoint(0.20, 0)
-        c:AddPoint(0.201, 1)
-        c:AddPoint(1, 1)
-        return c
-    end)
-    if not ok or not cv then return nil end
-    spearHpCurve, spearHpUtil = cv, util
-    return cv
-end
-local function ApplySpearHpGate(t, inFightOn, unlockedOoc, preEnemy)
-    local hpWrap = t and t.spearHpWrap
-    if not hpWrap then return end
-    if unlockedOoc then
-        S.Visible(hpWrap, true)
-        st.spearHpWhy = "unlocked"
-        return
-    end
-    if not inFightOn then
-        S.Visible(hpWrap, false)
-        st.spearHpWhy = "hidden"
-        return
-    end
-    local enemy = preEnemy
-    if enemy == nil then enemy = TargetEnemy() end
-    if enemy ~= true then
-        S.Visible(hpWrap, true)
-        st.spearHpWhy = "noTarget"
-        return
-    end
-    local get = _G.UnitHealthPercent
-    local cv = SpearHpCurve()
-    if type(get) ~= "function" or not cv then
-        local exec = ExecUsable()
-        S.Visible(hpWrap, not exec)
-        st.spearHpWhy = exec and "exec" or "noApi"
-        return
-    end
-    local ok, val = pcall(get, "target", false, cv)
-    if not ok or (Plain(val) and type(val) ~= "number") then
-        hpWrap:SetAlpha(1)
-        st.spearHpWhy = "refused"
-        return
-    end
-    local okSet = pcall(hpWrap.SetAlpha, hpWrap, val)
-    if not okSet then hpWrap:SetAlpha(1); st.spearHpWhy = "alphaRefused"; return end
-    st.spearHpWhy = "hpCurve"
 end
 -- From Berserker Stance only while Bloodthirst and Whirlwind both have a global cooldown or more to go (fury.apl.json,
 -- "Delay Check"): the stance swap would push them back. Cooldowns by the own casts; one not seen (a /reload) counts as
@@ -334,6 +255,90 @@ local function SpearReady(preEnemy)
     if not room then return false, why end
     return true, "weave"
 end
+-- A decision noted for /hc check only when it changes (S.Note keeps the last eight, with the time since): no string
+-- is made while nothing changes (the tick runs ten times a second in a fight).
+local saidA, saidB = {}, {}
+-- Each fight notes its first decisions anew (OnCombat).
+local function Unsay() saidA, saidB = {}, {} end
+local function Say(slot, a, b)
+    if saidA[slot] == a and saidB[slot] == b then return end
+    saidA[slot], saidB[slot] = a, b
+    S.Note(m, slot .. " " .. tostring(a) .. (b ~= nil and (" " .. tostring(b)) or ""))
+end
+
+-- Overpower while the target's dodge or Bloodthrill holds it open, before every other strike (fury.apl.json and
+-- fury_2h.apl.json, "Overpower Weaving"). In Battle Stance the client's word is enough (NextFuryCue); out of it the swap
+-- loses rage, so only up to 40, with a two-hander up to 70. The rage is protected: a curve of the game's sets the alpha of
+-- a head and picture of their own over the card, never read back.
+local OP_RAGE, OP_RAGE_2H = 0.40, 0.70
+local twoHandLoc = {}
+local function OverpowerRage()
+    local get, item = _G.GetInventoryItemID, _G.C_Item
+    local instant = item and item.GetItemInfoInstant
+    if type(get) ~= "function" or type(instant) ~= "function" then return OP_RAGE end
+    local ok, id = pcall(get, "player", 16)
+    if not (ok and Plain(id) and type(id) == "number") then return OP_RAGE end
+    if twoHandLoc[id] == nil then
+        local okI, _, _, _, loc = pcall(instant, id)
+        if not (okI and Plain(loc) and type(loc) == "string") then return OP_RAGE end
+        twoHandLoc[id] = loc == "INVTYPE_2HWEAPON"
+    end
+    return twoHandLoc[id] and OP_RAGE_2H or OP_RAGE
+end
+local opCurves = {}
+local function OverpowerCurve(share)
+    local util = _G.C_CurveUtil
+    local step = _G.Enum and _G.Enum.LuaCurveType and _G.Enum.LuaCurveType.Step
+    if not (util and type(util.CreateCurve) == "function" and step) then return nil end
+    if opCurves.util ~= util then opCurves = { util = util } end
+    if opCurves[share] then return opCurves[share] end
+    local ok, cv = pcall(function()
+        local c = util.CreateCurve()
+        c:SetType(step)
+        c:AddPoint(0, 1)
+        c:AddPoint(share, 1)
+        c:AddPoint(share + 0.005, 0)
+        c:AddPoint(1, 0)
+        return c
+    end)
+    if ok then opCurves[share] = cv; return cv end
+end
+-- Whether the swap for Overpower is worth it, the rage aside, and why not.
+local function OverpowerWeave()
+    if S.Knows("overpower") ~= true then return false, "unknown" end
+    if S.Ready("overpower") ~= "ready" then return false, "cd" end
+    if ns.Arms.Stance() == "battle" then return false, "battle" end
+    local _, noPower = S.Usable("overpower")
+    if noPower == true then return false, "nopower" end
+    if S.InRange("overpower") == false then return false, "range" end
+    if not (ns.Plates and ns.Plates.OverpowerWindow and ns.Plates.OverpowerWindow() == true) then return false, "closed" end
+    return true, "open"
+end
+local function ApplyOverpower(t, on)
+    local wrap = t.opWrap
+    local due, why = false, "off"
+    if on then due, why = OverpowerWeave() end
+    if due then
+        local share = OverpowerRage()
+        local cv, get = OverpowerCurve(share), _G.UnitPowerPercent
+        local ok, value
+        if cv and type(get) == "function" then
+            local power = _G.Enum and _G.Enum.PowerType and _G.Enum.PowerType.Rage or 1
+            ok, value = pcall(get, "player", power, false, cv)
+        end
+        if ok and pcall(wrap.SetAlpha, wrap, value) then
+            t.opZero = false
+            why = share == OP_RAGE_2H and "rage<=70" or "rage<=40"
+        else
+            due, why = false, "noCurve"
+        end
+    end
+    if not due and t.opZero ~= true then wrap:SetAlpha(0); t.opZero = true end
+    st.opWhy = why
+    if S.inCombat and on then Say("op", why) end
+end
+function F.OverpowerOn() return RotationTalent() and S.Knows("overpower") == true end
+
 local function AnySpecWanted()
     local db = ns.db
     if not db then return false end
@@ -384,17 +389,6 @@ local function PartWhy(option, talent)
     return "on"
 end
 
--- A decision noted for /hc check only when it changes (S.Note keeps the last eight, with the time since): no string
--- is made while nothing changes (the tick runs ten times a second in a fight).
-local saidA, saidB = {}, {}
--- Each fight notes its first decisions anew (OnCombat).
-local function Unsay() saidA, saidB = {}, {} end
-local function Say(slot, a, b)
-    if saidA[slot] == a and saidB[slot] == b then return end
-    saidA[slot], saidB[slot] = a, b
-    S.Note(m, slot .. " " .. tostring(a) .. (b ~= nil and (" " .. tostring(b)) or ""))
-end
-
 -- An error in the tick or a handler of its own: kept for /hc check (ns.NoteError where the frame has it).
 local errors = 0
 local function Fail(err)
@@ -404,18 +398,36 @@ local function Fail(err)
     end
 end
 
--- The cue's spell, its word, whether it is lit, and why (a constant word: /hc check).
+-- The card's spell, a short word, whether it is due, and why (constant words: /hc check). rot, spear: whether the strikes and
+-- Spearing Strike are wanted (asked here where not given); enemy: TargetEnemy's answer.
 -- wowsims/forever PR #1682: with Whirlwind first out of Defensive Stance, WW stays ahead of Execute
 -- while Bloodthirst remains strictly behind Execute (WW > Execute > BT); Bloodthirst first keeps Execute
 -- strictly ahead of Bloodthirst. In Defensive Stance Execute is unusable (SpellShapeshift 5308/20662: Battle and
 -- Berserker) and Whirlwind left out: Bloodthirst alone.
-local function NextFuryCue(preDef)
+-- Before them Overpower, castable in Battle Stance only (ApplyOverpower for the swap to it), then Spearing Strike: at once in
+-- Battle Stance; from Berserker Stance only with Bloodthirst and Whirlwind cooling (WeaveRoom) and not in the Execute phase: an
+-- Execute spends the rage, the phase goes on until Execute is refused for more than rage or the target changes (as Arms.lua).
+local function NextFuryCue(preDef, enemy, rot, spear)
     local def = preDef
-    if def == nil then def = ns.Tanks and ns.Tanks.DefensiveStance and ns.Tanks.DefensiveStance() == true end
-    local btKnown = S.Knows("bloodthirst") == true
-    local wwKnown = not def and S.Knows("whirlwind") == true
+    if def == nil then def = DefensiveStance() end
+    if rot == nil then rot = RotationOn() end
+    if spear == nil then spear = SpearOn(def) end
+    local btKnown = rot and S.Knows("bloodthirst") == true
+    local wwKnown = rot and not def and S.Knows("whirlwind") == true
     local prio = Prio()
-    local execReady = ExecUsable()
+    local usable, noPower = S.Usable("execute")
+    if usable == true then st.execPhase = true
+    elseif usable == false and noPower ~= true then st.execPhase = nil end
+    local execReady = rot and usable == true and S.Knows("execute") == true and S.InRange("execute") ~= false
+    if rot and not def and S.Knows("overpower") == true and S.Castable("overpower") and S.InRange("overpower") ~= false then
+        return "overpower", "OP", true, "op:ready"
+    end
+    if spear then
+        local lit, why = SpearReady(enemy)
+        if lit and why == "weave" and st.execPhase then lit, why = false, "exec" end
+        st.spearWhy = why
+        if lit then return "spearingStrike", "SPEAR", true, why == "weave" and "spear:weave" or "spear:ready" end
+    end
     if prio == "ww" then
         if wwKnown and S.Castable("whirlwind") and S.InRange("whirlwind") ~= false then
             return "whirlwind", "WW", true, "ww:ready"
@@ -437,6 +449,7 @@ local function NextFuryCue(preDef)
             return "whirlwind", "WW", true, "ww:ready"
         end
     end
+    if not rot then return "spearingStrike", "SPEAR", false, "spear:wait" end
     if btKnown and (def or prio == "bt" or not wwKnown) then return "bloodthirst", "BT", false, "bt:wait" end
     if wwKnown then return "whirlwind", "WW", false, "ww:wait" end
     return "bloodthirst", "BT", false, "bt:wait"
@@ -465,8 +478,6 @@ end
 -- Below the warrior's tank tile (Tanks.lua, -170): a Defiance and Reckless Swings hybrid has both.
 local anchor = S.Anchor("furyTile", L.FURY_TILE, 0, -245, TILE_W, TILE_H)
 F.anchor = anchor
-local spearAnchor = S.SideAnchor("furySpearDock", L.ANCHOR_SIDE_FURY_SPEAR or "Fury: Spearing Strike", 120, -190, FIELD, FIELD, m, SpearTalent)
-F.spearAnchor = spearAnchor
 local tile
 -- Flurry's container and how its building went: kept apart from the frame, whose fields are the game's.
 local FLURRY_TRIES = 5
@@ -506,25 +517,81 @@ local function RetryAura(boxState, isOn, buildFn, setFn)
         if boxState.box then setFn(true) end
     end)
 end
-local function RetryFlurry() RetryAura(flurry, FlurryOn, BuildFlurry, SetFlurry) end
+local function RetryFlurry() RetryAura(flurry, F.FlurryPlaced, BuildFlurry, SetFlurry) end
 local function RetryGoreDrinker() RetryAura(gore, GoreDrinkerOn, BuildGoreDrinker, SetGoreDrinker) end
 
--- The row's ground: the band under the whole row, as high as its fields; without UI.lua (an update before the
--- game restarts) a black ground with a dark middle.
-local function Ground(f)
-    if ns.UI and ns.UI.Band then
-        local band = ns.UI.Band(f)
-        band:Span(f, f)
-        return band
+-- The card and its heads: what to press now in gold, Spearing Strike's window in green, the swings that are left in hollow
+-- green, a wait in slate.
+local HEAD = { bloodthirst = "BLOODTHIRST", whirlwind = "WHIRLWIND", execute = "EXECUTE", spearingStrike = "SPEAR",
+    overpower = "OVERPOWER" }
+local function BuildCard(f)
+    f.card, f.heads = S.CardFrame(f), {}
+    for _, kind in ipairs({ "twist", "swing", "run", "wait" }) do
+        local plate, text = S.Head(f, S.Kit().PLAQUES[kind], "")
+        plate:SetFrameLevel(f:GetFrameLevel() + 6)
+        plate:Hide()
+        f.heads[kind] = { plate = plate, text = text }
     end
-    local bg = f:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0, 0, 0, 1)
-    local middle = f:CreateTexture(nil, "BORDER")
-    middle:SetPoint("TOPLEFT", 1, -1)
-    middle:SetPoint("BOTTOMRIGHT", -1, 1)
-    middle:SetColorTexture(INK[1], INK[2], INK[3], 1)
-    return { bg = bg, middle = middle }
+end
+local function SetHead(f, word, kind)
+    if f.headWord == word and f.headKind == kind then return end
+    f.headWord, f.headKind = word, kind
+    for k, head in pairs(f.heads) do
+        if k == kind then
+            head.text:SetText(S.HeadWord(word))
+            S.Kit().FitPlaque(head.text)
+        end
+        head.plate:SetShown(k == kind)
+    end
+end
+-- What stands where: the picture and the field at its left and right, by their keys; at most one on a side. Reckless Swings
+-- left, right Gore Drinker or else Flurry; where Reckless Swings is the picture or off, Flurry takes its side beside
+-- Gore Drinker.
+local function Plan(cueOn, rsOn, flOn, gdOn)
+    local core = cueOn and "cue" or rsOn and "reckless" or nil
+    local left = rsOn and core ~= "reckless" and "reckless" or nil
+    local right = gdOn and "goreDrinker" or flOn and "flurry" or nil
+    if not left and gdOn and flOn then left = "flurry" end
+    return core, left, right
+end
+-- Whether Flurry has a place: its container listens only then.
+function F.FlurryPlaced()
+    local _, left, right = Plan(RotationTalent() or SpearTalent(), RecklessOn(), FlurryOn(), GoreDrinkerOn())
+    return left == "flurry" or right == "flurry"
+end
+
+-- The corners of what the game draws over a field follow the field's: cut only where nothing stands beside it.
+-- at: the side the card stands on, nil for none. Out of a fight, and where the button takes it.
+local function JoinNative(state, at)
+    state.at = at
+    if state.cell then pcall(S.Kit().Join, state.cell.cell, state.cell.frame, at) end
+    for i, dot in ipairs(state.dots or {}) do pcall(dot.SetShown, dot, at ~= (i % 2 == 1 and "left" or "right")) end
+end
+
+-- left, right: the fields beside the picture, or nil; core: the one that is the picture, or nil (Flurry alone, which
+-- the game draws): then they stand in a row without a head. Returns the width.
+local function LayCard(f, core, left, right)
+    f.card:SetShown(core ~= nil)
+    f._cardShown = nil
+    f.core = core
+    if left then S.CardShape(left) end
+    if right then S.CardShape(right) end
+    if core then
+        S.CardShape(core, f.card)
+        return S.CardRow(f, f.card, { left }, { right })
+    end
+    S.CardFill(f, f, {}, {})   -- no card, no blank field beside it
+    local others = { left or right, left and right }
+    SetHead(f, nil, nil)
+    local gap = S.CardRoom()
+    local w = math.max(1, #others) * (FIELD + gap) - gap
+    for i, part in ipairs(others) do
+        part:ClearAllPoints()
+        part:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", (i - 1) * (FIELD + gap), 0)
+        S.Kit().Join(part.hpCell, part, gap < 0 and i > 1 and "left" or nil, true)
+    end
+    f:SetSize(w, TILE_H)
+    return w
 end
 
 -- Flurry's own icon under the game's button, dim: the button shows the buff bright over it, with its stacks.
@@ -574,6 +641,8 @@ BuildFlurry = function(t)
                 icon:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
                 icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
                 icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
+                if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(b, icon, 1) end
+                if S.Kit() then flurry.dots = S.Kit().Corners(b) end
                 b:SetIcon(icon)
                 -- Its stacks in the corner chip from 2 (S.NativeCount: stacks as a field with a
                 -- number).
@@ -595,6 +664,7 @@ BuildFlurry = function(t)
     end)
     if ok then
         flurry.why, flurry.err, flurry.retryCount = "built", nil, 0
+        JoinNative(flurry, flurry.at)
         -- Built and listening; what the game draws in it can never be read back (no IsShown of its
         -- buttons: that would undo the protection).
         S.Probe(2, "?", "flurry built")
@@ -654,10 +724,11 @@ BuildGoreDrinker = function(t)
                 b:SetAllPoints(c)
                 b:EnableMouse(false)
                 if S.TimedStackFace and S.BindTimedStack then
-                    local obj = S.TimedStackFace(b, { size = FIELD, fillParent = true, icon = GORE_DRINKER_BUFF, tone = "run" })
+                    local obj = S.TimedStackFace(b, { size = FIELD, fillParent = true, foot = true, icon = GORE_DRINKER_BUFF, tone = "run" })
                     if obj.icon and (not obj.icon.GetTexture or not obj.icon:GetTexture()) then
                         obj.icon:SetTexture(GORE_DRINKER_ICON)
                     end
+                    gore.cell = obj
                     local chip, _, took, okTime, okBar = S.BindTimedStack(b, obj, { min = 1, max = 3 })
                     gore.chip = took and "native" or (chip and "refused" or "fallback")
                     gore.time, gore.bar = okTime, okBar
@@ -686,6 +757,7 @@ BuildGoreDrinker = function(t)
     end)
     if ok then
         gore.why, gore.err, gore.retryCount = "built", nil, 0
+        JoinNative(gore, gore.at)
     else
         if made then
             pcall(made.SetEnabled, made, false)
@@ -716,112 +788,47 @@ end
 
 local unlocked = false   -- the anchor dragged: the tile shows its sample
 
-local DEFAULT_ORDER = { "reckless", "flurry", "goreDrinker", "cue" }
+local DEFAULT_ORDER = { "reckless", "flurry" }
 S.RegisterTileOrder({
     key = "fury", class = "WARRIOR", labelKey = "TILE_ORDER_FURY", default = DEFAULT_ORDER,
     items = {
-        { key = "reckless",    label = "Reckless",     de = "Reckless",     icon = 1329555 },
-        { key = "flurry",      label = "Flurry",       de = "Schlaghagel",  icon = FLURRY_BUFF },
-        { key = "goreDrinker", label = "Gore Drinker", de = "Gore Drinker", icon = GORE_DRINKER_BUFF },
-        { key = "cue",         label = "BT / WW",      de = "BT / WW",      icon = 23881 },
+        { key = "reckless", label = "Reckless Swings",       de = "Reckless Swings",            icon = 1329555 },
+        { key = "flurry",   label = "Flurry / Gore Drinker", de = "Schlaghagel / Gore Drinker", icon = FLURRY_BUFF },
     },
 })
 
--- Symmetric left-to-right layout of active fields in user-chosen order with S.GlowRoom(FIELD) spacing.
+-- The picture and one field on either side of it, swapped where the order says so.
 -- Out of a fight only (Flurry's and Gore Drinker's containers live in the frame); anchor width follows so the mover matches exactly.
 local function Lay()
     local f = tile
     if not f or S.Locked() then return end
-    local gap = Gap()
-    local rsOn = RecklessOn()
-    local flWant = FlurryOn()
-    local gdWant = GoreDrinkerOn()
-    local flOn, gdOn = flWant, gdWant
-    local cueOn = RotationTalent()
-    local spOn = SpearTalent()
-    if not (rsOn or flOn or gdOn or cueOn or spOn) then rsOn, flOn = true, true end
+    local rsOn, flOn, gdOn = RecklessOn(), FlurryOn(), GoreDrinkerOn()
+    local cueOn = RotationTalent() or SpearTalent()
+    f._flWant, f._gdWant, f._cueWant = flOn, gdOn, cueOn
+    if not (rsOn or flOn or gdOn or cueOn) then rsOn, flOn = true, true end
+    local core, left, right = Plan(cueOn, rsOn, flOn, gdOn)
     local order = S.TileOrder("fury", DEFAULT_ORDER)
-    local x = 0
-    local function Place(part)
-        part:ClearAllPoints()
-        part:SetPoint("TOPLEFT", f, "TOPLEFT", x, 0)
-        x = x + FIELD + gap
-    end
-    for _, key in ipairs(order) do
-        if key == "reckless" and rsOn then
-            Place(f.reckless)
-        elseif key == "flurry" and flOn then
-            Place(f.flurryIcon)
-        elseif key == "goreDrinker" and gdOn and f.goreIcon then
-            Place(f.goreIcon)
-        elseif key == "cue" and cueOn and f.cue then
-            Place(f.cue)
-        end
-    end
+    if order[1] == "flurry" then left, right = right, left end
     f.reckless:SetShown(rsOn)
     f._rsShown = rsOn
-    f.flurryIcon:SetShown(flOn)
-    S.Visible(f.flurryIcon, flOn)
-    f._flShown, f._flWant = flOn, flWant
-    if f.goreIcon then
-        f.goreIcon:SetShown(gdOn)
-        S.Visible(f.goreIcon, gdOn)
-        f._gdShown, f._gdWant = gdOn, gdWant
-    end
-    if f.cue then f.cue:SetShown(cueOn); f._cueShown = cueOn end
-    local w = x > 0 and (x - gap) or FIELD
-    if f.width ~= w then
-        f:SetSize(w, TILE_H)
-        f.width = w
-    end
-    if f.band and f.band.Span then
-        if x > 0 then f.band:Span(f, f) else f.band:Hide() end
-    end
-    if f.spear then
-        local sSide, sTop = S.GlowRoom(FIELD, FIELD)
-        -- Both cue and spear can glow simultaneously: reserve both glows' room so highlights never touch.
-        f.spearGap = 2 * sSide
-        f.dockMode = S.AttachSide(f.spear, f, f.spearGap, spearAnchor)
-        -- With all three row fields switched off, the docked spear is the row.
-        if x == 0 and f.dockMode ~= "free" then
-            f.spear:ClearAllPoints()
-            f.spear:SetPoint("CENTER", f, "CENTER", 0, 0)
-        end
-        f.spear:SetShown(spOn)
-        if f.giantView then
-            f.giantView.frame:ClearAllPoints()
-            f.giantView.frame:SetPoint("BOTTOM", f.spear, "TOP", 0, math.max(S.TILE.LABEL_GAP or 6, sTop or 0))
-        end
-    end
-    f.spearTal = spOn
+    f._flPlaced = left == "flurry" or right == "flurry"
+    f.flurryIcon:SetShown(f._flPlaced)
+    S.Visible(f.flurryIcon, f._flPlaced)
+    f.goreIcon:SetShown(gdOn)
+    S.Visible(f.goreIcon, gdOn)
+    f.cue:SetShown(cueOn)
+    f._cueShown = cueOn
+    local by = { reckless = f.reckless, flurry = f.flurryIcon, goreDrinker = f.goreIcon, cue = f.cue }
+    f.width = LayCard(f, by[core], by[left], by[right])
+    f.places = tostring(left or "-") .. "|" .. tostring(right or "-")
+    local flush = core and S.CardRoom() < 0
+    JoinNative(flurry, flush and (left == "flurry" and "right" or "left") or nil)
+    JoinNative(gore, flush and (left == "goreDrinker" and "right" or "left") or nil)
     f.layKind = S.GlowKind()
     f.orderSig = table.concat(order, ",")
-    anchor.w, anchor.h = w, TILE_H
+    anchor.w, anchor.h = f.width, TILE_H
 end
 F.Lay = Lay
-
-local function UpdateGiantBadge(t, spearVisible)
-    if not (t and t.giantView and CD) then return end
-    if not (S.inCombat and spearVisible and TargetEnemy() == true) then
-        CD.Hide(t.giantView)
-        st.giantDraw = not S.inCombat and "ooc" or (not spearVisible and "noSpear" or "noTarget")
-        return
-    end
-    if t.giantView.fed and t.giantView.revision == st.revision then
-        st.giantDraw = "native"
-        return
-    end
-    local fn = _G.UnitCreatureType
-    if type(fn) ~= "function" then CD.Hide(t.giantView); st.giantDraw = "noApi"; return end
-    local ok, _, numType = pcall(fn, "target")
-    if ok and numType ~= nil then
-        CD.Draw(t.giantView, numType, SP.X2_W, SP.X2_H, st.revision)
-        st.giantDraw = "native"
-    else
-        CD.Hide(t.giantView)
-        st.giantDraw = "unread"
-    end
-end
 
 local function Build()
     if tile then return tile end
@@ -829,9 +836,9 @@ local function Build()
     f:SetSize(TILE_W, TILE_H)
     f.width = TILE_W
     tile = f
-    f.band = Ground(f)
+    BuildCard(f)
     local field = S.Field(f, FIELD, "recklessSwings")
-    field:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    S.CardShape(field)
     f.reckless = field
     -- The charges in the corner chip, the seconds as the running foot line (the 34 field with a count).
     f.chip = S.FieldCount(field)
@@ -847,49 +854,20 @@ local function Build()
     S.Lit(gd, false)
     gd:Hide()
     f.goreIcon = gd
-    -- Optional BT / WW / Execute cue field spaced by S.GlowRoom so highlights never touch Flurry.
-    local cue = S.Field(f, FIELD, "bloodthirst")
-    local K = S.Kit()
-    if K and K.Glow then
-        local gWrap = CreateFrame("Frame", nil, cue)
-        gWrap:SetAllPoints(cue)
-        local _, pick = K.Glow(gWrap, nil, FIELD, FIELD)
-        cue.glowTop, cue.glow = gWrap, pick
-        pick("none")
-    end
+    -- The spell to press next: the picture wherever it stands.
+    local cue = S.Field(f, FIELD, nil, S.CARD.TIME)
+    S.CardShape(cue, f.card)
+    S.CardLights(cue)
     cue:Hide()
     f.cue = cue
-    -- Optional Spearing Strike side field (17/34/0 Fury weave) wrapped in spearHpWrap for native <= 20% target HP suppression.
-    local spearHpWrap = CreateFrame("Frame", nil, f)
-    spearHpWrap:SetSize(1, 1)
-    spearHpWrap:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
-    spearHpWrap:Show()
-    f.spearHpWrap = spearHpWrap
-    local spear = S.Field(spearHpWrap, FIELD, "spearingStrike")
-    if K and K.Glow then
-        local sWrap = CreateFrame("Frame", nil, spear)
-        sWrap:SetAllPoints(spear)
-        local _, sPick = K.Glow(sWrap, nil, FIELD, FIELD)
-        spear.glowTop, spear.glow = sWrap, sPick
-        sPick("none")
-    end
-    spear.label = false
-    spear:Hide()
-    f.spear = spear
-    if CD and CD.Create then
-        f.giantView = CD.Create(spear, { SP.DRAGONKIN, SP.GIANT }, function(cell)
-            local lbl = cell:CreateFontString(nil, "OVERLAY")
-            ns.SetFont(lbl, SP.LABEL_SIZE, "OUTLINE")
-            lbl:SetTextColor(SP.GOLD[1], SP.GOLD[2], SP.GOLD[3])
-            lbl:SetPoint("CENTER", cell, "CENTER", 0, ns.UI and ns.UI.FigureDrop and ns.UI.FigureDrop(SP.LABEL_SIZE) or 0)
-            lbl:SetText("x2")
-            cell:Show()
-        end)
-        if f.giantView then
-            f.giantView.frame:SetFrameLevel(spear:GetFrameLevel() + 6)
-            st.giantWhy = "built"
-        end
-    end
+    -- Overpower's own head and picture over the card, for the game's curve (ApplyOverpower).
+    f.opWrap = S.Head(f, S.Kit().PLAQUES.twist, "OVERPOWER", "picture")
+    f.opWrap:SetFrameLevel(f:GetFrameLevel() + 10)
+    S.HeadPicture(f.opWrap, "overpower")
+    f.opWrap:SetAlpha(0)
+    f.opZero = true
+    f.giantView = ns.Arms.GiantView(cue)
+    st.giantWhy = f.giantView and "built" or nil
     -- Shown from the start at alpha 0: a fight changes only its alpha (S.Visible); Flurry's container is in it.
     f:Show()
     f:SetAlpha(0)
@@ -935,8 +913,6 @@ function F.Refresh(now)
     if not t then return end
     if not ns.ClassDisplaysOn() then
         S.Visible(t, false)
-        ApplySpearHpGate(t, false, false)
-        UpdateGiantBadge(t, false)
         return
     end
     local left = Left(now)
@@ -946,7 +922,7 @@ function F.Refresh(now)
     local active = db ~= nil and mode ~= "off"
     local rsOn = active and db.furyReckless ~= false and (mode == "on" or S.Has("recklessSwings"))
     local flOn = active and db.furyFlurry ~= false and (mode == "on" or S.Has("flurry"))
-    local gdOn = active and db.furyGoreDrinker ~= false and (mode == "on" or S.Has("goreDrinker"))
+    local gdOn = active and db.furyGoreDrinker ~= false and S.Has("goreDrinker")
     local rotTal = active and db.furyRotation ~= false and (mode == "on" or S.Has("bloodthirst"))
     local rotOn = rotTal and (not def or S.Has("defiance") == true)
     local spTal = SpearTalent()
@@ -958,14 +934,13 @@ function F.Refresh(now)
     if not S.Locked() then
         t:Show()
         if t.layKind ~= S.GlowKind() or t.orderSig ~= S.TileOrderSig("fury", DEFAULT_ORDER)
-            or t.dockMode ~= S.SideDockMode(spearAnchor) or t.spearTal ~= spTal
-            or t._gdWant ~= gdOn or t._flWant ~= flOn then
+            or t._cueWant ~= (rotTal or spTal) or t._gdWant ~= gdOn or t._flWant ~= flOn then
             Lay()
         end
     end
     if not show then
-        ApplySpearHpGate(t, false, false)
-        UpdateGiantBadge(t, false)
+        if t.giantView then st.giantDraw = ns.Arms.DrawGiant(t.giantView, false) end
+        ApplyOverpower(t, false)
         return
     end
     -- Counted only while the swings are heard: without PLAYER_SWING no charge can be taken off.
@@ -978,109 +953,60 @@ function F.Refresh(now)
     S.Lit(t.reckless, activeRS or unlocked)
     -- The charges in the corner chip from 1, the seconds left of its 8 as the foot line (unlocked: 2 left, 6 s).
     local count = activeRS and left or (unlocked and 2 or 0)
+    if t.core == t.reckless then SetHead(t, "RECKLESS", count > 0 and "run" or "wait") end
     local share = activeRS and math.max(0, math.min(1, (SAFE - (now - st.castAt)) / SAFE)) or (unlocked and 0.75 or nil)
     if t.chip then t.chip:SetCount(count) end
     S.SetRun(t.reckless, share, "run")
     st.drawnCount, st.drawnShare = count, share   -- numbers: written out by /hc check only
-    -- After its charges: the game's sweep of the 15 s cooldown, set as it changes (a cast, SPELL_UPDATE_COOLDOWN),
-    -- not every tick. While charges run the seconds above stand alone.
-    local rsLive = not activeRS and not unlocked and S.inCombat and rsOn
-    if t.reckless.cooldown and (t.rsSweep or t.rsLive ~= rsLive) then
-        if rsLive then
-            S.Sweep(t.reckless.cooldown, "recklessSwings")
-        else
-            pcall(t.reckless.cooldown.Clear, t.reckless.cooldown)
-        end
-        t.rsSweep, t.rsLive = false, rsLive
-    end
-    st.rsSweep = rsLive
+    -- After its charges the place is gray and no more: the cooldown is the action bar's.
     local fallbackUnlocked = unlocked and not anySpec
     local showRS = (rsOn or fallbackUnlocked) == true
     if t._rsShown ~= showRS then t._rsShown = showRS; t.reckless:SetShown(showRS) end
     -- Immediate alpha hide/show for native AuraContainer hosts when toggled mid-combat (layout settles OOC).
-    if t.flurryIcon then S.Visible(t.flurryIcon, flOn or fallbackUnlocked) end
-    if t.goreIcon then S.Visible(t.goreIcon, gdOn) end
-    if t.cue then
-        local showCue = (rotOn or (unlocked and rotTal)) == true
-        if t._cueShown ~= showCue then t._cueShown = showCue; t.cue:SetShown(showCue) end
-        if showCue then
-            local spellKey, tag, lit, why = NextFuryCue(def)
-            if unlocked and not S.inCombat then
-                local wwFirst = Prio() == "ww"
-                spellKey, tag, lit, why = wwFirst and "whirlwind" or "bloodthirst", wwFirst and "WW" or "BT", true, "unlocked"
-            end
-            st.cueWhy = why
-            if S.inCombat then Say("cue", tag, why) end
-            if t.cueKey ~= spellKey then
-                S.SetIcon(t.cue, spellKey)
-                t.cueKey = spellKey
-                t.cueSweep = true
-            end
-            st.cueKey = spellKey
-            S.Lit(t.cue, lit)
-            if t.cue.glow then
-                local gKind, gCol = S.GlowKind(), S.GlowColor()
-                if t.layKind ~= gKind and not S.Locked() then Lay() end
-                if t.cueGlowLit ~= lit or t.cueGlowK ~= gKind or t.cueGlowC ~= gCol then
-                    t.cue.glow(lit and gKind or "none", gCol)
-                    t.cueGlowLit, t.cueGlowK, t.cueGlowC = lit, gKind, gCol
-                end
-            end
-            -- The game's sweep is set when the cue's spell or its cooldown changed (a cast, SPELL_UPDATE_COOLDOWN),
-            -- not every tick: the Cooldown frame runs it on its own.
-            local live = (not unlocked or S.inCombat) and (spellKey == "bloodthirst" or spellKey == "whirlwind")
-            if t.cue.cooldown and (t.cueSweep or t.cueLive ~= live) then
-                if live then
-                    S.Sweep(t.cue.cooldown, spellKey)
-                else
-                    pcall(t.cue.cooldown.Clear, t.cue.cooldown)
-                end
-                t.cueSweep, t.cueLive = false, live
-            end
-        end
+    S.Visible(t.flurryIcon, t._flPlaced and (flOn or fallbackUnlocked))
+    S.Visible(t.goreIcon, gdOn)
+    -- Only where the strike is the picture (switched on in a fight, it waits for the layout after it).
+    local isCard = t.core == t.cue
+    local showCue = isCard and (rotOn or spOn or (unlocked and (rotTal or spTal)))
+    -- No cue now (Defensive Stance, switched off in the fight): the card waits, gray, so that no hole stands between the fields.
+    local waits = isCard and not showCue and S.inCombat and (rotTal or spTal)
+    if isCard then
+        local there = showCue or waits
+        if t._cueShown ~= there then t._cueShown = there; t.cue:SetShown(there) end
+        if t._cardShown ~= there then t._cardShown = there; t.card:SetShown(there) end
+        if waits then
+            local key = not rotTal and "spearingStrike" or Prio() == "ww" and "whirlwind" or "bloodthirst"
+            S.CardSpell(t.cue, key, false)
+            S.Lit(t.cue, false)
+            SetHead(t, HEAD[key], "wait")
+            if t.cueGlowLit ~= false then t.cue.glow("none"); t.cueGlowLit = false end
+        elseif not showCue then SetHead(t, nil, nil) end
     end
-    if t.spear then
-        local showSpear = ((S.inCombat and spOn) or (unlocked and spTal)) == true
-        S.Visible(t.spear, showSpear)
-        if not S.Locked() then t.spear:SetShown(spTal) end
-        local spearFight = S.inCombat and spOn
-        local enemy = spearFight and TargetEnemy() or nil
-        ApplySpearHpGate(t, spearFight, unlocked and not S.inCombat and spTal, enemy)
-        if showSpear then
-            local sLit, sWhy
-            if unlocked and not S.inCombat then
-                sLit, sWhy = true, "unlocked"
-            else
-                sLit, sWhy = SpearReady(enemy)
-            end
-            st.spearWhy = sWhy
-            if S.inCombat then Say("spear", sLit and "lit" or "wait", sWhy) end
-            S.Lit(t.spear, sLit)
-            if t.spear.glow then
-                local gKind, gCol = S.GlowKind(), S.GlowColor()
-                if t.spGlowLit ~= sLit or t.spGlowK ~= gKind or t.spGlowC ~= gCol then
-                    t.spear.glow(sLit and gKind or "none", gCol)
-                    t.spGlowLit, t.spGlowK, t.spGlowC = sLit, gKind, gCol
-                end
-            end
-            local spLive = S.inCombat and spOn
-            if t.spear.cooldown and (t.spearSweep or t.spLive ~= spLive) then
-                if spLive then
-                    S.Sweep(t.spear.cooldown, "spearingStrike")
-                else
-                    pcall(t.spear.cooldown.Clear, t.spear.cooldown)
-                end
-                t.spearSweep, t.spLive = false, spLive
-            end
+    local spear, enemy = false, nil
+    if showCue then
+        local live = S.inCombat
+        local spellKey, tag, lit, why
+        if live then
+            if spOn then enemy = TargetEnemy() end
+            spellKey, tag, lit, why = NextFuryCue(def, enemy, rotOn, spOn)
+            Say("cue", tag, why)
         else
-            st.spearWhy = SpearWhy(def)
-            if t.spear.glow and t.spGlowLit ~= false then
-                t.spear.glow("none")
-                t.spGlowLit = false
-            end
+            spellKey, lit, why = not rotTal and "spearingStrike" or Prio() == "ww" and "whirlwind" or "bloodthirst", true, "unlocked"
         end
-        UpdateGiantBadge(t, showSpear)
+        st.cueWhy, st.cueKey = why, spellKey
+        spear = spellKey == "spearingStrike" and lit
+        S.CardSpell(t.cue, spellKey, live and spellKey ~= "execute")
+        S.Lit(t.cue, lit)
+        SetHead(t, HEAD[spellKey], lit and "twist" or "wait")
+        local gKind, gCol = S.GlowKind(), S.GlowColor()
+        if t.cueGlowLit ~= lit or t.cueGlowK ~= gKind or t.cueGlowC ~= gCol then
+            t.cue.glow(lit and gKind or "none", gCol)
+            t.cueGlowLit, t.cueGlowK, t.cueGlowC = lit, gKind, gCol
+        end
     end
+    if not spOn then st.spearWhy = nil end
+    ApplyOverpower(t, S.inCombat and isCard and rotOn and not def)
+    if t.giantView then st.giantDraw = ns.Arms.DrawGiant(t.giantView, spear, enemy, st.revision) end
 end
 
 anchor.module = m
@@ -1094,7 +1020,7 @@ anchor.OnUnlock = function(on)
         local t = Build()
         Lay()
         if not S.Locked() then
-            if FlurryOn() then BuildFlurry(t); SetFlurry(true) end
+            if F.FlurryPlaced() then BuildFlurry(t); SetFlurry(true) end
             if GoreDrinkerOn() then BuildGoreDrinker(t); SetGoreDrinker(true) end
         end
     elseif tile and not S.Locked() then
@@ -1181,19 +1107,20 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         OnSwing(a1, a2, now)
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         S.CooldownEvent(a1, a2, a3, a4)
-        if tile then tile.cueSweep, tile.rsSweep, tile.spearSweep = true, true, true end
+        if tile then S.CardSpell(tile.cue) end
     elseif event == "PLAYER_TARGET_CHANGED" then
-        st.revision = (st.revision or 0) + 1
+        st.revision, st.execPhase = st.revision + 1, nil
         if not (tile and S.inCombat) then return end
     elseif event == "UPDATE_SHAPESHIFT_FORM" then
         if not (tile and S.inCombat) then return end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not (Plain(a3) and type(a3) == "number") then return end
-        if S.Is("bloodthirst", a3) then S.Cast("bloodthirst"); if tile then tile.cueSweep = true end
-        elseif S.Is("whirlwind", a3) then SyncWhirlwindBase(); S.Cast("whirlwind"); if tile then tile.cueSweep = true end
-        elseif S.Is("spearingStrike", a3) then S.Cast("spearingStrike"); if tile then tile.spearSweep = true end
+        if S.Is("bloodthirst", a3) then S.Cast("bloodthirst"); if tile then S.CardSpell(tile.cue) end
+        elseif S.Is("whirlwind", a3) then SyncWhirlwindBase(); S.Cast("whirlwind"); if tile then S.CardSpell(tile.cue) end
+        elseif S.Is("spearingStrike", a3) then S.Cast("spearingStrike"); if tile then S.CardSpell(tile.cue) end
+        elseif S.Is("overpower", a3) then S.Cast("overpower"); if tile then S.CardSpell(tile.cue) end
         elseif S.Is("recklessSwings", a3) then
-            S.Cast("recklessSwings"); if tile then tile.rsSweep = true end
+            S.Cast("recklessSwings")
             st.charges, st.castAt, st.castRank, st.unsure = CHARGES, now, a3, false
             st.lastSpend = nil
             S.Note(m, "cast " .. a3)
@@ -1219,12 +1146,12 @@ function m.OnProfile()
     flurry.retryCount, gore.retryCount = 0, 0
     local t = Build()
     Lay()
-    if t and t.spear then S.SetIcon(t.spear, "spearingStrike") end
-    if ns.ClassDisplaysOn() and FlurryOn() then BuildFlurry(t) end
+    t.cue.hpSpell = nil   -- a rank learned, or a picture the client had not loaded yet
+    if ns.ClassDisplaysOn() and F.FlurryPlaced() then BuildFlurry(t) end
     if ns.ClassDisplaysOn() and GoreDrinkerOn() then BuildGoreDrinker(t) end
     -- Prepared stack displays must survive a pause that spans the pull.
     -- F.Refresh hides the whole row. Only the individual field can disarm it.
-    SetFlurry(FlurryOn())
+    SetFlurry(F.FlurryPlaced())
     SetGoreDrinker(GoreDrinkerOn())
     Drive()
     F.Refresh()
@@ -1234,9 +1161,10 @@ function m.OnCombat(_, entering)
     SyncWhirlwindBase()
     if entering then
         Unsay()
-        st.revision = (st.revision or 0) + 1
+        st.revision = st.revision + 1
     end
     if not entering then
+        st.execPhase = nil
         -- The charges stay with their 8 s: the next pull may come before they run out (else a chain pull loses
         -- three). Left() ends them by the clock.
         if Left() == 0 then st.unsure = false end
@@ -1245,9 +1173,9 @@ function m.OnCombat(_, entering)
         -- What changed in the fight (the setting, a talent) is set as it ends.
         if t then
             Lay()
-            if ns.ClassDisplaysOn() and FlurryOn() then BuildFlurry(t) end
+            if ns.ClassDisplaysOn() and F.FlurryPlaced() then BuildFlurry(t) end
             if ns.ClassDisplaysOn() and GoreDrinkerOn() then BuildGoreDrinker(t) end
-            SetFlurry(FlurryOn())
+            SetFlurry(F.FlurryPlaced())
             SetGoreDrinker(GoreDrinkerOn())
         end
     elseif AnyWanted() then
@@ -1303,7 +1231,8 @@ function m.Check(_, add)
     local any = RecklessOn() or FlurryOn() or gdOn or RotationOn() or spOn
     add("active=" .. (any and "yes" or ("no why=" .. PartWhy("furyReckless", "recklessSwings"))))
     add("rsWhy=" .. PartWhy("furyReckless", "recklessSwings"))
-    add("flWhy=" .. PartWhy("furyFlurry", "flurry"))
+    local flWhy = PartWhy("furyFlurry", "flurry")
+    add("flWhy=" .. (flWhy == "on" and not F.FlurryPlaced() and "goreDrinker" or flWhy))
     add("prio=" .. Prio() .. " impWW=" .. TF(S.Talent("improvedWhirlwind")) .. " defTal=" .. TF(S.Talent("defiance")))
     add("gdWhy=" .. PartWhy("furyGoreDrinker", "goreDrinker"))
     add("cueWhy=" .. cueWhy)
@@ -1334,9 +1263,9 @@ function m.Check(_, add)
         if gore.err then add("gdErr=" .. gore.err) end
     end
     add("cue=" .. tostring(st.cueKey or "none") .. " def=" .. TF(def))
-    add("rscd=" .. TF(st.rsSweep) .. " ready=" .. tostring(S.Ready("recklessSwings") or "?"))
+    add("rsReady=" .. tostring(S.Ready("recklessSwings") or "?"))
     if spOn or SpearTalent() or st.giantWhy then
-        add("spState=" .. tostring(st.spearWhy or "none") .. " spHp=" .. tostring(st.spearHpWhy or "none")
+        add("spState=" .. tostring(st.spearWhy or "none") .. " execPhase=" .. TF(st.execPhase == true)
             .. " giant=" .. tostring(st.giantWhy or "none") .. " x2=" .. tostring(st.giantDraw or "none"))
     end
     -- What the field drew: the charges in its chip / the share of its 8 s on the foot line.
@@ -1344,6 +1273,7 @@ function m.Check(_, add)
         local n = st.drawnCount or 0
         add("drawn rs=" .. (n > 0 and (n .. "/" .. ("%.1f"):format(st.drawnShare or 0)) or "-") .. " flIcon=" .. Seen(tile.flurryIcon))
     end
+    add("op=" .. SpellWord("overpower") .. " opWeave=" .. tostring(st.opWhy or "none"))
     add("exec=" .. SpellWord("execute", true) .. " bt=" .. SpellWord("bloodthirst")
         .. " ww=" .. SpellWord("whirlwind") .. " sp=" .. SpellWord("spearingStrike"))
     local t = tile
@@ -1351,8 +1281,9 @@ function m.Check(_, add)
         add("frame=" .. Seen(t) .. " rsField=" .. Seen(t.reckless) .. " cueField=" .. Seen(t.cue)
             .. " flurryOn=" .. TF(flurry.box ~= nil and flurry.enabled == true)
             .. " gdOn=" .. TF(gore.box ~= nil and gore.enabled == true))
-        add("spField=" .. Seen(t.spear) .. " spDock=" .. tostring(t.dockMode or "-")
-            .. " gdField=" .. Seen(t.goreIcon))
+        add("sides=" .. tostring(t.places))
+        add("gdField=" .. Seen(t.goreIcon) .. " word=" .. tostring(t.headWord or "-") .. "/" .. tostring(t.headKind or "-")
+            .. " pic=" .. (t.core == t.cue and tostring(t.cue.hpSpell or "-") or t.core and "recklessSwings" or "none"))
     else
         add("frame=none")
     end
@@ -1393,26 +1324,28 @@ S.Page({
             ns.Plates.BuildOverpowerOption(page, kit)
         end
     end,
-    -- The preview as a fight draws it: two charges left with 6 s, Flurry at 3, the cue due,
-    -- plus Spearing Strike beside the row when talented on a 17/34/0 Fury build.
+    -- The preview as a fight draws it: the strike due between two charges left with 6 s and Flurry at 3, or Gore Drinker where
+    -- it is learned and on. What is switched off is dimmed.
     sample = function(parent)
         local f = CreateFrame("Frame", nil, parent)
         local holder = CreateFrame("Frame", nil, f)
         holder:SetPoint("CENTER", f, "CENTER", 0, 0)
         holder:SetSize(TILE_W, TILE_H)
-        f.band = Ground(holder)
+        BuildCard(holder)
         local rs = S.Field(holder, FIELD, "recklessSwings")
-        rs:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
+        S.CardShape(rs)
         S.SetCount(rs, 2)
         S.SetRun(rs, 0.75, "run")
         local fl = S.Field(holder, FIELD)
+        S.CardShape(fl)
         FlurryIcon(fl)
         -- Its stacks as the fight draws them: in the corner chip.
         S.SetCount(fl, 3)
         local gd = S.Field(holder, FIELD)
+        S.CardShape(gd)
         GoreDrinkerIcon(gd)
         if S.TimedStackFace then
-            gd.face = S.TimedStackFace(gd, {
+            gd.face = S.TimedStackFace(gd, { foot = true,
                 size = FIELD, fillParent = true, icon = GORE_DRINKER_BUFF,
                 secs = 6, stacks = 3, barShare = 0.75, tone = "run",
             })
@@ -1423,70 +1356,32 @@ S.Page({
             S.SetCount(gd, 3)
         end
         gd:Hide()
-        local wwFirst = Prio() == "ww"
-        local cue = S.Field(holder, FIELD, wwFirst and "whirlwind" or "bloodthirst")
-        local K = S.Kit()
-        if K and K.Glow then
-            local gWrap = CreateFrame("Frame", nil, cue)
-            gWrap:SetAllPoints(cue)
-            local _, pick = K.Glow(gWrap, nil, FIELD, FIELD)
-            cue.glow = pick
-        end
-        local spear = S.Field(f, FIELD, "spearingStrike")
-        spear.label = false
-        S.Lit(spear, true)
-        spear:Hide()
+        local cue = S.Field(holder, FIELD)
+        S.CardShape(cue, holder.card)
+        S.CardLights(cue)
         local function Refresh()
             local db = Db()
-            local gap = Gap()
-            local cueOn = RotationTalent()
             local mode = TileMode()
-            local gdShow = mode == "on" or S.Has("goreDrinker")
-            local hasFury = S.Has("bloodthirst") or S.Has("recklessSwings") or S.Has("flurry") or S.Has("goreDrinker")
-            local spShow = mode == "on"
-                or (S.Has("spearingStrike") and hasFury and not (ns.Arms and ns.Arms.TileOn and ns.Arms.TileOn()))
-            local order = S.TileOrder("fury", DEFAULT_ORDER)
-            local map = { reckless = rs, flurry = fl, goreDrinker = gd, cue = cue }
-            local x, shown = 0, 0
-            for _, key in ipairs(order) do
-                if (key ~= "cue" or cueOn) and (key ~= "goreDrinker" or gdShow) then
-                    local part = map[key]
-                    part:ClearAllPoints()
-                    part:SetPoint("TOPLEFT", holder, "TOPLEFT", x, 0)
-                    x = x + FIELD + gap
-                    shown = shown + 1
-                end
-            end
-            local baseW = RowWidth(shown)
-            holder:SetSize(baseW, TILE_H)
+            local gdShow = db.furyGoreDrinker ~= false and S.Has("goreDrinker")
+            local left, right = rs, gdShow and gd or fl
+            if S.TileOrder("fury", DEFAULT_ORDER)[1] == "flurry" then left, right = right, left end
             gd:SetShown(gdShow)
-            cue:SetShown(cueOn)
-            local ww = Prio() == "ww"
-            f.cueKey = ww and "whirlwind" or "bloodthirst"
-            S.SetIcon(cue, f.cueKey)
-            if cue.glow then cue.glow(S.GlowKind(), S.GlowColor()) end
-            local spGap = 2 * gap
-            local solo = SpearTalent() and not (RecklessOn() or FlurryOn() or GoreDrinkerOn() or cueOn)
-                and S.SideDockMode(spearAnchor) ~= "free"
-            holder:SetShown(not solo)
-            spear:SetShown(spShow)
-            if solo then
-                spear:ClearAllPoints()
-                spear:SetPoint("CENTER", f, "CENTER", 0, 0)
-            elseif spShow then
-                S.AttachSide(spear, holder, spGap)
-            end
-            f.spearGap = spGap
-            f:SetSize(solo and FIELD or baseW + (spShow and 2 * (spGap + FIELD) or 0), TILE_H)
+            fl:SetShown(not gdShow)
+            f.cueKey = Prio() == "ww" and "whirlwind" or "bloodthirst"
+            S.CardSpell(cue, f.cueKey, false)
+            f:SetSize(LayCard(holder, cue, left, right), TILE_H)
+            JoinNative({ cell = gd.face }, S.CardRoom() < 0 and (left == gd and "right" or "left") or nil)
+            SetHead(holder, HEAD[f.cueKey], "twist")
+            cue.glow(S.GlowKind(), S.GlowColor())
             local tileOn = mode ~= "off"
             rs:SetAlpha((tileOn and db.furyReckless ~= false) and 1 or 0.3)
             fl:SetAlpha((tileOn and db.furyFlurry ~= false) and 1 or 0.3)
-            gd:SetAlpha((tileOn and db.furyGoreDrinker ~= false) and 1 or 0.3)
-            cue:SetAlpha((tileOn and db.furyRotation ~= false) and 1 or 0.3)
-            spear:SetAlpha((tileOn and db.furySpear ~= false) and 1 or 0.3)
+            gd:SetAlpha(tileOn and 1 or 0.3)
+            local at = (tileOn and db.furyRotation ~= false) and 1 or 0.3
+            cue:SetAlpha(at); holder.card:SetAlpha(at); holder.heads.twist.plate:SetAlpha(at)
         end
         Refresh()
-        f.rs, f.fl, f.gd, f.cue, f.spear, f.Refresh = rs, fl, gd, cue, spear, Refresh
+        f.rs, f.fl, f.gd, f.cue, f.Refresh = rs, fl, gd, cue, Refresh
         return f
     end,
 })

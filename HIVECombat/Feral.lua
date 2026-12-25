@@ -1,7 +1,8 @@
 -- Feral.lua: Feral Cat Druid tile (Shifting Power dual native curve + Clearcasting + target debuff)
 -- for WoW Forever (Interface 16001).
 --
--- Grounded in Forever game data (wowsims/forever a73af71451):
+-- One card, its word and its picture the next button: SHRED, over it SHIFT; while both wait, Shifting Power dark with its
+-- cooldown. Grounded in Forever game data (wowsims/forever a73af71451):
 --   * Shifting Power (talent 1322605): 8 s CD in Cat Form (768, form ID 1), restores 40 Energy, cannot be used
 --     at full Energy, costs Mana. The cap's default, 50 %, follows the level-60 guides (below 50 Energy) and
 --     wowsims' adaptive Cat rotation (at or below 53 Energy, ui/specs/druid/feralcat/apls/adaptive.apl.json).
@@ -10,9 +11,10 @@
 --     - shiftEnergyWrap (child of shiftManaWrap) alpha = UnitPowerPercent("player", Energy, false, energyLowCurve)
 --       (1 when Energy <= cap)
 --     - shiftReadyWrap (parent) alpha = 1 when Shifting Power is castable, else 0.
---     WoW multiplies nested frame alphas, so SHIFT + glow appear natively ONLY when CD is free AND Energy
+--     WoW multiplies nested frame alphas, so SHIFT with its picture appears natively ONLY when CD is free AND Energy
 --     is low enough not to overcap AND Mana is above reserve.
---   * Omen of Clarity (talent 16864) -> Clearcasting (16870): native AuraContainer SHRED overlay.
+--   * Omen of Clarity (talent 16864) -> Clearcasting (16870): native AuraContainer SHRED overlay with its time and
+--     line in Shred's picture.
 --   * Native missing-debuff chips below the tile, each its own clip window (the Affliction tile's COR / BOA / SL):
 --     RAKE (1822..9904) and RIP (1079..9896) by default, as a level-60 Cat keeps both bleeds up; "All three" adds FF
 --     (Faerie Fire 770..17392 from any Druid, usable in Cat Form on Forever). A chip shows only for a known spell.
@@ -27,20 +29,11 @@ ns.Feral = FL
 
 local FORM_CAT = { [1] = true }
 local FORM_BEAR = { [5] = true, [8] = true }   -- Bear, Dire Bear (Balance.lua)
-local INK = S.INK   -- obsidian (UI.COLOR.ink; its fallback in Specs.lua)
--- The Signal design: the tile on a band (UI.Band); READY / CAT hollow slate, SHIFT filled
--- yellow, SHRED filled green. The highlight follows the word that is now: Shifting Power's while SHIFT may
--- stand, Shred's while the game shows SHRED (Clearcasting: drawn by the game with the plaque, never read here). No marks
--- (the dots only doubled the fields, the right one was always on); RAKE, RIP and FF hollow chips with an ember edge,
--- the spell's icon and the word 12, each as wide as its word wants.
-
 local C = {
     TICK = 0.1,
     SHIFT_CD = 8,
-    W = S.TILE.ICON_W * 2 + S.TILE.MID,
-    H = S.TILE.H,
-    ICON = S.TILE.ICON_W,
-    PLATE_W = S.TILE.TIMED_W,
+    W = S.CARD.W,
+    H = S.CARD.H,
     -- The chips (18 high, the icon 14 at 4, the word 12 after it): as wide as their word wants in the widest of the
     -- addon's fonts (Overpass, unscaled: RAKE 32.7 in 58 - 25, RIP 19.7 in 48 - 25, FF 13.9 in 44 - 25).
     CHIP_W = { faerie = 44, rake = 58, rip = 48 },
@@ -296,65 +289,33 @@ local function StepCurves(eCap, mMin)
     return energyCurve, manaCurve
 end
 
+local function HideShift(t, why)
+    if t._shiftZero ~= true then t.shiftReadyWrap:SetAlpha(0); t._shiftZero = true end
+    st.shiftWhy = why
+    if S.inCombat then Say("shift", why) end
+end
+
 local function ApplyShiftGates(t, preCat, preReady)
-    if not (t and t.shiftReadyWrap and t.shiftManaWrap and t.shiftEnergyWrap) then return end
-    local db = Db()
-    local ready
-    if preReady ~= nil then
-        ready = S.inCombat and (preCat == true) and (preReady == true)
-    else
-        local inCat = preCat ~= nil and preCat or InCatForm()
-        ready = S.inCombat and inCat and S.Knows("shiftingPower") == true and S.Castable("shiftingPower")
-    end
-    if not ready then
-        if t._shiftZero ~= true then
-            t.shiftReadyWrap:SetAlpha(0)
-            if t.leftGlowReady then t.leftGlowReady:SetAlpha(0) end
-            t._shiftZero = true
-        end
-        st.shiftWhy = not S.inCombat and "ooc" or "cd"
-        if S.inCombat then Say("shift", st.shiftWhy) end
-        return
+    if not (t and t.shiftReadyWrap) then return end
+    if not S.inCombat then return HideShift(t, "ooc") end
+    local cat = preCat
+    if cat == nil then cat = InCatForm() end
+    local ready = preReady
+    if ready == nil then ready = S.Knows("shiftingPower") == true and S.Castable("shiftingPower") end
+    if not (cat == true and ready == true) then return HideShift(t, "cd") end
+    local db, get = Db(), _G.UnitPowerPercent
+    if type(get) ~= "function" then return HideShift(t, "no UnitPowerPercent") end
+    local eCv, mCv, why = StepCurves(tonumber(db.feralEnergyAt) or C.ENERGY_AT, tonumber(db.feralManaMin) or 0.15)
+    if why then return HideShift(t, why) end
+    local power = _G.Enum and _G.Enum.PowerType or {}
+    local okE, eVal = pcall(get, "player", power.Energy or 3, false, eCv)
+    local okM, mVal = pcall(get, "player", power.Mana or 0, false, mCv)
+    if not (okE and okM) then return HideShift(t, "power refused") end
+    if not (pcall(t.shiftEnergyWrap.SetAlpha, t.shiftEnergyWrap, eVal) and pcall(t.shiftManaWrap.SetAlpha, t.shiftManaWrap, mVal)) then
+        return HideShift(t, "alpha refused")
     end
     t._shiftZero = false
-    local get = _G.UnitPowerPercent
-    local eCap = tonumber(db.feralEnergyAt) or C.ENERGY_AT
-    local mMin = tonumber(db.feralManaMin) or 0.15
-    local eCv, mCv, why = StepCurves(eCap, mMin)
-    if type(get) ~= "function" then why = "no UnitPowerPercent" end
-    if why then
-        t.shiftReadyWrap:SetAlpha(0)
-        if t.leftGlowReady then t.leftGlowReady:SetAlpha(0) end
-        st.shiftWhy = why
-        Say("shift", why)
-        return
-    end
-    local pEnergy = _G.Enum and _G.Enum.PowerType and _G.Enum.PowerType.Energy or 3
-    local pMana = _G.Enum and _G.Enum.PowerType and _G.Enum.PowerType.Mana or 0
-    local okE, eVal = pcall(get, "player", pEnergy, false, eCv)
-    local okM, mVal = pcall(get, "player", pMana, false, mCv)
-    if not (okE and okM) then
-        t.shiftReadyWrap:SetAlpha(0)
-        if t.leftGlowReady then t.leftGlowReady:SetAlpha(0) end
-        st.shiftWhy = "power refused"
-        Say("shift", st.shiftWhy)
-        return
-    end
-    local okSetE = pcall(t.shiftEnergyWrap.SetAlpha, t.shiftEnergyWrap, eVal)
-    local okSetM = pcall(t.shiftManaWrap.SetAlpha, t.shiftManaWrap, mVal)
-    if not (okSetE and okSetM) then
-        t.shiftReadyWrap:SetAlpha(0)
-        if t.leftGlowReady then t.leftGlowReady:SetAlpha(0) end
-        st.shiftWhy = "alpha refused"
-        Say("shift", st.shiftWhy)
-        return
-    end
     t.shiftReadyWrap:SetAlpha(1)
-    if t.leftGlowReady and t.leftGlowMana and t.left.glowTop then
-        t.leftGlowReady:SetAlpha(1)
-        pcall(t.leftGlowMana.SetAlpha, t.leftGlowMana, mVal)
-        pcall(t.left.glowTop.SetAlpha, t.left.glowTop, eVal)
-    end
     -- Ready: the game shows SHIFT where Energy is low and Mana high enough (never read here).
     st.shiftWhy = "on"
     Say("shift", "armed(native)")
@@ -363,10 +324,34 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Native Clearcasting (16870) SHRED overlay & optional missing target debuffs (FF / Rake / Rip).
 -- ---------------------------------------------------------------------------------------------
+-- The highlight round the card in the frame of a head the game or a curve shows, so that it comes and goes with the
+-- word (b: the game's button, which plays it); its kind picked anew out of a fight only (SyncGateGlows).
+local function GateGlow(t, owner, b)
+    local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
+    host:SetAllPoints(t.main)
+    host:SetFrameLevel(t.main:GetFrameLevel() + 3)
+    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, t.main)
+    local kind, color = S.GlowKind(), S.GlowColor()
+    pick(kind, color)
+    t.gateGlows = t.gateGlows or {}
+    t.gateGlows[#t.gateGlows + 1] = pick
+    t.gateGlowKind, t.gateGlowColor = kind, color
+end
+
+local function SyncGateGlows(t)
+    if not (t and t.gateGlows) or S.Locked() then return end
+    local kind, color = S.GlowKind(), S.GlowColor()
+    if t.gateGlowKind == kind and t.gateGlowColor == color then return end
+    local all = true
+    for _, pick in ipairs(t.gateGlows) do if not pcall(pick, kind, color) then all = false end end
+    if all then t.gateGlowKind, t.gateGlowColor = kind, color end
+end
+FL.SyncGateGlows = SyncGateGlows
+
 local oocRetry = false
 local oocCc = S.OocPlaque({
-    group = "FeralClearcastOOC", rankKey = "clearcastingBuff", word = "SHRED", palette = "swing",
-    level = 12, width = C.PLATE_W,
+    group = "FeralClearcastOOC", rankKey = "clearcastingBuff", word = "SHRED", palette = "twist",
+    level = 12,
     onRetry = function() if FL.Update then FL.Update() end end,
 })
 FL.oocCc = oocCc
@@ -387,14 +372,13 @@ local function AttachClearcasting(t)
     t.oomPending = false
     local okA, whyA = S.EnsureAuraContainer()
     if not okA then t.oomFailed, st.oomWhy = true, whyA; return end
-    local K = S.Kit()
     local ids = {}
     for _, id in ipairs(S.RANKS.clearcastingBuff) do ids[id] = true end
     local ok, err = pcall(function()
         local wrap = CreateFrame("Frame", nil, t.parent)
         S.PlacePlaque(wrap, t.parent)
-        wrap:SetSize(C.PLATE_W, K.BADGE_H)
-        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 12)
+        wrap:SetSize(S.CARD.W, S.CARD.HEAD)
+        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 8)
         wrap:Show()
         local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
         box:SetSize(1, 1)
@@ -407,29 +391,9 @@ local function AttachClearcasting(t)
             initializeFrame = function(b)
                 b:SetSize(1, 1)
                 b:EnableMouse(false)
-                if S.BindTimedPlaque then
-                    local _, okTime, okBar = S.BindTimedPlaque(b, wrap, "SHRED", "swing", { width = C.PLATE_W })
-                    st.oomTime, st.oomBar = okTime, okBar
-                else
-                    local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
-                    face:SetAllPoints(wrap)
-                    face:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                    K.PlaqueFill(face, K.PLAQUES.swing)
-                    local word = K.PlaqueText(face, "SHRED", K.PLAQUES.swing, K.BADGE_SIZE)
-                    word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                    if K.FitPlaque then K.FitPlaque(word) end
-                end
-                -- The highlight on Shred while SHRED stands, shown and hidden with it by the game (its button);
-                -- its kind and colour set as built and, out of a fight, as the Tile look page changes them (SyncShredGlow).
-                local host = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
-                host:SetAllPoints(t.right)
-                host:SetFrameLevel(t.right:GetFrameLevel() + 5)
-                local _, pick = K.Glow(host, b.AddAuraShownAnimation and b or nil, C.ICON, C.H)
-                local gk, gc = S.GlowKind(), S.GlowColor()
-                pick(gk, gc)
-                t.shredGates = t.shredGates or {}
-                t.shredGates[#t.shredGates + 1] = { pick = pick, host = host }
-                t.shredGlowKey = gk .. gc
+                local face, okTime, okBar = S.BindTimedPlaque(b, wrap, "SHRED", "twist", { over = "picture", picture = "shred" })
+                st.oomTime, st.oomBar = okTime, okBar
+                GateGlow(t, face, b)
             end,
         })
         if added == false then error("group refused") end
@@ -443,19 +407,6 @@ local function AttachClearcasting(t)
     end
     t.oomBuilt, st.oomWhy = true, "built"
 end
-
--- The highlight on Shred while the game shows SHRED, in the kind and colour chosen: set again out of a fight only,
--- where the Tile look page changed them (the button is the game's; its children are set while no aura is secret).
-local function SyncShredGlow(t)
-    local gates = t and t.shredGates
-    if not gates or #gates == 0 or S.Locked() then return end
-    local gk, gc = S.GlowKind(), S.GlowColor()
-    if t.shredGlowKey == gk .. gc then return end
-    local allOk = true
-    for i = 1, #gates do if not pcall(gates[i].pick, gk, gc) then allOk = false end end
-    if allOk then t.shredGlowKey = gk .. gc end
-end
-FL.SyncShredGlow = SyncShredGlow
 
 -- In the order the chips stand. Faerie Fire is a shared armor debuff on the target (any Druid's counts), while
 -- Rake and Rip are personal bleeds.
@@ -514,90 +465,44 @@ end
 FL.chips, FL.chipAnchors = debuffChips, debuffAnchors
 
 -- ---------------------------------------------------------------------------------------------
--- Tile construction (shared Row geometry).
+-- Tile construction: the card alone.
 -- ---------------------------------------------------------------------------------------------
-local function Field(parent, point, x, nestedGlow)
-    local K = S.Kit()
-    local f = S.Field(parent, C.H)
-    f:SetSize(C.ICON, C.H)
-    f:SetPoint(point, parent, point, x, 0)
-    K.Crop(f.icon, C.ICON - 2, C.H - 2)
-    local glowParent = f
-    if nestedGlow then
-        local readyWrap = CreateFrame("Frame", nil, f)
-        readyWrap:SetAllPoints(f)
-        local manaWrap = CreateFrame("Frame", nil, readyWrap)
-        manaWrap:SetAllPoints(f)
-        f.glowReady, f.glowMana = readyWrap, manaWrap
-        glowParent = manaWrap
-    end
-    local glowWrap = CreateFrame("Frame", nil, glowParent)
-    glowWrap:SetAllPoints(f)
-    local _, pick = K.Glow(glowWrap, nil, C.ICON, C.H)
-    f.glowTop, f.glow = glowWrap, pick
-    pick("none")
-    return f
-end
-
 local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    if ns.UI and ns.UI.Band then
-        t.band = ns.UI.Band(parent)
-        t.band:Span(parent, parent)
-    else
-        -- UI.lua missing until the game restarts: a plain ground.
-        K.Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-        local middle = K.Solid(parent, "BORDER", INK)
-        middle:SetPoint("TOPLEFT", C.ICON + 1, -1)
-        middle:SetPoint("BOTTOMRIGHT", -(C.ICON + 1), 1)
-    end
-    t.left = Field(parent, "TOPLEFT", 0, not isSample)
-    t.right = Field(parent, "TOPRIGHT", 0, false)
-    t.leftGlowReady, t.leftGlowMana = t.left.glowReady, t.left.glowMana
+    S.CardOnly(t)
 
     t.plates = {}
-    for _, kind in ipairs({ "wait", "twist", "swing" }) do
-        local plate, text = K.Plate(parent, K.PLAQUES[kind], "", C.PLATE_W, K.BADGE_H, K.BADGE_SIZE)
-        S.PlacePlaque(plate, parent)
+    for _, kind in ipairs({ "wait", "twist" }) do
+        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
         plate:SetFrameLevel(parent:GetFrameLevel() + 6)
         plate:Hide()
         t.plates[kind] = { plate = plate, text = text }
     end
 
-    -- Nested dual-curve SHIFT plaque gate: ReadyWrap -> ManaWrap -> EnergyWrap -> SHIFT plaque.
-    local readyWrap = CreateFrame("Frame", nil, parent)
-    readyWrap:SetSize(C.PLATE_W, K.BADGE_H)
-    S.PlacePlaque(readyWrap, parent)
-    readyWrap:SetFrameLevel(parent:GetFrameLevel() + 9)
-    local manaWrap = CreateFrame("Frame", nil, readyWrap)
-    manaWrap:SetAllPoints(readyWrap)
-    local energyWrap = CreateFrame("Frame", nil, manaWrap)
-    energyWrap:SetAllPoints(manaWrap)
-    local shiftPlate = K.Plate(energyWrap, K.PLAQUES.twist, "SHIFT", C.PLATE_W, K.BADGE_H, K.BADGE_SIZE)
-    shiftPlate:SetAllPoints(energyWrap)
-    shiftPlate:Show()
-    if isSample then
-        readyWrap:Hide()
-    else
-        readyWrap:Show(); readyWrap:SetAlpha(0)
-        manaWrap:Show(); manaWrap:SetAlpha(0)
-        energyWrap:Show(); energyWrap:SetAlpha(0)
+    if not isSample then
+        -- SHIFT, shown by two curves one in the other (mana high, energy low), over SHRED: Shifting Power goes
+        -- before a free Shred, which waits (wowsims' adaptive Cat rotation).
+        local at = parent
+        local wraps = {}
+        for i = 1, 3 do
+            local f = CreateFrame("Frame", nil, at)
+            f:SetSize(S.CARD.W, S.CARD.HEAD)
+            S.PlacePlaque(f, at)
+            f:SetFrameLevel(parent:GetFrameLevel() + 11 + i)
+            f:SetAlpha(0)
+            wraps[i], at = f, f
+        end
+        t.shiftReadyWrap, t.shiftManaWrap, t.shiftEnergyWrap = wraps[1], wraps[2], wraps[3]
+        S.HeadFill(t.shiftEnergyWrap, K.PLAQUES.twist, "SHIFT", "picture")
+        S.HeadPicture(t.shiftEnergyWrap, "shiftingPower")
+        GateGlow(t, t.shiftEnergyWrap)
     end
-    t.shiftReadyWrap, t.shiftManaWrap, t.shiftEnergyWrap = readyWrap, manaWrap, energyWrap
 
     -- The tile's size and its neighbours follow the highlight's kind (S.GlowRoom). The tile and the debuff windows
     -- hold the game's aura containers: laid out of a fight only (Paint asks).
-    function t.Lay()
-        local side = S.GlowRoom(C.ICON, C.H)
-        local w = math.max(C.W, 2 * C.ICON + C.PLATE_W + 2 * side)
-        parent:SetSize(w, C.H)
-        t.width = w
-        t.layKind = S.GlowKind()
-        return w
-    end
-    t.Lay()
+    function t.Lay() return (S.CardLay(t)) end
 
     if not isSample then
         AttachClearcasting(t)
@@ -606,7 +511,7 @@ local function BuildTile(parent, isSample)
 end
 FL.BuildTile = BuildTile
 
-local function Paint(t, shiftReady, word, palette)
+local function Paint(t, word, palette, spell, now, isPreview)
     local K = S.Kit()
     local kind = palette or "wait"
     if t.kind ~= kind then
@@ -614,26 +519,26 @@ local function Paint(t, shiftReady, word, palette)
         t.kind = kind
         t.word = nil
     end
-    if t.word ~= word then
+    if t.word ~= word or t.wordSpell ~= spell then
         local p = t.plates[kind]
         p.text.hpFull = nil
-        p.text:SetText(word)
+        p.text:SetText(S.HeadWord(word, spell))
         if K and K.FitPlaque then K.FitPlaque(p.text) end
-        t.word = word
+        t.word, t.wordSpell = word, spell
     end
-    S.Lit(t.left, shiftReady == true)
-    S.Lit(t.right, true)
+    S.CardSpell(t.main, spell, not isPreview)
+    S.Lit(t.main, now == true)
     local glowKind, color = S.GlowKind(), S.GlowColor()
-    SyncShredGlow(t)
+    SyncGateGlows(t)
     -- Laid anew only where the highlight's kind changed, and out of a fight (else SetSize and SetPoint of the frames
-    -- holding the game's containers run in a fight whenever SHIFT comes or goes).
+    -- holding the game's containers run in a fight).
     if t.Lay and t.layKind ~= glowKind and not S.Locked() then
         local w = t.Lay()
         if t.anchor then t.anchor.w = w end
     end
-    local lit = shiftReady == true
+    local lit = now == true
     if t.glowAt ~= lit or t.glowKind ~= glowKind or t.glowColor ~= color then
-        t.left.glow(lit and glowKind or "none", color)
+        t.main.glow(lit and glowKind or "none", color)
         t.glowAt, t.glowKind, t.glowColor = lit, glowKind, color
     end
 end
@@ -658,8 +563,6 @@ local function Tile()
         tile.frame = f
         tile.anchor = anchor
         anchor.w = tile.width
-        S.SetIcon(tile.left, "shiftingPower")
-        S.SetIcon(tile.right, "shred")
         S.Visible(f, false)
         local set = Chosen()
         for i = 1, #DEBUFF_DEFS do
@@ -677,7 +580,7 @@ end
 FL.Tile = Tile
 
 local function Sweeps()
-    if tile and tile.left and tile.left.cooldown then S.Sweep(tile.left.cooldown, "shiftingPower") end
+    if tile then S.CardSpell(tile.main) end
 end
 
 local function UpdateDebuffs(on, cat)
@@ -747,22 +650,17 @@ Update = function()
         if show then
             local ready = S.Knows("shiftingPower") == true and S.Castable("shiftingPower")
             st.lastReady = ready
-            Paint(t, ready, ready and "READY" or "CAT", "wait")
+            -- A cat without the talent waits for Clearcasting alone.
+            Paint(t, "WAIT", "wait", S.Knows("shiftingPower") == false and "shred" or "shiftingPower", false)
             ApplyShiftGates(t, cat, ready)
             S.Visible(t.frame, true)
         elseif unlocked and on then
-            Paint(t, true, "SHIFT", "twist")
-            if t.shiftReadyWrap then t.shiftReadyWrap:SetAlpha(0) end
-            t._shiftZero = false
-            if t.leftGlowReady then t.leftGlowReady:SetAlpha(1) end
-            if t.leftGlowMana then t.leftGlowMana:SetAlpha(1) end
-            if t.left and t.left.glowTop then t.left.glowTop:SetAlpha(1) end
+            HideShift(t, "ooc")
+            Paint(t, "SHIFT", "twist", "shiftingPower", true, true)
             S.Visible(t.frame, true)
         else
+            HideShift(t, S.inCombat and "form" or "ooc")
             S.Visible(t.frame, false)
-            if t.shiftReadyWrap then t.shiftReadyWrap:SetAlpha(0) end
-            if t.leftGlowReady then t.leftGlowReady:SetAlpha(0) end
-            t._shiftZero = true
         end
         if t.Lay and t.layKind ~= S.GlowKind() and not S.Locked() then
             local w = t.Lay()
@@ -880,8 +778,7 @@ function m.OnProfile()
         if t.oomPending then AttachClearcasting(t) end
         if oocCc.pending then oocCc.Attach(t.parent) end
         oocCc.SyncScale()
-        S.SetIcon(t.left, "shiftingPower")
-        S.SetIcon(t.right, "shred")
+        t.main.hpSpell = nil   -- its picture anew with the next look
     end
     Update()
 end
@@ -924,9 +821,9 @@ function m.Check(_, add)
     if tile then
         add(("frame=%s glow=%s kind=%s shredWrap=%s"):format(Seen(tile.frame), TF(tile.glowAt),
             tostring(tile.glowKind or S.GlowKind()), tile.oomWrap and "built" or "none"))
-        -- Shred's highlight with SHRED (its kind as last set), the band, the word as painted.
-        add(("shredGlow=%s/%s band=%s word=%s/%s"):format(tile.shredGates and #tile.shredGates or 0,
-            tostring(tile.shredGlowKey or "-"), tile.band and "on" or "plain", tostring(tile.word or "-"), tostring(tile.kind or "-")))
+        -- The card as painted, and the highlights in the heads the curves and the game show.
+        add(("word=%s/%s spell=%s lit=%s gateGlow=%d"):format(tostring(tile.word or "-"), tostring(tile.kind or "-"),
+            tostring(tile.main.hpSpell or "-"), TF(tile.main._lit), tile.gateGlows and #tile.gateGlows or 0))
         add(("ccTimer=%s%s oocCc=%s/%s"):format(TF(st.oomTime), TF(st.oomBar), oocCc.Status(), tostring(oocCc.arm or "idle")))
     else
         add("frame=none")
@@ -948,17 +845,9 @@ local function Sample(parent)
     holder:SetPoint("LEFT", f, "LEFT", 0, 0)
     local t = BuildTile(holder, true)
     if not t then return nil end
-    local get = C_Spell and C_Spell.GetSpellTexture
-    if type(get) == "function" then
-        local ok1, tex1 = pcall(get, 1322605)
-        if ok1 and tex1 then t.left.icon:SetTexture(tex1) end
-        local ok2, tex2 = pcall(get, 5221)
-        if ok2 and tex2 then t.right.icon:SetTexture(tex2) end
-    end
     local function Refresh()
         t.glowAt, t.layKind = nil, nil
-        Paint(t, true, "SHIFT", "twist")
-        t.left.glow(S.GlowKind(), S.GlowColor())
+        Paint(t, "SHIFT", "twist", "shiftingPower", true, true)
         f:SetSize(t.width, C.H)
     end
     Refresh()

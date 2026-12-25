@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.5.2
+
+All nine classes get new tiles, and Retribution learns when to judge.
+
+- **New tiles for every class:** One big icon with a word above it shows which button comes next, or which short window is running and for how long. Stacks, procs and short windows sit beside it. Plain cooldowns are gone, your action bar already has those. Tanks and healers get the new tiles, too.
+- **Tile size goes back to 100 % once, for every class:** The new tiles are drawn for it. Your tile stays where you put it, and you can change the size again under **Layout**.
+- **If you already use Twist:** The highlight and what's shown on the bar go back to their defaults once, too. If you had moved the holy spells or Vengeance away from the tile, they're back beside it. Your seals and your pattern stay. The card is the only layout now, the old column is gone.
+- **Retribution tells you when to judge:** Once all your copies are stored, the tile says **JUDGE** if Judgement is ready, then **TWIST**. A gray countdown means it's ready in a moment and still fits in before your next swing. If Judgement is crossed out in red, save it for Seal of Command, it hits harder with that seal.
+- **A new look for Twist:** Your seal with its time on the left, the tile in the middle, Vengeance on the right, all the same height and without gaps. Every copy you store lights up a gold mark. The bar is there as soon as the fight begins, not only with your first swing.
+- **It follows your pattern:** At **3 / 1**, Judgement is crossed out while Seal of Righteousness is up. At **3 / 3**, the red line only comes shortly before the switch. If you twist with Seal of Fury, it stays there so you don't taunt by accident.
+- **Faster off the pull:** Right after you judge Seal of the Crusader, the tile asks for Seal of Command. The sooner it's up, the sooner your swings count for the twist.
+- **SWING only where you need it:** It shows on the seal you swing with once. Back on your main seal, the count simply starts at zero.
+- **Protection Paladin:** While Holy Shield is up, the top of the tile belongs to your spell block and its seconds. Holy Strike has its own icon that turns gold when it's time, and Judgement and Swift Judgement share one small **TAUNT** tile.
+- **Warrior and bear tanks:** Your single-target taunt and your group taunt each keep their own place. If Taunt is on cooldown and Mocking Blow is ready, you see Mocking Blow there.
+- **Gold means press, green means running:** That's the same for every class now. Gold asks for a button, green shows a bonus that's running, like **VENOM** or **FREE**. If your target is too far away, many attacks go dark instead of asking for a hit you can't land.
+- **Better at picking your next button:** Marksmanship goes Arcane, Aimed, then Sniper. Frost waits for your Frostbolt before it says **LANCE**. Balance shows **WRATH** while your last Starfire is still casting. Enhancement puts a missing Flame Shock first. Fury gets **OP** for Overpower, Beast Mastery gets **AIMED** when nothing better is up.
+- **Pick what's on the bar:** Active Seal, Judgement and Vengeance each have their own switch.
+- **Holy spells stay centered:** Hammer of Wrath, Exorcism and Holy Wrath no longer leave a gap at one side.
+- **Damage cards keep their color:** Names like **COMMAND** or **ROTCLEAVER** now keep one color, however many copies go off. The numbers still get warmer with more copies, and crits stay white and a bit larger.
+- **Trinkets, easier to read:** A ready trinket gets a small green dot instead of the thin gold border, and one on cooldown goes gray. The dot is under **Trinket Menu → Mark Ready Trinkets**.
+- **Fear Ward at a glance:** When a priest puts Fear Ward on you, you get a small icon with the time left. It's gone as soon as a fear uses it up. **Procs & Potions** is now called **Potions & Buffs**, and that's where you switch it off. If the icons are too small for you, make them bigger under **Layout → Sizes**.
+- **Room for three icons:** If you made your warnings smaller, they no longer cover the third proc or buff icon, as long as your screen has the space.
+
+---
+
+Alle neun Klassen bekommen neue Kacheln, und Vergelter sehen, wann sie richten sollen.
+
+- **Neue Kacheln für alle Klassen:** Ein großes Symbol mit einem Wort darüber zeigt dir, welcher Knopf jetzt dran ist oder welches kurze Zeitfenster gerade läuft und wie lange noch. Daneben stehen Stapel, Procs und kurze Zeitfenster. Reine Abklingzeiten sind raus, die zeigt dir schon deine Aktionsleiste. Tanks und Heiler bekommen die neuen Kacheln auch.
+- **Die Kachelgröße springt einmal auf 100 %, bei allen Klassen:** Dafür sind die neuen Kacheln gezeichnet. Deine Kachel bleibt, wo du sie hingestellt hast, und die Größe änderst du jederzeit wieder unter **Layout**.
+- **Wenn du Twist schon benutzt:** Auch das Leuchten und das, was in der Leiste steht, springen einmal auf Standard. Hattest du die heiligen Zauber oder Rache von der Kachel gelöst, stehen sie wieder daneben. Deine Siegel und dein Muster bleiben. Es gibt nur noch die Karte, die alte Spalte ist weg.
+- **Vergelter sehen, wann sie richten sollen:** Sind alle Kopien gespeichert, zeigt die Kachel **JUDGE**, wenn Richturteil bereit ist, danach **TWIST**. Ein grauer Countdown heißt: Es ist gleich so weit und passt noch vor deinen nächsten Schlag. Ist Richturteil rot durchgestrichen, heb es dir für Siegel des Befehls auf, damit trifft es härter.
+- **Neuer Look für den Twist:** Links dein Siegel mit der Restzeit, in der Mitte die Kachel, rechts Rache, alles auf einer Höhe und ohne Lücken. Jede gespeicherte Kopie lässt eine goldene Marke aufleuchten. Die Leiste ist ab Kampfbeginn da, nicht erst ab deinem ersten Schlag.
+- **Passt zu deinem Muster:** Bei **3 / 1** ist Richturteil durchgestrichen, solange Siegel der Rechtschaffenheit aktiv ist. Bei **3 / 3** kommt der rote Strich erst kurz vor dem Wechsel. Twistest du mit Seal of Fury, bleibt er stehen, damit du nicht aus Versehen spottest.
+- **Schneller aus dem Pull:** Direkt nach dem Richten mit Siegel des Kreuzfahrers verlangt die Kachel Siegel des Befehls. Je eher es aktiv ist, desto eher zählen deine Schläge für den Twist.
+- **SWING nur, wo du es brauchst:** Es kommt nur noch auf dem Siegel, mit dem du einmal zuschlägst. Zurück auf deinem Hauptsiegel beginnt die Zählung einfach bei null.
+- **Schutz-Paladin:** Solange Heiliger Schild steht, gehört der Kopf der Kachel deinem Zauberblock mit seinen Sekunden. Holy Strike hat ein eigenes Symbol, das gold wird, wenn es so weit ist. Richturteil und Swift Judgement teilen sich eine kleine **TAUNT**-Kachel.
+- **Krieger- und Bären-Tanks:** Dein Einzelspott und dein Gruppenspott behalten je einen festen Platz. Ist Spott auf Abklingzeit und Spöttischer Schlag bereit, siehst du dort Spöttischer Schlag.
+- **Gold heißt drücken, Grün heißt läuft:** Das gilt jetzt bei allen Klassen. Gold will einen Knopf von dir, Grün zeigt einen laufenden Vorteil wie **VENOM** oder **FREE**. Ist dein Ziel zu weit weg, werden viele Angriffe dunkel, statt etwas zu verlangen, das nicht trifft.
+- **Der nächste Knopf stimmt öfter:** Treffsicherheit nimmt erst Arcane, dann Aimed, dann Sniper. Frost wartet auf deinen Frostblitz, bevor **LANCE** kommt. Gleichgewicht zeigt **WRATH**, während dein letztes Sternenfeuer noch zaubert. Beim Verstärker kommt ein fehlender Flammenschock zuerst. Furor bekommt **OP** für Überwältigen, Tierherrschaft **AIMED**, wenn gerade nichts Besseres geht.
+- **Du bestimmst, was in der Leiste steht:** Aktives Siegel, Richturteil und Rache haben je einen eigenen Schalter.
+- **Heilige Zauber bleiben mittig:** Hammer des Zorns, Exorzismus und Heiliger Zorn lassen an keiner Seite mehr eine Lücke.
+- **Schadenskarten behalten ihre Farbe:** Namen wie **COMMAND** oder **ROTCLEAVER** haben jetzt immer dieselbe Farbe, egal wie viele Kopien auslösen. Die Zahlen werden mit mehr Kopien weiterhin wärmer, Crits bleiben weiß und etwas größer.
+- **Trinkets besser zu erkennen:** Ein bereites Trinket bekommt einen kleinen grünen Punkt statt des dünnen Goldrahmens, eins mit Abklingzeit wird grau. Den Punkt findest du unter **Trinket-Menü → Bereite Trinkets markieren**.
+- **Furchtzauberschutz auf einen Blick:** Gibt dir ein Priester Furchtzauberschutz, siehst du ein kleines Symbol mit der Restzeit. Sobald ein Fear ihn verbraucht, ist es weg. **Procs & Tränke** heißt jetzt **Tränke & Buffs**, dort kannst du es auch ausschalten. Sind dir die Symbole zu klein, mach sie unter **Layout → Größen** größer.
+- **Platz für drei Symbole:** Hast du deine Warnungen verkleinert, verdecken sie das dritte Proc- oder Buff-Symbol nicht mehr, solange dein Bildschirm genug Platz hat.
+
 ## 1.5.1
 
 Healing potions and some spells start your melee swing over. Now HIVE Combat knows that, too.

@@ -271,6 +271,18 @@ local function Fill(parent, layer, color, alpha, sublevel)
 end
 UI.Fill = Fill
 
+-- A piece running from one colour at its foot to another at its top. Without gradients it keeps the mean of the two.
+function UI.Blend(tex, foot, top)
+    Paint(tex, COLOR.white, 1)
+    local color = _G.CreateColor
+    if type(color) == "function" and tex.SetGradient and pcall(tex.SetGradient, tex, "VERTICAL",
+        color(foot[1], foot[2], foot[3], 1), color(top[1], top[2], top[3], 1)) then return end
+    Paint(tex, { (foot[1] + top[1]) / 2, (foot[2] + top[2]) / 2, (foot[3] + top[3]) / 2 })
+end
+-- The HUD tiles' material: a dark ground a little lighter at the top (UI.Blend from ink to raised) with a fine light on
+-- its upper edge, black round it with its corners cut by one step.
+UI.LIGHT = 0.09
+
 local function Tint(fs, color, alpha)
     if alpha ~= nil then
         fs:SetTextColor(color[1], color[2], color[3], alpha)
@@ -1875,7 +1887,7 @@ end
 -- The corner chip: how many (stacks, charges, copies) at the bottom right of a field, 13 on raised with its key
 -- line (13 wide for one figure, 19 for two), the key on the field's own right and bottom line. A game's stack count
 -- goes into chip.text (button:SetApplicationCount); a count of the addon's own through chip:SetCount (shown from 1).
--- opts: { field = parent, wide }.
+-- opts: { field = parent, wide, up, plain = the figure alone, outlined }.
 -- ---------------------------------------------------------------------------------------------
 UI.COUNT = { H = 16, W = 13, WIDE = 19, SIZE = 13 }
 local countText = {}
@@ -1889,7 +1901,7 @@ function UI.CountChip(parent, opts)
         chip:SetSize((wide and C.WIDE or C.W) + 2, C.H)
     end
     Lay(opts.wide)
-    chip:SetPoint("BOTTOMRIGHT", opts.field or parent, "BOTTOMRIGHT", 0, 0)
+    chip:SetPoint("BOTTOMRIGHT", opts.field or parent, "BOTTOMRIGHT", 0, opts.up or 0)   -- up: over a line at the foot
     chip:SetFrameLevel(parent:GetFrameLevel() + 2)
     chip.key = Fill(chip, "BACKGROUND", COLOR.key)
     chip.key:SetAllPoints(chip)
@@ -1898,7 +1910,11 @@ function UI.CountChip(parent, opts)
     ground:SetPoint("BOTTOMRIGHT", chip, "BOTTOMRIGHT", -1, 1)
     chip.ground = ground
     local text = chip:CreateFontString(nil, "OVERLAY")
-    Font(text, C.SIZE, "")
+    Font(text, C.SIZE, opts.plain and "OUTLINE" or "")
+    if opts.plain then
+        chip.key:Hide()
+        ground:Hide()
+    end
     Tint(text, COLOR.text)
     text:SetPoint("CENTER", ground, "CENTER", 0, UI.FigureDrop(C.SIZE))
     chip.text = text
@@ -2010,7 +2026,7 @@ function UI.Marks(parent, n, opts)
     local most = math.max(n, opts.max or n)
     for i = 1, most do m.segs[i] = Fill(m, "ARTWORK", COLOR.track) end
     function m:LayMarks(count)
-        local w = opts.width or UI.MarkWidth(count)
+        local w = type(opts.width) == "function" and opts.width(count) or opts.width or UI.MarkWidth(count)
         self:SetSize(count * w + (count - 1) * K.GAP + 2, K.H + 2)
         for i, seg in ipairs(self.segs) do
             seg:ClearAllPoints()
@@ -2044,26 +2060,49 @@ function UI.Marks(parent, n, opts)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- The band: one obsidian plate under a group of fields (key line all round, ink 0.88), exactly as high as the
+-- The band: one plate of the tiles' ground under a group of fields (black round it, its corners cut), exactly as high as the
 -- fields, so a group reads as one instrument. Drawn on the host's lowest BACKGROUND sublevels; the gaps between the
 -- fields keep their glow room (S.GlowRoom) and lie on the band. A part hidden takes its place with it: b:SpanVisible
--- spans the first to the last part shown. b:Span(first, last), b:Hide().
+-- spans the first to the last part shown. b:Span(first, last), b:Hide(); b:SetShown(on) shows or hides it where it lies.
 -- ---------------------------------------------------------------------------------------------
+-- opts.plain: the holy spells' own, a flat one with square corners (ink 0.88).
 function UI.Band(host, opts)
-    opts = opts or {}
-    local band = { host = host }
+    local band, plain = { host = host }, opts ~= nil and opts.plain == true
     band.key = Fill(host, "BACKGROUND", COLOR.key, 1, -8)
-    band.ink = Fill(host, "BACKGROUND", COLOR.ink, opts.alpha or UI.INK_ALPHA.band, -7)
+    band.sides = Fill(host, "BACKGROUND", COLOR.key, 1, -8)
+    band.ink = Fill(host, "BACKGROUND", COLOR.ink, plain and UI.INK_ALPHA.band or 1, -7)
+    if not plain then UI.Blend(band.ink, COLOR.ink, COLOR.raised) end
+    band.light = Fill(host, "BACKGROUND", COLOR.white, UI.LIGHT, -6)
+    band.light:SetHeight(1)
+    -- The point that cuts each corner of the ground.
+    band.dots = {}
+    for i = 1, 4 do
+        band.dots[i] = Fill(host, "BACKGROUND", COLOR.key, 1, -5)
+        band.dots[i]:SetSize(1, 1)
+    end
+    function band:SetShown(on)
+        local cut = on and not plain
+        self.key:SetShown(on); self.ink:SetShown(on); self.sides:SetShown(cut); self.light:SetShown(cut)
+        for i = 1, 4 do self.dots[i]:SetShown(cut) end
+    end
     function band:Span(first, last)
         if not (first and last) then self:Hide(); return end
         if self.first == first and self.last == last and self._shown then return end
-        self.key:ClearAllPoints()
-        self.key:SetPoint("TOPLEFT", first, "TOPLEFT", 0, 0)
-        self.key:SetPoint("BOTTOMRIGHT", last, "BOTTOMRIGHT", 0, 0)
-        self.ink:ClearAllPoints()
-        self.ink:SetPoint("TOPLEFT", self.key, "TOPLEFT", 1, -1)
-        self.ink:SetPoint("BOTTOMRIGHT", self.key, "BOTTOMRIGHT", -1, 1)
-        self.key:Show(); self.ink:Show()
+        local function Lay(tex, x, y)
+            tex:ClearAllPoints()
+            tex:SetPoint("TOPLEFT", first, "TOPLEFT", x, -y)
+            tex:SetPoint("BOTTOMRIGHT", last, "BOTTOMRIGHT", -x, y)
+        end
+        Lay(self.key, plain and 0 or 2, 0); Lay(self.sides, 0, 2); Lay(self.ink, 1, 1)
+        self.light:ClearAllPoints()
+        self.light:SetPoint("TOPLEFT", first, "TOPLEFT", 1, -1)
+        self.light:SetPoint("TOPRIGHT", last, "TOPRIGHT", -1, -1)
+        for i = 1, 4 do self.dots[i]:ClearAllPoints() end
+        self.dots[1]:SetPoint("TOPLEFT", first, "TOPLEFT", 1, -1)
+        self.dots[2]:SetPoint("TOPRIGHT", last, "TOPRIGHT", -1, -1)
+        self.dots[3]:SetPoint("BOTTOMLEFT", first, "BOTTOMLEFT", 1, 1)
+        self.dots[4]:SetPoint("BOTTOMRIGHT", last, "BOTTOMRIGHT", -1, 1)
+        self:SetShown(true)
         self.first, self.last, self._shown = first, last, true
     end
     function band:SpanVisible(parts)
@@ -2082,7 +2121,7 @@ function UI.Band(host, opts)
     end
     function band:Hide()
         if self._shown == false then return end
-        self.key:Hide(); self.ink:Hide()
+        self:SetShown(false)
         self.first, self.last, self._shown = nil, nil, false
     end
     band:Hide()

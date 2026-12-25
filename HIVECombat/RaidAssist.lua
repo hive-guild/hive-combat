@@ -737,6 +737,7 @@ S.Page({
             if L2.EP_POTIONS then
                 kit.ToggleRow(page, "combatPotions", L2.EP_POTIONS, L2.EP_POTIONS_TIP)
             end
+            kit.ToggleRow(page, "fearWard", L2.EP_WARD, L2.EP_WARD_TIP)
         end
     end,
 })

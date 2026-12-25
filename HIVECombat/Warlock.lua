@@ -1,6 +1,9 @@
 -- Warlock.lua: Affliction (Wrack 3-DoT sync + Nightfall), Demonology (Demonic Brand stacks + Searing Pain),
 -- and Destruction (Conflagrate + Immolate + Shadowburn) tiles for WoW Forever (Interface 16001).
 --
+-- Each tile is one card, its head and its picture the spell to press next: WRACK with its time or DOTS, BOLT over it;
+-- BRAND (Searing Pain) with the brand's charges, SOUL FIRE over it; CONFLAG, BURN (Shadowburn) or WAIT.
+--
 -- Grounded in Forever game data (wowsims/forever a73af71451, rechecked at c83d90c):
 --   * Affliction: Wrack (1316697, 6 s channel) doubles tick speed of own Corruption (172..25311), Bane of
 --     Agony (980..11713) and Siphon Life (18265..18881). Three native HARMFUL|PLAYER missing-DoT tags
@@ -9,8 +12,8 @@
 --     Doom (603) on it hides BOA too. Nightfall (talent 18094, buff 17941 Shadow Trance, 10 s) overlays BOLT
 --     natively once Wrack has finished (the sim's Wrack channel breaks for missing DoTs only, aff_wrack.build.json).
 --   * Demonology: Demonic Brand (talent 1293695, enemy debuff 1293696 with charges) drawn natively via
---     HARMFUL|PLAYER AuraContainer + SetApplicationCount on the left icon. Only Searing Pain (5676..17923) brands
---     (talents_demonology.go:315-345): it sits on the right, with a native NO BRAND tag below the tile. Decimation
+--     HARMFUL|PLAYER AuraContainer + SetApplicationCount on the picture. Only Searing Pain (5676..17923) brands
+--     (talents_demonology.go:315-345): it is the picture, with a native NO BRAND tag below the tile. Decimation
 --     (talent 440870, buff 440873 on Shadow Bolt / Searing Pain hits at or under 35%) overlays SOUL FIRE natively
 --     while Soul Fire (60 s cooldown) can be cast.
 --   * Destruction: Conflagrate (1293817..18932, 10 s CD) + Shadowburn (17877..18871, 15 s CD) with native
@@ -26,7 +29,6 @@ local Plain, L = ns.Plain, ns.L
 local W = {}
 ns.Warlock = W
 
-local INK = S.INK   -- obsidian (UI.COLOR.ink; its fallback in Specs.lua)
 
 local C = {
     TICK = 0.08,
@@ -34,21 +36,13 @@ local C = {
     SBURN_CD = 15,
     WRACK_DUR = 6.0,
     SOULFIRE_CD = 60,      -- 45 % less for each point of Decimation (440870): 33 s, 6 s
-    W = S.TILE.ICON_W * 2 + S.TILE.MID,
-    H = S.TILE.H,
-    ICON = S.TILE.ICON_W,
-    PLATE_W = S.TILE.PLATE_W or 72,
-    -- The chips 18 high with their word at 12: with the icon a chip needs 21 + word + 7, so
-    -- NO IMMOLATE 100 and +SHADOW / +FIRE 80 (92 and 68 with the words at 10 until then). Wrack's time in the middle of
-    -- its field with a foot line, the brand's charges in the corner chip; the two marks under the plaque
-    -- were always on or doubled the fields' state and are gone.
+    H = S.CARD.H,
+    -- The chips 18 high with their word at 12: with the icon a chip needs 21 + word + 7.
     CHIP_W = 50,
-    CHIP_GAP = 4,
     TAG_W = 92,
     IMMO_W = 100,
     SF_W = 80,
     TAG_H = S.TILE.TAG_H or 18,
-    TAG_SIZE = S.TILE.TAG_SIZE or 12,
 }
 
 S.Text({
@@ -106,9 +100,9 @@ S.Text({
     },
     WL_DESTRO_TILE = { "Destruction Tile", "Zerstörungs-Kachel" },
     WL_DESTRO_TILE_TIP = {
-        "Conflagrate and Shadowburn. Shadowburn only lights up with Shadow and Flame, because that can refund the "
-            .. "shard.",
-        "Feuersbrunst und Schattenbrand. Schattenbrand leuchtet nur mit Schatten und Flamme, weil du damit den "
+        "CONFLAG for Conflagrate, BURN for Shadowburn. BURN only comes with Shadow and Flame, because that can refund "
+            .. "the shard.",
+        "CONFLAG für Feuersbrunst, BURN für Schattenbrand. BURN kommt nur mit Schatten und Flamme, weil du damit den "
             .. "Splitter zurückbekommen kannst.",
     },
     WL_DESTRO_IMMO = { "No Immolate", "Kein Feuerbrand" },
@@ -325,143 +319,85 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Shared tile & native AuraContainer helpers.
 -- ---------------------------------------------------------------------------------------------
-local function Field(parent, point, x)
-    local K = S.Kit()
-    local f = S.Field(parent, C.H)
-    f:SetSize(C.ICON, C.H)
-    f:SetPoint(point, parent, point, x, 0)
-    K.Crop(f.icon, C.ICON - 2, C.H - 2)
-    local glowWrap = CreateFrame("Frame", nil, f)
-    glowWrap:SetAllPoints(f)
-    local _, pick = K.Glow(glowWrap, nil, C.ICON, C.H)
-    f.glowTop, f.glow = glowWrap, pick
-    pick("none")
-    return f
-end
-
-local function BaseTile(parent, barSide)
+local function BaseTile(parent)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent }
-    K.Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-    local middle = K.Solid(parent, "BORDER", INK)
-    middle:SetPoint("TOPLEFT", C.ICON + 1, -1)
-    middle:SetPoint("BOTTOMRIGHT", -(C.ICON + 1), 1)
-    t.left = Field(parent, "TOPLEFT", 0)
-    t.right = Field(parent, "TOPRIGHT", 0)
-
-    -- A channel's field (Wrack): its time in the middle, the time left as the running foot line.
-    local host = barSide == "right" and t.right or t.left
-    t.timeField = host
-    t.seconds = S.FieldTime(host)
-    t.bar = S.FieldRun(host, "run")
-    S.SetTime(host, nil)
-
+    S.CardOnly(t)
     t.plates = {}
-    for _, kind in ipairs({ "wait", "twist", "swing", "run", "warn" }) do
-        local plate, text = K.Plate(parent, K.PLAQUES[kind], "", C.PLATE_W, K.BADGE_H, K.BADGE_SIZE)
-        S.PlacePlaque(plate, parent)
+    for _, kind in ipairs({ "wait", "twist", "swing", "run" }) do
+        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
         plate:SetFrameLevel(parent:GetFrameLevel() + 6)
         plate:Hide()
         t.plates[kind] = { plate = plate, text = text }
     end
-
-    -- The tile's size and its neighbours follow the highlight's kind (S.GlowRoom). The tiles hold the game's aura
-    -- containers: laid out of a fight only (Relay asks).
-    function t.Lay()
-        local side, up = S.GlowRoom(C.ICON, C.H)
-        local w = math.max(C.W, 2 * C.ICON + C.PLATE_W + 2 * side)
-        parent:SetSize(w, C.H)
-        t.width = w
-        t.layKind = S.GlowKind()
-        t.belowGap = math.max(4, up)
-        if t.LayoutBelow then t.LayoutBelow(t.belowGap) end
-        return w
-    end
-    t.Lay()
+    -- The tiles hold the game's aura containers: laid out of a fight only (Relay asks).
+    function t.Lay() return (S.CardLay(t)) end
     return t
 end
 
--- Laid anew only where the highlight's kind changed, and out of a fight (else the frames holding the game's
--- containers are sized in a fight whenever a channel or a recommendation comes or goes).
-local function Relay(t, glowKind)
-    if t.Lay and t.layKind ~= glowKind and not S.Locked() then
+-- Laid anew only where the highlight's kind changed, and out of a fight.
+local function Relay(t)
+    if t.layKind ~= S.GlowKind() and not S.Locked() then
         local w = t.Lay()
         if t.anchor then t.anchor.w = w end
     end
 end
 
--- The highlight on the field the game's word points to (Shadow Bolt under BOLT, Soul Fire under
--- SOUL FIRE), drawn inside the game's face so that it comes and goes with the word; its kind picked anew out of a
--- fight only (SyncGateGlows).
-local function GateGlow(t, owner, b, field)
-    local K = S.Kit()
+-- The highlight inside the game's face (BOLT, SOUL FIRE), so that it comes and goes with the word; its kind picked anew
+-- out of a fight only (SyncGateGlows).
+local function GateGlow(t, owner, b)
     local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
-    host:SetAllPoints(field)
-    host:SetFrameLevel(field:GetFrameLevel() + 3)
-    local _, pick = K.Glow(host, b and b.AddAuraShownAnimation and b or nil, C.ICON, C.H)
+    host:SetAllPoints(t.main)
+    host:SetFrameLevel(owner:GetFrameLevel() + 1)
+    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, t.main)
     local kind, color = S.GlowKind(), S.GlowColor()
     pick(kind, color)
     t.gateGlows = t.gateGlows or {}
     t.gateGlows[#t.gateGlows + 1] = pick
-    t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
-    return host
+    t.gateGlowKind, t.gateGlowColor = kind, color
 end
 
 local function SyncGateGlows(t)
-    if not (t and t.gateGlows) or S.Locked() then return end
+    if not t.gateGlows or S.Locked() then return end
     local kind, color = S.GlowKind(), S.GlowColor()
-    if t.gateGlowKind == kind and t.gateGlowColor == color then return end   -- no string per tick
+    if t.gateGlowKind == kind and t.gateGlowColor == color then return end
     for _, pick in ipairs(t.gateGlows) do pcall(pick, kind, color) end
-    t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
+    t.gateGlowKind, t.gateGlowColor = kind, color
 end
 
--- The highlight of the two fields: picked anew only when it changes (no string per tick).
-local function Glow(t, left, right)
-    local glowKind, color = S.GlowKind(), S.GlowColor()
-    Relay(t, glowKind)
-    SyncGateGlows(t)
-    if t.glowAt ~= true or t.glowL ~= left or t.glowR ~= right or t.glowKind ~= glowKind or t.glowColor ~= color then
-        t.left.glow(left and glowKind or "none", color)
-        t.right.glow(right and glowKind or "none", color)
-        t.glowAt, t.glowL, t.glowR, t.glowKind, t.glowColor = true, left, right, glowKind, color
-    end
-end
-
--- The channel's time and foot line (it runs); the text anew only when its tenth changes (UI.TimeText cuts to it).
-local function Channel(t, left, dur)
-    if left > 0 and dur > 0 then
-        local tenths = math.floor(left * 10 + 1e-6)
-        if t.tenths ~= tenths then S.SetTime(t.timeField, left); t.tenths = tenths end
-        S.SetRun(t.timeField, math.min(1, math.max(0, left / dur)), "run")
-    elseif t.tenths ~= false then
-        S.SetTime(t.timeField, nil)
-        S.SetRun(t.timeField, nil)
-        t.tenths = false
-    end
-end
-
-local function SetPlaque(t, word, kind)
+local function SetPlaque(t, word, kind, spell)
     local K = S.Kit()
-    kind = kind or "wait"
     if t.kind ~= kind then
         for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind = kind
-        t.word = nil
+        t.kind, t.word = kind, nil
     end
-    if t.word ~= word then
-        local p = t.plates[kind]
-        p.text.hpFull = nil
-        p.text:SetText(word)
-        if K and K.FitPlaque then K.FitPlaque(p.text) end
-        t.word = word
+    if t.word ~= word or t.wordSpell ~= spell then
+        local text = t.plates[kind].text
+        text.hpFull = nil
+        text:SetText(S.HeadWord(word, spell))
+        if K and K.FitPlaque then K.FitPlaque(text) end
+        t.word, t.wordSpell = word, spell
     end
 end
 
--- rankKeys: one key of S.RANKS, or a list of them (any of them on unit hides the tag).
--- unit/filter/plaqueKind/iconKey optional: defaults to enemy target HARMFUL|PLAYER warn chip.
--- A buff of the player's own drawn natively as a word over the plaque (Nightfall's BOLT, Decimation's SOUL FIRE).
--- o: { prefix = "nf" | "dec", why = st field, ranks = S.RANKS key, group = aura group, word = plaque word }.
+-- The word, its spell's picture (lit or waiting; sweep false: without its cooldown) and whether it is highlighted.
+local function Paint(t, word, kind, spell, lit, glow, sweep)
+    SetPlaque(t, word, kind, spell)
+    S.CardSpell(t.main, spell, sweep)
+    S.Lit(t.main, lit)
+    Relay(t)
+    SyncGateGlows(t)
+    local glowKind, color = S.GlowKind(), S.GlowColor()
+    if t.glowOn ~= glow or t.glowKind ~= glowKind or t.glowColor ~= color then
+        t.glow = glow and glowKind or "none"
+        t.main.glow(t.glow, color)
+        t.glowOn, t.glowKind, t.glowColor = glow, glowKind, color
+    end
+end
+
+-- A buff of the player's own drawn natively over the card, its word and its spell's picture (Nightfall's BOLT,
+-- Decimation's SOUL FIRE). o: { prefix, why = st field, ranks = S.RANKS key, group = aura group, word, spell }.
 local function AttachBuffOverlay(t, o)
     local p = o.prefix
     if t[p .. "Built"] or t[p .. "Failed"] then return end
@@ -475,7 +411,7 @@ local function AttachBuffOverlay(t, o)
     local ok, err = pcall(function()
         local wrap = CreateFrame("Frame", nil, t.parent)
         S.PlacePlaque(wrap, t.parent)
-        wrap:SetSize(C.PLATE_W, K.BADGE_H)
+        wrap:SetSize(S.CARD.W, S.CARD.HEAD)
         wrap:SetFrameLevel(t.parent:GetFrameLevel() + 10)
         wrap:Show()
         wrap:SetAlpha(0)
@@ -493,25 +429,9 @@ local function AttachBuffOverlay(t, o)
                 local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
                 face:SetAllPoints(wrap)
                 face:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                K.PlaqueFill(face, K.PLAQUES.twist)
-                local word = K.PlaqueText(face, o.word, K.PLAQUES.twist, K.BADGE_SIZE)
-                word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                if K.FitPlaque then K.FitPlaque(word) end
-                -- The field the word points to: its spell's icon over the field while the word stands where the
-                -- field shows another spell (SOUL FIRE over Searing Pain), and the highlight.
-                local field = t[o.field]
-                if field then
-                    local host = GateGlow(t, face, b, field)
-                    local tex = o.icon and S.SpellTexture and S.SpellTexture(o.icon)
-                    if tex then
-                        local icon = host:CreateTexture(nil, "ARTWORK")
-                        icon:SetPoint("TOPLEFT", field, "TOPLEFT", 1, -1)
-                        icon:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -1, 1)
-                        icon:SetTexture(tex)
-                        K.Crop(icon, C.ICON - 2, C.H - 2)
-                        t[p .. "Icon"] = icon
-                    end
-                end
+                S.HeadFill(face, K.PLAQUES.twist, o.word, "picture")
+                S.HeadPicture(face, o.spell)
+                GateGlow(t, face, b)
             end,
         })
         if added == false then error("group refused") end
@@ -526,11 +446,8 @@ local function AttachBuffOverlay(t, o)
     t[p .. "Built"], st[o.why] = true, "built"
 end
 
--- field: the field the word points to (it lights with the word); icon: that spell's icon over it, where the field
--- shows another one.
-local NIGHTFALL = { prefix = "nf", why = "nfWhy", ranks = "nightfallBuff", group = "Nightfall", word = "BOLT", field = "right" }
-local DECIMATION = { prefix = "dec", why = "decWhy", ranks = "decimationBuff", group = "Decimation", word = "SOUL FIRE",
-    field = "right", icon = "soulFire" }
+local NIGHTFALL = { prefix = "nf", why = "nfWhy", ranks = "nightfallBuff", group = "Nightfall", word = "BOLT", spell = "shadowBolt" }
+local DECIMATION = { prefix = "dec", why = "decWhy", ranks = "decimationBuff", group = "Decimation", word = "SOUL FIRE", spell = "soulFire" }
 local function AttachNightfall(t) AttachBuffOverlay(t, NIGHTFALL) end
 local function AttachDecimation(t) AttachBuffOverlay(t, DECIMATION) end
 
@@ -637,20 +554,21 @@ local function AttachDemonicBrand(t)
     for _, id in ipairs(S.RANKS.demonicBrandDebuff) do ids[id] = true end
     local ok, err = pcall(function()
         -- Demonic Brand (1293696) is an enemy debuff with charges (wowsims/forever talents_demonology.go:328).
-        local box = CreateFrame("AuraContainer", nil, t.left, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        box:SetAllPoints(t.left)
-        box:SetFrameLevel(t.left:GetFrameLevel() + 5)
+        local box = CreateFrame("AuraContainer", nil, t.main, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+        box:SetAllPoints(t.main)
+        -- Its count stands over the picture and under SOUL FIRE's.
+        box:SetFrameLevel(t.main:GetFrameLevel() + 2)
         if box:SetUnit("target") == false then error("unit refused") end
         local added = box:AddAuraGroup("DemonicBrand", "HARMFUL|PLAYER", {
             maxFrameCount = 1,
             candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = C.ICON, elementHeight = C.H, elementSpacing = 0 },
+            layout = { elementWidth = S.CARD.W, elementHeight = S.CARD.FIELD, elementSpacing = 0 },
             initializeFrame = function(b)
-                b:SetSize(C.ICON, C.H)
+                b:SetSize(S.CARD.W, S.CARD.FIELD)
                 b:EnableMouse(false)
-                -- The game's charges in the corner chip from 2 on (the game hides its figure at 1).
+                -- The game's charges as the picture's count, the last one too: that is the one to renew at.
                 if b.SetApplicationCount then
-                    local chip = S.NativeCount(b, t.left, { min = 2 })
+                    local chip = S.NativeCount(b, t.main, { min = 1, formatter = S.KeepOne() })
                     t.brandChip = chip or t.brandChip
                 end
             end,
@@ -670,9 +588,9 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Three independent staggered movable tiles (Affliction -190, Demo -252, Destro -314).
 -- ---------------------------------------------------------------------------------------------
-local affAnchor = S.Anchor("wlAffTile", L.WL_ANCHOR_AFF, 0, -190, C.W, C.H)
-local demoAnchor = S.Anchor("wlDemoTile", L.WL_ANCHOR_DEMO, 0, -252, C.W, C.H)
-local destroAnchor = S.Anchor("wlDestroTile", L.WL_ANCHOR_DESTRO, 0, -314, C.W, C.H)
+local affAnchor = S.Anchor("wlAffTile", L.WL_ANCHOR_AFF, 0, -190, S.CARD.W, C.H)
+local demoAnchor = S.Anchor("wlDemoTile", L.WL_ANCHOR_DEMO, 0, -252, S.CARD.W, C.H)
+local destroAnchor = S.Anchor("wlDestroTile", L.WL_ANCHOR_DESTRO, 0, -314, S.CARD.W, C.H)
 affAnchor.module, demoAnchor.module, destroAnchor.module = m, m, m
 affAnchor.enabled, demoAnchor.enabled, destroAnchor.enabled = AffOn, DemoOn, DestroOn
 affAnchor.bottomExtra = function() return S.ChipBottomExtra(affAnchor, "WARLOCK") end
@@ -683,84 +601,62 @@ W.anchors = { aff = affAnchor, demo = demoAnchor, destro = destroAnchor }
 local tiles, unlocked = {}, {}
 W.tiles = tiles
 
+local function AttachParts(which, t)
+    if which == "aff" then AttachNightfall(t) end
+    if which == "demo" then AttachDemonicBrand(t); AttachDecimation(t) end
+end
+
+local function EnsureTile(which, on, a)
+    if tiles[which] or not on() then return end
+    local f = S.AnchorFrame(a)
+    local t = BaseTile(f)
+    if not t then return end
+    if which == "aff" then
+        -- Wrack's channel: its time in the picture, what is left of it as the line at its foot.
+        S.FieldRun(t.main, "run")
+        t.seconds = S.FieldTime(t.main)
+    end
+    t.frame, t.anchor, a.w = f, a, t.width
+    AttachParts(which, t)
+    S.Visible(f, false)
+    tiles[which] = t
+end
+
 local function EnsureTiles()
     if not S.Active(m) or S.Locked() then return end
-    if AffOn() and not tiles.aff then
-        local f = S.AnchorFrame(affAnchor)
-        local t = BaseTile(f)
-        if t then
-            t.frame, t.anchor = f, affAnchor
-            affAnchor.w = t.width
-            S.SetIcon(t.left, "wrack")
-            S.SetIcon(t.right, "shadowBolt")
-            AttachNightfall(t)
-            S.Visible(f, false)
-            tiles.aff = t
-        end
-    end
-    if DemoOn() and not tiles.demo then
-        local f = S.AnchorFrame(demoAnchor)
-        local t = BaseTile(f, "right")
-        if t then
-            t.frame, t.anchor = f, demoAnchor
-            demoAnchor.w = t.width
-            local okTex, tex = pcall(C_Spell and C_Spell.GetSpellTexture, 1293695)
-            if okTex and Plain(tex) and tex then t.left.icon:SetTexture(tex) else S.SetIcon(t.left, "soulFire") end
-            S.SetIcon(t.right, "searingPain")
-            AttachDemonicBrand(t)
-            AttachDecimation(t)
-            S.Visible(f, false)
-            tiles.demo = t
-        end
-    end
-    if DestroOn() and not tiles.destro then
-        local f = S.AnchorFrame(destroAnchor)
-        local t = BaseTile(f)
-        if t then
-            t.frame, t.anchor = f, destroAnchor
-            destroAnchor.w = t.width
-            S.SetIcon(t.left, "conflagrate")
-            S.SetIcon(t.right, "shadowburn")
-            S.Visible(f, false)
-            tiles.destro = t
-        end
-    end
+    EnsureTile("aff", AffOn, affAnchor)
+    EnsureTile("demo", DemoOn, demoAnchor)
+    EnsureTile("destro", DestroOn, destroAnchor)
 end
 W.EnsureTiles = EnsureTiles
 
 local function Sweeps()
     if not ns.ClassDisplaysEnabled() then return end
-    if tiles.destro then
-        if tiles.destro.left and tiles.destro.left.cooldown then S.Sweep(tiles.destro.left.cooldown, "conflagrate") end
-        if tiles.destro.right and tiles.destro.right.cooldown then S.Sweep(tiles.destro.right.cooldown, "shadowburn") end
-    end
+    for _, t in pairs(tiles) do S.CardSpell(t.main) end
 end
 
+-- Wrack channels: it runs, with its time and foot line rather than a highlight (nothing to press while it runs; BOLT
+-- brings its own). Between two of them Wrack waits for the DoTs.
 local function PaintAff(t, now, isPreview)
     local left = isPreview and 3.4 or ChannelLeft("wrack", now)
     local dur = isPreview and C.WRACK_DUR or st.chanDur
-    local word = left > 0 and "WRACK" or "DOTS"
-    -- Wrack channels: it runs (hollow emerald as HOLD FLAY), its field with time and foot line rather
-    -- than a highlight (nothing to press while it runs; BOLT lights Shadow Bolt from the game's face).
-    local kind = left > 0 and "run" or "wait"
-    SetPlaque(t, word, kind)
-    S.Lit(t.left, left > 0 or S.Knows("wrack") == true)
-    S.Lit(t.right, true)
-    Glow(t, false, false)
-    Channel(t, left, dur)
+    local running = left > 0
+    -- Before Wrack is learned the filler that Nightfall is for.
+    local spell = (running or S.Knows("wrack") ~= false) and "wrack" or "shadowBolt"
+    Paint(t, running and "WRACK" or "DOTS", running and "run" or "wait", spell, running, false, false)
+    S.SetTime(t.main, running and left or nil)
+    S.SetRun(t.main, running and dur > 0 and left / dur or nil, "run")
 end
 
--- Searing Pain on the right, lit while it can be cast at the target; whether the brand is missing the game tells
--- natively (NO BRAND), the addon never reads it.
+-- Searing Pain, lit while it can be cast at the target; whether the brand is missing the game tells natively (NO BRAND),
+-- the addon never reads it.
 local function PaintDemo(t, isPreview, enemy)
     if enemy == nil then enemy = TargetEnemy() == true end
     local spReady = isPreview or (enemy and S.Knows("searingPain") == true and S.Usable("searingPain") == true
         and S.InRange("searingPain") == true)
-    SetPlaque(t, "BRAND", "wait")
-    S.Lit(t.left, true)
-    S.Lit(t.right, spReady)
-    Glow(t, false, false)
-    Channel(t, 0, 0)
+    Paint(t, "BRAND", "wait", "searingPain", spReady, false, false)
+    -- The preview's charges as the game draws them in a fight; there its own stand down.
+    if isPreview or rawget(t.main, "hpCount") then S.SetCount(t.main, isPreview and 3 or nil) end
 end
 
 -- SOUL FIRE only while Soul Fire can be cast (6 s with both points of Decimation, so twice within its 10 s buff,
@@ -835,21 +731,16 @@ local function PaintDestro(t, isPreview, preEnemy)
     local enemy = preEnemy ~= nil and (preEnemy == true) or (TargetEnemy() == true)
     local conReady = isPreview or (enemy and S.Knows("conflagrate") == true and S.Castable("conflagrate") and S.InRange("conflagrate") == true)
     local sbUp = not isPreview and (enemy and S.Knows("shadowburn") == true and S.Castable("shadowburn") and S.InRange("shadowburn") == true)
-    -- Without Shadow and Flame every Shadowburn spends a Soul Shard: no standing advice then (the icon keeps its sweep).
+    -- Without Shadow and Flame every Shadowburn spends a Soul Shard: no standing advice then.
     local sbReady = sbUp and S.Has("shadowAndFlame")
     if not isPreview then
         st.sbWhy = sbReady and "ready" or (sbUp and "noSaf" or "cd")
         st.destroWhy = conReady and "conflag:ready" or (sbReady and "sb:ready" or (enemy and "none ready" or "noTarget"))
         if S.inCombat then Say("destro", st.destroWhy, st.sbWhy) end
     end
-    local word, kind, glow = "BURN", "wait", nil
-    if conReady then word, kind, glow = "CONFLAG", "twist", "left"
-    elseif sbReady then word, kind, glow = "SHADOWBURN", "swing", "right" end
-    SetPlaque(t, word, kind)
-    S.Lit(t.left, conReady)
-    S.Lit(t.right, sbReady)
-    Glow(t, glow == "left", glow == "right")
-    Channel(t, 0, 0)
+    if conReady then Paint(t, "CONFLAG", "twist", "conflagrate", true, true, not isPreview)
+    elseif sbReady then Paint(t, "SHADOWBURN", "twist", "shadowburn", true, true)
+    else Paint(t, "WAIT", "wait", "conflagrate", false, false) end
     return enemy, conReady, sbReady
 end
 
@@ -944,10 +835,6 @@ Update = function(now)
         if show then
             local preview = not S.inCombat and unlocked.demo
             PaintDemo(tiles.demo, preview, enemy)
-            -- The preview's charges as the game draws them in a fight (the corner chip); in a fight the
-            -- game's own chip, the preview's stands down.
-            if preview then S.SetCount(tiles.demo.left, 3)
-            elseif rawget(tiles.demo.left, "hpCount") then S.SetCount(tiles.demo.left, nil) end
             S.Visible(tiles.demo.frame, true)
         else
             S.Visible(tiles.demo.frame, false)
@@ -971,8 +858,7 @@ Update = function(now)
     UpdateChips(enemy, conReady, sbReady)
     if not S.Locked() then
         -- A highlight kind changed: the tiles laid anew out of a fight (Paint does not in one).
-        local glowKind = S.GlowKind()
-        for _, t in pairs(tiles) do Relay(t, glowKind) end
+        for _, t in pairs(tiles) do Relay(t) end
     end
 end
 W.Update = Update
@@ -1090,32 +976,18 @@ function m.OnCombat(_, entering)
     end
     st.chanKind, st.chanEnd, st.chanGuid = nil, nil, nil
     EnsureTiles()
-    if tiles.aff and tiles.aff.nfPending then AttachNightfall(tiles.aff) end
-    if tiles.demo then
-        if tiles.demo.brandPending then AttachDemonicBrand(tiles.demo) end
-        if tiles.demo.decPending then AttachDecimation(tiles.demo) end
-    end
+    for which, t in pairs(tiles) do AttachParts(which, t) end
     Update(now)
 end
 
 function m.OnProfile()
     if not S.Active(m) then return end
     EnsureTiles()
-    if tiles.aff then
-        if tiles.aff.nfPending then AttachNightfall(tiles.aff) end
-        S.SetIcon(tiles.aff.left, "wrack")
-        S.SetIcon(tiles.aff.right, "shadowBolt")
-    end
-    if tiles.demo then
-        if tiles.demo.brandPending then AttachDemonicBrand(tiles.demo) end
-        if tiles.demo.decPending then AttachDecimation(tiles.demo) end
-        local okTex, tex = pcall(C_Spell and C_Spell.GetSpellTexture, 1293695)
-        if okTex and Plain(tex) and tex then tiles.demo.left.icon:SetTexture(tex) else S.SetIcon(tiles.demo.left, "soulFire") end
-        S.SetIcon(tiles.demo.right, "searingPain")
-    end
-    if tiles.destro then
-        S.SetIcon(tiles.destro.left, "conflagrate")
-        S.SetIcon(tiles.destro.right, "shadowburn")
+    for which, t in pairs(tiles) do
+        AttachParts(which, t)
+        -- The ranks may have changed, and a picture can come a moment after the login.
+        local spell = rawget(t.main, "hpSpell")
+        if spell then S.SetIcon(t.main, spell) end
     end
     Update(ns.Now())
     S.SyncMains("WARLOCK")
@@ -1185,13 +1057,19 @@ function m.Check(_, add)
     add("destroPos=" .. immoChip.PosTag("immo") .. " " .. sfShadowChip.PosTag("sfS") .. " " .. sfFireChip.PosTag("sfF"))
     add("cf=" .. SpellWord("conflagrate") .. " sbSpell=" .. SpellWord("shadowburn") .. " saf=" .. TF(S.Talent("shadowAndFlame"))
         .. " immolate=" .. TF(S.Knows("immolate")))
-    -- Wrack's time in its field, the brand's charges in the game's corner chip, the highlights inside the
-    -- BOLT and SOUL FIRE faces (Shadow Bolt, Soul Fire).
-    local time = aff and rawget(aff.timeField, "hpTime")
-    add(("look wrackTime=%s brandChip=%s gateGlow=%d/%d sfIcon=%s"):format(
+    -- Each card's word and its picture's spell, Wrack's time, the brand's charges (the game's count), the highlights
+    -- inside the BOLT and SOUL FIRE faces.
+    for _, which in ipairs({ "aff", "demo", "destro" }) do
+        local t = tiles[which]
+        if t then
+            add(("%sCard=%s/%s pic=%s glow=%s"):format(which, tostring(t.word or "-"), tostring(t.kind or "-"),
+                tostring(rawget(t.main, "hpSpell") or "-"), tostring(t.glow or "none")))
+        end
+    end
+    local time = aff and aff.seconds
+    add(("look wrackTime=%s brandCount=%s gateGlow=%d/%d"):format(
         time and time:IsShown() and (rawget(time, "text") or time:GetText() or "") or "-", demo and demo.brandChip and "native" or "none",
-        aff and aff.gateGlows and #aff.gateGlows or 0, demo and demo.gateGlows and #demo.gateGlows or 0,
-        demo and demo.decIcon and "on" or "none"))
+        aff and aff.gateGlows and #aff.gateGlows or 0, demo and demo.gateGlows and #demo.gateGlows or 0))
     add("anchors aff=" .. Where(affAnchor))
     add("demo=" .. Where(demoAnchor))
     add("destro=" .. Where(destroAnchor))
@@ -1203,73 +1081,27 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Spec option pages (Affliction, Demonology, Destruction) and stage previews.
 -- ---------------------------------------------------------------------------------------------
-local function AffSample(parent)
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-    local t = BaseTile(holder)
-    if not t then return nil end
-    local get = C_Spell and C_Spell.GetSpellTexture
-    if type(get) == "function" then
-        local ok1, tex1 = pcall(get, 1316697); if ok1 and tex1 then t.left.icon:SetTexture(tex1) end
-        local ok2, tex2 = pcall(get, 25307); if ok2 and tex2 then t.right.icon:SetTexture(tex2) end
+local function Sample(paint)
+    return function(parent)
+        local f = CreateFrame("Frame", nil, parent)
+        local holder = CreateFrame("Frame", nil, f)
+        holder:SetSize(S.CARD.W, C.H)
+        holder:SetPoint("LEFT", f, "LEFT", 0, 0)
+        local t = BaseTile(holder)
+        if not t then return nil end
+        local function Refresh()
+            t.glowKind, t.layKind = nil, nil
+            paint(t)
+            f:SetSize(t.width, C.H)
+        end
+        Refresh()
+        f.tile, f.Refresh = t, Refresh
+        return f
     end
-    local function Refresh()
-        t.glowAt, t.layKind = nil, nil
-        PaintAff(t, ns.Now(), true)
-        f:SetSize(t.width, C.H)
-    end
-    Refresh()
-    f.tile, f.Refresh = t, Refresh
-    return f
 end
-
-local function DemoSample(parent)
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-    local t = BaseTile(holder, "right")
-    if not t then return nil end
-    local get = C_Spell and C_Spell.GetSpellTexture
-    if type(get) == "function" then
-        local ok1, tex1 = pcall(get, 1293695); if ok1 and tex1 then t.left.icon:SetTexture(tex1) end
-        local ok2, tex2 = pcall(get, 17923); if ok2 and tex2 then t.right.icon:SetTexture(tex2) end
-    end
-    -- The brand's charges as the game draws them in a fight: the corner chip.
-    S.SetCount(t.left, 3)
-    local function Refresh()
-        t.glowAt, t.layKind = nil, nil
-        PaintDemo(t, true)
-        f:SetSize(t.width, C.H)
-    end
-    Refresh()
-    f.tile, f.Refresh = t, Refresh
-    return f
-end
-
-local function DestroSample(parent)
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-    local t = BaseTile(holder)
-    if not t then return nil end
-    local get = C_Spell and C_Spell.GetSpellTexture
-    if type(get) == "function" then
-        local ok1, tex1 = pcall(get, 1293817); if ok1 and tex1 then t.left.icon:SetTexture(tex1) end
-        local ok2, tex2 = pcall(get, 18871); if ok2 and tex2 then t.right.icon:SetTexture(tex2) end
-    end
-    local function Refresh()
-        t.glowAt, t.layKind = nil, nil
-        PaintDestro(t, true)
-        f:SetSize(t.width, C.H)
-    end
-    Refresh()
-    f.tile, f.Refresh = t, Refresh
-    return f
-end
+local AffSample = Sample(function(t) PaintAff(t, ns.Now(), true) end)
+local DemoSample = Sample(function(t) PaintDemo(t, true) end)
+local DestroSample = Sample(function(t) PaintDestro(t, true) end)
 
 -- The page of the spec the player plays, by the same choice as the sample (Intro.lua, Specs.lua S.TilePage).
 function W.SpecKey()

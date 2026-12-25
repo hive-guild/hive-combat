@@ -3,7 +3,7 @@
 -- Three things, all hanging on the talent Holy Shield (the profile's mark):
 --   P1 the shield tile: Holy Shield with how long it still stands and its four charges, Holy Strike, a
 --      plaque that says which of the two is due (SHIELD, STRIKE, COVERED), two dots for the Holy Strikes
---      since the last Holy Shield, Shieldsworn's spell block window as a blue stripe, Redoubt and
+--      since the last Holy Shield, Shieldsworn's spell block window at the head's right, Redoubt and
 --      Reckoning drawn by the game itself.
 --   P2 the taunt tile: Judgement, which taunts while Seal of Fury is up, and Swift Judgement beside it;
 --      red for an off-tank; a TAUNT card (Missed, Dodged, Parried) when the player's own Judgement did not land.
@@ -71,29 +71,26 @@ local C = {
     SAME_FRAME = 0.01,
     TICK = 0.1,
     RF_AGAIN = 10,        -- the minutes before a pull are looked at again this often while they show
-    -- Shared tile geometry (Specs.lua, S.TILE): matches Twist.lua's Row look (176 by 34, 46 by 34 icons).
-    H = S.TILE.H, ICON_W = S.TILE.ICON_W, FIELD = S.TILE.FIELD, MID = S.TILE.MID, GAP = S.TILE.GAP,
-    SEAL_W = 56, PLATE_W = S.TILE.PLATE_W or 72, PLATE_H = S.TILE.PLAQUE_H, PLATE_SIZE = S.TILE.PLAQUE_SIZE,
-    COMPACT_MID = 70, COMPACT_PLATE_W = 58,
-    DOT_W = 18, DOT_H = 4, BAR_H = 3,
-    -- The spell block strip over the shield tile: a tag's height, words that stay 11 px and more at the tiles' 0.9.
-    STRIP_H = 18, STRIP_WORD = 13, STRIP_SECS = 14, SHIELDSWORN = 1328544,   -- 11 px and more on screen at 0.9
+    -- The card's measures (Specs.lua, S.CARD); the fields beside it share one black line (GAP).
+    H = S.CARD.H, ICON_W = S.CARD.W, FIELD = S.CARD.FIELD, GAP = -1,
+    SEAL_W = S.CARD.FIELD,
+    BLOCK_W = 23,            -- its part of the head: the shield, 10 wide, and one figure
     -- Figures on the fields as large as the twist tile's (its seconds, Twist.lua M.TIME_SIZE) and every tile's stacks.
     TIME_SIZE = 16, STACK_SIZE = S.TILE.STACK_SIZE or 16,
     LABEL_H = S.TILE.LABEL_H, LABEL_SIZE = S.TILE.LABEL_SIZE,
 }
-C.BODY_W = C.ICON_W * 2 + C.MID
--- The taunt tile: Judgement and Swift Judgement the chosen highlight's room apart (S.GlowRoom; 6 at the corners). TAUNT
--- is a word over Judgement since (S.Label), no longer the 58 wide plaque whose overhang kept them 14 apart
--- (DESIGN §6a: the gap only that plaque forced shrinks to the glow's room).
-C.TAUNT_W = C.FIELD * 2 + 6
+C.BODY_W = S.CARD.T
+-- The taunt tile, smaller than the shield tile: Judgement and Swift Judgement side by side, both 28, under one head; without Swift
+-- Judgement the one a little wider, so that TAUNTS has its room.
+C.TAUNT_F = 28
+C.TAUNT_W, C.TAUNT_ONE, C.TAUNT_H = 2 * C.TAUNT_F, 48, C.TAUNT_F + S.CARD.H - S.CARD.FIELD
 
 -- The tokens (UI.COLOR, UI.SIGNAL), the old values where UI.lua is missing.
 local UI = ns.UI
-local INK = S.INK   -- the tile's middle, obsidian (UI.COLOR.ink; its fallback in Specs.lua)
+local INK = S.INK   -- a notice's ground, obsidian (UI.COLOR.ink; its fallback in Specs.lua)
 local BLUE = UI and UI.SIGNAL and UI.SIGNAL.guard.line or { 0.30, 0.64, 1.00 }       -- spell block: the guard signal
-local BLUE_TEXT = UI and UI.SIGNAL and UI.SIGNAL.guard.text or { 0.62, 0.84, 1.00 }  -- SPELL BLOCK on the strip
-local TRACK = UI and UI.COLOR and UI.COLOR.track or { 0.133, 0.157, 0.200 }        -- the strip foot's empty run
+local SIGN_OFF = { { 0.42, 0.45, 0.52 }, { 0.30, 0.33, 0.39 } }   -- its sign while none runs
+local BLUE_TEXT = UI and UI.SIGNAL and UI.SIGNAL.guard.text or { 0.62, 0.84, 1.00 }  -- the low mana notice
 local CARD_EMBER = (ns.UI and ns.UI.COLOR and ns.UI.COLOR.cardEmber) or { 1.000, 0.420, 0.478 }   -- the one card ember
 
 -- The buffs of every seal, every rank (as Twist.lua's SEAL_FAMILIES, which is local there): the seal
@@ -249,8 +246,8 @@ P.module = m
 S.Want(EVENTS)
 S.Watch("holyShield", C.HS_TIME)
 S.Watch("holyStrike", C.STRIKE_CD)
-S.Watch("judgement", C.JUDGE_CD)
-S.Watch("swiftJudgement", C.SWIFT_CD)
+S.Watch("judgement", C.JUDGE_CD).offGCD = true
+S.Watch("swiftJudgement", C.SWIFT_CD).offGCD = true
 
 S.SoundRow({ key = "sndShieldDown", label = "SND_SHIELD_DOWN", tip = "SND_SHIELD_DOWN_TIP", group = "paladin", section = "SEC_PROT" })
 S.SoundRow({ key = "sndTauntMissed", label = "SND_TAUNT_MISSED", tip = "SND_TAUNT_MISSED_TIP", group = "paladin", section = "SEC_PROT" })
@@ -391,11 +388,20 @@ function P.StrikesFit(now)
     return (first + StrikeCD() <= C.HS_TIME - C.FIT_ROOM) and 2 or 1
 end
 
--- What the plaque says now: word, palette, the field to light ("hs", "strike" or nil).
+-- What there is to do now: word, palette, the field to light ("hs", "strike" or nil).
 local SHIELD_SEC, STRIKE_SEC = {}, {}
 for i = 1, 20 do
     SHIELD_SEC[i] = "SHIELD " .. i
     STRIKE_SEC[i] = "STRIKE " .. i
+end
+-- What the head says of it, nothing twice: with a field for Holy Strike it speaks of Holy Shield alone, "SHIELD" while that is to be
+-- cast. While the shield stands the head is the spell block's (nil), without that part a green SHIELD. Seconds stand in the field they
+-- are of, and charges that are not known as "?" where their count does.
+local function HeadSays(face, word, palette)
+    if not face.hasStrike then return word, palette end
+    if word:find("^SHIELD") and word ~= "SHIELD ?" then return "SHIELD", palette end
+    if face.blockPart then return nil, "wait" end
+    return "SHIELD", word == "SHIELD ?" and "wait" or "run"
 end
 
 local function ShieldState(now, preHsReady, preHsUsable, preStrikeReady, preStrikeUsable)
@@ -475,12 +481,13 @@ local function Text(parent, size, color, flags)
     return fs
 end
 
--- A plaque in each colour it can take, one shown at a time (Twist.lua's plaques via T.Kit).
-local function Plaques(parent, width, height, size, palettes)
+-- The card's head in each colour it can take, one shown at a time.
+local function Heads(parent, palettes)
     local kit = Kit()
     local set = { plates = {} }
     for _, name in ipairs(palettes) do
-        local plate, text = kit.Plate(parent, kit.PLAQUES[name], "SHIELD", width, height, size)
+        local plate, text = S.Head(parent, kit.PLAQUES[name], "")
+        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
         plate:Hide()
         set.plates[name] = { plate = plate, text = text }
     end
@@ -500,62 +507,83 @@ local function Plaques(parent, width, height, size, palettes)
         end
         set.activePalette, set.activeWord = palette, word
     end
-    function set.Each(fn) for _, p in pairs(set.plates) do fn(p.plate) end end
     return set
 end
 
-local function Glow(field, w, h)
-    local _, pick = Kit().Glow(field, nil, w, h or w)
+local function Glow(field)
+    local _, pick = S.CardLights(field)
     pick("none", "gold")
     return pick
 end
+-- The spell block's sign: a shield of 10 by 11, lit from the left. Drawn from whole points, those on its edge as strong as it covers
+-- them: the spell's own icon is a blur at that size.
+local function ShieldSign(parent)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(10, 11)
+    local parts = {}
+    local function Part(left, x, y, w, h, alpha)
+        local p = Kit().Solid(f, "ARTWORK", { 1, 1, 1 })
+        p:SetDrawLayer("ARTWORK", 6)
+        p:SetSize(w, h)
+        p:SetPoint(left and "TOPRIGHT" or "TOPLEFT", f, "TOP", left and -x or x, -y)
+        parts[#parts + 1] = { p, left, alpha }
+    end
+    for _, left in ipairs({ true, false }) do
+        Part(left, 0, 0, 5, 4, 1)
+        for y = 4, 10 do
+            -- Half its width in the middle of this row, straight above and running to a point at the foot.
+            local half = 5 * (1 - ((y - 3.5) / 7) ^ 1.8)
+            local whole = math.floor(half)
+            if whole > 0 then Part(left, 0, y, whole, 1, 1) end
+            if half - whole > 0.05 then Part(left, whole, y, 1, 1, half - whole) end
+        end
+    end
+    function f.Paint(light, dark)
+        for _, part in ipairs(parts) do
+            local c = part[2] and light or dark
+            part[1]:SetVertexColor(c[1], c[2], c[3], part[3])
+        end
+    end
+    return f
+end
 
--- The shield tile's face: [seal] [Holy Shield | plaque and marks | Holy Strike] [Redoubt] [Reckoning], the spell block
--- strip over it. Matches Twist.lua's Row geometry (192 x 34, 46 x 34 icons). Holy Shield's charges a count in
--- its corner chip, from 1, its time 14 in
--- the middle of the room left of the chip (the 46 rule); the Holy Strikes since the shield marks under the plaque;
--- COVERED runs (hollow emerald: covered, no action); the tile itself on its obsidian band (native aura holders
--- beside it paint their own key lines so the band never spans across empty slots).
+-- One field flush beside another at the foot. side: which side of `to` it stands at.
+local function Beside(part, side, to, gap)
+    if side == "left" then part:SetPoint("BOTTOMRIGHT", to, "BOTTOMLEFT", -gap, 0)
+    else part:SetPoint("BOTTOMLEFT", to, "BOTTOMRIGHT", gap, 0) end
+end
+
+-- The shield tile's face, the card (Specs.lua), as wide on either side: [Reckoning] [seal] [Holy Shield under the head]
+-- [Holy Strike] [Redoubt], the outer two gray until they are up, and a plain field where a talent is missing. The head is Shieldsworn's spell block while the shield stands.
+-- Holy Shield's charges are a count in the picture's corner, from 1, its time stands in the middle; the Holy Strikes since the
+-- shield are marks at its foot.
 local ProtVengeanceWant   -- defined below with FlowLayout helpers; reused by ShieldFace:Lay()
+-- Redoubt's place, not beside Vengeance where Reckoning has none at the other side: the row then is Retribution's, the seal |
+-- the card | Vengeance, instead of one with an empty field.
+local function RedoubtWanted(mode)
+    return S.Has("redoubt") and (S.Has("reckoning") or not ProtVengeanceWant(mode))
+end
+local JoinReckoning       -- the game's own field of it, one piece with what stands beside it
 
 local function ShieldFace(parent, sealParent, isPageSample)
     local kit = Kit()
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(C.BODY_W, C.H)
-    Solid(f, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-    local middle = Solid(f, "BORDER", INK)
-    middle:SetPoint("TOPLEFT", C.ICON_W + 1, -1)
-    middle:SetPoint("BOTTOMRIGHT", -(C.ICON_W + 1), 1)
-
-    local face = { frame = f, middle = middle, isPageSample = isPageSample == true }
-    face.hs = S.Field(f, C.H, "holyShield")
-    face.hs:SetSize(C.ICON_W, C.H)
-    kit.Crop(face.hs.icon, C.ICON_W - 2, C.H - 2)
-    face.hs:SetPoint("LEFT", f, "LEFT", 0, 0)
+    local face = { frame = f, isPageSample = isPageSample == true }
+    face.card = S.CardFrame(f)
+    face.hs = S.Field(f, C.FIELD, "holyShield", S.CARD.TIME)
+    S.CardShape(face.hs, face.card)
     -- One figure on Holy Shield: the shield's own seconds. The game's cooldown figure stood beside it, nearly the same
-    -- ("7 7"); its sweep stays, and the plaque says SHIELD n once the shield is gone.
+    -- ("7 7"); its sweep stays, and the head says SHIELD n once the shield is gone.
     if face.hs.cooldown and face.hs.cooldown.SetHideCountdownNumbers then pcall(face.hs.cooldown.SetHideCountdownNumbers, face.hs.cooldown, true) end
-    face.strike = S.Field(f, C.H, "holyStrike")
-    face.strike:SetSize(C.ICON_W, C.H)
-    kit.Crop(face.strike.icon, C.ICON_W - 2, C.H - 2)
-    face.strike:SetPoint("RIGHT", f, "RIGHT", 0, 0)
-    -- Over the cooldown sweep: the charges in the corner chip, the shield's seconds beside it (S.FieldCount, S.FieldTime).
+    face.strike = S.Field(f, C.FIELD, "holyStrike")
+    S.CardShape(face.strike)
     face.charges = S.FieldCount(face.hs)
     face.hsTime = S.FieldTime(face.hs)
-    face.hsGlow = Glow(face.hs, C.ICON_W, C.H)
-    face.strikeGlow = Glow(face.strike, C.ICON_W, C.H)
-
-    face.plaque = Plaques(f, C.PLATE_W, C.PLATE_H, C.PLATE_SIZE, { "twist", "wait", "run", "amber" })
-    face.plaque.Each(function(plate)
-        plate:SetPoint("TOP", f, "TOP", 0, -3)
-        plate:SetFrameLevel(f:GetFrameLevel() + 6)
-    end)
-    -- The Holy Strikes since the last shield: marks under the plaque (UI.Marks: 3 high, 2 apart, on a black carrier),
-    -- the carrier 3 under the plaque's foot (24 from the top), one or two as many as aimed at, emerald as they are done.
-    if ns.UI and ns.UI.Marks then
-        face.marks = ns.UI.Marks(f, 2, { max = 2 })
-        face.marks:SetFrameLevel(f:GetFrameLevel() + 6)
-    end
+    face.hsGlow, face.strikeGlow = Glow(face.hs), Glow(face.strike)
+    face.plaque = Heads(f, { "twist", "wait", "run", "amber" })
+    -- The Holy Strikes since the last shield: one or two marks, as many as aimed at, emerald as they are done.
+    face.marks = S.CardMarks(face.hs, 2, 2)
     function face.SetDots(n, done)
         local marks = face.marks
         if not marks then return end
@@ -564,147 +592,147 @@ local function ShieldFace(parent, sealParent, isPageSample)
         if face.marksFor == n and face.done == done then return end
         if face.marksFor ~= n then
             marks:LayMarks(n)
-            marks:ClearAllPoints()
-            marks:SetPoint("TOP", f, "TOP", 0, -(3 + C.PLATE_H + 3))
             face.marksFor = n
         end
         marks:FillMarks(done, "run")
         face.done = done
     end
 
-    -- Shieldsworn's spell block window: a strip of the cards' look right over the tile, not under it (below it stands
-    -- what players put under their tiles), large enough to read.
-    -- The key line, obsidian 0.94, the
-    -- talent's icon, SPELL BLOCK light sky with the client's shadow, the seconds at
-    -- the right and a foot of 2 on the track that runs down with the window.
-    local stripe = CreateFrame("Frame", nil, f)
-    stripe:SetHeight(C.STRIP_H)
-    Solid(stripe, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-    local ink = Solid(stripe, "BORDER", INK, 0.94)
-    ink:SetPoint("TOPLEFT", 1, -1)
-    ink:SetPoint("BOTTOMRIGHT", -1, 1)
-    local blockIcon = stripe:CreateTexture(nil, "ARTWORK")
-    blockIcon:SetSize(C.STRIP_H - 4, C.STRIP_H - 4)
-    blockIcon:SetPoint("LEFT", stripe, "LEFT", 4, 0)
-    blockIcon:SetTexCoord(0.1, 0.9, 0.1, 0.9)
-    blockIcon:SetTexture(Texture(C.SHIELDSWORN) or Texture(20925))
-    face.stripeIcon = blockIcon
-    face.stripeWord = Text(stripe, C.STRIP_WORD, BLUE_TEXT, "")
-    face.stripeWord:SetShadowColor(0, 0, 0, 1)
-    face.stripeWord:SetShadowOffset(1, -1)
-    face.stripeWord:SetPoint("LEFT", blockIcon, "RIGHT", 5, ns.UI and ns.UI.FigureDrop and ns.UI.FigureDrop(C.STRIP_WORD) or 0)
-    face.stripeWord:SetText("SPELL BLOCK")
-    face.stripeText = Text(stripe, C.STRIP_SECS, { 1, 1, 1 })
-    face.stripeText:SetPoint("RIGHT", stripe, "RIGHT", -6, ns.UI and ns.UI.FigureDrop and ns.UI.FigureDrop(C.STRIP_SECS) or 0)
-    face.stripeText:SetJustifyH("RIGHT")
-    local track = Solid(stripe, "ARTWORK", TRACK)
-    track:SetPoint("BOTTOMLEFT", 4, 1)
-    track:SetPoint("BOTTOMRIGHT", -1, 1)
-    track:SetHeight(2)
-    local foot = CreateFrame("StatusBar", nil, stripe)
-    foot:SetPoint("BOTTOMLEFT", 4, 1)
-    foot:SetPoint("BOTTOMRIGHT", -1, 1)
+    -- Shieldsworn's spell block window: the whole head while the shield stands, a part at its right while SHIELD is to be said.
+    -- While the window runs its ground is sky, with the shield, the whole seconds and a line under the whole head that runs
+    -- out; else the shield stands there gray.
+    local part = CreateFrame("Frame", nil, f)
+    part:SetSize(S.CARD.W, S.CARD.HEAD)
+    S.PlacePlaque(part, f)
+    part:SetFrameLevel(f:GetFrameLevel() + 7)   -- over the heads
+    local function Piece(sub, color, w, h, point, x, y)
+        local p = kit.Solid(part, "ARTWORK", color)
+        p:SetDrawLayer("ARTWORK", sub)
+        p:SetSize(w, h)
+        p:SetPoint(point, part, point, x, y)
+        return p
+    end
+    local white, high = { 1, 1, 1 }, S.CARD.HEAD - 2
+    local off, on = Piece(4, white, C.BLOCK_W, high, "TOPRIGHT", -1, -1), Piece(4, white, C.BLOCK_W, high, "TOPRIGHT", -1, -1)
+    kit.Blend(off, kit.TRACK, kit.RAISED)
+    kit.Blend(on, { BLUE[1] * 0.28, BLUE[2] * 0.28, BLUE[3] * 0.34 }, { BLUE[1] * 0.42, BLUE[2] * 0.42, BLUE[3] * 0.50 })
+    local shine = Piece(5, white, C.BLOCK_W, 1, "TOPRIGHT", -1, -1)
+    shine:SetAlpha(kit.LIGHT)
+    local edge = Piece(5, { 0, 0, 0 }, 1, high, "TOPRIGHT", -1 - C.BLOCK_W, -1)
+    local corner = Piece(7, { 0, 0, 0 }, 1, 1, "TOPLEFT", 1, -1)
+    -- The frame round the card runs over this part too; at the corner its cut.
+    part.rim = { Piece(6, white, C.BLOCK_W, 1, "TOPRIGHT", -1, -1), Piece(6, white, 1, high + 1, "TOPRIGHT", -1, -1) }
+    Piece(7, { 0, 0, 0 }, 1, 1, "TOPRIGHT", -1, -1)
+    local icon = ShieldSign(part)
+    Piece(5, { 0, 0, 0 }, S.CARD.W - 4, 2, "BOTTOM", 0, 1):SetAlpha(0.6)
+    local foot = CreateFrame("StatusBar", nil, part)
+    foot:SetPoint("BOTTOMLEFT", 2, 1)
+    foot:SetPoint("BOTTOMRIGHT", -2, 1)
     foot:SetHeight(2)
     foot:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
     foot:SetStatusBarColor(BLUE[1], BLUE[2], BLUE[3])
     foot:SetMinMaxValues(0, C.BLOCK_TIME)
-    foot:SetValue(C.BLOCK_TIME)
-    face.stripeFoot = foot
-    stripe:Hide()
-    face.stripe = stripe
-    -- The window's seconds left: the foot and the figure; the figure anew only as a whole second turns.
+    local secs = Text(part, S.CARD.SIZE, BLUE_TEXT, "")
+    for _, line in ipairs(part.rim) do line:Hide() end
+    part.on, part.off, part.icon, part.foot, part.secs = on, off, icon, foot, secs
+    face.block = part
+    -- left: the window's seconds, nil where none runs. The figure anew only as a whole second turns.
     function face.SetBlock(left)
-        foot:SetValue(left)
-        local secs = math.max(0, math.ceil(left))
-        if face.blockSecs ~= secs then face.blockSecs = secs; face.stripeText:SetText(tostring(secs)) end
+        local running, whole = left ~= nil, face.headWord == nil
+        if face.blockOn ~= running or face.blockWhole ~= whole then
+            face.blockOn, face.blockWhole = running, whole
+            local w = whole and S.CARD.W - 2 or C.BLOCK_W
+            on:SetWidth(w); off:SetWidth(w); shine:SetWidth(w)
+            edge:SetShown(not whole); corner:SetShown(whole)
+            on:SetShown(running); off:SetShown(not running)
+            foot:SetShown(running)
+            icon.Paint(running and BLUE_TEXT or SIGN_OFF[1], running and BLUE or SIGN_OFF[2])
+            -- Sign and figure, or the sign alone, in the middle of the part, on whole points.
+            local mid = whole and -20 or 0
+            icon:ClearAllPoints()
+            icon:SetPoint("RIGHT", part, "RIGHT", mid + (running and -13 or -8), 1)
+            secs:ClearAllPoints()
+            secs:SetPoint("CENTER", part, "RIGHT", mid - 8 + kit.TEXT_NUDGE, kit.TEXT_DROP)
+        end
+        if running then foot:SetValue(left) end
+        local n = running and math.max(0, math.ceil(left)) or nil
+        if face.blockSecs ~= n then face.blockSecs = n; secs:SetText(n or "") end
+    end
+    face.SetBlock(nil)
+    -- The head: its word (HeadSays), and the spell block beside it or in its place.
+    function face.SetHead(word, palette, left)
+        local says, tone = HeadSays(face, word, palette)
+        face.headWord = says
+        face.plaque.Show(says or "", tone)
+        face.SetBlock(left)
+        face.FrameBlock()
+    end
+    -- The frame's colour there: the head's own (gold on SHIELD), none on a head without one.
+    function face.FrameBlock()
+        local rim = face.plaque.activePalette and rawget(face.plaque.plates[face.plaque.activePalette].plate, "hpCardRim")
+        for _, line in ipairs(part.rim) do
+            line:SetShown(rim ~= nil and rim.on == true)
+            if rim and rim.on then line:SetVertexColor(rim.c[1], rim.c[2], rim.c[3]) end
+        end
     end
 
-    -- Beside it: the seal (left), Redoubt and Reckoning (right). Holders of the addon's
+    -- Beside it: the seal, Redoubt and Reckoning. Holders of the addon's
     -- own; what is in them is a sample's or the game's (Natives). On the live tile the seal
     -- holder is parented directly to the shield anchor (sealParent) so an active seal stays
     -- visible out of combat while the combat-only shield tile body fades to alpha 0.
     face.seal = CreateFrame("Frame", nil, sealParent or f)
-    face.seal:SetSize(C.SEAL_W, C.H)
+    face.seal:SetSize(C.SEAL_W, C.FIELD)
     -- In-combat NO SEAL warning right behind the native seal container (matching Twist.lua's seal.warn):
     -- hidden out of combat and while unlocked; in combat an active seal's opaque native button covers it
-    -- completely, and when the seal expires or is missing at pull NO SEAL shines through immediately.
-    if sealParent and kit.WarnFace then
+    -- completely, and when the seal expires or is missing at pull the gray one in red shines through at once.
+    if sealParent and kit.MissingSeal then
         local warn = CreateFrame("Frame", nil, face.seal)
         warn:SetAllPoints(face.seal)
-        warn:SetSize(C.SEAL_W, C.H)
+        warn:SetSize(C.SEAL_W, C.FIELD)
         warn:SetFrameLevel(face.seal:GetFrameLevel() + 1)
-        local word = kit.WarnFace(warn, "NO SEAL", kit.BADGE_SIZE or C.PLATE_SIZE)
-        if word then
-            word.hpRoom = C.SEAL_W - 6
-            if kit.FitPlaque then kit.FitPlaque(word) end
-        end
+        kit.MissingSeal(warn, 20423)
         warn:Hide()
         face.sealWarn = warn
     end
-    -- Redoubt, Vengeance (on Prot/Ret hybrids) and Reckoning beside the shield tile.
-    -- On live tiles with Forever's FlowLayout + AddAuraGroup, face.auraFlow hosts all active
-    -- side auras in one container so empty groups take 0 px (Vengeance sits flush against
-    -- SHIELD whenever Redoubt is down and slides cleanly right when Redoubt procs).
-    -- face.redoubt and face.reck serve unlock/options samples and the no-FlowLayout fallback.
+    -- Redoubt and Vengeance (on Prot/Ret hybrids) at one side of the shield tile, Reckoning at the other.
+    -- On live tiles with Forever's FlowLayout + AddAuraGroup, face.auraFlow hosts the first two
+    -- in one container so empty groups take 0 px (Vengeance sits flush against what is there
+    -- whenever Redoubt is down and slides cleanly outwards when Redoubt procs).
+    -- face.redoubt serves unlock/options samples and the no-FlowLayout fallback.
     face.redoubt = CreateFrame("Frame", nil, f)
     face.redoubt:SetSize(C.FIELD, C.FIELD)
     face.reck = CreateFrame("Frame", nil, f)
     face.reck:SetSize(C.FIELD, C.FIELD)
-    face.reck:SetPoint("LEFT", face.redoubt, "RIGHT", C.GAP, 0)
     if sealParent then
+        -- Their places, gray until the game draws the buff over them, as Vengeance's beside the twist tile.
+        face.places = { redoubt = S.Field(f, C.FIELD), veng = S.Field(f, C.FIELD), reck = S.Field(f, C.FIELD) }
+        for _, key in ipairs({ "redoubt", "veng", "reck" }) do
+            S.CardShape(face.places[key])
+            S.Lit(face.places[key], false)
+        end
         local flowHost = CreateFrame("Frame", nil, f, "DisableUntrustedLayoutScriptsTemplate")
         flowHost:SetSize(1, C.FIELD)
         flowHost:Show()
         face.auraFlow = flowHost
     end
     face.kit = kit
-    -- The main shield tile on its obsidian band (key line + obsidian 0.88). The seal, Redoubt and
-    -- Reckoning hold native aura containers drawn only while their buff is up (Reckoning from 2 stacks) and each paints
-    -- its own key line, so the band never spans across them into empty space (as Hammer.lua's native ends).
-    face.band = ns.UI and ns.UI.Band and ns.UI.Band(f) or nil
-    function face.SpanBand()
-        if not face.band then return end
-        face.band:Span(f, f)
-        face.bandParts = 1
-    end
     -- Respects tileSideDock (balanced/right: seal left, auras right; left: mirrored; free: independent anchor)
-    -- with fixed Redoubt -> Vengeance -> Reckoning order matching the live FlowLayout.
+    -- with fixed Redoubt -> Vengeance order matching the live FlowLayout.
     function face.Lay()
         -- Show the full kit to players browsing another build. A Holy Shield player sees their own layout.
         local sw = HasShieldsworn() or (face.isPageSample and not S.Has("holyShield"))
         face.hasStrike = sw
-        local side, up = S.GlowRoom(C.ICON_W, C.H)
-        local plateW = sw and C.PLATE_W or C.COMPACT_PLATE_W
-        local midW = math.max(sw and C.MID or C.COMPACT_MID, plateW + 2 * side)
-        -- Center the entire visible main tile ([Holy Shield | SHIELD] or [Holy Shield | plaque | Holy Strike])
-        -- on the saved horizontal coordinate so compact Protection sits cleanly over the centre axis.
-        local w = (sw and (C.ICON_W * 2) or C.ICON_W) + midW
+        local side = S.CardRoom()
+        -- The card on the anchor's middle, so on the class's main axis, whatever stands beside it.
+        local w = S.CARD.W + 2 * (C.FIELD + side)
         face.anchorWidth = w
         f:SetSize(w, C.H)
-        if face.middle then
-            face.middle:ClearAllPoints()
-            face.middle:SetPoint("TOPLEFT", C.ICON_W + 1, -1)
-            face.middle:SetPoint("BOTTOMRIGHT", sw and -(C.ICON_W + 1) or -1, 1)
-        end
         face.strike:SetShown(sw)
         if not sw then face.strikeGlow("none", "gold") end
-        if face.marks then face.marks:SetShown(sw) end
-        face.plaque.Each(function(plate)
-            plate:SetWidth(plateW)
-            if plate.word then
-                plate.word.hpRoom = plateW - 6
-                if kit.FitPlaque then kit.FitPlaque(plate.word) end
-            end
-            plate:ClearAllPoints()
-            if sw then
-                plate:SetPoint("TOP", f, "TOP", 0, -3)
-            else
-                plate:SetPoint("CENTER", f, "LEFT", C.ICON_W + midW / 2, 0)
-            end
-        end)
+        if face.marks then face.marks.On(sw) end
         local db = Db()
         local aurasOn = face.isPageSample or db.protAuras ~= false
-        local redoubtShow = aurasOn and (face.isPageSample or S.Has("redoubt"))
+        local redoubtShow = aurasOn and (face.isPageSample or RedoubtWanted())
         local reckShow = aurasOn and (face.isPageSample or S.Has("reckoning"))
         local activeList, inactiveList = {}, {}
         if redoubtShow then activeList[#activeList + 1] = face.redoubt else inactiveList[#inactiveList + 1] = face.redoubt end
@@ -721,73 +749,117 @@ local function ShieldFace(parent, sealParent, isPageSample)
             a.w = #activeList > 1 and C.FIELD * 2 + C.GAP or C.FIELD
             if a.frame then a.frame:SetWidth(a.w) end
         end
-        -- Match live FlowLayout order (Redoubt -> Vengeance -> Reckoning) on the unlock sample whenever
-        -- Vengeance docks beside Prot's Shield tile (whether Redoubt is talented or not).
-        local unlockVeng = (not face.auraFlow) and (not face.isPageSample)
-            and mode ~= "free" and ProtVengeanceWant and ProtVengeanceWant(mode)
-        local firstGap = (unlockVeng and not redoubtShow and reckShow) and (side + C.FIELD + C.GAP) or side
-        local secondGap = (unlockVeng and redoubtShow and reckShow) and (C.GAP + C.FIELD + C.GAP) or C.GAP
         face.seal:ClearAllPoints()
         first:ClearAllPoints()
         second:ClearAllPoints()
         if face.auraFlow then face.auraFlow:ClearAllPoints() end
-        if mode == "free" and face.aurasAnchor then
-            -- Vengeance can still be attached on the left after the shields move away.
-            if S.SideDockMode("retShockVeng") == "left" then
-                face.seal:SetPoint("LEFT", f, "RIGHT", side, 0)
+        -- The spell block's part of the head, and the words in the middle of what it leaves.
+        local blockPart = sw and db.protBlock ~= false
+        face.blockPart = blockPart
+        face.block:SetShown(blockPart)
+        for _, head in pairs(face.plaque.plates) do
+            head.text:SetPoint("CENTER", head.plate, "CENTER", kit.TEXT_NUDGE - (blockPart and (C.BLOCK_W + 1) / 2 or 0), kit.TEXT_DROP)
+            head.text.hpRoom = S.CARD.W - 2 - (blockPart and C.BLOCK_W + 1 or 0)
+        end
+        local sealSide = "left"
+        if mode == "left" or (mode == "free" and face.aurasAnchor and S.SideDockMode("retShockVeng") == "left") then sealSide = "right" end
+        local sealOn = face.isPageSample or face.sealShown ~= false and (P.SealShown == nil or P.SealShown())
+        -- The seal at one side, Holy Strike at the other. Without a seal here Holy Strike and Redoubt share the two sides.
+        local aurasSide = mode == "left" and "left" or "right"
+        local strikeSide = sealOn and (sealSide == "left" and "right" or "left") or (aurasSide == "left" and "right" or "left")
+        face.strikeSide = sw and strikeSide or nil
+        if sw then
+            face.strike:ClearAllPoints()
+            Beside(face.strike, strikeSide, face.card, side)
+        end
+        Beside(face.seal, sealSide, face.card, side)
+        -- What stands at that side of the card already.
+        local function At(at) return sealOn and sealSide == at and face.seal or sw and strikeSide == at and face.strike or nil end
+        face.innerAt = { left = At("left") ~= nil, right = At("right") ~= nil }
+        local docked = not (mode == "free" and face.aurasAnchor)
+        local vengShow = face.places ~= nil and ProtVengeanceWant(mode)
+        face.vengLaid = ProtVengeanceWant() == true
+        -- Beside each other the game moves Vengeance into Redoubt's place while that is down: both places plain then, so that
+        -- Vengeance does not stand there twice.
+        for key, spell in pairs(face.places and { redoubt = 20128, veng = 20050, reck = 20177 } or {}) do
+            local pic = face.places[key].icon
+            if key ~= "reck" and vengShow and redoubtShow then
+                pic:SetColorTexture(1, 1, 1, 1)
+                if ns.UI and ns.UI.Blend then ns.UI.Blend(pic, kit.TRACK, kit.RAISED) end
             else
-                face.seal:SetPoint("RIGHT", f, "LEFT", -side, 0)
+                pic:SetTexture(Texture(spell))
             end
+        end
+        for key, shown in pairs({ redoubt = redoubtShow, veng = vengShow, reck = reckShow }) do
+            if face.places then face.places[key]:SetShown(docked and shown == true) end
+        end
+        if not docked then
             local holder = S.AnchorFrame(face.aurasAnchor)
             first:SetPoint("LEFT", holder, "LEFT", 0, 0)
             second:SetPoint("LEFT", first, "RIGHT", C.GAP, 0)
             if face.auraFlow then face.auraFlow:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0) end
-        elseif mode == "left" then
-            face.seal:SetPoint("LEFT", f, "RIGHT", side, 0)
-            first:SetPoint("RIGHT", f, "LEFT", -firstGap, 0)
-            second:SetPoint("RIGHT", first, "LEFT", -secondGap, 0)
-            if face.auraFlow then face.auraFlow:SetPoint("TOPRIGHT", f, "TOPLEFT", -side, 0) end
         else
-            face.seal:SetPoint("RIGHT", f, "LEFT", -side, 0)
-            first:SetPoint("LEFT", f, "RIGHT", firstGap, 0)
-            second:SetPoint("LEFT", first, "RIGHT", secondGap, 0)
-            if face.auraFlow then face.auraFlow:SetPoint("TOPLEFT", f, "TOPRIGHT", side, 0) end
+            local function Outer(aura, at)
+                local to = At(at)
+                Beside(aura, at, to or face.card, side)
+            end
+            Outer(face.redoubt, aurasSide)
+            Outer(face.reck, aurasSide == "left" and "right" or "left")
+            if face.auraFlow then Outer(face.auraFlow, aurasSide) end
+            if face.places then
+                face.places.redoubt:ClearAllPoints()
+                face.places.reck:ClearAllPoints()
+                Outer(face.places.redoubt, aurasSide)
+                Outer(face.places.reck, aurasSide == "left" and "right" or "left")
+                -- Vengeance outside Redoubt, or in its place where that is not learned (as the flow lays them out).
+                face.places.veng:ClearAllPoints()
+                Beside(face.places.veng, aurasSide, redoubtShow and face.places.redoubt or At(aurasSide) or face.card, side)
+            end
         end
-        -- Right over the tile, as wide as its middle and the two spells, the chosen highlight's room below it.
-        stripe:ClearAllPoints()
-        if sw then
-            stripe:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, math.max(2, up))
-            stripe:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, math.max(2, up))
-            face.stripeUp = math.max(2, up) + C.STRIP_H
-        else
-            stripe:Hide()
-            face.stripeShown = false
-            face.stripeUp = 0
+        -- As many places at one side as at the other: a plain one at the end of the shorter.
+        local row = { left = { At("left") or nil }, right = { At("right") or nil } }
+        if docked and redoubtShow then table.insert(row[aurasSide], face.redoubt) end
+        if docked and vengShow then table.insert(row[aurasSide], face.places.veng) end
+        if docked and reckShow then table.insert(row[aurasSide == "left" and "right" or "left"], face.reck) end
+        S.CardFill(face, f, row.left, row.right)
+        for at, list in pairs(row) do
+            for i, blank in ipairs(list) do
+                if rawget(blank, "hpBlank") then
+                    blank:ClearAllPoints()
+                    Beside(blank, at, list[i - 1] or face.card, side)
+                    kit.Join(blank.hpCell, blank, side < 0 and (at == "left" and "right" or "left") or nil, i > 1)
+                end
+            end
         end
+        local flush = side < 0 and sealOn
+        kit.Join(face.strike.hpCell, face.strike, side < 0 and (strikeSide == "left" and "right" or "left") or nil)
+        S.CardSeam(face.card, "LEFT", flush and sealSide == "left")
+        S.CardSeam(face.card, "RIGHT", flush and sealSide == "right")
+        for key, place in pairs(face.places or {}) do
+            local at = (key ~= "reck") == (aurasSide == "left") and "right" or "left"
+            kit.Join(place.hpCell, place, side < 0 and at or nil, true)
+        end
+        if face.auraJoin then face.auraJoin(aurasSide) end
+        if face.auraFlow then JoinReckoning(aurasSide) end
         face.width = w
-        if face.sealWarn and face.sealWarn.hpWord and kit.FitPlaque then kit.FitPlaque(face.sealWarn.hpWord) end
-        face.SpanBand()
+        S.SyncCardRims()
         return face.anchorWidth
     end
     face.Lay()
     return face
 end
 
--- The seal field's face: the seal's icon and its seconds (Twist.lua's label, a size up to the tile).
+-- The seal field's face: the seal's icon and its seconds on it, as Twist.lua's label.
 local function SealFace(parent)
-    Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-    local inner = Solid(parent, "BORDER", INK)
-    inner:SetPoint("TOPLEFT", 1, -1)
-    inner:SetPoint("BOTTOMRIGHT", -1, 1)
+    Kit().Cell(parent)
     local icon = parent:CreateTexture(nil, "ARTWORK")
     icon:SetPoint("TOPLEFT", 1, -1)
-    icon:SetSize(C.H - 2, C.H - 2)
+    icon:SetPoint("BOTTOMRIGHT", -1, 1)
     icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-    -- The seconds in the middle of the room right of the icon, by the figures' own middle (UI.FigureDrop).
-    local time = Text(parent, 16, { 1, 1, 1 })
-    local drop = ns.UI and ns.UI.FigureDrop and ns.UI.FigureDrop(16) or 0
-    time:SetPoint("LEFT", icon, "RIGHT", 0, drop)
-    time:SetPoint("RIGHT", parent, "RIGHT", -1, drop)
+    if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(parent, icon, 1) end
+    -- The seconds in the middle, by the figures' own middle (UI.FigureDrop).
+    local time = Text(parent, S.CARD.TIME, { 1, 1, 1 })
+    time:SetPoint("CENTER", parent, "CENTER", 0, ns.UI and ns.UI.FigureDrop and ns.UI.FigureDrop(S.CARD.TIME) or 0)
     time:SetJustifyH("CENTER")
     return icon, time
 end
@@ -796,18 +868,21 @@ end
 -- at the foot's right: a native stack from 2 (S.NativeCount, the game
 -- hides its figure at 1), set where the game's button is made (Natives); a sample's chip of its own.
 local function ReckFace(parent)
-    Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
+    local cell = Kit().Cell(parent)
+    parent.hpCardW = C.FIELD
     local icon = parent:CreateTexture(nil, "ARTWORK")
     icon:SetPoint("TOPLEFT", 1, -1)
     icon:SetPoint("BOTTOMRIGHT", -1, 1)
     icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-    return icon
+    if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(parent, icon, 1) end
+    return icon, cell
 end
 
 -- A sample's stack in its corner chip (UI.CountChip), or the figure alone where UI.lua is missing.
 local function SampleCount(parent, n)
     if ns.UI and ns.UI.CountChip then
-        local chip = ns.UI.CountChip(parent, { field = parent })
+        local chip = ns.UI.CountChip(parent, { field = parent, up = S.CARD.COUNT, plain = true })
+        S.CardCount(chip)
         chip:SetCount(n)
         return chip.text, chip
     end
@@ -817,42 +892,47 @@ local function SampleCount(parent, n)
     return count
 end
 
--- The taunt tile's face: Judgement with its word over it, Swift Judgement beside it, both on one band.
--- TAUNT is a word that tells a state (S.Label: 13 OUTLINE, its foot the highlight's room over Judgement, gold for
--- ready, light ember for the off-tank's TAUNTS), no longer a plaque; SWIFT, a name that tells nothing, is gone.
+-- The taunt tile's face, a small card: Judgement and Swift Judgement, equal, under one TAUNT (gold: ready; under the off-tank's
+-- TAUNTS an ember frame; slate: it does not taunt now). The frame is Judgement's alone, as the word is.
 local function TauntFace(parent)
     local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(C.TAUNT_W, C.H)
-    local face = { frame = f }
-    face.judge = S.Field(f, C.FIELD, "judgement")
-    face.judge:SetPoint("LEFT", f, "LEFT", 0, 0)
-    face.swift = S.Field(f, C.FIELD, "swiftJudgement")
-    face.glow = Glow(face.judge, C.FIELD)
-    -- word "" hides it; palette as the plaques had it: twist (ready: now) or warn (the off-tank's: miss).
-    face.label = {}
-    function face.label.Show(word, palette)
-        local tone = palette == "warn" and "miss" or "now"
-        local fs = S.Label(face.judge, (word ~= "" and word) or nil, tone)
-        face.word = (word ~= "" and word) or nil
-        face.tone = face.word and tone or nil
-        return fs
-    end
-    face.band = ns.UI and ns.UI.Band and ns.UI.Band(f) or nil
-    function face.SpanBand()
-        if face.band then face.band:SpanVisible({ face.judge, face.swift }) end
-    end
-    -- Judgement may be lit: Swift Judgement beside it keeps the chosen highlight's room (S.GlowRoom); the word over
-    -- Judgement keeps it over the field (S.Label).
+    f:SetSize(C.TAUNT_W, C.TAUNT_H)
+    local face = { frame = f, card = S.CardFrame(f, C.TAUNT_W, C.TAUNT_F) }
+    face.judge, face.swift = S.Field(f, C.TAUNT_F, "judgement"), S.Field(f, C.TAUNT_F, "swiftJudgement")
+    S.CardShape(face.judge, nil, C.TAUNT_F)
+    S.CardShape(face.swift, nil, C.TAUNT_F)
+    face.glow = Glow(face.judge)
+    face.label = Heads(f, { "twist", "warn", "wait" })
+    -- Out of a fight, or while it is unlocked: which of the two there are.
     function face.Lay()
-        local side = S.GlowRoom(C.FIELD)
-        local w = C.FIELD * 2 + side
-        f:SetSize(w, C.H)
-        face.swift:ClearAllPoints()
-        face.swift:SetPoint("LEFT", face.judge, "RIGHT", side, 0)
-        if face.word then face.label.Show(face.word, face.tone == "miss" and "warn" or "twist") end
-        face.SpanBand()
-        face.width = w
-        return w
+        local two = face.swiftOn ~= false
+        -- Apart only for the game's own glow, which reaches out of its field.
+        local room = S.CardRoom() < 0 and C.GAP or 2 * math.ceil(S.GlowRoom(C.TAUNT_F) / 2)
+        local w = two and 2 * C.TAUNT_F + room or C.TAUNT_ONE
+        -- Two fields with one line between them are an odd number wide: held at the left of an even frame, on whole pixels.
+        f:SetSize(w + w % 2, C.TAUNT_H)
+        S.CardWide(f, face.card, w)
+        face.card:ClearAllPoints()
+        face.card:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+        for _, head in pairs(face.label.plates) do
+            head.plate:ClearAllPoints()
+            head.plate:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+        end
+        face.swift:SetShown(two)
+        S.CardShape(face.judge, not two and face.card or nil, C.TAUNT_F)
+        for i, field in ipairs({ face.judge, face.swift }) do
+            local cell = field.hpCell
+            -- Their black is the card's, and its cut corners at the foot.
+            cell.ground:Hide(); cell.sides:Hide()
+            if two then
+                field:ClearAllPoints()
+                field:SetPoint(i == 1 and "BOTTOMLEFT" or "BOTTOMRIGHT", face.card, i == 1 and "BOTTOMLEFT" or "BOTTOMRIGHT", 0, 0)
+                for n, dot in ipairs(cell.dots) do dot:SetShown(n == i + 2) end
+            end
+        end
+        for _, head in pairs(face.label.plates) do Kit().FitPlaque(head.text) end
+        face.width, face.two = w + w % 2, two
+        return face.width
     end
     face.Lay()
     return face
@@ -932,13 +1012,6 @@ local function SetOf(ids)
     return set
 end
 
-local function FlowOrder()
-    -- Keep Reckoning last (index 3) in FlowLayout: its 1-stack buff is hidden via minApplications=2
-    -- while still occupying a flow slot, so placing it after Redoubt (1) and Vengeance (2) ensures
-    -- an invisible 1-stack Reckoning gate never opens an empty gap in front of Redoubt or Vengeance.
-    return 1, 2, 3
-end
-
 ProtVengeanceWant = function(mode)
     if (mode or S.SideDockMode("protAurasDock")) == "free" or S.SideDockMode("retShockVeng") == "free" then return false end
     if not TileWanted("protShield") then return false end
@@ -958,18 +1031,29 @@ local function SyncFlowFacesAlign(align)
         local entry = natives.flowFaces[i]
         entry.frame:ClearAllPoints()
         entry.frame:SetPoint(align, entry.parent, align, 0, 0)
+        if entry.cell then pcall(Kit().Join, entry.cell, entry.frame, align == "TOPRIGHT" and "right" or "left", true) end
     end
 end
 
-local function SyncFallbackContainers(wantFallback)
+-- Redoubt's own container only where the flow is not, Reckoning's always.
+local function SyncOwnContainers(wantRedoubt)
     if S.Locked() then return end
-    for _, key in ipairs({ "redoubt", "reck" }) do
+    local on = TileWanted("protShield") and Db().protAuras ~= false
+    for key, want in pairs({ redoubt = wantRedoubt and on, reck = on }) do
         local c = natives[key]
         if c then
-            pcall(c.SetEnabled, c, wantFallback)
-            pcall(c.SetShown, c, wantFallback)
+            pcall(c.SetEnabled, c, want)
+            pcall(c.SetShown, c, want)
         end
     end
+end
+
+-- aurasSide: Redoubt's; Reckoning stands at the other, so its neighbour is at this one.
+JoinReckoning = function(aurasSide)
+    natives.reckSide = aurasSide or natives.reckSide or "right"
+    local at = S.CardRoom() < 0 and S.SideDockMode("protAurasDock") ~= "free" and natives.reckSide or "none"
+    if not natives.reckJoin or natives.reckAt == at or S.Locked() then return end
+    if pcall(Kit().Join, natives.reckJoin[1], natives.reckJoin[2], at ~= "none" and at or nil, true) then natives.reckAt = at end
 end
 
 local function SyncAuraFlow()
@@ -985,10 +1069,10 @@ local function SyncAuraFlow()
             pcall(box.Hide, box)
             natives.flowEnabled = false
         end
-        SyncFallbackContainers(TileWanted("protShield") and Db().protAuras ~= false)
+        SyncOwnContainers(true)
         return
     end
-    SyncFallbackContainers(false)
+    SyncOwnContainers(false)
     if natives.flowDir ~= align then
         pcall(box.SetFlowLayoutAxis, box, axis)
         pcall(box.SetFlowLayoutAnchorPoint, box, align)
@@ -1001,8 +1085,7 @@ local function SyncAuraFlow()
     local db = Db()
     -- Keep native stacks current behind the hidden shield row during a pause.
     local aurasOn = TileWanted("protShield") and db.protAuras ~= false
-    local wantRedoubt = aurasOn and S.Has("redoubt")
-    local wantReck = aurasOn and S.Has("reckoning")
+    local wantRedoubt = aurasOn and RedoubtWanted(mode)
     local wantVeng = ProtVengeanceWant(mode)
     local en = natives.flowGroupEn
     if type(box.SetAuraGroupEnabled) == "function" then
@@ -1014,12 +1097,8 @@ local function SyncAuraFlow()
             local ok, res = pcall(box.SetAuraGroupEnabled, box, "ProtVengeance", wantVeng)
             if ok and res ~= false then en.veng = wantVeng end
         end
-        if en.reck ~= wantReck then
-            local ok, res = pcall(box.SetAuraGroupEnabled, box, "ProtReckoning", wantReck)
-            if ok and res ~= false then en.reck = wantReck end
-        end
     end
-    local any = wantRedoubt or wantVeng or wantReck
+    local any = wantRedoubt or wantVeng
     if natives.flowEnabled ~= any then
         local okE, resE = pcall(box.SetEnabled, box, any)
         pcall(box.SetShown, box, any)
@@ -1051,10 +1130,11 @@ local function BuildAuraFlow(host)
         box:SetSize(1, C.FIELD)
         box:SetPoint(align, host, align, 0, 0)
         local step = C.FIELD + C.GAP
-        local rIdx, vIdx, kIdx = FlowOrder()
-        local faces, rFaces, vFaces, kFaces = {}, {}, {}, {}
-        local function RegFace(list, f, parent)
-            faces[#faces + 1] = { frame = f, parent = parent }
+        local rIdx, vIdx = 1, 2
+        local faces, rFaces, vFaces = {}, {}, {}
+        local function RegFace(list, f, parent, cell)
+            faces[#faces + 1] = { frame = f, parent = parent, cell = cell }
+            if cell then Kit().Join(cell, f, (natives.flowAlign or align) == "TOPRIGHT" and "right" or "left", true) end
             list[#list + 1] = f
         end
         local addedR = box:AddAuraGroup("ProtRedoubt", "HELPFUL", {
@@ -1066,9 +1146,9 @@ local function BuildAuraFlow(host)
                 b:SetSize(step, C.FIELD)
                 b:EnableMouse(false)
                 local curAlign = natives.flowAlign or align
-                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign })
+                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign, foot = true })
                 local chip, _, took = S.BindTimedStack(b, obj, { min = 1, max = 5 })
-                RegFace(rFaces, obj.frame, b)
+                RegFace(rFaces, obj.frame, b, obj.cell)
                 natives.redoubtChip = chip and (took and "native" or "refused") or "none"
             end,
         })
@@ -1082,44 +1162,13 @@ local function BuildAuraFlow(host)
                 b:SetSize(step, C.FIELD)
                 b:EnableMouse(false)
                 local curAlign = natives.flowAlign or align
-                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign })
+                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign, foot = true })
                 local chip, _, took = S.BindTimedStack(b, obj, { min = 1, max = 5 })
-                RegFace(vFaces, obj.frame, b)
+                RegFace(vFaces, obj.frame, b, obj.cell)
                 natives.vengChip = chip and (took and "native" or "refused") or "none"
             end,
         })
         if addedV == false then error("vengeance group refused", 0) end
-        local addedK = box:AddAuraGroup("ProtReckoning", "HELPFUL", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = SetOf(S.RANKS.reckoningBuff) },
-            layout = { elementWidth = step, elementHeight = C.FIELD, elementSpacing = 0, groupSpacing = 0, layoutIndex = kIdx },
-            initializeFrame = function(b)
-                b:SetFrameLevel(box:GetFrameLevel() + 1)
-                b:SetSize(step, C.FIELD)
-                b:EnableMouse(false)
-                local curAlign = natives.flowAlign or align
-                local holder = CreateFrame("Frame", nil, b)
-                holder:SetSize(C.FIELD, C.FIELD)
-                holder:SetPoint(curAlign, b, curAlign, 0, 0)
-                local gate = CreateFrame("StatusBar", nil, holder)
-                gate:SetAllPoints(holder)
-                local icon = ReckFace(gate)
-                b:SetIcon(icon)
-                local count
-                if ns.UI and ns.UI.CountChip then
-                    local chip = ns.UI.CountChip(gate, { field = gate })
-                    count = chip.text
-                    natives.reckChip = "native"
-                else
-                    count = Text(gate, C.STACK_SIZE, { 1, 1, 1 })
-                    count:SetPoint("BOTTOMRIGHT", gate, "BOTTOMRIGHT", -2, 2)
-                end
-                if not pcall(b.SetApplicationCount, b, count, {}) then b:SetApplicationCount(count) end
-                b:SetApplicationBar(gate, { minApplications = 2, maxApplications = 4 })
-                RegFace(kFaces, holder, b)
-            end,
-        })
-        if addedK == false then error("reckoning group refused", 0) end
         natives.auraFlow = box
         natives.auraFlowHost = host
         natives.flowAlign = align
@@ -1127,7 +1176,6 @@ local function BuildAuraFlow(host)
         natives.flowFaces = faces
         natives.flowRedoubtFaces = rFaces
         natives.flowVengFaces = vFaces
-        natives.flowReckFaces = kFaces
         natives.flowGroupEn = {}
         natives.flowVengGroup = true
     end)
@@ -1143,7 +1191,7 @@ end
 local function Natives(face)
     if natives.built then
         SyncAuraFlow()
-        if natives.auraFlow and natives.flowActive == false and not (natives.redoubt and natives.reck) then
+        if natives.auraFlow and natives.flowActive == false and not natives.redoubt then
             -- Fallback if switched to a dock mode without FlowDirection support (e.g. left without flow.Left).
             natives.built = false
         elseif not natives.auraFlow and not natives.flowFailed and face and face.auraFlow and FlowSupport(S.SideDockMode("protAurasDock")) then
@@ -1177,7 +1225,7 @@ local function Natives(face)
         if not flowOk then
             natives.redoubt = natives.redoubt or Container(face.redoubt, S.RANKS.redoubtBuff, function(button)
                 if S.TimedStackFace and S.BindTimedStack then
-                    local obj = S.TimedStackFace(button, { size = C.FIELD, fillParent = true })
+                    local obj = S.TimedStackFace(button, { size = C.FIELD, fillParent = true, foot = true })
                     local chip, _, took = S.BindTimedStack(button, obj, { min = 1, max = 5 })
                     natives.redoubtChip = chip and (took and "native" or "refused") or "none"
                 else
@@ -1187,26 +1235,28 @@ local function Natives(face)
                     natives.redoubtChip = chip and (took and "native" or "refused") or "none"
                 end
             end)
-            natives.reck = natives.reck or Container(face.reck, S.RANKS.reckoningBuff, function(button)
-                -- The gate: a bar with nothing to draw, which the game shows from two stacks on; the face is
-                -- its child and shows with it (Twist.lua, the ready face). Its stacks in the corner chip on the same gate.
-                local gate = CreateFrame("StatusBar", nil, button)
-                gate:SetAllPoints(button)
-                local icon = ReckFace(gate)
-                button:SetIcon(icon)
-                local count
-                if ns.UI and ns.UI.CountChip then
-                    local chip = ns.UI.CountChip(gate, { field = gate })
-                    count = chip.text
-                    natives.reckChip = "native"
-                else
-                    count = Text(gate, C.STACK_SIZE, { 1, 1, 1 })
-                    count:SetPoint("BOTTOMRIGHT", gate, "BOTTOMRIGHT", -2, 2)
-                end
-                if not pcall(button.SetApplicationCount, button, count, {}) then button:SetApplicationCount(count) end
-                button:SetApplicationBar(gate, { minApplications = 2, maxApplications = 4 })
-            end)
         end
+        natives.reck = natives.reck or Container(face.reck, S.RANKS.reckoningBuff, function(button)
+            -- The gate: a bar with nothing to draw, which the game shows from two stacks on; the face is
+            -- its child and shows with it (Twist.lua, the ready face). Its stacks in the corner chip on the same gate.
+            local gate = CreateFrame("StatusBar", nil, button)
+            gate:SetAllPoints(button)
+            local icon, cell = ReckFace(gate)
+            natives.reckJoin = { cell, gate }
+            JoinReckoning()
+            button:SetIcon(icon)
+            local count
+            if ns.UI and ns.UI.CountChip then
+                local chip = ns.UI.CountChip(gate, { field = gate, up = S.CARD.COUNT, plain = true })
+                count = S.CardCount(chip).text
+                natives.reckChip = "native"
+            else
+                count = Text(gate, C.STACK_SIZE, { 1, 1, 1 })
+                count:SetPoint("BOTTOMRIGHT", gate, "BOTTOMRIGHT", -2, 2)
+            end
+            if not pcall(button.SetApplicationCount, button, count, {}) then button:SetApplicationCount(count) end
+            button:SetApplicationBar(gate, { minApplications = 2, maxApplications = 4 })
+        end)
     end)
     if ok then
         natives.built, natives.why = true, nil
@@ -1236,42 +1286,26 @@ end
 local shieldAnchor = S.Anchor("protShield", L.PROT_SHIELD_ANCHOR, 0, -205, C.BODY_W, C.H)
 shieldAnchor.module = m
 shieldAnchor.enabled = function() return ShieldOn() end
--- What the shield tile keeps free over itself: the spell block strip and the highlight's room under it
--- (only when Shieldsworn is learned and the strip is enabled). Stacked under another main tile of the
--- paladin (a hybrid's), it stands that much lower (Specs.lua, S.MainDrop).
-shieldAnchor.topExtra = function()
-    if not (HasShieldsworn() and Db().protBlock ~= false) then return 0 end
-    local _, up = S.GlowRoom(C.ICON_W, C.H)
-    return math.max(2, up or 2) + C.STRIP_H
-end
-
 -- Side dock geometry for Vengeance (RetShock.lua) on offensive Prot/Ret builds such as 0/21/30:
 -- returns the visible shield face, the gap past preceding side-aura slots, and the dock mode.
--- Matches live FlowLayout order (Redoubt -> Vengeance -> Reckoning) when FlowLayout hosts Vengeance
--- or while unlocked beside Prot's Shield sample, and falls back behind both slots without FlowLayout.
+-- Matches live FlowLayout order (Redoubt -> Vengeance). Last: "left" or "right" where the seal or Holy Strike stands there.
 function P.VengeanceDock(forUnlock)
     if not ShieldOn() then return nil end
     local shield = (forUnlock and P.unlocked.shield) or P.tiles.shield
     local f = shield and shield.frame or S.AnchorFrame(shieldAnchor)
-    local side = S.GlowRoom(C.ICON_W, C.H)
+    local side = S.CardRoom()
     local mode = S.SideDockMode("protAurasDock")
     local count = 0
     if mode ~= "free" and Db().protAuras ~= false then
-        if S.Has("redoubt") then count = count + 1 end
-        if S.Has("reckoning") and not (forUnlock or P.VengeanceHosted()) then count = count + 1 end
+        if RedoubtWanted(mode) then count = count + 1 end
     end
     local extra = count > 0 and (count * (C.FIELD + C.GAP)) or 0
-    return f, side + extra, mode
+    local at = mode == "left" and "left" or "right"
+    return f, side + extra, mode, shield and shield.innerAt and shield.innerAt[at] and at or nil
 end
-local tauntAnchor = S.Anchor("protTaunt", L.PROT_TAUNT_ANCHOR, 0, -275, C.TAUNT_W, C.H)
+local tauntAnchor = S.Anchor("protTaunt", L.PROT_TAUNT_ANCHOR, 0, -275, C.TAUNT_W, C.TAUNT_H)
 tauntAnchor.module = m
 tauntAnchor.enabled = function() return TauntOn() end
--- What stands over the taunt tile (its mover's name tab clears it): the word TAUNT, its row of 14 over the
--- highlight's room (S.Label), no longer the 16 high plaque.
-tauntAnchor.over = function()
-    local _, up = S.GlowRoom(C.FIELD, C.FIELD)
-    return math.max(S.TILE.LABEL_GAP or 6, up or 6) + (S.TILE.LABEL_ROW or 14)
-end
 local manaAnchor = S.Anchor("protMana", L.PROT_MANA_ANCHOR, 200, -215, 104, 24)   -- LOW MANA: a notice, 24 high
 manaAnchor.module = m
 manaAnchor.scaleKey = "warningScale"
@@ -1598,45 +1632,48 @@ local function PaintShield(face, now)
     local strikeReady = S.Ready("holyStrike", nil, strikeId)
     local strikeUsable = strikeReady == "ready" and S.Usable("holyStrike", strikeId) == true or false
     local word, palette, lit, kind = ShieldState(now, hsReady, hsUsable, strikeReady, strikeUsable)
-    face.plaque.Show(word, palette)
     -- A decision only as the plaque's word changes, its seconds left out (they change every second).
     kind = kind or word
     if kind ~= st.tileKind then st.tileKind = kind; S.Note(m, "shield tile " .. kind .. (lit and (" lit:" .. lit) or "")) end
     local sw = HasShieldsworn()
     st.tile, st.tileLit = word, lit
     Glowing(face.hsGlow, lit == "hs")
-    Glowing(face.strikeGlow, sw and lit == "strike")
+    local strikeFar = S.Far("holyStrike")
+    Glowing(face.strikeGlow, sw and lit == "strike" and not strikeFar)
     -- The shield's time in the middle of the room left of the chip (whole seconds from 10, one decimal under it), and
     -- the charges surely left in the chip (from 1; unsure ones not counted: the plaque says SHIELD ? where they matter).
-    S.SetTime(face.hs, up and (hs.at + C.HS_TIME - now) or nil)
+    -- Once it is gone, the seconds until it can stand again.
+    local wait = not up and sw and word:match("^SHIELD (%d+)$") or nil
+    S.SetTime(face.hs, up and (hs.at + C.HS_TIME - now) or wait)
     local sure = up and not hs.unsure and S.registered.UNIT_COMBAT == true
     local left = sure and math.max(0, C.HS_CHARGES - hs.blocks - hs.maybe) or 0
     st.chip = (db.protCharges ~= false and sure) and left or nil
     S.SetCount(face.hs, st.chip)
+    local unknown = sw and word == "SHIELD ?" and st.chip == nil
+    if unknown ~= (face.unknown == true) then
+        face.unknown = unknown
+        if unknown then
+            face.charges._countVal = "?"
+            face.charges.text:SetText("?")
+            face.charges:Show()
+        elseif st.chip == nil then face.charges:Hide(); face.charges._countVal = 0 end
+    end
     if sw then
         face.SetDots(Target(), up and math.min(st.strikes, 2) or 0)
-    elseif face.marks then
-        face.marks:Hide()
     end
     -- Bright only where castable now, as the tank tiles' fields (consistent across classes).
     S.Lit(face.hs, up or hsUsable)   -- bright while the shield stands, as Shield Block with its charges
-    if sw then S.Lit(face.strike, strikeUsable) end
+    if sw then S.Lit(face.strike, strikeUsable and not strikeFar) end
     local block = sw and db.protBlock ~= false and st.strikeAt and st.strikeShield
         and now - st.strikeAt < C.BLOCK_TIME
-    if block then
-        face.SetBlock(C.BLOCK_TIME - (now - st.strikeAt))
-        st.block = "on"
-    else
-        st.block = sw and "off" or "no talent"
-    end
-    local stripeOn = block and true or false
-    if face.stripeShown ~= stripeOn then
-        face.stripe:SetShown(stripeOn)
-        face.stripeShown = stripeOn
-    end
+    st.block = block and "on" or (sw and "off" or "no talent")
+    -- Switched on or off: the words move to the middle that is left.
+    -- So does the row as Vengeance comes to it or goes.
+    if (face.blockPart ~= (sw and db.protBlock ~= false) or face.vengLaid ~= (ProtVengeanceWant() == true)) and not S.Locked() then face.Lay() end
+    face.SetHead(word, palette, block and C.BLOCK_TIME - (now - st.strikeAt) or nil)
     -- They hold the game's containers: in a fight only their alpha changes (S.Visible).
     -- face.seal lives directly on the shield anchor and its visibility is driven in Update() so it also shows OOC.
-    local redoubtOn = db.protAuras ~= false and S.talent.redoubt == true
+    local redoubtOn = db.protAuras ~= false and S.talent.redoubt == true and RedoubtWanted()
     local reckOn = db.protAuras ~= false and S.talent.reckoning == true
     local vengOn = ProtVengeanceWant()
     local flowOn = natives.auraFlow ~= nil and natives.flowActive == true
@@ -1645,24 +1682,20 @@ local function PaintShield(face, now)
         or face._vReck ~= reckOn or face._vVeng ~= vengOn or face._vDisp ~= dispOn then
         face._vFlow, face._vRed, face._vReck, face._vVeng, face._vDisp = flowOn, redoubtOn, reckOn, vengOn, dispOn
         if face.auraFlow then
-            S.Visible(face.auraFlow, flowOn and (redoubtOn or reckOn or vengOn))
+            S.Visible(face.auraFlow, flowOn and (redoubtOn or vengOn))
         end
         if flowOn then
             S.Visible(face.redoubt, false)
-            S.Visible(face.reck, false)
             if natives.flowRedoubtFaces then
                 for i = 1, #natives.flowRedoubtFaces do S.Visible(natives.flowRedoubtFaces[i], redoubtOn) end
             end
             if natives.flowVengFaces then
                 for i = 1, #natives.flowVengFaces do S.Visible(natives.flowVengFaces[i], vengOn) end
             end
-            if natives.flowReckFaces then
-                for i = 1, #natives.flowReckFaces do S.Visible(natives.flowReckFaces[i], reckOn) end
-            end
         else
             S.Visible(face.redoubt, redoubtOn)
-            S.Visible(face.reck, reckOn)
         end
+        S.Visible(face.reck, reckOn)
     end
 end
 
@@ -1676,10 +1709,10 @@ local function PaintTaunt(face, now)
     local castable = jReady == "ready" and S.Usable("judgement", jId) == true
     local ready = castable and "ready" or (jReady == "cooling" and "cooling" or "wait")
     if fury then
-        face.label.Show(off and "TAUNTS" or "TAUNT", off and "warn" or "twist")
+        face.label.Show(off and "TAUNTS" or "TAUNT", off and "warn" or (ready == "ready" and "twist" or "wait"))
         st.taunt = off and "TAUNTS" or "TAUNT"
     else
-        face.label.Show("", "none")
+        face.label.Show("TAUNT", "wait")
         st.taunt = "no fury"
     end
     st.tauntLit = S.inCombat and fury and (off or ready == "ready") or false   -- as it shows: in a fight
@@ -1687,9 +1720,8 @@ local function PaintTaunt(face, now)
     S.Lit(face.judge, castable)
     local swift = db.protSwift ~= false and S.Has("swiftJudgement")
     if face.swiftOn ~= swift then
-        face.swift:SetShown(swift)
         face.swiftOn = swift
-        face.SpanBand()
+        if not S.Locked() then P.Relay() else face.swift:SetShown(swift) end
     end
     if swift then S.Lit(face.swift, S.Castable("swiftJudgement")) end
 end
@@ -1802,24 +1834,23 @@ Update = function()
 end
 P.Update = function() Update() end
 
--- A state that can stand: with Shieldsworn the stripe and Holy Strike's cooldown run from the same strike
+-- A state that can stand: with Shieldsworn the spell block and Holy Strike's cooldown run from the same strike
 -- (STRIKE lit beside SPELL BLOCK 3 cannot be).
 PaintShieldSample = function(face)
-    face.plaque.Show("STRIKE 3", "wait")
+    face.SetHead("STRIKE 3", "wait", 3)
     Glowing(face.strikeGlow, false)
     S.SetTime(face.hs, "6")
     S.SetCount(face.hs, 3)
     face.SetDots(2, 1)
-    face.SetBlock(3)
-    face.stripe:Show()
     -- Holy Strike waits: drained, darkened, its time in the middle.
     S.Lit(face.strike, false)
     S.SetTime(face.strike, "3")
     local icon, time = SealFace(face.seal)
+    face.seal.hpCardW = C.FIELD
     icon:SetTexture(Texture(20423))
     time:SetText("21")
     if S.TimedStackFace then
-        local rFace = S.TimedStackFace(face.redoubt, {
+        local rFace = S.TimedStackFace(face.redoubt, { foot = true,
             size = C.FIELD, fillParent = true, icon = 20128, secs = "8", stacks = 4, barShare = 0.8,
         })
         face.redoubtFace = rFace
@@ -1829,31 +1860,33 @@ PaintShieldSample = function(face)
         dIcon:SetTexture(Texture(20128))
         face.redoubtCount = SampleCount(face.redoubt, 4)
     end
-    local rIcon = ReckFace(face.reck)
+    local rIcon, rCell = ReckFace(face.reck)
     rIcon:SetTexture(Texture(20177))
     face.reckCount = SampleCount(face.reck, 2)
+    -- Which side Redoubt stands at (Lay), Reckoning at the other: one piece with what is there.
+    function face.auraJoin(side)
+        local alone = S.CardRoom() >= 0 or S.SideDockMode("protAurasDock") == "free"
+        local r = face.redoubtFace
+        if r and r.cell then Kit().Join(r.cell, r.frame, not alone and (side == "left" and "right" or "left") or nil, true) end
+        Kit().Join(rCell, face.reck, not alone and side or nil, true)
+    end
+    face.Lay()
     face.Refresh = function()
         local db = Db()
         local sw = face.hasStrike
         Glowing(face.strikeGlow, false)
         if sw then
-            face.plaque.Show("STRIKE 3", "wait")
             face.SetDots(2, 1)
-            if face.marks then face.marks:Show() end
             S.Lit(face.strike, false)
             S.SetTime(face.strike, "3")
-            face.stripe:SetShown(db.protBlock ~= false)
-        else
-            face.plaque.Show("SHIELD", "run")
-            if face.marks then face.marks:Hide() end
-            face.stripe:Hide()
         end
-        local sealOn, aurasOn = SealShown(), db.protAuras ~= false
+        local sealOn, aurasOn = face.isPageSample or SealShown(), db.protAuras ~= false
         face.seal:SetShown(sealOn)
-        face.redoubt:SetShown(aurasOn and (face.isPageSample or S.Has("redoubt")))
+        if face.sealShown ~= sealOn or face.blockPart ~= (sw and db.protBlock ~= false) then face.sealShown = sealOn; face.Lay() end
+        if sw then face.SetHead("STRIKE 3", "wait", 3) else face.SetHead("SHIELD", "run") end
+        face.redoubt:SetShown(aurasOn and (face.isPageSample or RedoubtWanted()))
         face.reck:SetShown(aurasOn and (face.isPageSample or S.Has("reckoning")))
         S.SetCount(face.hs, db.protCharges ~= false and 3 or nil)
-        face.SpanBand()
     end
     face.Refresh()
 end
@@ -1865,10 +1898,10 @@ PaintTauntSample = function(face)
         Glowing(face.glow, true, off and "ember" or nil)
         -- As the tile will stand: Swift Judgement only where learned, as the spell group's anchor; it
         -- waits (its 60 s), its time in the middle.
-        face.swift:SetShown(Db().protSwift ~= false and S.Has("swiftJudgement"))
+        local swift = Db().protSwift ~= false and (face.isPageSample or S.Has("swiftJudgement"))
+        if face.swiftOn ~= swift then face.swiftOn = swift; face.Lay() end
         S.Lit(face.swift, false)
         S.SetTime(face.swift, "6")
-        face.SpanBand()
     end
     face.Refresh()
 end
@@ -2581,7 +2614,7 @@ function m.Check(_, add)
     add("echo=" .. st.hs.echoes)
     -- Redoubt and Reckoning: the game's containers; shown as the switch and the talents say, drawn unread.
     local auras = db.protAuras ~= false
-    add("redoubtField=" .. ((auras and S.Has("redoubt")) and "on" or (auras and "noTalent" or "option"))
+    add("redoubtField=" .. ((auras and RedoubtWanted()) and "on" or (auras and (S.Has("redoubt") and "vengeance" or "noTalent") or "option"))
         .. " reckField=" .. ((auras and S.Has("reckoning")) and "on(from2)" or (auras and "noTalent" or "option")))
     -- Why the taunt tile's Judgement is gold or not: ready, cooling, no mana (usable false) or unread.
     local jr = S.Ready("judgement")
@@ -2607,12 +2640,11 @@ function m.Check(_, add)
         or ((tiles.shield and FrameSeen(shieldAnchor.frame, tiles.shieldShown or tiles.sealShown or unlocked.on.shield)
             and FrameSeen(tiles.shield.seal, tiles.sealShown)) and "own(seen)" or "own(unseen)")
     add("sealfield=" .. sealFieldState .. " sealWarn=" .. (tiles.shield and tiles.shield.sealWarnShown and "on" or "off"))
-    -- What the tiles draw now (the charges' chip, the strikes' marks, the band, the taunt word, the notice).
+    -- What the tiles draw now (the charges' chip, the strikes' marks, the taunt's head, the notice).
     local sh, ta = tiles.shield, tiles.taunt
     add("chip=" .. tostring(st.chip or "-") .. " marks=" .. tostring(sh and sh.done or "-") .. "/" .. Target()
-        .. " band=" .. tostring(sh and sh.band and sh.bandParts or "off")
-        .. " tauntBand=" .. ((ta and ta.band and ta.band.first) and "on" or "off"))
-    add("label=" .. tostring(ta and ta.word or "none"):gsub(" ", "_") .. "/" .. tostring(ta and ta.tone or "-")
+        .. " head=" .. tostring(sh and sh.plaque.activeWord or "-"):gsub(" ", "_") .. "/" .. tostring(sh and sh.plaque.activePalette or "-"))
+    add("label=" .. tostring(ta and ta.label.activeWord or "none"):gsub(" ", "_") .. "/" .. tostring(ta and ta.label.activePalette or "-")
         .. " redoubtChip=" .. tostring(natives.redoubtChip or "-") .. " reckChip=" .. tostring(natives.reckChip or "-")
         .. " manaFace=" .. ((mana.frame and mana.frame.hpNotice) and "notice:guard" or (mana.frame and "plate" or "notBuilt")))
     add("auraFlow=" .. (natives.auraFlow and (natives.flowActive and ("flow:" .. tostring(natives.flowDir or "-")) or "paused") or "fallback")
@@ -2674,24 +2706,21 @@ local function PageSample(parent)
     local shield = ShieldFace(f, nil, true)
     PaintShieldSample(shield)
     local taunt = TauntFace(f)
+    taunt.isPageSample = true
     PaintTauntSample(taunt)
     f.shield, f.taunt = shield, taunt
     -- The shield and taunt rows share a centre line in both the menu and the guide.
     -- Either side can carry the two aura fields when the player mirrors the dock.
     local function Lay()
-        local shieldSide, shieldUp = S.GlowRoom(C.ICON_W, C.H)
-        local tauntSide, tauntUp = S.GlowRoom(C.FIELD)
-        local over = math.max(2, shieldUp, tauntUp)
         local sw, tw = shield.Lay(), taunt.Lay()
-        local wing = shieldSide + math.max(C.SEAL_W, C.FIELD * 2 + C.GAP)
-        local tauntH = C.H + 2 * over + (S.TILE.LABEL_ROW or 14) + 2
-        local shieldH = C.H + 2 * over + (shield.hasStrike and C.STRIP_H or 0)
-        local gap = 8
-        f:SetSize(math.max(sw + 2 * wing, tw + 2 * tauntSide), shieldH + gap + tauntH)
+        -- Reckoning and Redoubt are what reaches out furthest.
+        local wing, gap = C.SEAL_W, S.CardRoom() < 0 and 10 or 24
+        local shieldH = C.H
+        f:SetSize(math.max(sw + 2 * wing, tw), shieldH + gap + C.TAUNT_H)
         shield.frame:ClearAllPoints()
-        shield.frame:SetPoint("BOTTOM", f, "BOTTOM", 0, tauntH + gap + over)
+        shield.frame:SetPoint("BOTTOM", f, "BOTTOM", 0, C.TAUNT_H + gap)
         taunt.frame:ClearAllPoints()
-        taunt.frame:SetPoint("BOTTOM", f, "BOTTOM", 0, over)
+        taunt.frame:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
     end
     function f:Extent() return 0, 0, 0, 0 end
     function f:Refresh()

@@ -5,10 +5,10 @@
 --     (useOnKeyDown = false, type1 = "item", item1 = "13"/"14"), with Quick Bind (/hc kb, /hc tkb) and
 --     /hc unlock (anchor "trinkets", free or magnetic docking).
 --   * Five states on each slot:
---       - Ready (on-use): plain icon; a gold SIGNAL.now rim only as an option (never on passive trinkets)
+--       - Ready (on-use): plain icon; a small green light at its foot as an option (never on passive trinkets)
 --       - Active buff: remaining seconds in green (Forever catalog + out-of-combat learning)
 --       - 30 s equip / shared cooldown: amber foot bar (kept apart from long cooldowns)
---       - Cooldown: icon in half its colour under a light radial sweep + HIVE timer numerals
+--       - Cooldown: icon gray under a light radial sweep + HIVE timer numerals
 --       - Combat/cast/death queue: the trinket to come as a mini icon, top left (swaps on the first frame OOC)
 --   * Flyout (also in combat, to queue swaps):
 --       - Left click swaps or queues into the hovered dock slot, right click into the other slot
@@ -36,8 +36,11 @@ local C = {
     PAD = 4,
     FOOT_H = 3,
     -- On cooldown half the colour and a lighter sweep: which trinket it is stays plain to see.
-    SWIPE_ALPHA = 0.55,
-    CD_GRAY = 0.5,
+    SWIPE_ALPHA = 0.4,
+    CD_GRAY = 0.5,          -- the flyout's icons
+    DOCK_GRAY = 0.8,        -- the dock's, on cooldown: hardly any colour, still plain to tell which one it is
+    DOCK_SHADE = 0.9,
+    DOT = 16, DOT_AT = -1,  -- the light of a ready trinket with its glow, and how far from the corner
     PLATE_ALPHA = 0.92,     -- the plate behind both, as the windows'
     DEFAULT_SIZE = 40,
     MIN_SIZE = 36,
@@ -129,8 +132,8 @@ S.Text({
     },
     TRK_SHOW_READY = { "Mark Ready Trinkets", "Bereite Trinkets markieren" },
     TRK_SHOW_READY_TIP = {
-        "A gold border, only for trinkets you can click.",
-        "Ein goldener Rahmen, nur bei Trinkets zum Anklicken.",
+        "A small green dot, only for trinkets you can click.",
+        "Ein kleiner grüner Punkt, nur bei Trinkets zum Anklicken.",
     },
     TRK_SCALE = { "Trinket Menu", "Trinket-Menü" },
     TRK_SCALE_TIP = { "", "" },
@@ -1934,6 +1937,20 @@ local function LayFace(host, on, sz)
     host.timeFs:SetPoint("CENTER", on, "CENTER", 0, -4 + (ns.UI.FigureDrop and ns.UI.FigureDrop(size) or 0))
 end
 
+-- The light of a ready trinket at the bottom left: a small lamp with a black ring and a soft glow, one picture drawn for
+-- just this size (tools/ui_shapes.py), so that it stays smooth.
+local function ReadyDot(on)
+    local dot = CreateFrame("Frame", nil, on)
+    dot:SetSize(C.DOT, C.DOT)
+    dot:SetPoint("BOTTOMLEFT", on, "BOTTOMLEFT", C.DOT_AT, C.DOT_AT)
+    local t = dot:CreateTexture(nil, "OVERLAY")
+    t:SetTexture("Interface\\AddOns\\HIVECombat\\Media\\Shapes\\ready")
+    t:SetAllPoints()
+    ns.UI.Unsnap(t)
+    dot:Hide()
+    return dot
+end
+
 local function BuildDockSlot(parent, invSlot)
     local UI = ns.UI
     local COL, SIG = UI.COLOR, UI.SIGNAL
@@ -1997,6 +2014,7 @@ local function BuildDockSlot(parent, invSlot)
     btn.foot:SetStatusBarColor(SIG.run.line[1], SIG.run.line[2], SIG.run.line[3], 1)
 
     BuildFace(btn, btn.overlay)
+    btn.dot = ReadyDot(btn.overlay)
 
     -- The trinket to come, small at the top left: clear of the time, the bar and the key at the right.
     btn.qBadge = CreateFrame("Button", nil, btn.overlay)
@@ -3034,8 +3052,10 @@ local function PaintSlot(btn, invSlot, info)
         if cc.tex ~= tex then cc.tex = tex; btn.icon:SetTexture(tex) end
         cc.gray = 0
         btn.icon:SetDesaturation(0)
-        cc.rimCol = nil
-        UI.PaintLines(btn.rim, SIG.now.line, not showBuff and db.trinketShowReady == true and 1 or 0)
+        btn.icon:SetVertexColor(1, 1, 1)
+        cc.rimOff, cc.dot = nil, nil
+        UI.PaintLines(btn.rim, SIG.now.line, 0)
+        btn.dot:SetShown(not showBuff and db.trinketShowReady == true)
         btn.footTrack:SetShown(showBuff)
         btn.timeFs:SetShown(showBuff)
         cc.footVal, cc.footCol, cc.timeKey, cc.lastTimeTxt, cc.timeCol = nil, nil, nil, nil, nil
@@ -3053,10 +3073,13 @@ local function PaintSlot(btn, invSlot, info)
 
     local tex = EquippedIcon(invSlot, info.itemID)
     if cc.tex ~= tex then cc.tex = tex; btn.icon:SetTexture(tex) end
-    local gray = info.kind == "empty" and 1 or (info.kind == "cd" and C.CD_GRAY or 0)
-    if cc.gray ~= gray then
-        cc.gray = gray
+    local gray = info.kind == "empty" and 1 or (info.kind == "cd" and C.DOCK_GRAY or 0)
+    local look = info.kind == "cd" and "cd" or gray   -- an empty slot is gray too, but not dark
+    if cc.gray ~= look then
+        cc.gray = look
         btn.icon:SetDesaturation(gray)
+        local shade = info.kind == "cd" and C.DOCK_SHADE or 1
+        btn.icon:SetVertexColor(shade, shade, shade)
     end
 
     -- Radial cooldown sweep: never cover an active on-use buff (kind == "run"); only re-apply when start/dur changed.
@@ -3077,13 +3100,17 @@ local function PaintSlot(btn, invSlot, info)
     end
     cc.prevKind = info.kind
 
-    -- The one frame there is, and only by choice: gold round a trinket that is ready.
-    local gold = info.kind == "ready" and not info.queued and db.trinketShowReady == true
+    -- By choice, a small light on a trinket that is ready. The frame is Quick Bind's alone.
+    local ready = info.kind == "ready" and not info.queued and not st.quickBind and db.trinketShowReady == true
+    if cc.dot ~= ready then
+        cc.dot = ready
+        btn.dot:SetShown(ready)
+    end
     if st.quickBind then
-        cc.rimCol = nil
-    elseif cc.rimCol ~= gold then
-        cc.rimCol = gold
-        UI.PaintLines(btn.rim, SIG.now.line, gold and 1 or 0)
+        cc.rimOff = nil
+    elseif not cc.rimOff then
+        cc.rimOff = true
+        UI.PaintLines(btn.rim, SIG.now.line, 0)
     end
 
     -- Bottom duration StatusBar + crisp overlay timer + cached live countdown target for smooth OnUpdate
@@ -3609,8 +3636,8 @@ function TRK.Sample(parent)
         s.icon:SetTexture(tex)
         s.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         if UI.IconVignette then s.iconVignette = UI.IconVignette(s.inner, s.icon, 1) end
-        s.rim = UI.Lines(s.inner, SIG.now.line, 0, "OVERLAY", 2, "tlrb", 1)
         BuildFace(s, s.inner)
+        s.dot = ReadyDot(s.inner)
         s.keyFs:SetText(keyTxt)
         s.keyFs:Show()
         return s
@@ -3654,8 +3681,8 @@ function TRK.Sample(parent)
         s1.footTrack:SetShown(showBuff)
         s1.foot:SetShown(showBuff)
         s1.timeFs:SetShown(showBuff)
-        UI.PaintLines(s1.rim, SIG.now.line, not showBuff and db.trinketShowReady == true and 1 or 0)
-        UI.PaintLines(s2.rim, SIG.now.line, db.trinketShowReady == true and 1 or 0)
+        s1.dot:SetShown(not showBuff and db.trinketShowReady == true)
+        s2.dot:SetShown(db.trinketShowReady == true)
         shell.bg:SetShown(showBg)
         for _, e in ipairs(shell.rim) do e:SetShown(showBg) end
     end

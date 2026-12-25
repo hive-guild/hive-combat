@@ -1,11 +1,15 @@
 -- Balance.lua: Balance Druid Eclipse & Clearcasting tile and NO MOONKIN combat warning for WoW Forever (16001).
 --
+-- One card, its word and its picture the next button: WRATH, and over it STARFIRE with Eclipse's charges.
 -- Grounded in Forever game data (wowsims/forever a73af71451 & a Blizzard hotfix):
 --   * Eclipse (talent 408248, buff 408255, up to 4 charges, 15 s): every Wrath adds 2, every Starfire spends one
 --     (wowsims sim/druid/talents_balance.go:139-175; its APL casts Starfire whenever Eclipse is up). Drawn natively
---     via Blizzard's AuraContainer: SetApplicationCount on Wrath + a native SetApplicationBar({ minApplications = 1,
---     maxApplications = 4 }) STARFIRE gate while any charge is left.
---   * Omen of Clarity (talent 16864, buff 16870 Clearcasting): native AuraContainer FREE CAST overlay.
+--     via Blizzard's AuraContainer: a native SetApplicationBar({ minApplications = 1, maxApplications = 4 }) shows
+--     STARFIRE with Starfire's picture while any charge is left, SetApplicationCount the charges on it. A charge is spent
+--     only as Starfire's cast ends: while the player casts one, a second gate from 2 charges on stands instead, so that
+--     the last Starfire already names Wrath (wowsims druid/balance APL).
+--   * Omen of Clarity (talent 16864, buff 16870 Clearcasting): native AuraContainer FREE over the head alone, STARFIRE's
+--     too: the picture under it is still the next button, and it costs nothing.
 --   * Native missing-DoT chips below the tile, each its own clip window (the Affliction tile's COR / BOA / SL):
 --     MF (Moonfire 8921..9835) and IS (Insect Swarm 5570..24977), both by default as every level-60 guide keeps
 --     both up; a chip shows only for a known spell.
@@ -25,17 +29,13 @@ ns.Balance = B
 
 local FORM_FERAL = { [1] = true, [5] = true, [8] = true } -- Cat, Bear, Dire Bear
 local FORM_MOONKIN = 31 -- Moonkin Form (GetShapeshiftFormID)
-local INK = S.INK   -- obsidian (UI.COLOR.ink; its fallback in Specs.lua)
 
 local C = {
     TICK = 0.15,
-    W = S.TILE.ICON_W * 2 + S.TILE.MID,
-    H = S.TILE.H,
-    ICON = S.TILE.ICON_W,
-    PLATE_W = S.TILE.TIMED_W,
-    -- The chips 18 high with their word at 12 (MF and IS with the icon need 21 + 15 + 7);
-    -- Eclipse's stacks in the corner chip. The two marks under the plaque were always on (green, cyan) and are gone
-    -- (marks only where they count).
+    W = S.CARD.W,
+    H = S.CARD.H,
+    CAST_MAX = 8,       -- a Starfire whose end was not heard
+    CAST_HOLD = 0.3,    -- after its end at most so long until its charge is gone
     CHIP_W = 50,
     CHIP_GAP = 4,
     TAG_H = S.TILE.TAG_H or 18,
@@ -51,8 +51,8 @@ S.Text({
     BAL_IS_ANCHOR = { "Insect Swarm", "Insektenschwarm" },
     BAL_TILE = { "Balance Tile", "Gleichgewichts-Kachel" },
     BAL_TILE_TIP = {
-        "Eclipse stacks, then STARFIRE while Eclipse is up. FREE CAST is Clearcasting.",
-        "Finsternis-Stapel, dann STARFIRE, solange Finsternis läuft. FREE CAST steht für Freizaubern.",
+        "WRATH, and STARFIRE with the charges left while Eclipse is up. FREE is Clearcasting.",
+        "WRATH, und STARFIRE mit den übrigen Aufladungen, solange Finsternis läuft. FREE steht für Freizaubern.",
     },
     BAL_AUTO = { "Auto", "Auto" },
     BAL_ON = { "On", "An" },
@@ -86,6 +86,16 @@ local EVENTS = {
     UPDATE_SHAPESHIFT_FORM = true,
     PLAYER_TARGET_CHANGED = true,
 }
+-- The player's own Starfire and the change of auras that follows it (StarfireEvent).
+local CAST_EVENTS = {
+    UNIT_SPELLCAST_START = true,
+    UNIT_SPELLCAST_STOP = true,
+    UNIT_SPELLCAST_INTERRUPTED = true,
+    UNIT_SPELLCAST_FAILED = true,
+    UNIT_SPELLCAST_SUCCEEDED = true,
+    UNIT_AURA = true,
+}
+for event in pairs(CAST_EVENTS) do EVENTS[event] = true end
 
 local m = S.Module({
     key = "balance",
@@ -112,7 +122,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- /hc check's words (a copy of the report tells why the tile showed or not). Words, counts
 -- and settings only: no amount, no name, no protected value; what the game draws in its containers (Eclipse's
--- stacks, STARFIRE, FREE CAST, the chips) is never read back.
+-- charges, STARFIRE, FREE, the chips) is never read back.
 -- ---------------------------------------------------------------------------------------------
 local function Seen(f)
     if not f then return "none" end
@@ -289,16 +299,15 @@ end
 B.UpdateMoonkin = UpdateMoonkin
 
 -- ---------------------------------------------------------------------------------------------
--- Native Eclipse (408255) stack count + STARFIRE gate (1-4 charges), Clearcasting, and missing DoTs.
+-- Native Eclipse (408255): STARFIRE with its charges (1-4), Clearcasting, and missing DoTs.
 -- ---------------------------------------------------------------------------------------------
--- The highlight on the field the game's word points to (Starfire under STARFIRE), drawn inside the
--- game's gate so that it comes and goes with the word; its kind picked anew out of a fight only (SyncGateGlows).
+-- The highlight round the card in the frame of the head the game shows, so that it comes and goes with the word; its
+-- kind picked anew out of a fight only (SyncGateGlows).
 local function GateGlow(t, owner, b, field)
-    local K = S.Kit()
     local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
     host:SetAllPoints(field)
     host:SetFrameLevel(field:GetFrameLevel() + 3)
-    local _, pick = K.Glow(host, b and b.AddAuraShownAnimation and b or nil, C.ICON, C.H)
+    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, field)
     local kind, color = S.GlowKind(), S.GlowColor()
     pick(kind, color)
     t.gateGlows = t.gateGlows or {}
@@ -315,6 +324,16 @@ local function SyncGateGlows(t)
     t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
 end
 
+-- The game's count from 1 on: the last charge is still a Starfire (by itself it hides a 1).
+local function ChargeFormatter()
+    local su = _G.C_StringUtil
+    if not (su and type(su.CreateNumericRuleFormatter) == "function") then return nil end
+    local ok, fmt = pcall(su.CreateNumericRuleFormatter)
+    if ok and fmt and pcall(fmt.SetBreakpoints, fmt, { { threshold = 0, format = "" }, { threshold = 1, format = "%d" } }) then
+        return fmt
+    end
+end
+
 local function AttachEclipse(t)
     if t.ecBuilt or t.ecFailed then return end
     if S.Locked() then t.ecPending = true; return end
@@ -324,43 +343,19 @@ local function AttachEclipse(t)
     local K = S.Kit()
     local ids = {}
     for _, id in ipairs(S.RANKS.eclipseBuff) do ids[id] = true end
-    local ok, err = pcall(function()
-        -- Stack count (1..4) drawn natively on the left Wrath field.
-        local box = CreateFrame("AuraContainer", nil, t.left, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        box:SetAllPoints(t.left)
-        box:SetFrameLevel(t.left:GetFrameLevel() + 5)
-        if box:SetUnit("player") == false then error("unit refused") end
-        local added = box:AddAuraGroup("Eclipse", "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = C.ICON, elementHeight = C.H, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(C.ICON, C.H)
-                b:EnableMouse(false)
-                -- The game's stack count in the corner chip from 2 on (one Wrath gives two).
-                if b.SetApplicationCount then
-                    local chip = S.NativeCount(b, t.left, { min = 2, max = 4 })
-                    t.ecChip = chip or t.ecChip
-                end
-            end,
-        })
-        if added == false then error("group refused") end
-        box:Show()
-        t.ecBox = box
-
-        -- Native STARFIRE overlay gate via SetApplicationBar({ minApplications = 1, maxApplications = 4 }): every
-        -- charge left is a Starfire to cast (one Wrath gives two), not only a full stack.
+    -- STARFIRE with Starfire's picture and the charges on it, from so many charges on. Returns its frame.
+    local function Gate(min)
         local wrap = CreateFrame("Frame", nil, t.parent)
         S.PlacePlaque(wrap, t.parent)
-        wrap:SetSize(C.PLATE_W, K.BADGE_H)
-        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 12)
+        wrap:SetSize(S.CARD.W, S.CARD.HEAD)
+        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 10)
         wrap:Show()
         wrap:SetAlpha(0)
         local gBox = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
         gBox:SetSize(1, 1)
         gBox:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
         if gBox:SetUnit("player") == false then error("gate unit refused") end
-        local gAdded = gBox:AddAuraGroup("Eclipse4", "HELPFUL|PLAYER", {
+        local gAdded = gBox:AddAuraGroup("EclipseGate" .. min, "HELPFUL|PLAYER", {
             maxFrameCount = 1,
             candidateFilters = { includeSpellIDs = ids },
             layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
@@ -373,19 +368,43 @@ local function AttachEclipse(t)
                     gate:SetFrameLevel(wrap:GetFrameLevel() + 1)
                     local face = CreateFrame("Frame", nil, gate, "DisableUntrustedLayoutScriptsTemplate")
                     face:SetAllPoints(gate)
-                    K.PlaqueFill(face, K.PLAQUES.twist)
-                    local word = K.PlaqueText(face, "STARFIRE", K.PLAQUES.twist, K.BADGE_SIZE)
-                    word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                    if K.FitPlaque then K.FitPlaque(word) end
-                    -- STARFIRE points to Starfire: its field lights with the word.
-                    GateGlow(t, gate, b, t.right)
-                    b:SetApplicationBar(gate, { minApplications = 1, maxApplications = 4 })
+                    S.HeadFill(face, K.PLAQUES.twist, "STARFIRE", "picture")
+                    S.HeadPicture(face, "starfire")
+                    GateGlow(t, gate, b, t.main)
+                    b:SetApplicationBar(gate, { minApplications = min, maxApplications = 4 })
                 end
             end,
         })
         if gAdded == false then error("gate group refused") end
         gBox:Show()
-        t.ecGateWrap, t.ecGateBox = wrap, gBox
+
+        -- The charges at the bottom right of Starfire's picture, over it: a button of their own, as each has one bar.
+        local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+        box:SetAllPoints(t.main)
+        box:SetFrameLevel(wrap:GetFrameLevel() + 4)
+        if box:SetUnit("player") == false then error("unit refused") end
+        local added = box:AddAuraGroup("EclipseCount" .. min, "HELPFUL|PLAYER", {
+            maxFrameCount = 1,
+            candidateFilters = { includeSpellIDs = ids },
+            layout = { elementWidth = S.CARD.W, elementHeight = S.CARD.FIELD, elementSpacing = 0 },
+            initializeFrame = function(b)
+                b:SetSize(S.CARD.W, S.CARD.FIELD)
+                b:EnableMouse(false)
+                if b.SetApplicationCount then
+                    local chip = S.NativeCount(b, t.main, { min = min, max = 4, formatter = ChargeFormatter() })
+                    t.ecChip = chip or t.ecChip
+                end
+            end,
+        })
+        if added == false then error("group refused") end
+        box:Show()
+        return wrap, box
+    end
+    -- Both built before either is kept: a client that refused one tries both again.
+    local ok, err = pcall(function()
+        local any, box = Gate(1)
+        local more = Gate(2)
+        t.ecGateWrap, t.ecBox, t.ecCastWrap = any, box, more
     end)
     if not ok then
         t.ecFailed, st.ecWhy = true, tostring(err):sub(1, 32)
@@ -395,10 +414,56 @@ local function AttachEclipse(t)
     t.ecBuilt, st.ecWhy = true, "built"
 end
 
+-- The player's own Starfire: "cast" while it is cast, "hold" from its end until its charge is gone (the next change of
+-- the player's auras, C.CAST_HOLD at most), else nil. Its cast ID tells it from a press of the button in between, which
+-- fails with one of its own.
+local sf = {}
+B.starfire = sf
+
+local function ApplyGates(t)
+    if not (t and t.ecGateWrap) then return end
+    if sf.phase == "cast" and ns.Now() > sf.at + C.CAST_MAX then sf.phase = nil end
+    S.Visible(t.ecGateWrap, st.shown and sf.phase == nil)
+    S.Visible(t.ecCastWrap, st.shown and sf.phase ~= nil)
+end
+
+-- What an event of the player's says about it; true where the phase changed.
+local function StarfireEvent(event, guid, id)
+    if event == "UNIT_AURA" then
+        if sf.phase == "cast" then sf.auraAt = ns.Now()
+        elseif sf.phase == "hold" then sf.phase = nil; return true end
+        return false
+    end
+    if not S.Is("starfire", id) then return false end
+    guid = Plain(guid) and type(guid) == "string" and guid ~= "" and guid or nil
+    local now = ns.Now()
+    if event == "UNIT_SPELLCAST_START" then
+        sf.phase, sf.guid, sf.at, sf.auraAt = "cast", guid, now, nil
+        return true
+    end
+    local same = guid ~= nil and guid == sf.guid
+    if sf.phase == nil or not (same or event ~= "UNIT_SPELLCAST_FAILED" and (guid == nil or sf.guid == nil)) then return false end
+    if event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_INTERRUPTED" then
+        sf.phase = nil
+        return true
+    end
+    -- STOP comes before or after SUCCEEDED: the first of them ends the cast, the other finds it ended.
+    if sf.phase ~= "cast" then return false end
+    if sf.auraAt == now then sf.phase = nil; return true end   -- the charge went in this very moment
+    sf.phase, sf.at = "hold", now
+    ns.After(C.CAST_HOLD, function()
+        if sf.phase == "hold" and ns.Now() - sf.at >= C.CAST_HOLD - 0.01 then
+            sf.phase = nil
+            ApplyGates(B._tile)
+        end
+    end)
+    return true
+end
+
 local oocRetry = false
 local oocCc = S.OocPlaque({
     group = "BalClearcastOOC", rankKey = "clearcastingBuff", word = "FREE CAST", palette = "swing",
-    level = 10, width = C.PLATE_W,
+    level = 10,
     onRetry = function() if B.Update then B.Update() end end,
 })
 B.oocCc = oocCc
@@ -419,14 +484,13 @@ local function AttachClearcasting(t)
     t.oomPending = false
     local okA, whyA = S.EnsureAuraContainer()
     if not okA then t.oomFailed, st.oomWhy = true, whyA; return end
-    local K = S.Kit()
     local ids = {}
     for _, id in ipairs(S.RANKS.clearcastingBuff) do ids[id] = true end
     local ok, err = pcall(function()
         local wrap = CreateFrame("Frame", nil, t.parent)
         S.PlacePlaque(wrap, t.parent)
-        wrap:SetSize(C.PLATE_W, K.BADGE_H)
-        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 10)
+        wrap:SetSize(S.CARD.W, S.CARD.HEAD)
+        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 20)   -- over STARFIRE and its charges
         wrap:Show()
         wrap:SetAlpha(0)
         local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
@@ -440,18 +504,8 @@ local function AttachClearcasting(t)
             initializeFrame = function(b)
                 b:SetSize(1, 1)
                 b:EnableMouse(false)
-                if S.BindTimedPlaque then
-                    local _, okTime, okBar = S.BindTimedPlaque(b, wrap, "FREE CAST", "swing", { width = C.PLATE_W })
-                    st.oomTime, st.oomBar = okTime, okBar
-                else
-                    local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
-                    face:SetAllPoints(wrap)
-                    face:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                    K.PlaqueFill(face, K.PLAQUES.swing)
-                    local word = K.PlaqueText(face, "FREE CAST", K.PLAQUES.swing, K.BADGE_SIZE)
-                    word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                    if K.FitPlaque then K.FitPlaque(word) end
-                end
+                local _, okTime, okBar = S.BindTimedPlaque(b, wrap, "FREE CAST", "swing", { over = "beside" })
+                st.oomTime, st.oomBar = okTime, okBar
             end,
         })
         if added == false then error("group refused") end
@@ -518,37 +572,17 @@ end
 B.chips, B.chipAnchors = dotChips, dotAnchors
 
 -- ---------------------------------------------------------------------------------------------
--- Tile construction (shared Row geometry).
+-- Tile construction: the card alone.
 -- ---------------------------------------------------------------------------------------------
-local function Field(parent, point, x)
-    local K = S.Kit()
-    local f = S.Field(parent, C.H)
-    f:SetSize(C.ICON, C.H)
-    f:SetPoint(point, parent, point, x, 0)
-    K.Crop(f.icon, C.ICON - 2, C.H - 2)
-    local glowWrap = CreateFrame("Frame", nil, f)
-    glowWrap:SetAllPoints(f)
-    local _, pick = K.Glow(glowWrap, nil, C.ICON, C.H)
-    f.glowTop, f.glow = glowWrap, pick
-    pick("none")
-    return f
-end
-
 local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    K.Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-    local middle = K.Solid(parent, "BORDER", INK)
-    middle:SetPoint("TOPLEFT", C.ICON + 1, -1)
-    middle:SetPoint("BOTTOMRIGHT", -(C.ICON + 1), 1)
-    t.left = Field(parent, "TOPLEFT", 0)
-    t.right = Field(parent, "TOPRIGHT", 0)
+    S.CardOnly(t)
 
     t.plates = {}
-    for _, kind in ipairs({ "wait", "twist", "swing" }) do
-        local plate, text = K.Plate(parent, K.PLAQUES[kind], "", C.PLATE_W, K.BADGE_H, K.BADGE_SIZE)
-        S.PlacePlaque(plate, parent)
+    for _, kind in ipairs({ "wait", "twist" }) do
+        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
         plate:SetFrameLevel(parent:GetFrameLevel() + 6)
         plate:Hide()
         t.plates[kind] = { plate = plate, text = text }
@@ -556,15 +590,7 @@ local function BuildTile(parent, isSample)
 
     -- The tile's size and its neighbours follow the highlight's kind (S.GlowRoom). The tile holds the game's aura
     -- containers: laid out of a fight only (Paint asks).
-    function t.Lay()
-        local side = S.GlowRoom(C.ICON, C.H)
-        local w = math.max(C.W, 2 * C.ICON + C.PLATE_W + 2 * side)
-        parent:SetSize(w, C.H)
-        t.width = w
-        t.layKind = S.GlowKind()
-        return w
-    end
-    t.Lay()
+    function t.Lay() return (S.CardLay(t)) end
 
     if not isSample then
         AttachEclipse(t)
@@ -574,7 +600,7 @@ local function BuildTile(parent, isSample)
 end
 B.BuildTile = BuildTile
 
-local function Paint(t, word, palette, glowRight)
+local function Paint(t, word, palette, spell, glow)
     local K = S.Kit()
     local kind = palette or "wait"
     if t.kind ~= kind then
@@ -585,12 +611,12 @@ local function Paint(t, word, palette, glowRight)
     if t.word ~= word then
         local p = t.plates[kind]
         p.text.hpFull = nil
-        p.text:SetText(word)
+        p.text:SetText(S.HeadWord(word))
         if K and K.FitPlaque then K.FitPlaque(p.text) end
         t.word = word
     end
-    S.Lit(t.left, true)
-    S.Lit(t.right, true)
+    S.CardSpell(t.main, spell, false)   -- neither has a cooldown
+    S.Lit(t.main, true)
     local glowKind, color = S.GlowKind(), S.GlowColor()
     SyncGateGlows(t)
     -- Laid anew only where the highlight's kind changed, and out of a fight (else the frame holding the game's
@@ -599,10 +625,9 @@ local function Paint(t, word, palette, glowRight)
         local w = t.Lay()
         if t.anchor then t.anchor.w = w end
     end
-    local lit = glowRight == true
+    local lit = glow == true
     if t.glowAt ~= lit or t.glowKind ~= glowKind or t.glowColor ~= color then
-        t.left.glow("none", color)
-        t.right.glow(lit and glowKind or "none", color)
+        t.main.glow(lit and glowKind or "none", color)
         t.glowAt, t.glowKind, t.glowColor = lit, glowKind, color
     end
 end
@@ -624,11 +649,10 @@ local function Tile()
     local f = S.AnchorFrame(anchor)
     tile = BuildTile(f, false)
     if tile then
+        B._tile = tile
         tile.frame = f
         tile.anchor = anchor
         anchor.w = tile.width
-        S.SetIcon(tile.left, "wrath")
-        S.SetIcon(tile.right, "starfire")
         S.Visible(f, false)
     end
     return tile
@@ -695,17 +719,17 @@ Update = function()
         st.tileWhy = not ns.ClassDisplaysEnabled() and "classDisplays" or not on and (Db().balanceTile == "off" and "option" or "noTalent")
             or (not S.inCombat and (unlocked and "unlocked" or "ooc")) or (feral and "form") or "shown"
         if S.inCombat then Say("tile", st.tileWhy) end
-        if t.ecGateWrap then S.Visible(t.ecGateWrap, show) end
+        ApplyGates(t)
         if t.oomWrap then S.Visible(t.oomWrap, show) end
         if show then
-            -- The stacks are the game's (the native chip); the preview's count of its own stands down.
-            if rawget(t.left, "hpCount") then S.SetCount(t.left, nil) end
-            Paint(t, "WRATH", "wait", false)
+            -- The charges are the game's (the native count); the preview's own stands down.
+            if rawget(t.main, "hpCount") then S.SetCount(t.main, nil) end
+            Paint(t, "WRATH", "wait", "wrath", false)
             S.Visible(t.frame, true)
         elseif unlocked and on then
-            Paint(t, "STARFIRE", "twist", true)
-            -- As in a fight with Eclipse up: its stacks in the corner chip (the preview's own count).
-            S.SetCount(t.left, 4)
+            -- As in a fight with Eclipse up.
+            Paint(t, "STARFIRE", "twist", "starfire", true)
+            S.SetCount(t.main, 4)
             S.Visible(t.frame, true)
         else
             S.Visible(t.frame, false)
@@ -755,12 +779,15 @@ end
 
 function m.WantsEvent(_, event)
     if event == "PLAYER_ENTERING_WORLD" then return true end
-    if event == "PLAYER_TARGET_CHANGED" then return B.TileOn() end
+    if event == "PLAYER_TARGET_CHANGED" or CAST_EVENTS[event] then return B.TileOn() end
     return B.TileOn() or MoonkinWarnOn() or Db().clearcastOoc == true
 end
 
-function m.OnEvent(_, event)
-    if event == "UPDATE_SHAPESHIFT_FORM" then
+function m.OnEvent(_, event, a1, a2, a3)
+    if CAST_EVENTS[event] then
+        -- Followed out of a fight and while the display pauses too: a pull begins with a cast.
+        if Plain(a1) and a1 == "player" and StarfireEvent(event, a2, a3) then ApplyGates(tile) end
+    elseif event == "UPDATE_SHAPESHIFT_FORM" then
         if S.inCombat or Db().clearcastOoc == true then Update() else UpdateMoonkin() end
     elseif event == "PLAYER_DEAD" then
         UpdateMoonkin(true)
@@ -772,6 +799,7 @@ function m.OnEvent(_, event)
         RefreshDots()
         if S.inCombat then Update() end
     elseif event == "PLAYER_ENTERING_WORLD" then
+        sf.phase = nil
         Drive(S.inCombat)
         Tile()
         Update()
@@ -813,14 +841,13 @@ function m.OnProfile()
         if t.oomPending then AttachClearcasting(t) end
         if oocCc.pending then oocCc.Attach(t.parent) end
         oocCc.SyncScale()
-        S.SetIcon(t.left, "wrath")
-        S.SetIcon(t.right, "starfire")
+        t.main.hpSpell = nil   -- its picture anew with the next look
     end
     Update()
 end
 
 -- /hc check: talents, whether the tile shows and why (its setting, the talent, the form), how the game's parts were
--- built (Eclipse's stacks and its STARFIRE gate, FREE CAST, the chips) and the display. Runs without a tile (a cat or
+-- built (Eclipse's STARFIRE gate and its charges, FREE, the chips) and the display. Runs without a tile (a cat or
 -- a bear, switched off, before its first build): it then says why there is none.
 function m.Check(_, add)
     local db = Db()
@@ -849,13 +876,17 @@ function m.Check(_, add)
     -- One part each: a refusal's reason can be long (S.Wrap cuts a part at 74 characters).
     add("ec=" .. st.ecWhy); add("oom=" .. st.oomWhy); add("dot=" .. st.dotWhy)
     add(("ccTimer=%s%s oocCc=%s/%s"):format(TF(st.oomTime), TF(st.oomBar), oocCc.Status(), tostring(oocCc.arm or "idle")))
-    -- The STARFIRE gate: the game's own bar over Eclipse's charges (1-4); "built" means it listens, what it shows is
+    -- The STARFIRE gates: the game's own bars over Eclipse's charges (1-4, 2-4 while Starfire is cast); "built" means it listens, what it shows is
     -- the game's.
-    add(("gate=%s stacks=%s freeCast=%s wrath=%s starfire=%s"):format(tile and tile.ecGateWrap and "built" or "none",
+    add(("gate=%s charges=%s free=%s wrath=%s starfire=%s"):format(tile and tile.ecGateWrap and "built" or "none",
         tile and tile.ecBox and "built" or "none", Seen(tile and tile.oomWrap), TF(S.Knows("wrath")), TF(S.Knows("starfire"))))
-    -- Eclipse's stacks in the game's corner chip (from 2), Starfire's highlight inside the STARFIRE gate.
-    add(("look stackChip=%s sfGlow=%d glowKey=%s"):format(tile and tile.ecChip and "native" or "none",
+    -- The game's count of the charges, the highlight inside the STARFIRE gate, the card as painted under it.
+    add(("look charges=%s sfGlow=%d glowKey=%s"):format(tile and tile.ecChip and "native" or "none",
         tile and tile.gateGlows and #tile.gateGlows or 0, tostring(tile and tile.gateGlowKey or "none")))
+    add(("starfireCast=%s castGate=%s"):format(tostring(sf.phase or "none"), Seen(tile and tile.ecCastWrap)))
+    if tile then
+        add(("card word=%s/%s spell=%s"):format(tostring(tile.word or "-"), tostring(tile.kind or "-"), tostring(tile.main.hpSpell or "-")))
+    end
     add("chips=" .. table.concat(ChipKeys(), ","))
     local wins = {}
     for _, def in ipairs(DOT_DEFS) do
@@ -886,18 +917,10 @@ local function Sample(parent)
     holder:SetPoint("LEFT", f, "LEFT", 0, 0)
     local t = BuildTile(holder, true)
     if not t then return nil end
-    local get = C_Spell and C_Spell.GetSpellTexture
-    if type(get) == "function" then
-        local ok1, tex1 = pcall(get, 9912)
-        if ok1 and tex1 then t.left.icon:SetTexture(tex1) end
-        local ok2, tex2 = pcall(get, 25298)
-        if ok2 and tex2 then t.right.icon:SetTexture(tex2) end
-    end
-    -- Eclipse's stacks as the game draws them in a fight: the corner chip.
-    S.SetCount(t.left, 4)
+    S.SetCount(t.main, 4)
     local function Refresh()
         t.glowAt, t.layKind = nil, nil
-        Paint(t, "STARFIRE", "twist", true)
+        Paint(t, "STARFIRE", "twist", "starfire", true)
         f:SetSize(t.width, C.H)
     end
     Refresh()

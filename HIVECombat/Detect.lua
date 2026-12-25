@@ -4428,6 +4428,7 @@ function D.OnSwingLanded(now, landed)
     if release and release.used then return end
     state.landed[now] = false
     ns.Trace("NOHIT")
+    if ns.OnSwingMissed then ns.OnSwingMissed(now) end
     local stack = state.stack
     if release then
         release.used = true

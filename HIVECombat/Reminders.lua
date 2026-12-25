@@ -192,9 +192,8 @@ function H.Num(v) return Plain(v) and type(v) == "number" end
 
 function H.PlayerClass() return ns.PlayerClass and ns.PlayerClass() or nil end
 
--- The width of every spec's tile (Enhancement.lua t.Lay and the others): two icons and the plaque in the middle with the
--- highlight's room at both sides, at least two icons and the middle field (Specs.lua S.TILE, S.GlowRoom). The column
--- takes it, so it is as wide as the tile in every spec and with every highlight.
+-- The column's width: that of two icons with a plaque between them and the highlight's room (Specs.lua S.TILE), a little
+-- wider than the card in every spec.
 function H.ColW()
     local S = ns.Specs
     local T = S and S.TILE
@@ -998,10 +997,7 @@ function H.RemRoom()
     local width, edge = H.ColW(), 112 * ns.GlobalScale()
     local S = ns.Specs
     if not (S and S.SideRoom and ns.LayoutAuto("mainSHAMANX", "mainSHAMANY")) then return width, edge end
-    local reach, nova = S.SideRoom()
-    if S.SideDockMode("enhNovaDock") == "left" or S.SideDockMode("eleNovaDock") == "left" then
-        reach = reach + 2 * nova + S.TILE.H
-    end
+    local reach = S.SideRoom()
     -- All three movers share this scale. Moving the card on its own must
     -- not resize it mid-drop or change the positions of the other two.
     if H.On("totemCoverage") then

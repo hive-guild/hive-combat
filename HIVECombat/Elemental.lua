@@ -4,11 +4,10 @@
 --   * Lightning Mastery (16166, 15 s window, 120 s CD since Forever 1.60.1.71309): lowers Lightning Bolt cast time by
 --     0.5 s (1.5 s = GCD) AND removes Chain Lightning's cooldown. Per defaults.siml (PR #1425), single-target bosses
 --     cast Lightning Bolt during Lightning Mastery (higher Overload chance, better SP coefficient, far lower mana),
---     while 2-3+ target cleave weaves zero-CD Chain Lightning -> neutral gold MASTERY plaque with live countdown,
---     progress bar, and left-field glow; Chain Lightning stays lit (available for cleave) without a forced right glow,
---     and the outside-LM CL / Clearcasting CL gates pause during the window. Also backed by a native HELPFUL|PLAYER
---     AuraContainer on 16166 (level +12, above Clearcasting +10 and CL +8) for mid-fight reload resilience.
---   * Elemental Focus / Clearcasting (16246): native HELPFUL|PLAYER AuraContainer FREE CAST overlay (suppressed while
+--     while 2-3+ target cleave weaves zero-CD Chain Lightning -> the green MASTERY head over Lightning Bolt's picture with
+--     the window's seconds and foot line; the CHAIN gates pause during the window. Also drawn by a native HELPFUL|PLAYER
+--     AuraContainer on 16166 (level +12, above Clearcasting +10 and CHAIN +8) for mid-fight reload resilience.
+--   * Elemental Focus / Clearcasting (16246): native HELPFUL|PLAYER AuraContainer FREE head (suppressed while
 --     Lightning Mastery is active so the burst plaque never flickers on crits and matches mid-fight reload layering);
 --     also available as optional Chain Lightning gate (eleClMode = "clearcast") for leveling or long mana fights.
 --   * Mana-gated Chain Lightning (421..10605, 6 s CD): default eleClMode = "mana" since Forever 1.60.1.71309 (Call of
@@ -16,7 +15,8 @@
 --     downrank floor) via native UnitPowerPercent("player", Mana, false, clManaCurve) >= eleClMana (default 20%,
 --     matching LOW MANA <= 20%), or "clearcast" (Clearcasting only), or "off" (no Chain Lightning cue). Existing
 --     profiles (v <= 13) keep their saved eleClMode / eleClMana via Core.lua schema v14 migration.
---   * Optional Fire Nova (408341..408345, 10 s CD) field beside the tile when learned and a Fire totem is down.
+--   * The card stands alone: its word and its picture name the next button. BOLT is Lightning Bolt, CHAIN covers it with
+--     Chain Lightning's picture where the game's curve or Clearcasting opens it, FREE says that the picture costs nothing.
 --   * Dynamic chips below the tile (all toggleable, zero static bar clutter):
 --     - NO FLAME: native HARMFUL|PLAYER missing Flame Shock (8050..29228) on hostile target.
 --     - NO FIRE TOTEM: safe Fire totem check (GetTotemDuration(1) in combat, strict OOC GetTotemInfo(1) + casts).
@@ -32,22 +32,20 @@ local EL = {}
 ns.Elemental = EL
 
 local FIRE_TOTEM_SLOT = _G.FIRE_TOTEM_SLOT or 1
-local INK = S.INK   -- obsidian (UI.COLOR.ink; its fallback in Specs.lua)
 
 local C = {
     TICK = 0.1,
     LM_DUR = 15,
     LM_CD = 120,
     CL_CD = 6,
-    NOVA_CD = 10,
     TIDE_CD = 300,
     CL_MANA = 0.20,
     LOW_MANA = 0.20,
     TIDE_MANA = 0.50,
-    W = S.TILE.ICON_W * 2 + S.TILE.MID,
-    H = S.TILE.H,
-    ICON = S.TILE.ICON_W,
-    PLATE_W = S.TILE.TIMED_W,
+    W = S.CARD.W,
+    H = S.CARD.H,
+    ICON = S.CARD.W,
+    PLATE_W = S.CARD.W,
     TAG_H = S.TILE.TAG_H or 18,
     TAG_SIZE = S.TILE.TAG_SIZE or 12,
     CHIP_GAP = 4,                    -- beside each other and between the two rows
@@ -67,23 +65,23 @@ S.Text({
     ELE_FLAME_ANCHOR = { "Flame Shock (Ele)", "Flammenschock (Ele)" },
     ELE_TILE = { "Elemental Tile", "Elementar-Kachel" },
     ELE_TILE_TIP = {
-        "MASTERY counts down your 15 seconds of Lightning Mastery. FREE CAST is Clearcasting.",
-        "MASTERY zählt deine 15 Sekunden Blitzschlagbeherrschung runter. FREE CAST steht für Freizaubern.",
+        "MASTERY counts down your 15 seconds of Lightning Mastery. FREE is Clearcasting.",
+        "MASTERY zählt deine 15 Sekunden Blitzschlagbeherrschung runter. FREE steht für Freizaubern.",
     },
     ELE_AUTO = { "Auto", "Auto" },
     ELE_ON = { "On", "An" },
     ELE_OFF = { "Off", "Aus" },
     ELE_CL_MODE = { "Chain Lightning", "Kettenblitz" },
     ELE_CL_MODE_TIP = {
-        "When it lights up outside Lightning Mastery.",
-        "Wann er außerhalb von Blitzschlagbeherrschung aufleuchtet.",
+        "When CHAIN shows up outside Lightning Mastery.",
+        "Wann CHAIN außerhalb von Blitzschlagbeherrschung erscheint.",
     },
     ELE_CL_CC = { "Clearcasting", "Freizaubern" },
     ELE_CL_MANA_OPT = { "By Mana", "Nach Mana" },
     ELE_CL_MANA = { "Chain Lightning above", "Kettenblitz ab" },
     ELE_CL_MANA_TIP = {
-        "Mana needed when set to By Mana. At 0% it lights up whenever it's ready.",
-        "So viel Mana braucht es bei Nach Mana. Bei 0 % leuchtet er immer, wenn er bereit ist.",
+        "Mana needed when set to By Mana. At 0% it shows whenever it's ready.",
+        "So viel Mana braucht es bei Nach Mana. Bei 0 % erscheint er immer, wenn er bereit ist.",
     },
     ELE_FLAME = { "No Flame Shock", "Kein Flammenschock" },
     ELE_FLAME_TIP = { "NO FLAME in combat.", "NO FLAME im Kampf." },
@@ -104,11 +102,10 @@ S.Text({
     },
 })
 
-S.WatchKnown("lightningBolt", "chainLightning", "lightningMastery", "flameShock", "fireNova",
+S.WatchKnown("lightningBolt", "chainLightning", "lightningMastery", "flameShock",
     "manaTideTotem", "searingTotem", "magmaTotem")
 S.Watch("chainLightning", C.CL_CD)
 S.Watch("lightningMastery", C.LM_CD)
-S.Watch("fireNova", C.NOVA_CD)
 S.Watch("manaTideTotem", C.TIDE_CD)
 
 local EVENTS = {
@@ -164,7 +161,7 @@ local function ChipIn(holder, word, tone, decor, fallbackW)
     holder:SetSize(fallbackW, C.TAG_H)
     K.PlaqueFill(holder, K.PLAQUES[key])
     local text = K.PlaqueText(holder, word, K.PLAQUES[key], C.TAG_SIZE)
-    text:SetPoint("CENTER", 0, K.TEXT_DROP)
+    text:SetPoint("CENTER", K.TEXT_NUDGE, K.TEXT_DROP)
     S.DecoratePlaque(holder, text, decor)
     holder.word = text
     return holder, fallbackW
@@ -405,10 +402,10 @@ local function EvalMana(cv)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Native AuraContainers: Lightning Mastery (16166), Clearcasting (16246), Clearcasting CL glow
--- (16246 in its own outer wrapper t.ccClWrap so combat never touches any AuraButton child,
--- matching Mage.lua:608-645 for Forever 16001 DenyTaintedAccessWhenAurasAreSecret), and missing
--- Flame Shock. Built out of combat only; in combat only outer addon wrapper alpha changes.
+-- Native AuraContainers: Lightning Mastery (16166), Clearcasting (16246), CHAIN on Clearcasting (16246 in its own outer
+-- wrapper t.ccClWrap, so that a fight never touches a child of the game's button: Forever 16001,
+-- DenyTaintedAccessWhenAurasAreSecret) and missing Flame Shock. Built out of combat only; in combat only the alpha of the
+-- addon's outer wrappers changes.
 -- ---------------------------------------------------------------------------------------------
 local function AurasRestricted()
     if S.Locked() then return true end
@@ -457,24 +454,45 @@ local function SyncCcClGlow(t, glowKind, color)
 end
 
 local Update -- forward declaration for retries and chip callbacks
-local ccRetry = false
+local boxRetry = {}
 local oocCc = S.OocPlaque({
     group = "EleClearcastOOC", rankKey = "elementalFocusBuff", word = "FREE CAST", palette = "swing",
     level = 10, width = C.PLATE_W,
     onRetry = function() Update(ns.Now()) end,
 })
 EL.oocCc = oocCc
-local function AttachOverlay(t, field, groupName, rankKey, wordText, plaqueKey, level, whyField, timed)
+-- The heads the game shows itself, by their field on the tile. picture: with its own spell under the head; timed: with the
+-- buff's seconds and line; glow: the game's own glow round the card as well, where that highlight is chosen.
+local OVERLAYS = {
+    lm = { group = "EleLM", ranks = "lightningMastery", word = "MASTERY", palette = "swing", level = 12, why = "lmWhy",
+        timed = true, picture = "lightningBolt" },
+    cc = { group = "EleClearcast", ranks = "elementalFocusBuff", word = "FREE CAST", palette = "swing", level = 10, why = "ccWhy",
+        timed = true },
+    ccCl = { group = "EleClearcastCL", ranks = "elementalFocusBuff", word = "CHAIN", palette = "twist", level = 8, why = "ccClWhy",
+        picture = "chainLightning", glow = true },
+}
+
+-- The highlight for a head of the game's or the curve's: only its own glow stands outside the head's frame (S.CardGlow).
+local function HeadGlow(t, face, b)
+    local host = CreateFrame("Frame", nil, face, "DisableUntrustedLayoutScriptsTemplate")
+    host:SetAllPoints(t.main)
+    host:SetFrameLevel(face:GetFrameLevel() + 1)
+    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, t.main)
+    pick(S.GlowKind(), S.GlowColor())
+    return pick
+end
+
+local function AttachOverlay(t, field)
+    local o = OVERLAYS[field]
+    local timed, whyField = o.timed, o.why
     if t[field .. "Built"] or t[field .. "Failed"] then return end
     if S.Locked() or (timed and S.AurasClosed and S.AurasClosed()) then
         t[field .. "Pending"] = true
-        if timed and not S.Locked() and not ccRetry and ns.After then
-            ccRetry = true
+        if timed and not S.Locked() and not boxRetry[field] and ns.After then
+            boxRetry[field] = true
             ns.After(1, function()
-                ccRetry = false
-                if t[field .. "Pending"] then
-                    AttachOverlay(t, field, groupName, rankKey, wordText, plaqueKey, level, whyField, timed)
-                end
+                boxRetry[field] = nil
+                if t[field .. "Pending"] then AttachOverlay(t, field) end
             end)
         end
         return
@@ -484,36 +502,40 @@ local function AttachOverlay(t, field, groupName, rankKey, wordText, plaqueKey, 
     if not okA then t[field .. "Failed"], st[whyField] = true, whyA; return end
     local K = S.Kit()
     local ids = {}
-    for _, id in ipairs(S.RANKS[rankKey]) do ids[id] = true end
+    for _, id in ipairs(S.RANKS[o.ranks]) do ids[id] = true end
     local ok, err = pcall(function()
         local wrap = CreateFrame("Frame", nil, t.parent)
         S.PlacePlaque(wrap, t.parent)
-        wrap:SetSize(C.PLATE_W, K.BADGE_H)
-        wrap:SetFrameLevel(t.parent:GetFrameLevel() + level)
+        wrap:SetSize(C.PLATE_W, S.CARD.HEAD)
+        wrap:SetFrameLevel(t.parent:GetFrameLevel() + o.level)
         wrap:Show()
         wrap:SetAlpha(0)
         local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
         box:SetSize(1, 1)
         box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
         if box:SetUnit("player") == false then error("unit refused") end
-        local added = box:AddAuraGroup(groupName, "HELPFUL|PLAYER", {
+        local added = box:AddAuraGroup(o.group, "HELPFUL|PLAYER", {
             maxFrameCount = 1,
             candidateFilters = { includeSpellIDs = ids },
             layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
             initializeFrame = function(b)
                 b:SetSize(1, 1)
                 b:EnableMouse(false)
-                if timed and S.BindTimedPlaque then
-                    local _, okTime, okBar = S.BindTimedPlaque(b, wrap, wordText, plaqueKey, { width = C.PLATE_W })
-                    st.ccTime, st.ccBar = okTime, okBar
-                else
-                    local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
-                    face:SetAllPoints(wrap)
-                    face:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                    K.PlaqueFill(face, K.PLAQUES[plaqueKey])
-                    local word = K.PlaqueText(face, wordText, K.PLAQUES[plaqueKey], K.BADGE_SIZE)
-                    word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                    if K.FitPlaque then K.FitPlaque(word) end
+                if timed then
+                    local _, okTime, okBar = S.BindTimedPlaque(b, wrap, o.word, o.palette,
+                        o.picture and { over = "picture", picture = o.picture } or nil)
+                    st[field .. "Time"], st[field .. "Bar"] = okTime, okBar
+                    return
+                end
+                local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
+                face:SetAllPoints(wrap)
+                face:SetFrameLevel(wrap:GetFrameLevel() + 1)
+                S.HeadFill(face, K.PLAQUES[o.palette], o.word, o.picture and "picture" or "beside")
+                if o.picture then S.HeadPicture(face, o.picture) end
+                if o.glow then
+                    t.ccClGates = t.ccClGates or {}
+                    t.ccClGates[#t.ccClGates + 1] = { pick = HeadGlow(t, face, b) }
+                    t.ccClGlowKey = S.GlowKind() .. S.GlowColor()
                 end
             end,
         })
@@ -523,61 +545,19 @@ local function AttachOverlay(t, field, groupName, rankKey, wordText, plaqueKey, 
     end)
     if not ok then
         t[field .. "Failed"], st[whyField] = true, tostring(err):sub(1, 32)
-        S.RetryField(t, field, function() AttachOverlay(t, field, groupName, rankKey, wordText, plaqueKey, level, whyField, timed) end)
+        S.RetryField(t, field, function() AttachOverlay(t, field) end)
         return
     end
     t[field .. "Built"], st[whyField] = true, "built"
 end
 
--- Dedicated outer addon wrapper + 1x1 AuraContainer for the Clearcasting (16246) Chain Lightning highlight.
--- In combat only S.Visible(t.ccClWrap, on) changes alpha on our own outer frame; AuraButton children are never touched.
-local function AttachClearcastClGlow(t)
-    if t.ccClBuilt or t.ccClFailed or not t.right then return end
-    if S.Locked() then t.ccClPending = true; return end
-    t.ccClPending = false
-    local okA, whyA = S.EnsureAuraContainer()
-    if not okA then t.ccClFailed, st.ccClWhy = true, whyA; return end
-    local K = S.Kit()
-    local ids = {}
-    for _, id in ipairs(S.RANKS.elementalFocusBuff) do ids[id] = true end
-    local ok, err = pcall(function()
-        local wrap = CreateFrame("Frame", nil, t.parent)
-        wrap:SetAllPoints(t.right)
-        wrap:SetFrameLevel(t.right:GetFrameLevel() + 4)
-        wrap:Show()
-        wrap:SetAlpha(0)
-        local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        box:SetSize(1, 1)
-        box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
-        if box:SetUnit("player") == false then error("unit refused") end
-        local added = box:AddAuraGroup("EleClearcastCL", "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(1, 1)
-                b:EnableMouse(false)
-                local host = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
-                host:SetAllPoints(wrap)
-                host:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                local _, ccPick = K.Glow(host, b.AddAuraShownAnimation and b or nil, C.ICON, C.H)
-                local gk, gc = S.GlowKind(), S.GlowColor()
-                ccPick(gk, gc)
-                t.ccClGates = t.ccClGates or {}
-                t.ccClGates[#t.ccClGates + 1] = { pick = ccPick }
-                t.ccClGlowKey = gk .. gc
-            end,
-        })
-        if added == false then error("group refused") end
-        box:Show()
-        t.ccClWrap, t.ccClBox = wrap, box
-    end)
-    if not ok then
-        t.ccClFailed, st.ccClWhy = true, tostring(err):sub(1, 32)
-        S.RetryField(t, "ccCl", function() AttachClearcastClGlow(t) end)
-        return
+-- What a fight kept from being built.
+local function AttachPending(t)
+    for _, field in ipairs({ "lm", "cc", "ccCl" }) do
+        if t[field .. "Pending"] then AttachOverlay(t, field) end
     end
-    t.ccClBuilt, st.ccClWhy = true, "built"
+    if oocCc.pending then oocCc.Attach(t.parent) end
+    oocCc.SyncScale()
 end
 
 local function FlameOn()
@@ -606,29 +586,6 @@ EL.flame, EL.flameAnchor = flameChip, flameChip.anchor
 -- ---------------------------------------------------------------------------------------------
 -- Tile construction (shared S.TILE Row geometry).
 -- ---------------------------------------------------------------------------------------------
-local function Field(parent, point, x, nestedGlow)
-    local K = S.Kit()
-    local f = S.Field(parent, C.H)
-    f:SetSize(C.ICON, C.H)
-    f:SetPoint(point, parent, point, x, 0)
-    K.Crop(f.icon, C.ICON - 2, C.H - 2)
-    local glowParent = f
-    if nestedGlow then
-        local readyWrap = CreateFrame("Frame", nil, f)
-        readyWrap:SetAllPoints(f)
-        readyWrap:SetAlpha(0)
-        local manaWrap = CreateFrame("Frame", nil, readyWrap)
-        manaWrap:SetAllPoints(f)
-        manaWrap:SetAlpha(0)
-        f.glowReady, f.glowMana = readyWrap, manaWrap
-        glowParent = manaWrap
-    end
-    local top, pick = K.Glow(glowParent, nil, C.ICON, C.H)
-    f.glowTop, f.glow = top, pick
-    pick("none")
-    return f
-end
-
 -- A chip of the addon's own (NO FIRE TOTEM, LOW MANA, MANA TIDE): the outer frame's alpha shows it, the inner one's
 -- the game's mana curve where it has one.
 local function BuildChip(parent, w, label, tone, spellKey)
@@ -648,23 +605,15 @@ local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    K.Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-    local middle = K.Solid(parent, "BORDER", INK)
-    middle:SetPoint("TOPLEFT", C.ICON + 1, -1)
-    middle:SetPoint("BOTTOMRIGHT", -(C.ICON + 1), 1)
-    t.left = Field(parent, "TOPLEFT", 0, false)
-    t.right = Field(parent, "TOPRIGHT", 0, not isSample)
-
-    -- Lightning Mastery's 15 s in the left field's middle and its foot line
-    -- in gold: the active MASTERY burst window.
-    t.seconds = S.FieldTime(t.left)
-    t.run = S.FieldRun(t.left, "now")
-    S.SetTime(t.left, nil)
+    S.CardOnly(t)
+    -- Lightning Mastery's 15 s in the middle of the picture, its foot line in gold.
+    t.seconds = S.FieldTime(t.main)
+    t.run = S.FieldRun(t.main, "run")
+    S.SetTime(t.main, nil)
 
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist", "swing" }) do
-        local plate, text = K.Plate(parent, K.PLAQUES[kind], "", C.PLATE_W, K.BADGE_H, K.BADGE_SIZE)
-        S.PlacePlaque(plate, parent)
+        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
         plate:SetFrameLevel(parent:GetFrameLevel() + 6)
         plate:Hide()
         t.plates[kind] = { plate = plate, text = text }
@@ -674,30 +623,17 @@ local function BuildTile(parent, isSample)
     if not isSample then
         local clReady = CreateFrame("Frame", nil, parent)
         S.PlacePlaque(clReady, parent)
-        clReady:SetSize(C.PLATE_W, K.BADGE_H)
+        clReady:SetSize(C.PLATE_W, S.CARD.HEAD)
         clReady:SetFrameLevel(parent:GetFrameLevel() + 8)
         clReady:SetAlpha(0)
         local clMana = CreateFrame("Frame", nil, clReady)
         clMana:SetAllPoints(clReady)
         clMana:SetAlpha(0)
-        K.PlaqueFill(clMana, K.PLAQUES.twist)
-        local clWord = K.PlaqueText(clMana, "CHAIN", K.PLAQUES.twist, K.BADGE_SIZE)
-        clWord:SetPoint("CENTER", 0, K.TEXT_DROP)
-        if K.FitPlaque then K.FitPlaque(clWord) end
+        S.HeadFill(clMana, K.PLAQUES.twist, "CHAIN", "picture")
+        S.HeadPicture(clMana, "chainLightning")
+        t.clGlow = HeadGlow(t, clMana)
         t.clReadyWrap, t.clManaWrap = clReady, clMana
     end
-
-    -- No marks under the plaque (they only doubled the fields' "ready").
-
-    -- Optional Fire Nova beside the tile (when learned), on one band with it; no NOVA label (a static name).
-    local nova = S.Field(parent, C.H)
-    local nTop, nPick = K.Glow(nova, nil, C.H, C.H)
-    nova.glowTop, nova.glow = nTop, nPick
-    nPick("none")
-    nova.label = false   -- no label; the options' stage asks for one
-    nova:Hide()
-    t.nova = nova
-    t.band = ns.UI and ns.UI.Band and ns.UI.Band(parent) or nil
 
     if not isSample then
         -- Missing: ember; the mana: guard (a resource); Mana Tide to drop: a tip in gold, hollow
@@ -708,32 +644,7 @@ local function BuildTile(parent, isSample)
     end
 
     function t.Lay()
-        local side, up = S.GlowRoom(C.ICON, C.H)
-        local w = math.max(C.W, 2 * C.ICON + C.PLATE_W + 2 * side)
-        parent:SetSize(w, C.H)
-        t.width = w
-        t.layKind = S.GlowKind()
-        t.belowGap = math.max(4, up)
-        local novaSide = S.GlowRoom(C.H, C.H)
-        t.novaGap = side + novaSide
-        t.dockMode = S.AttachSide(t.nova, parent, t.novaGap, not isSample and t.novaAnchor or nil)
-        if t.band then
-            if t.dockMode == "free" and not isSample then
-                t.band:Hide()
-                t.bandOn = false
-            elseif t.dockMode == "left" then
-                t.band:Span(t.nova, t.right)
-                local bandOn = t.nova:IsShown() == true
-                t.band.key:SetShown(bandOn); t.band.ink:SetShown(bandOn)
-                t.bandOn = bandOn
-            else
-                t.band:Span(t.left, t.nova)
-                local bandOn = t.nova:IsShown() == true
-                t.band.key:SetShown(bandOn); t.band.ink:SetShown(bandOn)
-                t.bandOn = bandOn
-            end
-        end
-
+        local w, up = S.CardLay(t)
         if not isSample and not S.Locked() then
             local db = Db()
             local row1, row2 = {}, {}
@@ -770,9 +681,9 @@ local function BuildTile(parent, isSample)
     end
 
     if not isSample then
-        AttachOverlay(t, "lm", "EleLM", "lightningMastery", "MASTERY", "twist", 12, "lmWhy")
-        AttachOverlay(t, "cc", "EleClearcast", "elementalFocusBuff", "FREE CAST", "swing", 10, "ccWhy", true)
-        AttachClearcastClGlow(t)
+        AttachOverlay(t, "lm")
+        AttachOverlay(t, "cc")
+        AttachOverlay(t, "ccCl")
     end
     t.Lay()
     return t
@@ -794,7 +705,7 @@ local function Relay(t)
             local d2 = w2 > 0 and S.ChipClearDrop(t.anchor, w2, d2Start, "SHAMAN") or d2Start
             dropChanged = (w1 > 0 and t.totemDrop1 ~= d1) or (w2 > 0 and t.totemDrop2 ~= d2)
         end
-        if t.layKind ~= S.GlowKind() or t.dockMode ~= S.SideDockMode(t.novaAnchor) or chipChanged or dropChanged then
+        if t.layKind ~= S.GlowKind() or chipChanged or dropChanged then
             local w = t.Lay()
             if t.anchor then t.anchor.w = w end
             t.chipFT, t.chipLM, t.chipMT, t.chipHMT = ft, lm, mt, hmt
@@ -807,14 +718,12 @@ local function ApplyManaGates(t, show, lmActive, clReady)
     local db = Db()
     local mode = ClMode()
     local floor = tonumber(db.eleClMana) or C.CL_MANA
-    -- Chain Lightning highlight gate: paused during Lightning Mastery (defaults.siml PR #1425: single target casts
-    -- Lightning Bolt during LM; right field stays lit for 2-3+ target cleave without forcing a CL glow), otherwise
-    -- mana-gated on cooldown ("mana" default), Clearcasting-coupled ("clearcast"), or off ("off").
+    -- CHAIN: paused during Lightning Mastery (defaults.siml PR #1425: single target casts Lightning Bolt then), otherwise
+    -- by the mana on cooldown ("mana" default), on Clearcasting ("clearcast"), or never ("off").
     if t.clReadyWrap and t.clManaWrap then
         local function ClearCL()
             if t._clZero ~= true then
                 t.clReadyWrap:SetAlpha(0)
-                if t.right.glowReady then t.right.glowReady:SetAlpha(0) end
                 t._clZero = true
             end
         end
@@ -823,7 +732,6 @@ local function ApplyManaGates(t, show, lmActive, clReady)
             if t.ccClWrap then S.Visible(t.ccClWrap, false) end
             st.clManaWhy = "hidden"
         elseif lmActive then
-            -- Base plaque shows MASTERY and left field glows; suppress CL overlay and right-field CL glow.
             ClearCL()
             if t.ccClWrap then S.Visible(t.ccClWrap, false) end
             st.clManaWhy = "lm:off"
@@ -858,10 +766,6 @@ local function ApplyManaGates(t, show, lmActive, clReady)
                 local okSet = pcall(t.clManaWrap.SetAlpha, t.clManaWrap, val)
                 t._clZero = not okSet
                 t.clReadyWrap:SetAlpha(okSet and 1 or 0)
-                if t.right.glowReady and t.right.glowMana then
-                    t.right.glowReady:SetAlpha(okSet and 1 or 0)
-                    if okSet then pcall(t.right.glowMana.SetAlpha, t.right.glowMana, val) end
-                end
                 st.clManaWhy = okSet and "armed" or "alphaRefused"
             end
         else
@@ -931,36 +835,22 @@ local function Paint(t, d)
         if K and K.FitPlaque then K.FitPlaque(p.text) end
         t.word = d.state
     end
-    S.Lit(t.left, d.leftLit == true)
-    S.Lit(t.right, d.rightLit == true)
-    if t.nova then
-        local novaOn = d.novaShown == true
-        if t.novaShown ~= novaOn then t.nova:SetShown(novaOn); t.novaShown = novaOn end
-        S.Lit(t.nova, d.novaLit == true)
-        -- The band shows with the docked Fire Nova only (its gap); shown or hidden, never laid in a fight.
-        local bandOn = novaOn and (t.dockMode ~= "free" or t.isSample == true)
-        if t.band and t.band.first and t.bandOn ~= bandOn then
-            t.band.key:SetShown(bandOn); t.band.ink:SetShown(bandOn)
-            t.bandOn = bandOn
-        end
-    end
+    S.CardSpell(t.main, d.spell, false)
+    S.Lit(t.main, true)
     Relay(t)
     local glowKind, color = S.GlowKind(), S.GlowColor()
-    if t.glowPrevL ~= d.glowL or t.glowPrevR ~= d.glowR or t.glowPrevN ~= d.glowN or t.glowPrevK ~= glowKind or t.glowPrevC ~= color then
-        t.glowL = d.glowL and glowKind or "none"
-        t.glowR = d.glowR and glowKind or "none"
-        t.glowN = d.glowN and glowKind or "none"
-        t.left.glow(t.glowL, color)
-        t.right.glow(t.glowR, color)
-        if t.nova then t.nova.glow(t.glowN, color) end
-        t.glowPrevL, t.glowPrevR, t.glowPrevN, t.glowPrevK, t.glowPrevC = d.glowL, d.glowR, d.glowN, glowKind, color
+    if t.glowPrev ~= d.lmActive or t.glowPrevK ~= glowKind or t.glowPrevC ~= color then
+        t.glow = d.lmActive and glowKind or "none"
+        t.main.glow(t.glow, color)
+        if t.clGlow then t.clGlow(glowKind, color) end
+        t.glowPrev, t.glowPrevK, t.glowPrevC = d.lmActive, glowKind, color
     end
-    if d.lmLeft and d.lmLeft > 0 then
-        S.SetTime(t.left, d.lmLeft)
-        S.SetRun(t.left, d.lmLeft / C.LM_DUR, "now")
+    if d.lmActive then
+        S.SetTime(t.main, d.lmLeft)
+        S.SetRun(t.main, d.lmLeft / C.LM_DUR, "run")
     else
-        S.SetTime(t.left, nil)
-        S.SetRun(t.left, nil)
+        S.SetTime(t.main, nil)
+        S.SetRun(t.main, nil)
     end
 end
 EL.Paint = Paint
@@ -996,8 +886,6 @@ end
 anchor.bottomExtra = function() return RowDepth("SHAMAN") end
 anchor.attachedDepth = RowDepth
 EL.anchor = anchor
-local novaAnchor = S.SideAnchor("eleNovaDock", L.ANCHOR_SIDE_NOVA or "Fire Nova", 120, -296, C.H, C.H, m, TileOn)
-EL.novaAnchor = novaAnchor
 
 local tile, unlocked
 
@@ -1011,52 +899,27 @@ local function Tile()
         EL._tile = tile
         tile.frame = f
         tile.anchor = anchor
-        tile.novaAnchor = novaAnchor
         tile.Lay()
         anchor.w = tile.width
-        local okTex, tex = pcall(C_Spell and C_Spell.GetSpellTexture, 16166)
-        if okTex and Plain(tex) and tex then tile.left.icon:SetTexture(tex) else S.SetIcon(tile.left, "lightningBolt") end
-        S.SetIcon(tile.right, "chainLightning")
-        if tile.nova then S.SetIcon(tile.nova, "fireNova") end
         S.Visible(f, false)
     end
     return tile
 end
 EL.Tile = Tile
 
-local function Sweeps()
-    if not tile or not ns.ClassDisplaysOn() then return end
-    if tile.left and tile.left.cooldown then tile.sweepL = S.Sweep(tile.left.cooldown, "lightningMastery") end
-    if tile.right and tile.right.cooldown then tile.sweepR = S.Sweep(tile.right.cooldown, "chainLightning") end
-    if tile.nova and tile.nova.cooldown then tile.sweepN = S.Sweep(tile.nova.cooldown, "fireNova") end
-end
-
 local dec = {}
 local function Decide(now)
     local lmLeft = st.lmUntil and math.max(0, st.lmUntil - now) or 0
     if st.lmUntil and lmLeft <= 0 then st.lmUntil = nil end
     local lmActive = lmLeft > 0
-    local lmReady = S.Has("lightningMastery") and S.Castable("lightningMastery")
     local clReady = S.Knows("chainLightning") ~= false and S.Castable("chainLightning")
-    local novaKnown = S.Knows("fireNova") == true
-    local needTotem = novaKnown or Db().eleFireTotem ~= false
-    local totemUp = needTotem and FireTotemUp() or false
-    local novaReady = novaKnown and totemUp and S.Castable("fireNova")
     dec.state = lmActive and "MASTERY" or "BOLT"
-    dec.palette = lmActive and "twist" or "wait"
-    dec.leftLit = lmActive or lmReady
-    dec.rightLit = lmActive or clReady
-    dec.dot1 = lmActive or lmReady
-    dec.dot2 = lmActive or clReady
-    dec.glowL = lmActive
-    dec.glowR = (not lmActive) and clReady and ClMode() == "mana"
-    dec.glowN = false
+    dec.spell = "lightningBolt"   -- in the window too: what a single target gets then
+    dec.palette = lmActive and "swing" or "wait"
     dec.lmLeft = lmLeft
     dec.lmActive = lmActive
     dec.clReady = clReady
-    dec.novaShown = novaKnown
-    dec.novaLit = novaReady == true
-    dec.totemUp = totemUp
+    dec.totemUp = Db().eleFireTotem ~= false and FireTotemUp() or false
     dec.why = lmActive and "lm:window" or (clReady and "cl:ready" or "cl:cd")
     return dec
 end
@@ -1103,11 +966,7 @@ local function SyncOocClearcast(t, on)
     Say("oocCc", arm)
 end
 
-local unlockDec = {
-    state = "MASTERY", palette = "twist", leftLit = true, rightLit = true,
-    dot1 = true, dot2 = true, glowL = true, glowR = false, glowN = false,
-    lmLeft = 11.4, novaShown = true, novaLit = true,
-}
+local SAMPLE = { state = "MASTERY", palette = "swing", spell = "lightningBolt", lmActive = true, lmLeft = 11.4 }
 
 Update = function(now)
     now = now or ns.Now()
@@ -1115,10 +974,9 @@ Update = function(now)
     local db = Db()
     local on = TileOn()
     local t = tile or (on and Tile()) or nil
-    local enabled, routine = ns.ClassDisplaysEnabled(db), ns.ClassDisplaysOn(db)
+    local enabled = ns.ClassDisplaysEnabled(db)
     if enabled and st.disabled and FlameOn() then flameChip.RefreshTarget() end
-    if routine and st.paused then Sweeps() end
-    st.disabled, st.paused = not enabled, not routine
+    st.disabled = not enabled
     if t then
         local show = on and S.inCombat
         st.shown = show
@@ -1146,8 +1004,7 @@ Update = function(now)
             ApplyManaGates(t, false, false, false)
             if t.fireTotemChip then S.Visible(t.fireTotemChip.outer, false) end
             if unlocked and on then
-                unlockDec.novaShown = S.Knows("fireNova") ~= false
-                Paint(t, unlockDec)
+                Paint(t, SAMPLE)
                 S.Visible(t.frame, true)
             else
                 S.Visible(t.frame, false)
@@ -1235,16 +1092,13 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             S.Cast("lightningMastery")
             if not enabled then return end
             Say("lm", "cast")
-            Sweeps()
             if S.inCombat then Update(now) end
             return
         end
         if S.Is("chainLightning", id) then
             if not (st.lmUntil and st.lmUntil > now) then S.Cast("chainLightning") end
-            Sweeps()
             return
         end
-        if S.Is("fireNova", id) then S.Cast("fireNova"); Sweeps(); return end
         if S.Is("manaTideTotem", id) then S.Cast("manaTideTotem"); return end
     elseif event == "PLAYER_DEAD" then
         st.lmUntil = nil
@@ -1252,10 +1106,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     elseif not enabled then
         return
     elseif event == "SPELL_UPDATE_COOLDOWN" then
-        if TileOn() then
-            S.CooldownEvent(a1, a2, a3, a4)
-            Sweeps()
-        end
+        if TileOn() then S.CooldownEvent(a1, a2, a3, a4) end
     elseif event == "PLAYER_TARGET_CHANGED" then
         if FlameOn() then flameChip.RefreshTarget() end
         if S.inCombat then Update(now) end
@@ -1280,23 +1131,13 @@ function m.OnCombat(_, entering)
     end
     if EL.TileOn() then ReadCallPages() end
     SyncFireTotemOOC(now)
-    if tile then
-        if tile.lmPending then AttachOverlay(tile, "lm", "EleLM", "lightningMastery", "MASTERY", "twist", 12, "lmWhy") end
-        if tile.ccPending then AttachOverlay(tile, "cc", "EleClearcast", "elementalFocusBuff", "FREE CAST", "swing", 10, "ccWhy", true) end
-        if oocCc.pending then oocCc.Attach(tile.parent) end
-        if tile.ccClPending then AttachClearcastClGlow(tile) end
-        oocCc.SyncScale()
-    end
+    if tile then AttachPending(tile) end
     Update(now)
 end
 
 function m.OnOOCSync()
     if not S.Active(m) then return end
-    if tile then
-        if tile.ccPending then AttachOverlay(tile, "cc", "EleClearcast", "elementalFocusBuff", "FREE CAST", "swing", 10, "ccWhy", true) end
-        if oocCc.pending then oocCc.Attach(tile.parent) end
-        oocCc.SyncScale()
-    end
+    if tile then AttachPending(tile) end
     Update(ns.Now())
 end
 
@@ -1305,13 +1146,8 @@ function m.OnProfile()
     if st.disabled and TileOn() then ReadCallPages() end
     local t = Tile()
     if t then
-        if t.lmPending then AttachOverlay(t, "lm", "EleLM", "lightningMastery", "MASTERY", "twist", 12, "lmWhy") end
-        if t.ccPending then AttachOverlay(t, "cc", "EleClearcast", "elementalFocusBuff", "FREE CAST", "swing", 10, "ccWhy", true) end
-        if oocCc.pending then oocCc.Attach(t.parent) end
-        if t.ccClPending then AttachClearcastClGlow(t) end
-        oocCc.SyncScale()
-        S.SetIcon(t.right, "chainLightning")
-        if t.nova then S.SetIcon(t.nova, "fireNova") end
+        AttachPending(t)
+        if t.main.hpSpell then S.SetIcon(t.main, t.main.hpSpell) end
         SyncCcClGlow(t, S.GlowKind(), S.GlowColor())
     end
     Update(ns.Now())
@@ -1340,8 +1176,8 @@ function m.Check(_, add)
     local db = Db()
     add(("talents lm=%s ef=%s mt=%s tbf=%s"):format(TF(S.Talent("lightningMastery")), TF(S.Talent("elementalFocus")),
         TF(S.Talent("manaTideTotem")), TF(S.Talent("trialByFire"))))
-    add(("known cl=%s lb=%s fs=%s nova=%s mt=%s"):format(TF(S.Knows("chainLightning")), TF(S.Knows("lightningBolt")),
-        TF(S.Knows("flameShock")), TF(S.Knows("fireNova")), TF(S.Knows("manaTideTotem"))))
+    add(("known cl=%s lb=%s fs=%s mt=%s"):format(TF(S.Knows("chainLightning")), TF(S.Knows("lightningBolt")),
+        TF(S.Knows("flameShock")), TF(S.Knows("manaTideTotem"))))
     local on, why = TileWhy()
     add("tile=" .. tostring(db.eleTile) .. "/" .. (on and "on" or "off") .. " why=" .. why)
     local t = tile
@@ -1350,8 +1186,10 @@ function m.Check(_, add)
             or (S.Locked() and "fight") or "notBuilt"
         add("built=F why=" .. whyNot)
     else
-        add(("built=T vis=%s fight=%s plaque=%s/%s band=%s"):format(Vis(t.frame), TF(st.shown), tostring(t.word or "-"),
-            tostring(t.kind or "-"), TF(t.bandOn)))
+        add(("built=T vis=%s fight=%s plaque=%s/%s"):format(Vis(t.frame), TF(st.shown), tostring(t.word or "-"),
+            tostring(t.kind or "-")))
+        add(("spell=%s glow=%s chain=%s/%s"):format(tostring(t.main.hpSpell or "-"), tostring(t.glow or "none"),
+            Vis(t.clReadyWrap), Vis(t.ccClWrap)))
         add(("anchor=%s,%s w=%s"):format(Coord(db[anchor.key .. "X"]), Coord(db[anchor.key .. "Y"]), Coord(t.width))
             .. (anchor.pending and " pending" or ""))
     end
@@ -1361,17 +1199,17 @@ function m.Check(_, add)
         local clTag = clMode == "mana"
             and ("mana(%d%%)"):format(math.floor((tonumber(db.eleClMana) or C.CL_MANA) * 100 + 0.5))
             or clMode
-        add(("state=%s why=%s lmLeft=%.1fs cl=%s:%s"):format(tostring(st.state), tostring(st.why or "-"), lmLeft, clTag, tostring(st.clManaWhy):sub(1, 20)))
+        add(("state=%s why=%s lmLeft=%.1fs cl=%s:%s"):format(tostring(st.state), tostring(st.why or "-"),
+            lmLeft, clTag, tostring(st.clManaWhy):sub(1, 20)))
         add(("boxes lm=%s cc=%s ccCl=%s flame=%s %s"):format(Box(t, "lm", st.lmWhy),
             Box(t, "cc", st.ccWhy),
             Box(t, "ccCl", st.ccClWhy), flameChip.Status(), flameChip.PosTag("pos")))
-        add(("ccTimer=%s%s oocCc=%s/%s"):format(TF(st.ccTime), TF(st.ccBar),
+        add(("lmTimer=%s%s ccTimer=%s%s oocCc=%s/%s"):format(TF(st.lmTime), TF(st.lmBar), TF(st.ccTime), TF(st.ccBar),
             oocCc.Status(), tostring(oocCc.arm or "idle")))
         add(("chips flame=%s totem=%s low=%s tide=%s"):format(tostring(st.flameArm), tostring(st.totemArm),
             tostring(st.lowManaWhy), tostring(st.tideManaWhy)))
-        add(("fireTotem=%s novaVis=%s cd=cl:%s/fs:%s/nv:%s"):format(TF(FireTotemUp()), Vis(t and t.nova),
-            tostring(S.Ready("chainLightning") or "?"):sub(1, 4), tostring(S.Ready("flameShock") or "?"):sub(1, 4),
-            tostring(S.Ready("fireNova") or "?"):sub(1, 4)))
+        add(("fireTotem=%s cd=cl:%s/fs:%s"):format(TF(FireTotemUp()),
+            tostring(S.Ready("chainLightning") or "?"):sub(1, 4), tostring(S.Ready("flameShock") or "?"):sub(1, 4)))
     end
     if errors > 0 then add("errors=" .. errors) end
 end
@@ -1385,24 +1223,10 @@ local function Sample(parent)
     holder:SetPoint("CENTER", f, "CENTER", 0, 0)
     local t = BuildTile(holder, true)
     if not t then return nil end
-    local get = C_Spell and C_Spell.GetSpellTexture
-    if type(get) == "function" then
-        local ok1, tex1 = pcall(get, 16166)
-        if ok1 and tex1 then t.left.icon:SetTexture(tex1) end
-        local ok2, tex2 = pcall(get, 10605)
-        if ok2 and tex2 then t.right.icon:SetTexture(tex2) end
-        local ok3, tex3 = pcall(get, 408345)
-        if ok3 and tex3 and t.nova then t.nova.icon:SetTexture(tex3) end
-    end
     local function Refresh()
         t.glowPrevK, t.layKind = nil, nil
-        Paint(t, {
-            state = "MASTERY", palette = "twist", leftLit = true, rightLit = true,
-            dot1 = true, dot2 = true, glowL = true, glowR = false, glowN = false,
-            lmLeft = 11.4, novaShown = true, novaLit = true,
-        })
-        local extra = (t.novaGap or 12) + C.H
-        f:SetSize(t.width + 2 * extra, C.H)
+        Paint(t, SAMPLE)
+        f:SetSize(t.width, C.H)
     end
     Refresh()
     f.tile, f.Refresh = t, Refresh

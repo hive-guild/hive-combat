@@ -802,7 +802,7 @@ WK.missed = { interruptCard = true, protTauntCard = true, warriorTauntCard = tru
 WK.routine = { enabled = true, holyCues = true, windfury = true, twist = true, seals = true,
     combatTimer = true, pullOpener = true, realLoot = true, raidMana = true,
     consumables = true, trinketMenu = true, rdOn = true, endgameProcs = true, tankCDTimers = true,
-    combatPotions = true, xaShow = true, trinketDamageProcs = true }
+    combatPotions = true, fearWard = true, xaShow = true, trinketDamageProcs = true }
 function WK.PauseReason(row, dim)
     local key = rawget(row, "setting")
     if key == "consumables" and ns.Consumables and ns.Consumables.HeldInCombat()
@@ -1320,7 +1320,7 @@ local REMINDER_KEYS = { globalScale = true, twistScale = true, warningScale = tr
     totemHint = true, imbueHint = true, imbueSoon = true, totemCoverage = true,
     coverStyle = true, totemCoverSelf = true,
     shamanShield = true, totemRedrop = true, sndTotem = true, sndImbue = true }
-local HAMMER_KEYS = { holyCues = true, classDisplays = true, warningsOnly = true, globalScale = true, twistScale = true, twistStyle = true, twistGlow = true, twistGlowColor = true,
+local HAMMER_KEYS = { holyCues = true, classDisplays = true, warningsOnly = true, globalScale = true, twistScale = true, twistGlow = true, twistGlowColor = true,
     retShock = true, retVengeance = true, sealChip = true, sealStyle = true, sealScale = true,
     protTaunt = true, protSwift = true, healPaladin = true, hammer = true, exorcism = true, holyWrath = true }
 -- Combat log status helpers live in WK to keep Options.lua comfortably inside Lua 5.1 local headroom.
@@ -1384,7 +1384,7 @@ local function Bind(key, atTarget)
                 if ns.unlocked and ns.UI.Unlock.RefreshToolbar then pcall(ns.UI.Unlock.RefreshToolbar) end
             end
         end
-        if (key == "globalScale" or key == "twistScale" or key == "warningScale" or key == "twistStyle")
+        if (key == "globalScale" or key == "twistScale" or key == "warningScale")
             and ns.MeleeRange and ns.MeleeRange.Place then pcall(ns.MeleeRange.Place) end
         if (key == "unlockGrid" or key == "unlockSnap" or key == "unlockDock" or key == "unlockDockGap")
             and ns.UI and ns.UI.Unlock then
@@ -1790,11 +1790,14 @@ local function BuildStage(parent)
                 tiles = CreateFrame("Frame", nil, self)
                 tileSamples[key] = tiles
                 tiles:SetAllPoints(self)
-                -- Both faces with all that reaches past them (Twist.SampleExtent), side by side or one over
+                -- Both faces with all that reaches past them (Extent), side by side or one over
                 -- the other, whichever lets them stand larger; scaled to fit inside the open strip.
+                local box = CreateFrame("Frame", nil, tiles)
+                local build = ns.Twist.Sample(box, "build")
+                tiles.ready = ns.Twist.Sample(box, "ready")
                 local w, h = ns.Twist.Size()
-                local bl, br, bt, bb = ns.Twist.SampleExtent("build", true)
-                local rl, rr, rt, rb = ns.Twist.SampleExtent("ready")
+                local bl, br, bt, bb = build.Extent()
+                local rl, rr, rt, rb = tiles.ready.Extent()
                 local bw, bh, rw, rh = bl + w + br, bt + h + bb, rl + w + rr, rt + h + rb
                 local areaW, areaH = STAGE_W - 2 * WIN.STAGE_PAD, WIN.STAGE_H - 2 * WIN.STAGE_TOP
                 local wide = { bw + WIN.STAGE_GAP + rw, math.max(bh, rh) }
@@ -1803,12 +1806,9 @@ local function BuildStage(parent)
                 local side = Fit(wide) >= Fit(tall)
                 local size = side and wide or tall
                 local k = Fit(size)
-                local box = CreateFrame("Frame", nil, tiles)
                 box:SetSize(size[1], size[2])
                 box:SetScale(k)
                 box:SetPoint("CENTER", tiles, "TOP", 0, -(WIN.STAGE_TOP + areaH / 2) / k)
-                local build = ns.Twist.Sample(box, "build")
-                tiles.ready = ns.Twist.Sample(box, "ready")
                 if side then
                     build:SetPoint("TOPLEFT", box, "TOPLEFT", bl, -((size[2] - bh) / 2 + bt))
                     tiles.ready:SetPoint("TOPLEFT", box, "TOPLEFT", bw + WIN.STAGE_GAP + rl, -((size[2] - rh) / 2 + rt))
@@ -1816,7 +1816,6 @@ local function BuildStage(parent)
                     build:SetPoint("TOPLEFT", box, "TOPLEFT", (size[1] - bw) / 2 + bl, -bt)
                     tiles.ready:SetPoint("TOPLEFT", box, "TOPLEFT", (size[1] - rw) / 2 + rl, -(bh + WIN.STAGE_GAP + rt))
                 end
-                ns.Twist.SealSample(box, build)
                 tiles.box = box
             end
         end
@@ -2954,28 +2953,8 @@ local function SealChipOff()
     if ns.SealChipOn then return not ns.SealChipOn() end
     return not (ns.db and TwistEnabled() and ns.db.sealChip)
 end
-local function TileAndCuesOff()
-    local db = ns.db
-    -- Another class's tiles (Specs.lua) take the look too: only a paladin's switches can dim it.
-    if not Paladin() or OtherPaladinTiles() then return false end
-    return db ~= nil and not TwistEnabled() and db.hammer == false and db.exorcism == false and db.holyWrath == false
-end
-local function TwistStyleOff()
-    if OtherPaladinTiles() then return ns.db ~= nil and not TwistEnabled() end
-    return TileAndCuesOff()
-end
 local function BuildLookPage(look)
     Section(look, L.SEC_TILE, nil, nil, "INV_Misc_Gem_Variety_02")
-    PickerRow(look, "twistStyle", L.STYLE, L.STYLE_TIP, function()
-        local styles = {}
-        -- Workaround for wowlua-ls 1.0.0 scope bug inside chained PickerRow(...).dimBy
-        ---@diagnostic disable-next-line: undefined-global
-        for n, key in ipairs(ns.Twist.STYLES) do styles[n] = { key = key, label = L["STYLE_" .. key:upper()] } end
-        return styles
-    end).dimBy = TwistStyleOff
-    -- The style is the twist tile's: the spec features' tiles keep its row look, so
-    -- another class does not see the choice. Highlight and size apply to every tile.
-    look.items[#look.items].visible = Paladin
     ToggleRow(look, "softMotion", L.V1_MOTION, L.V1_MOTION_TIP, L.V1_MOTION_HINT)
     Section(look, L.SEC_HIGHLIGHT, nil, nil, "Spell_Holy_AuraOfLight")
     PickerRow(look, "twistGlow", L.GLOW, L.GLOW_TIP, function()
@@ -3678,14 +3657,15 @@ local function BuildRetPage(seals)
         row.sideButton:SetPoint("RIGHT", at, "LEFT", -8, 0)
         row.setting = pair[2] .. "," .. pair[3]
     end
-    if ns.TwistJudge then ToggleRow(twist, "twistJudge", L.TWIST_JUDGE, L.TWIST_JUDGE_TIP, L.TWIST_JUDGE_HINT).dimBy = "twist" end
     if ns.RetShock and L.RET_SHOCK_SEC then
         Section(twist, L.RET_SHOCK_SEC, nil, nil, 20473)
         SegmentRow(twist, "retShock", L.RET_SHOCK_OPT, L.RET_SHOCK_TIP, 180,
             { { "auto", L.RANGE_AUTO }, { "on", L.RANGE_ON }, { "off", L.RANGE_OFF } })
     end
-    Section(twist, L.SEC_ACTIVE_SEAL, nil, nil, 20154)
+    -- What stands on the bar with the tile, from left to right.
+    Section(twist, L.SEC_BAR or L.SEC_ACTIVE_SEAL, nil, nil, 20154)
     ToggleRow(twist, "sealChip", L.SEAL_CHIP, L.SEAL_CHIP_TIP)
+    if ns.TwistJudge then ToggleRow(twist, "twistJudge", L.TWIST_JUDGE, L.TWIST_JUDGE_TIP, L.TWIST_JUDGE_HINT).dimBy = "twist" end
     if ns.RetShock and L.RET_VENG_OPT then
         ToggleRow(twist, "retVengeance", L.RET_VENG_OPT, L.RET_VENG_TIP)
     end
@@ -3756,7 +3736,7 @@ local TERMS = {
     hunterWeave = "weave|hit|stay|back|raptor strike|raptorstoss|mongoose bite|mungobiss", hunterTrap = "trap", hunterHawk = "hawk", hunterSniper = "sniper",
     shamanShield = "no shield|no water shield", imbueHint = "no weapon imbue", imbueSoon = "imbue ends soon",
     totemHint = "no windfury totem|totem out of range", totemRedrop = "re drop totem|redrop totem",
-    eleFireTotem = "no fire totem", eleFlame = "no flame", enhFlameShock = "no flame", eleLowMana = "low mana",
+    eleFireTotem = "no fire totem", eleFlame = "no flame", enhFlameShock = "flame shock first|shock", eleLowMana = "low mana",
     eleManaTide = "mana tide", healShaman = "mana tide|ch +50%", healPaladin = "vigil shock|fast hl|holy light",
     healDruid = "free heal|innervate", healPriest = "inner focus|pi +20%",
     warriorShieldWarn = "no shield|shield on", warriorRend = "no rend|prot rend|defensive rend", protShieldWarn = "no shield", protBlock = "spell block",
@@ -3788,6 +3768,7 @@ local TERMS = {
     combatPotions = "spellblasting|frenzy potion|menders potion|potion of venomous blood|mighty rage|maechtige wut|free action|freie aktion"
         .. "|living action|lebhafte aktion|limited invulnerability|begrenzte unverwundbarkeit|restorative|erholungstrank"
         .. "|swiftness potion|hurtigkeit|stoneshield|steinschild",
+    fearWard = "fear ward|furchtzauberschutz|fear protection|furchtschutz",
     trinketDamageProcs = "rotcleaver|thunderfury|buriza do kyanon|wyrmthalak|highborne|forschungstafel|darkmoon card maelstrom|mahlstrom karte"
         .. "|prism of duality|deathbringer|secarealas|yjnraathma|soulrip|riftbite|rumination|shadow oil|schattenoel"
         .. "|frost oil|frostoel|firestone|feuerstein|weapon oil|waffenoel|schmuckstueck",

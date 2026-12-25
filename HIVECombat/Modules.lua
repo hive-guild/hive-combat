@@ -32,8 +32,8 @@ local TEXTS = {
     MOD_FOOD_DESC    = { "A bar for flasks, elixirs, food and oils.", "Eine Leiste für Fläschchen, Elixiere, Essen und Öle." },
     MOD_TRINKET      = { "Trinket Menu", "Trinket-Menü" },
     MOD_TRINKET_DESC = { "Your two trinkets on screen, swapped with a click.", "Deine zwei Trinkets auf dem Schirm, per Klick gewechselt." },
-    MOD_GEAR         = { "Procs & Potions", "Procs & Tränke" },
-    MOD_GEAR_DESC    = { "Time left on item procs and combat potions.", "Restzeit von Item-Procs und Kampftränken." },
+    MOD_GEAR         = { "Potions & Buffs", "Tränke & Buffs" },
+    MOD_GEAR_DESC    = { "Time left on item procs, combat potions and Fear Ward.", "Restzeit von Item-Procs, Kampftränken und Furchtzauberschutz." },
     MOD_REAL         = { "Undermine Reals", "Undermine Reals" },
     MOD_REAL_DESC    = { "A coin after bosses that still owe you a Real today.", "Eine Münze nach Bossen, die dir heute noch einen Real schulden." },
 
@@ -86,7 +86,7 @@ local list = {
     { key = "trinketMenu", page = "trinkets", group = 3, title = "TRINKET", icon = "gem",
         terms = "trinket trinkets schmuck schmuckstueck swap queue autoqueue flyout mount carrot" },
     { key = "gearTimers", page = "raidAssist", group = 3, title = "GEAR", icon = "potion",
-        terms = "procs potions ausrüstung gear equipment potions tränke trank raid assist raid tools" },
+        terms = "procs buffs potions ausrüstung gear equipment potions tränke trank raid assist raid tools" },
     { key = "realLoot", page = "realLoot", group = 3, title = "REAL", icon = "coins",
         terms = "undermine real reals reel reels coin münze loot beute" },
 }
@@ -136,7 +136,7 @@ function M.Pause(def)
             or class == "DRUID" and db.bearGrowlCard ~= false
         if not (interrupt or taunt) then return L.MOD_PAUSED_PREFS end
         if not ns.Specs.LinesIndependentWanted("miss") then return L.MOD_PAUSED_SPEC end
-    elseif key == "gearTimers" and db.endgameProcs == "off" and not db.combatPotions then
+    elseif key == "gearTimers" and db.endgameProcs == "off" and not db.combatPotions and not db.fearWard then
         return L.MOD_PAUSED_PREFS
     elseif key == "procModule" and not db.enabled then
         local why = ns.ProcSoundPause(db)

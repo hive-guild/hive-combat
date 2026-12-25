@@ -1,15 +1,14 @@
 -- RetShock.lua: Combat tile for 21/0/30 Holy Shock Retribution Paladins in WoW Forever (Interface 16001).
 --
 -- Strictly dynamic synergy & state cues (no static 6-s button clutter):
---   * Left field (46x34): Divine Favor (20216, 2 min CD, 100% crit on next Holy Shock).
---   * Right field (46x34): Holy Shock (1311606/20473/20929/20930, 10 s category CD).
---   * Center plaque (72x18):
---       1. CRIT SHOCK (native HELPFUL|PLAYER AuraContainer on 20216, filled emerald + HS glow) while Divine Favor buff is up.
---       2. FAVOR (filled gold + DF glow) when both Divine Favor and Holy Shock are ready (holy_shock.apl.siml synergy).
---       3. SHOCK (calm hollow gold, HS lit, no loud glow) when Holy Shock is ready while DF cools or is untalented.
---       4. WAIT (calm hollow slate, native cooldown sweeps) while Holy Shock cools.
---   * Optional side field (34x34): native Vengeance (20050, 30 s, 1-5 stacks) duration + stack count via AuraContainer.
---   * Active seal timer (Twist.lua HIVECombatSealRoot) docks to this tile's left/top edge on the same band.
+--   * The card's word and picture:
+--       1. CRIT (native HELPFUL|PLAYER AuraContainer on 20216, filled emerald): Divine Favor (2 min CD, 100% crit on the next
+--          Holy Shock) is up, Holy Shock now.
+--       2. FAVOR (filled gold) when both Divine Favor and Holy Shock are ready (holy_shock.apl.siml synergy).
+--       3. SHOCK (calm hollow gold) when Holy Shock (1311606/20473/20929/20930, 10 s category CD) is ready alone.
+--       4. the spell waited for, gray, while Holy Shock cools.
+--   * At its left the active seal (Twist.lua HIVECombatSealRoot), at its right native Vengeance (20050, 30 s, 1-5 stacks) over a
+--     gray place of its own: one row, as wide on either side.
 local _, ns = ...
 if ns.legacyPresent then return end
 local S = ns.Specs
@@ -19,16 +18,15 @@ local Plain, L = ns.Plain, ns.L
 local RS = {}
 ns.RetShock = RS
 
-local INK = S.INK
 local C = {
     TICK = 0.1,
     SHOCK_CD = 10,
     FAVOR_CD = 120,
-    W = S.TILE.ICON_W * 2 + S.TILE.MID,
-    H = S.TILE.H,
-    ICON = S.TILE.ICON_W,
-    SIDE = S.TILE.FIELD,
-    PLATE_W = S.TILE.PLATE_W or 72,
+    W = S.CARD.T,
+    H = S.CARD.H,
+    ICON = S.CARD.W,
+    SIDE = S.CARD.FIELD,
+    PLATE_W = S.CARD.W,
     TIME_SIZE = 16,
     FAVOR_ICON = 20216,
     SHOCK_ICON = 20473,
@@ -164,8 +162,7 @@ local st = {
 RS.state = st
 
 local function CalcWidth()
-    local side = S.GlowRoom and S.GlowRoom(C.ICON, C.H) or 6
-    return math.max(C.W, 2 * C.ICON + C.PLATE_W + 2 * side)
+    return S.CARD.W + 2 * (S.CARD.FIELD + S.CardRoom())
 end
 
 local tile, unlocked
@@ -190,11 +187,10 @@ end
 -- Native HELPFUL|PLAYER overlay for Divine Favor (20216): CRIT SHOCK + glow on Holy Shock.
 -- ---------------------------------------------------------------------------------------------
 local function GateGlow(t, owner, b, field)
-    local K = S.Kit()
     local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
     host:SetAllPoints(field)
     host:SetFrameLevel(field:GetFrameLevel() + 3)
-    local _, pick = K.Glow(host, b and b.AddAuraShownAnimation and b or nil, C.ICON, C.H)
+    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, field)
     local kind, color = S.GlowKind(), S.GlowColor()
     pick(kind, color)
     t.gateGlows = t.gateGlows or {}
@@ -223,7 +219,7 @@ local function AttachFavorProc(t)
     local ok, err = pcall(function()
         local wrap = CreateFrame("Frame", nil, t.parent)
         S.PlacePlaque(wrap, t.parent)
-        wrap:SetSize(C.PLATE_W, K.BADGE_H)
+        wrap:SetSize(C.PLATE_W, S.CARD.HEAD)
         wrap:SetFrameLevel(t.parent:GetFrameLevel() + 12)
         wrap:Show()
         wrap:SetAlpha(0)
@@ -241,11 +237,9 @@ local function AttachFavorProc(t)
                 local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
                 face:SetAllPoints(wrap)
                 face:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                K.PlaqueFill(face, K.PLAQUES.swing)
-                local word = K.PlaqueText(face, "CRIT SHOCK", K.PLAQUES.swing, K.BADGE_SIZE)
-                word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                if K.FitPlaque then K.FitPlaque(word) end
-                GateGlow(t, face, b, t.right)
+                S.HeadFill(face, K.PLAQUES.twist, "CRIT SHOCK", "picture")
+                S.HeadPicture(face, C.SHOCK_ICON)
+                GateGlow(t, face, b, t.main)
             end,
         })
         if added == false then error("group refused") end
@@ -293,6 +287,22 @@ end
 local function VengeanceWanted() return ns.ClassDisplaysOn() and VengeanceConfigured() end
 RS.VengeanceWanted, RS.VengeanceConfigured = VengeanceWanted, VengeanceConfigured
 
+-- One piece with the field at its left, or a field of its own (want: "level", "low", "right": its neighbour stands there, or "none"). It is in the game's
+-- button: set out of a fight, and only where it changed.
+local function JoinVengeance(want)
+    veng.want = want or veng.want or "none"
+    local face, on = veng.face, veng.want ~= "none"
+    if not (face and face.cell) or (veng.joint or "none") == veng.want then return end
+    local Kit = S.Kit()
+    local ok = true
+    if veng.want == "right" or veng.joint == "right" then
+        ok = pcall(Kit.Join, face.cell, face.frame, veng.want == "right" and "right" or nil, true)
+    end
+    if ok then ok = pcall(Kit.JoinLeft, face.cell, face.frame, on and veng.want ~= "right", veng.want == "level") end
+    if ok and veng.want == "right" then ok = pcall(Kit.Join, face.cell, face.frame, "right", true) end
+    if ok then veng.joint = veng.want end
+end
+
 local function AttachVengeance()
     if veng.built or veng.failed then return end
     if S.Locked() then veng.pending = true; return end
@@ -304,7 +314,7 @@ local function AttachVengeance()
     local ok, err = pcall(function()
         local wrap = CreateFrame("Frame", "HIVECombatRetVengeance", UIParent)
         wrap:SetFrameStrata("MEDIUM")
-        wrap:SetSize(C.SIDE, C.H)
+        wrap:SetSize(C.SIDE, C.SIDE)
         wrap:Show()
         wrap:SetAlpha(0)
         local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
@@ -321,8 +331,10 @@ local function AttachVengeance()
                 b:SetFrameLevel(box:GetFrameLevel() + 1)
                 b:SetAllPoints(box)
                 b:EnableMouse(false)
-                local obj = S.TimedStackFace(b, { size = C.SIDE, fillParent = true })
+                local obj = S.TimedStackFace(b, { size = C.SIDE, fillParent = true, foot = true })
                 S.BindTimedStack(b, obj, { min = 1, max = 5 })
+                veng.face = obj
+                JoinVengeance()
             end,
         })
         if added == false then error("slot refused") end
@@ -354,36 +366,24 @@ anchor.over = function()
 end
 RS.anchor = anchor
 
-local vengSideAnchor = S.SideAnchor("retShockVeng", L.ANCHOR_SIDE_VENG, 110, -190, C.SIDE, C.H, m, function()
+local vengSideAnchor = S.SideAnchor("retShockVeng", L.ANCHOR_SIDE_VENG, 110, -190, C.SIDE, C.SIDE, m, function()
     return MyClass() == "PALADIN" and VengeanceWanted()
 end)
 RS.vengSideAnchor = vengSideAnchor
-
-local function Field(parent, point)
-    local K = S.Kit()
-    local f = S.Field(parent, C.H)
-    f:SetSize(C.ICON, C.H)
-    f:SetPoint(point, parent, point, 0, 0)
-    K.Crop(f.icon, C.ICON - 2, C.H - 2)
-    local top, pick = K.Glow(f, nil, C.ICON, C.H)
-    f.glowTop, f.glow = top, pick
-    pick("none")
-    return f
-end
 
 local function SoloSealGap()
     local db = Db()
     local gap = 6
     local k = math.max(0.6, math.min(2.5, tonumber(db.sealScale) or 1))
-    -- HIVECombatSealRoot stays 56 wide (M.LABEL_W); column draws 22*k, label 56*k and caption 112 at any size. Match the 6 px clearance of /hc unlock exactly.
-    local visW = db.sealStyle == "caption" and 112 or (db.sealStyle == "column" and 22 or 56) * k
-    return gap + math.ceil((visW - 56) / 2)
+    -- HIVECombatSealRoot stays as wide as a field; the label draws that times k, the caption 112 at any size. Match the 6 px clearance of /hc unlock exactly.
+    local visW = db.sealStyle == "caption" and 112 or C.SIDE * k
+    return gap + math.ceil((visW - C.SIDE) / 2)
 end
 
 local function VengeanceHost(forUnlock)
     if TileOn() then
         local f = (tile and tile.frame) or S.AnchorFrame(anchor)
-        return f, "retShock", S.GlowRoom(C.ICON, C.H), true
+        return f, "retShock", S.CardRoom(), true
     end
     if ns.TwistOn and ns.TwistOn() then
         local mv = forUnlock and ns.Twist and ns.Twist.MoverFrame and ns.Twist.MoverFrame() or nil
@@ -392,8 +392,8 @@ local function VengeanceHost(forUnlock)
         return f, "twist", gap, true
     end
     if ns.Prot and ns.Prot.VengeanceDock then
-        local pf, pgap = ns.Prot.VengeanceDock(forUnlock)
-        if pf then return pf, "prot", pgap, false end
+        local pf, pgap, _, strike = ns.Prot.VengeanceDock(forUnlock)
+        if pf then return pf, "prot", pgap, false, strike end
     end
     if ns.SealChipOn and ns.SealChipOn() then
         local mv = forUnlock and ns.Twist and ns.Twist.MoverFrame and ns.Twist.MoverFrame() or nil
@@ -413,25 +413,69 @@ local function PlaceVengFrame(frame, forUnlock)
     local sc = (ns.TwistScale and ns.TwistScale()) or 1
     if frame.SetScale then frame:SetScale(sc) end
     local side = S.SideDockMode and S.SideDockMode("retShockVeng") or "balanced"
-    local host, kind, gap, hasSealLeft = VengeanceHost(forUnlock)
+    local host, kind, gap, hasSealLeft, strike = VengeanceHost(forUnlock)
     frame:ClearAllPoints()
     if side == "free" or kind == "free" or not host then
         local sf = S.AnchorFrame(vengSideAnchor)
         frame:SetPoint("CENTER", sf, "CENTER", 0, 0)
         return "free"
     end
+    -- In the twist tile's own row as high as its fields; anywhere else its own size.
+    local row = kind == "twist" or kind == "retShock"
+    local fields = row and ns.Twist and ns.Twist.Fields and side ~= "left" and ns.Twist.Fields() or nil
+    frame:SetSize(fields and fields.v or C.SIDE, fields and fields.h or C.SIDE)
     local room = forUnlock and type(rawget(host, "hpRoom")) == "table" and rawget(host, "hpRoom") or nil
     if side == "left" then
         local sealW = (hasSealLeft and ns.Twist and ns.Twist.SealLeftWidth and ns.Twist.SealLeftWidth()) or 0
         local roomL = (room and room[1]) or 0
+        if (kind == "retShock" or kind == "prot") and roomL == 0 then
+            -- At another card: past the field at its left and what stands there already, one piece with it.
+            local x, y = S.CardEdge("left")
+            if kind == "prot" then
+                -- Without a field at that side of it the card's own place there is empty.
+                if strike ~= "left" then x = C.SIDE end
+                x = x - (gap - S.CardRoom())
+            end
+            frame:SetPoint("RIGHT", host, "LEFT", x - sealW, y)
+            return kind, S.CardRoom() < 0, "right"
+        end
         local leftOff = roomL > 0 and math.max(gap + sealW, roomL + 6) or (gap + sealW)
         frame:SetPoint("RIGHT", host, "LEFT", -leftOff, 0)
         return kind
     end
     local roomR = (room and room[2]) or 0
     local rightOff = roomR > 0 and math.max(gap, roomR + 6) or gap
-    frame:SetPoint("LEFT", host, "RIGHT", rightOff, 0)
+    -- An unlocked tile's room has the row's gap already.
+    if row and roomR == 0 and ns.Twist then
+        if fields and frame == veng.wrap then
+            local on, level = ns.Twist.PlaceVengeance(frame, host)
+            return kind, on, level
+        end
+        rightOff = ns.Twist.RowGap()
+    end
+    -- At another card: a field of it, one piece with it.
+    if kind == "prot" and roomR == 0 then
+        local x, y = S.CardEdge("right")
+        -- Past the field and the shield a Protection paladin has there.
+        x = x + gap - S.CardRoom() + (strike == "right" and C.SIDE + S.CardRoom() or 0)
+        frame:SetPoint("LEFT", host, "RIGHT", x, y)
+        return kind, S.CardRoom() < 0, true
+    end
+    frame:SetPoint("LEFT", host, "RIGHT", rightOff, fields and fields.y or 0)
     return kind
+end
+
+-- Whether Vengeance stands at the right of Holy Shock's card.
+function RS.CardDocked()
+    local side = S.SideDockMode("retShockVeng")
+    return VengeanceWanted() and side ~= "left" and side ~= "free"
+end
+-- Vengeance has its place at the right of the twist tile: the row keeps a gray one there (TwistJudge.lua).
+function RS.TwistDocked()
+    local side = S.SideDockMode("retShockVeng")
+    if not VengeanceWanted() or side == "left" or side == "free" then return false end
+    local _, kind = VengeanceHost()
+    return kind == "twist"
 end
 
 local unlockVeng
@@ -441,7 +485,9 @@ local function PlaceVengeance()
     if hosted then
         veng.hostKind = "prot(flow)"
     elseif veng.wrap then
-        veng.hostKind = PlaceVengFrame(veng.wrap, false)
+        local on, level
+        veng.hostKind, on, level = PlaceVengFrame(veng.wrap, false)
+        JoinVengeance(on and (level == "right" and "right" or level and "level" or "low") or "none")
     end
     if unlockVeng and unlockVeng:IsShown() then
         local uKind = PlaceVengFrame(unlockVeng, true)
@@ -454,38 +500,47 @@ local function PlaceVengeance()
 end
 RS.PlaceVengeance = PlaceVengeance
 
+-- The card's spell and the gray place beside it: a spell's picture can come a moment after login.
+local function SyncIcons(t)
+    if not t then return end
+    if t.spell ~= "divineFavor" then SetSpellTex(t.main, C.SHOCK_ICON, C.FAVOR_ICON) else SetSpellTex(t.main, C.FAVOR_ICON, C.SHOCK_ICON) end
+    SetSpellTex(t.side, C.VENG_ICON, C.FAVOR_ICON)
+end
+
 local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    K.Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-    local middle = K.Solid(parent, "BORDER", INK)
-    middle:SetPoint("TOPLEFT", C.ICON + 1, -1)
-    middle:SetPoint("BOTTOMRIGHT", -(C.ICON + 1), 1)
-    t.left = Field(parent, "TOPLEFT")
-    t.right = Field(parent, "TOPRIGHT")
+    -- Holy Shock's card; at its right Vengeance's place, gray until the game draws the buff over it, as wide as the seal's
+    -- display at the left.
+    S.CardOnly(t)
+    t.sealed, t.side = true, S.Field(parent, S.CARD.FIELD)
+    S.CardShape(t.side)
+    S.Lit(t.side, false)
 
     t.plates = {}
     for _, kind in ipairs({ "wait", "now", "twist", "swing" }) do
-        local plate, text = K.Plate(parent, K.PLAQUES[kind], "", C.PLATE_W, K.BADGE_H, K.BADGE_SIZE)
-        S.PlacePlaque(plate, parent)
+        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
         plate:SetFrameLevel(parent:GetFrameLevel() + 6)
         plate:Hide()
         t.plates[kind] = { plate = plate, text = text }
     end
 
     function t.Lay()
-        local w = CalcWidth()
-        parent:SetSize(w, C.H)
-        t.width = w
-        t.layKind = S.GlowKind()
+        local w = S.CardLay(t)
+        -- The seal's display at its left, one piece with it.
+        if ns.Twist and ns.Twist.Seam then
+            t.seam = t.seam or ns.Twist.Seam(parent)
+            t.seam:SetFrameLevel(ns.Twist.SeamLevel(parent))
+            ns.Twist.PlaceSeam(t.seam, parent)
+        end
+        t.side:SetShown(not isSample and RS.CardDocked())
+        if ns.Twist and ns.Twist.PlaceVengeance then K.JoinLeft(t.side.hpCell, t.side, ns.Twist.PlaceVengeance(t.side, parent)) end
         PlaceVengeance()
         return w
     end
     t.Lay()
-
-    SetSpellTex(t.left, C.FAVOR_ICON, C.SHOCK_ICON)
-    SetSpellTex(t.right, C.SHOCK_ICON, C.FAVOR_ICON)
+    SyncIcons(t)
 
     if not isSample then
         AttachFavorProc(t)
@@ -510,24 +565,26 @@ local function Paint(t, d)
         t.kind = kind
         t.word = nil
     end
-    if t.word ~= d.state then
+    if t.word ~= d.state or t.wordSpell ~= d.spell then
         local p = t.plates[kind]
         p.text.hpFull = nil
-        p.text:SetText(d.state)
+        p.text:SetText(S.HeadWord(d.state, d.spell))
         if K and K.FitPlaque then K.FitPlaque(p.text) end
-        t.word = d.state
+        t.word, t.wordSpell = d.state, d.spell
     end
-    S.Lit(t.left, d.leftLit == true)
-    S.Lit(t.right, d.rightLit == true)
+    local spell = d.spell or "holyShock"
+    if t.spell ~= spell then
+        t.spell = spell
+        SyncIcons(t)
+    end
+    S.Lit(t.main, d.lit == true)
     Relay(t)
     SyncGateGlows(t)
     local glowKind, color = S.GlowKind(), S.GlowColor()
-    if t.glowPrevL ~= d.glowL or t.glowPrevR ~= d.glowR or t.glowPrevK ~= glowKind or t.glowPrevC ~= color then
-        t.glowL = d.glowL and glowKind or "none"
-        t.glowR = d.glowR and glowKind or "none"
-        t.left.glow(t.glowL, color)
-        t.right.glow(t.glowR, color)
-        t.glowPrevL, t.glowPrevR, t.glowPrevK, t.glowPrevC = d.glowL, d.glowR, glowKind, color
+    if t.glowPrev ~= d.glow or t.glowPrevK ~= glowKind or t.glowPrevC ~= color then
+        t.glow = d.glow and glowKind or "none"
+        t.main.glow(t.glow, color)
+        t.glowPrev, t.glowPrevK, t.glowPrevC = d.glow, glowKind, color
     end
 end
 RS.Paint = Paint
@@ -551,22 +608,6 @@ local function EnsureTile()
     return tile
 end
 RS.EnsureTile = EnsureTile
-
-local function SyncIcons(t)
-    if not t then return end
-    SetSpellTex(t.left, C.FAVOR_ICON, C.SHOCK_ICON)
-    SetSpellTex(t.right, C.SHOCK_ICON, C.FAVOR_ICON)
-end
-
-local function Sweeps()
-    if not tile then return end
-    if tile.left and tile.left.cooldown and (S.Has("divineFavor") or S.Knows("divineFavor") == true) then
-        tile.sweepL = S.Sweep(tile.left.cooldown, "divineFavor")
-    end
-    if tile.right and tile.right.cooldown then
-        tile.sweepR = S.Sweep(tile.right.cooldown, "holyShock")
-    end
-end
 
 -- Separate OOC feature activation (SetEnabled / Show on the AuraContainer & wrapper) from in-combat visibility
 -- (SetAlpha via S.Visible) so Vengeance renders immediately on pull under InCombatLockdown() for all Ret specs.
@@ -604,6 +645,9 @@ local function SyncVengeance(show)
     S.Visible(veng.wrap, show and visible and veng.enabled)
 end
 
+-- After a fight it stays as long as the twist row does.
+RS.ShowVengeance = SyncVengeance
+
 -- ---------------------------------------------------------------------------------------------
 -- Combat decisions: Divine Favor + Holy Shock synergy without static 10-s glow spam.
 -- ---------------------------------------------------------------------------------------------
@@ -612,36 +656,31 @@ local function Decide()
     local dfHas = S.Has("divineFavor") or S.Knows("divineFavor") == true
     local dfReady = dfHas and S.Castable("divineFavor")
     local hsReady = S.Knows("holyShock") ~= false and S.Castable("holyShock")
+    dec.spell, dec.lit, dec.glow = "holyShock", hsReady, false
     if dfReady and hsReady then
-        dec.state, dec.palette = "FAVOR", "twist"
-        dec.leftLit, dec.rightLit = true, true
-        dec.glowL, dec.glowR = true, false
+        dec.state, dec.palette, dec.spell, dec.glow = "FAVOR", "twist", "divineFavor", true
         dec.why = "favor+shock"
     elseif hsReady then
         dec.state, dec.palette = "SHOCK", "now"
-        dec.leftLit, dec.rightLit = dfReady, true
-        dec.glowL, dec.glowR = false, false
         dec.why = "shock:ready"
     else
         dec.state, dec.palette = "WAIT", "wait"
-        dec.leftLit, dec.rightLit = dfReady, false
-        dec.glowL, dec.glowR = false, false
         dec.why = dfReady and "shock:cd/dfReady" or "shock:cd"
     end
+    -- Out of its range the word stays, dark: nothing to press yet.
+    if hsReady and S.Far("holyShock") then dec.palette, dec.lit, dec.glow, dec.why = "wait", false, false, "shock:range" end
     return dec
 end
 RS.Decide = Decide
 
-local SAMPLE_DEC = {
-    state = "FAVOR", palette = "twist", leftLit = true, rightLit = true, glowL = true, glowR = false,
-}
+local SAMPLE_DEC = { state = "FAVOR", palette = "twist", spell = "divineFavor", lit = true, glow = true }
 
 local function BuildVengSample(parent, withChrome)
     local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(C.SIDE, C.H)
+    f:SetSize(C.SIDE, C.SIDE)
     if S.TimedStackFace then
         f.face = S.TimedStackFace(f, {
-            size = C.SIDE, fillParent = true, icon = C.VENG_ICON, secs = "24", stacks = 5, barShare = 0.8,
+            size = C.SIDE, fillParent = true, icon = C.VENG_ICON, secs = "24", stacks = 5, barShare = 0.8, foot = true,
         })
     end
     if withChrome and ns.UI and ns.UI.MoverChrome then
@@ -658,6 +697,9 @@ local function BuildVengSample(parent, withChrome)
     end
     return f
 end
+
+-- Its picture on a sample of the twist row (Twist.lua, T.Sample).
+function RS.VengeanceFace(parent) return BuildVengSample(parent) end
 
 local function SyncUnlockVengeance(show)
     if show and not S.inCombat and VengeanceWanted() then
@@ -728,7 +770,7 @@ local function Update(preOn, fromTick)
             Say("tile", d.state .. " " .. d.why)
         end
         Paint(t, d)
-        if t.procWrap then S.Visible(t.procWrap, true) end
+        if t.procWrap then S.Visible(t.procWrap, not S.Far("holyShock")) end   -- CRIT asks for the shock: not out of its range
         S.Visible(t.frame, true)
         return
     end
@@ -783,7 +825,6 @@ local function Drive(on) if on and TileOn() then driver:Show() else driver:Hide(
 
 function m.OnOptionCombat()
     Drive(S.inCombat)
-    if S.inCombat and not st.shown and TileOn() then Sweeps() end
     local ok, err = pcall(Update)
     if not ok then Fail(err) end
 end
@@ -805,14 +846,12 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             return
         end
         if not ns.ClassDisplaysOn() then return end
-        Sweeps()
         if S.inCombat then Update() end
     elseif not ns.ClassDisplaysOn() then
         return
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if TileOn() then
             S.CooldownEvent(a1, a2, a3, a4)
-            Sweeps()
             if S.inCombat then Update() end
         end
     elseif event == "PLAYER_DEAD" then
@@ -820,7 +859,6 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     elseif event == "PLAYER_ENTERING_WORLD" then
         Drive(S.inCombat)
         if tile then SyncIcons(tile) end
-        Sweeps()
         Update()
     end
 end
@@ -828,7 +866,6 @@ end
 function m.OnCombat(_, entering)
     Drive(entering)
     if entering then
-        Sweeps()
         Update()
         return
     end
@@ -898,8 +935,8 @@ function m.Check(_, add)
     else
         add(("built=T vis=%s fight=%s plaque=%s/%s"):format(
             Vis(tile.frame), TF(st.shown), tostring(tile.word or "-"), tostring(tile.kind or "-")))
-        add(("glowL=%s glowR=%s gateGlow=%d"):format(
-            tostring(tile.glowL or "none"), tostring(tile.glowR or "none"), tile.gateGlows and #tile.gateGlows or 0))
+        add(("spell=%s glow=%s gateGlow=%d place=%s"):format(tostring(tile.spell or "-"),
+            tostring(tile.glow or "none"), tile.gateGlows and #tile.gateGlows or 0, Vis(tile.side)))
         local mx, my = S.MainPlace("PALADIN", true)
         add(("anchor=%s,%s w=%s"):format(Coord(mx), Coord(my), Coord(tile.width)))
     end
@@ -942,7 +979,6 @@ function RS.Sample(parent, withSeal)
     local function Refresh()
         t.glowPrevK, t.layKind = nil, nil
         Paint(t, SAMPLE_DEC)
-        local gap = S.GlowRoom(C.ICON, C.H)
         local wantVeng = Db().retVengeance ~= false
         vengSample:SetShown(wantVeng)
         local wantSeal = withSeal and ns.Twist and ns.Twist.SealSample and Db().sealChip ~= false
@@ -950,12 +986,11 @@ function RS.Sample(parent, withSeal)
         if wantSeal and Db().sealStyle == "caption" then
             topPad = ns.Twist.SealTopHeight(t.width)
         elseif wantSeal then
-            local sc = math.max(0.6, math.min(2.5, tonumber(Db().sealScale) or 1))
-            local base = Db().sealStyle == "column" and 22 or 56
-            leftPad = base * sc + (ns.Twist.SideGap and ns.Twist.SideGap() or 6)
+            leftPad = ns.Twist.SealLeftWidth()
         end
+        local wing = math.max(leftPad, wantVeng and ns.Twist.RowGap() + C.SIDE or 0)
         holder:ClearAllPoints()
-        holder:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", leftPad, 0)
+        holder:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", wing, 0)
         local skey = wantSeal and ((ns.Twist.SampleKey and ns.Twist.SampleKey() or "") .. ":" .. tostring(t.width)) or nil
         for k, sf in pairs(sealSamples) do sf:SetShown(skey ~= nil and k == skey) end
         if skey then
@@ -964,13 +999,11 @@ function RS.Sample(parent, withSeal)
             end
             if sealSamples[skey] then sealSamples[skey]:Show() end
         end
-        local rightPad = 0
         if wantVeng then
-            vengSample:ClearAllPoints()
-            vengSample:SetPoint("LEFT", holder, "RIGHT", gap, 0)
-            rightPad = gap + C.SIDE
+            local face, on, level = rawget(vengSample, "face"), ns.Twist.PlaceVengeance(vengSample, holder)
+            if face and face.cell then S.Kit().JoinLeft(face.cell, face.frame, on, level) end
         end
-        f:SetSize(leftPad + t.width + rightPad, C.H + topPad)
+        f:SetSize(t.width + 2 * wing, C.H + topPad)
     end
     Refresh()
     f.tile, f.veng, f.Refresh = t, vengSample, Refresh

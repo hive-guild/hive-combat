@@ -10,7 +10,7 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.5.1"
+ns.VERSION = "1.5.2"
 
 -- Diagnostics belong to the local development addon. Windfury damage is a normal feature;
 -- its renderer validates the client's fonts and combat-log format before showing any line.
@@ -180,7 +180,7 @@ ns.DEFAULTS = {
     -- 3 / 1 for new installations; a pattern saved before stays.
     -- "auto" runs for Retribution / leveling Paladins and auto-hides for Protection / Holy (legacy true -> "on").
     twist = "auto", twistA = "command", twistB = "righteousness", twistAtA = 3, twistAtB = 1,
-    twistJudge = true,   -- Judgement before the switch away from Command (TwistJudge.lua)
+    twistJudge = true,   -- Judgement on the twist tile: JUDGE, or struck out under this seal (TwistJudge.lua)
     -- A paladin's main place (Specs.lua, S.MAIN_TILES) and the shaman's reminders: -190, as every class's
     -- main tile, so that the holy spells and the spell block strip have room over it under the melee cue (-90).
     tx = 0, ty = -190, twistScale = 1,
@@ -189,16 +189,15 @@ ns.DEFAULTS = {
     remX = -210, remY = -85,    -- 12 left of the main tile; with the coverage under it, its foot at -207
     twistGlow = "corners", -- the highlight when it is time to twist (Twist.GLOWS); corner brackets for new installations
     twistGlowColor = "gold",
-    -- The tile's look (Twist.STYLES): the row for new installations
-    -- ("card" is the row, "panel" the card); a look saved before stays, the card too.
-    twistStyle = "card",
+    -- The tile's look (Twist.STYLES): the card ("panel"), the only one since 1.5.2.
+    twistStyle = "panel",
     tileSideDock = "balanced", -- "balanced" | "left" | "right" | "free" (class tile auxiliary placement, Specs.lua)
-    v = 21,              -- the settings' own version: what InitDB has already carried over
+    v = 22,              -- the settings' own version: what InitDB has already carried over
     sealChip = true,     -- the seal that is up, with its time, at the tile; a warning in a fight without one
     hammer = true,       -- Hammer of Wrath beside the tile while the target is low enough (Hammer.lua)
     exorcism = true,
     holyWrath = true,
-    sealStyle = "label", -- its shape: "label", "column" or "caption"
+    sealStyle = "label", -- its shape: "label" or "caption"
     sealScale = 1,       -- and its size
     sndTwist = "none",   -- played when it is time to twist
     sndHammer = "none",  -- played as Hammer of Wrath's tile comes up (Hammer.lua)
@@ -377,7 +376,7 @@ local function Upgrade(db)
             {
                 class = "SHAMAN",
                 legacy = { { "enhTile", 0, -248 }, { "eleTile", 0, -296 }, { "healShamanTile", 0, -384 } },
-                chips = { { "eleFlame", 0, -225 }, { "enhFlame", 0, -225 } },
+                chips = { { "eleFlame", 0, -225 } },
             },
             {
                 class = "HUNTER",
@@ -541,6 +540,51 @@ local function Upgrade(db)
         db.scaleV2 = true
     elseif not had then
         db.scaleV2 = true
+    end
+    -- 22: the bar (seal, tile, Judgement, Vengeance) stands in one look and size for everyone, once: its measures are
+    -- new, and a size or a look saved for the old ones no longer fits. Which seals, the pattern, the places and every
+    -- other choice stay. What was saved is kept in barBackup. After the scales' own step above, which reads the old size.
+    if had and had < 22 then
+        local BAR = { twistStyle = "panel", twistScale = 1, twistGlow = "corners", twistGlowColor = "gold", twistJudge = true,
+            sealChip = true, sealStyle = "label", sealScale = 1, retVengeance = true,
+            holySpellsDockLink = "auto", retShockVengLink = "auto" }
+        -- What was docked to the old tile's edges moves with them (Specs.lua, S.FollowTwist), in the new size's units.
+        local SIZE = { card = { 184, 32 }, panel = { 64, 56 }, compact = { 69, 24 } }
+        local old, by = SIZE[db.twistStyle], tonumber(db.twistScale) or 1
+        if ns.twistWas then old = { ns.twistWas.w, ns.twistWas.h } end
+        if old and by > 0 then ns.twistWas = { w = old[1] * by, h = old[2] * by } end
+        -- A place is saved in the tiles' own units: one chosen by hand is turned into the new size's, so that every
+        -- class's tile stays where it stands. At its default place a tile takes the new size's default.
+        if by > 0 then by = math.max(0.5, math.min(2.5, by)) end
+        if by > 0 and by ~= 1 then
+            local function Turn(places, kx, ky)
+                local x, y = places[kx], places[ky]
+                if type(x) ~= "number" or type(y) ~= "number" or (x == ns.DEFAULTS[kx] and y == ns.DEFAULTS[ky]) then return end
+                places[kx], places[ky] = math.floor(x * by + 0.5), math.floor(y * by + 0.5)
+            end
+            -- The places kept for "restore the old layout" as well.
+            local function Keep(kx, ky)
+                Turn(db, kx, ky)
+                if type(db.layoutBackup) == "table" then Turn(db.layoutBackup, kx, ky) end
+            end
+            Keep("tx", "ty")
+            local S = ns.Specs
+            for class in pairs(S and S.MAIN_TILES or {}) do
+                if class ~= "PALADIN" then Keep(S.MainKeys(class)) end
+            end
+            for key, a in pairs(S and S.anchors or {}) do
+                if not a.scaleKey then
+                    Keep(key .. "X", key .. "Y")
+                    if a.relClass then Keep(key .. "DX", key .. "DY") end
+                end
+            end
+        end
+        local backup = {}
+        for key, new in pairs(BAR) do
+            if db[key] ~= nil and db[key] ~= new then backup[key] = db[key] end
+            db[key] = new
+        end
+        if next(backup) ~= nil then db.barBackup = backup end
     end
     -- 0.82.0: offer the interactive onboarding tour once to existing profiles
     -- from before 0.82.0 while keeping every saved setting intact; once seen or skipped, never again.
@@ -829,6 +873,7 @@ function ns.InitDB()
     if db.eleClMode ~= nil and db.eleClMode ~= "clearcast" and db.eleClMode ~= "mana" and db.eleClMode ~= "off" then
         db.eleClMode = "mana"
     end
+    db.twistStyle = "panel"   -- the row ("card") and the compact look are gone (1.5.2)
     if db.coverStyle ~= nil and db.coverStyle ~= "card" and db.coverStyle ~= "compact" then
         db.coverStyle = "card"
     end
@@ -844,7 +889,7 @@ function ns.InitDB()
             and k ~= "realDaily" and k ~= "realLearned" and k ~= "realPending" and k ~= "tileOrder"
             and k ~= "anchorDocks" and k ~= "chipAutoDrop" and k ~= "consumableSlots" and k ~= "consumableLearned"
             and k ~= "trinketProfiles" and k ~= "trinketLearned"
-            and k ~= "customDamageProcs" and k ~= "layoutBackup" then db[k] = nil end
+            and k ~= "customDamageProcs" and k ~= "layoutBackup" and k ~= "barBackup" then db[k] = nil end
     end
     if db.layoutBackup ~= nil and type(db.layoutBackup) ~= "table" then db.layoutBackup = nil end
     if db.tileOrder ~= nil and type(db.tileOrder) ~= "table" then db.tileOrder = nil end

@@ -761,11 +761,12 @@ function OP.Profile()
 end
 P.OverpowerProfile = OP.Profile
 
--- The Arms tile shows Overpower out of Battle Stance too (Arms.lua), with or without the icon on the nameplate.
+-- The Arms and the Fury tile show Overpower out of Battle Stance too (Arms.lua, Fury.lua), with or without the icon on the
+-- nameplate.
 function OP.Wanted()
     if OP.Profile() then return true end
-    return Class() == "WARRIOR" and ns.Arms ~= nil and ns.Arms.TileOn ~= nil and ns.ClassDisplaysOn()
-        and ns.Arms.TileOn() == true and OP.Talented() and S.Knows("overpower") == true
+    return Class() == "WARRIOR" and ns.ClassDisplaysOn() and OP.Talented() and S.Knows("overpower") == true
+        and ((ns.Arms and ns.Arms.TileOn and ns.Arms.TileOn()) or (ns.Fury and ns.Fury.OverpowerOn and ns.Fury.OverpowerOn())) == true
 end
 P.OverpowerWanted = OP.Wanted
 

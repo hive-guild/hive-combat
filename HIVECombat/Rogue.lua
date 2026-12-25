@@ -1,17 +1,17 @@
 -- Rogue.lua: three-spec Rogue support for WoW Forever (1.60.1.71091 & wowsims/forever).
 --
---   * Assassination (rogueAssa): Shank anti-overcap (SHANK) + Venom 6 s buff window (native Venom face, its time in
---     the middle and a running foot line),
---     native NO SLICE, native NO POISON on target for Mutilate's +50% poisoned-target bonus, and NO RUPTURE
---     when Blood Splatter is talented.
+-- Each tile is one card, its head and its picture the spell to press next, or the window that runs (green, with its time
+-- and a foot line). SHANK, RUSH and GARROTE bring their own picture over it:
+--   * Assassination (rogueAssa): Shank anti-overcap (SHANK), the 6 s Venom window (VENOM), native NO SLICE, native
+--     NO POISON on target for Mutilate's +50% poisoned-target bonus, and NO RUPTURE when Blood Splatter is talented.
 --   * Combat (rogueCombat): Shank anti-overcap (auto 60% with Flash of Steel / 80% without) + Adrenaline Rush
---     (15 s active bar & cooldown + native <= 50% Energy RUSH gate, falling back to Venom for Combat Venom
---     hybrids or Blade Flurry 15 s bar), reactive off-GCD RIPOSTE proc cue, NO SLICE, optional NO RUPTURE.
+--     (15 s window + native <= 50% Energy RUSH gate, falling back to Venom for Combat Venom hybrids or the Blade
+--     Flurry 15 s window), reactive off-GCD RIPOSTE proc cue, NO SLICE, optional NO RUPTURE.
 --     Also covers leveling Rogues who know Shank without deep spec talents yet.
---   * Subtlety (rogueSub): Shank anti-overcap (Boot Knife <= 3 CP note) + Death Mark (31-pt capstone: 6 s
---     storage window, then 10 s cooldown; falls back to Venom for Hemo Seal Fate hybrids), Ghostly Strike
---     7 s GARROTE overlay, NO SLICE, NO HEMO, NO RUPTURE, and the tick-aware Death Mark payout damage card
---     at the target (with Deadly Poison OOC gate and bleed tick-phase grid).
+--   * Subtlety (rogueSub): Shank anti-overcap (Boot Knife <= 3 CP note) + Death Mark (31-pt capstone: the 6 s
+--     storage window, MARK; falls back to Venom for Hemo Seal Fate hybrids), Ghostly Strike 7 s GARROTE overlay,
+--     NO SLICE, NO HEMO, NO RUPTURE, and the tick-aware Death Mark payout damage card at the target (with Deadly
+--     Poison OOC gate and bleed tick-phase grid).
 local _, ns = ...
 if ns.legacyPresent then return end
 local S = ns.Specs
@@ -36,7 +36,6 @@ local BLEEDS = {
 local BLEED_KEYS = { "rupture", "garrote" }
 
 local ROGUE_COLOR = (X and X.CLASS_COLOR and X.CLASS_COLOR.ROGUE) or { 1.00, 0.96, 0.41 }
-local INK = S.INK   -- obsidian (UI.COLOR.ink; its fallback in Specs.lua)
 
 local C = {
     TICK = 0.1,
@@ -51,17 +50,13 @@ local C = {
     BF_DUR = 15,
     BF_CD = 120,
     RIPOSTE_CD = 6,
-    W = S.TILE.ICON_W * 2 + S.TILE.MID,
-    H = S.TILE.H,
-    ICON = S.TILE.ICON_W,
-    PLATE_W = S.TILE.PLATE_W or 72,
+    H = S.CARD.H,
     -- The chips' least widths, while the client has no width of the word yet (NativeChip).
     SLICE_W = 78,
     SLICE_Y = -225, -- sits right below the default Rogue tile (-190, h 32 -> bottom -206) with 10 px clearance for all 8 glow styles
     POISON_W = 82,
     RUP_W = 86,
     HEMO_W = 74,
-    CHIP_GAP = 4,
     TAG_H = S.TILE.TAG_H or 18,
 }
 
@@ -73,7 +68,7 @@ local SPEC_META = {
         rupOpt = "rogueAssaRupture",
         anchorKey = "rogueAssaTile",
         anchorY = -190,
-        sampleRight = 1310703,
+        sample = "venom",
     },
     combat = {
         pageKey = "rogueCombat",
@@ -81,7 +76,7 @@ local SPEC_META = {
         rupOpt = "rogueCombatRupture",
         anchorKey = "rogueCombatTile",
         anchorY = -252,
-        sampleRight = 13750,
+        sample = "ar",
     },
     sub = {
         pageKey = "rogueSub",
@@ -89,7 +84,7 @@ local SPEC_META = {
         rupOpt = "rogueSubRupture",
         anchorKey = "rogueSubTile",
         anchorY = -314,
-        sampleRight = 1316709,
+        sample = "mark",
     },
 }
 
@@ -119,18 +114,18 @@ S.Text({
     ROGUE_ALWAYS = { "Always", "Immer" },
     ROGUE_SHOW_ASSA = { "Assassination Tile", "Meucheln-Kachel" },
     ROGUE_SHOW_ASSA_TIP = {
-        "SHANK when you have room for the Energy, next to your 6 seconds of Venom.",
-        "SHANK, wenn Platz für die Energie ist, daneben deine 6 Sekunden Venom.",
+        "SHANK when you have room for the Energy. After it, VENOM counts down your 6 seconds.",
+        "SHANK, wenn Platz für die Energie ist. Danach zählt VENOM deine 6 Sekunden runter.",
     },
     ROGUE_SHOW_COMBAT = { "Combat Tile", "Kampf-Kachel" },
     ROGUE_SHOW_COMBAT_TIP = {
-        "SHANK when you have room for the Energy, next to Adrenaline Rush, Blade Flurry or Venom.",
-        "SHANK, wenn Platz für die Energie ist, daneben Adrenalinrausch, Klingenwirbel oder Venom.",
+        "SHANK when you have room for the Energy. RUSH, FLURRY or VENOM in green count down what's running.",
+        "SHANK, wenn Platz für die Energie ist. RUSH, FLURRY oder VENOM in Grün zählen runter, was gerade läuft.",
     },
     ROGUE_SHOW_SUB = { "Subtlety Tile", "Täuschungs-Kachel" },
     ROGUE_SHOW_SUB_TIP = {
-        "SHANK when you have room for the Energy, next to Death Mark or Venom.",
-        "SHANK, wenn Platz für die Energie ist, daneben Death Mark oder Venom.",
+        "SHANK when you have room for the Energy. MARK counts down until Death Mark bursts, VENOM your 6 seconds.",
+        "SHANK, wenn Platz für die Energie ist. MARK zählt runter, bis Death Mark platzt, VENOM deine 6 Sekunden.",
     },
     ROGUE_SHANK_AT = { "Shank below Energy", "Shank unter Energie" },
     ROGUE_SHANK_AT_TIP = {
@@ -155,8 +150,8 @@ S.Text({
     },
     ROGUE_AR_GATE = { "Adrenaline Rush", "Adrenalinrausch" },
     ROGUE_AR_GATE_TIP = {
-        "RUSH when it's ready and you're at 50% Energy or below.",
-        "RUSH, wenn er bereit ist und du höchstens 50 % Energie hast.",
+        "RUSH in gold when it's ready and you're at 50% Energy or below.",
+        "RUSH in Gold, wenn er bereit ist und du höchstens 50 % Energie hast.",
     },
     ROGUE_RIPOSTE = { "Riposte", "Riposte" },
     ROGUE_RIPOSTE_TIP = { "RIPOSTE after a parry.", "RIPOSTE nach dem Parieren." },
@@ -289,8 +284,8 @@ function R.SpecKey()
     return "rogueCombat"
 end
 
--- What sits in the right icon field of each spec's tile (re-evaluated OOC when talents change).
-local function RightMode(spec)
+-- Whose window each spec's card counts down (re-evaluated when talents change).
+local function WindowMode(spec)
     if spec == "assa" then
         return S.Has("venom") and "venom" or "none"
     elseif spec == "combat" then
@@ -304,7 +299,7 @@ local function RightMode(spec)
         return "none"
     end
 end
-R.RightMode = RightMode
+R.WindowMode = WindowMode
 
 local function On()
     local db = ns.db
@@ -333,7 +328,7 @@ local DEADLY_ENCHANTS = { [7] = true, [8] = true, [626] = true, [627] = true, [2
 local st = {
     shown = 0, held = 0,
     shankWhy = "none", arWhy = "none", riposteWhy = "none",
-    venomWhy = "none", ghostWhy = "none",
+    ghostWhy = "none",
     sliceWhy = "none", poisonWhy = "none", rupWhy = "none", hemoWhy = "none",
     enchants = "none", deadlyPoison = false,
     venomUntil = 0, arUntil = 0, bfUntil = 0,
@@ -495,182 +490,50 @@ local function EvalEnergyCurve(cap)
     return val, nil
 end
 
-local function ApplyShankGate(t, suppress, preShankReady)
-    if not (t and t.shankReadyWrap and t.shankEnergyWrap) then return end
-    local ready
-    if preShankReady ~= nil then
-        ready = (not suppress) and S.inCombat and preShankReady
-    else
-        ready = (not suppress) and S.inCombat and S.Knows("shank") == true
-            and S.Castable("shank") and S.InRange("shank") ~= false
+-- A curve's head: the wrapper is open while the spell can be cast, the frame in it as visible as the Energy says.
+local function Shut(t, key)
+    if t[key .. "Open"] ~= false then
+        t[key .. "ReadyWrap"]:SetAlpha(0)
+        t[key .. "Open"] = false
     end
-    if not ready then
-        if not t._shankZero then
-            t.shankReadyWrap:SetAlpha(0)
-            if t.left and t.left.glowTop then t.left.glowTop:SetAlpha(0) end
-            t._shankZero = true
-        end
-        st.shankWhy = suppress and "suppressed" or (not S.inCombat and "ooc" or "cd")
-        return
-    end
-    local cap = EffectiveShankCap()
-    if cap >= 1 then
-        if t._shankZero ~= "full" then
-            t.shankEnergyWrap:SetAlpha(1)
-            t.shankReadyWrap:SetAlpha(1)
-            if t.left and t.left.glowTop then t.left.glowTop:SetAlpha(1) end
-            t._shankZero = "full"
-        end
-        st.shankWhy = "always"
-        return
-    end
-    local val, why = EvalEnergyCurve(cap)
+end
+local function OpenAt(t, key, cap)
+    local val, why = 1, nil
+    if cap < 1 then val, why = EvalEnergyCurve(cap) end
+    if not why and not pcall(t[key .. "EnergyWrap"].SetAlpha, t[key .. "EnergyWrap"], val) then why = "alpha refused" end
     if why then
-        if not t._shankZero then
-            t.shankReadyWrap:SetAlpha(0)
-            if t.left and t.left.glowTop then t.left.glowTop:SetAlpha(0) end
-            t._shankZero = true
-        end
-        st.shankWhy = why
-        Say("shankGate", why)
-        return
+        Shut(t, key)
+        Say(key .. "Gate", why)
+        return why
     end
-    local okSet = pcall(t.shankEnergyWrap.SetAlpha, t.shankEnergyWrap, val)
-    if not okSet then
-        if not t._shankZero then
-            t.shankReadyWrap:SetAlpha(0)
-            if t.left and t.left.glowTop then t.left.glowTop:SetAlpha(0) end
-            t._shankZero = true
-        end
-        st.shankWhy = "alpha refused"
-        Say("shankGate", st.shankWhy)
-        return
-    end
-    t._shankZero = false
-    t.shankReadyWrap:SetAlpha(1)
-    if t.left and t.left.glowTop then pcall(t.left.glowTop.SetAlpha, t.left.glowTop, val) end
-    st.shankWhy = "on"
+    t[key .. "ReadyWrap"]:SetAlpha(1)
+    t[key .. "Open"] = true
+    return cap < 1 and "on" or "always"
 end
 
-local function ApplyRushGate(t, now, suppress, preArCastable)
-    if not (t and t.rushReadyWrap and t.rushEnergyWrap) then return end
-    -- Only control the right glow in Adrenaline Rush mode; Venom and Blade Flurry own their own right glow.
-    if t.rightMode ~= "ar" then
-        if t._rushState ~= "other" then
-            t.rushReadyWrap:SetAlpha(0)
-            if t.right and t.right.glowTop then t.right.glowTop:SetAlpha(1) end
-            t._rushState = "other"
-        end
-        st.arWhy = "mode:" .. tostring(t.rightMode)
+local function ApplyShankGate(t, suppress, ready)
+    if suppress or not ready then
+        Shut(t, "shank")
+        st.shankWhy = suppress and "suppressed" or "cd"
         return
     end
-    local arActive = (st.arUntil or 0) > now
-    local arCast = preArCastable
-    if arCast == nil and (not suppress) and (not arActive) and S.inCombat
-        and Db().rogueAdrenalineGate ~= false and S.Has("adrenalineRush") then
-        arCast = S.Castable("adrenalineRush")
-    end
-    local want = (not suppress) and (not arActive)
-        and S.inCombat and Db().rogueAdrenalineGate ~= false
-        and S.Has("adrenalineRush") and arCast == true
-    if not want then
-        local stKey = arActive and "active" or "zero"
-        if t._rushState ~= stKey then
-            t.rushReadyWrap:SetAlpha(0)
-            if t.right and t.right.glowTop then t.right.glowTop:SetAlpha(arActive and 1 or 0) end
-            t._rushState = stKey
-        end
-        st.arWhy = arActive and "active" or (suppress and "suppressed"
-            or (Db().rogueAdrenalineGate == false and "option")
-            or (not S.Has("adrenalineRush") and "noTalent")
-            or (not S.inCombat and "ooc") or "cd")
-        return
-    end
-    local val, why = EvalEnergyCurve(C.AR_CAP)
-    if why then
-        if t._rushState ~= "zero" then
-            t.rushReadyWrap:SetAlpha(0)
-            if t.right and t.right.glowTop then t.right.glowTop:SetAlpha(0) end
-            t._rushState = "zero"
-        end
-        st.arWhy = why
-        Say("arGate", why)
-        return
-    end
-    local okSet = pcall(t.rushEnergyWrap.SetAlpha, t.rushEnergyWrap, val)
-    if not okSet then
-        if t._rushState ~= "zero" then
-            t.rushReadyWrap:SetAlpha(0)
-            if t.right and t.right.glowTop then t.right.glowTop:SetAlpha(0) end
-            t._rushState = "zero"
-        end
-        st.arWhy = "alpha refused"
-        Say("arGate", st.arWhy)
-        return
-    end
-    t._rushState = "curve"
-    t.rushReadyWrap:SetAlpha(1)
-    if t.right and t.right.glowTop then pcall(t.right.glowTop.SetAlpha, t.right.glowTop, val) end
-    st.arWhy = "on"
+    st.shankWhy = OpenAt(t, "shank", (EffectiveShankCap()))
+end
+
+local function ApplyRushGate(t, now, suppress, castable)
+    local why
+    if t.window ~= "ar" then why = "mode:" .. t.window
+    elseif (st.arUntil or 0) > now then why = "active"
+    elseif suppress then why = "suppressed"
+    elseif Db().rogueAdrenalineGate == false then why = "option"
+    elseif not castable then why = "cd" end
+    if why then Shut(t, "rush") else why = OpenAt(t, "rush", C.AR_CAP) end
+    st.arWhy = why
 end
 
 -- ---------------------------------------------------------------------------------------------
 -- Native AuraContainers (built OOC only; in combat only alpha changes).
 -- ---------------------------------------------------------------------------------------------
-local function AttachVenom(t)
-    if t.venomBuilt or t.venomFailed then return end
-    if S.Locked() then t.venomPending = true; return end
-    t.venomPending = false
-    local okA, whyA = S.EnsureAuraContainer()
-    if not okA then t.venomFailed, st.venomWhy = true, whyA; return end
-    local K = S.Kit()
-    local ids = {}
-    for _, id in ipairs(S.RANKS.venomBuff) do ids[id] = true end
-    local ok, err = pcall(function()
-        local wrap = CreateFrame("Frame", nil, t.right)
-        wrap:SetAllPoints(t.right)
-        -- Sit below the countdown overlay (+8) so the time and the foot line stay legible over the lit Venom texture.
-        wrap:SetFrameLevel(t.right:GetFrameLevel() + 4)
-        wrap:Show()
-        local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        box:SetSize(1, 1)
-        box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
-        if box:SetUnit("player") == false then error("unit refused") end
-        local added = box:AddAuraGroup("Venom", "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(1, 1)
-                b:EnableMouse(false)
-                local face = b:CreateTexture(nil, "ARTWORK")
-                face:SetPoint("TOPLEFT", wrap, "TOPLEFT", 1, -1)
-                face:SetPoint("BOTTOMRIGHT", wrap, "BOTTOMRIGHT", -1, 1)
-                K.Crop(face, C.ICON - 2, C.H - 2)
-                local get = C_Spell and C_Spell.GetSpellTexture
-                if type(get) == "function" then
-                    local okT, tex = pcall(get, S.RANKS.venomBuff[1])
-                    if okT and tex then face:SetTexture(tex) end
-                end
-                face:SetShown(t.rightMode == "venom")
-                t.venomFaces = t.venomFaces or {}
-                t.venomFaces[#t.venomFaces + 1] = face
-                -- No VNM plaque on the icon (no plaque over an icon; the lit Venom face, its
-                -- time in the middle and the running foot line tell the window).
-            end,
-        })
-        if added == false then error("group refused") end
-        box:Show()
-        t.venomWrap, t.venomBox = wrap, box
-    end)
-    if not ok then
-        t.venomFailed, st.venomWhy = true, tostring(err):sub(1, 32)
-        S.RetryField(t, "venom", function() AttachVenom(t) end)
-        return
-    end
-    t.venomBuilt, st.venomWhy = true, "built"
-end
-
 local function AttachGhostly(t)
     if t.ghostBuilt or t.ghostFailed then return end
     if S.Locked() then t.ghostPending = true; return end
@@ -682,9 +545,9 @@ local function AttachGhostly(t)
     for _, id in ipairs(S.RANKS.ghostlyStrikeBuff or { 1329326 }) do ids[id] = true end
     local ok, err = pcall(function()
         local wrap = CreateFrame("Frame", nil, t.parent)
-        wrap:SetSize(C.PLATE_W, K.BADGE_H)
+        wrap:SetSize(S.CARD.W, S.CARD.HEAD)
         S.PlacePlaque(wrap, t.parent)
-        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 11)
+        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 16)
         wrap:Show()
         wrap:SetAlpha(0)
         local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
@@ -701,11 +564,8 @@ local function AttachGhostly(t)
                 local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
                 face:SetAllPoints(wrap)
                 face:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                K.PlaqueFill(face, K.PLAQUES.twist)
-                -- Garrote, not Ambush (default.apl.json: Ghostly Strike is cast for it, and Ambush asks for a dagger).
-                local word = K.PlaqueText(face, "GARROTE", K.PLAQUES.twist, K.BADGE_SIZE)
-                word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                if K.FitPlaque then K.FitPlaque(word) end
+                S.HeadFill(face, K.PLAQUES.twist, "GARROTE", "picture")
+                S.HeadPicture(face, "garrote")
             end,
         })
         if added == false then error("group refused") end
@@ -810,107 +670,54 @@ R.rup, R.rupAnchor = chips.rup, chips.rup.anchor
 R.hemo, R.hemoAnchor = chips.hemo, chips.hemo.anchor
 
 -- ---------------------------------------------------------------------------------------------
--- Tile construction (shared Row layout across Assassination, Combat and Subtlety).
+-- Tile construction: one card for Assassination, Combat and Subtlety.
 -- ---------------------------------------------------------------------------------------------
-local function Field(parent, point, x)
-    local K = S.Kit()
-    local f = S.Field(parent, C.H)
-    f:SetSize(C.ICON, C.H)
-    f:SetPoint(point, parent, point, x, 0)
-    K.Crop(f.icon, C.ICON - 2, C.H - 2)
-    local glowWrap = CreateFrame("Frame", nil, f)
-    glowWrap:SetAllPoints(f)
-    local _, pick = K.Glow(glowWrap, nil, C.ICON, C.H)
-    f.glowTop, f.glow = glowWrap, pick
-    pick("none")
-    return f
+-- A head and its picture over the card, as visible as an Energy curve says (ApplyShankGate, ApplyRushGate), the
+-- highlight with them.
+local function CurveHead(t, key, level, word, spell)
+    local ready = CreateFrame("Frame", nil, t.parent)
+    ready:SetSize(S.CARD.W, S.CARD.HEAD)
+    S.PlacePlaque(ready, t.parent)
+    ready:SetFrameLevel(t.parent:GetFrameLevel() + level)
+    ready:Show(); ready:SetAlpha(0)
+    local energy = CreateFrame("Frame", nil, ready)
+    energy:SetAllPoints(ready)
+    energy:Show(); energy:SetAlpha(0)
+    local plate = S.Head(energy, S.Kit().PLAQUES.twist, word, "picture")
+    plate:SetAllPoints(energy)
+    plate:Show()
+    S.HeadPicture(plate, spell)
+    local host = CreateFrame("Frame", nil, energy)
+    host:SetAllPoints(t.main)
+    host:SetFrameLevel(plate:GetFrameLevel() + 1)
+    local _, pick = S.CardGlow(host, nil, t.main)
+    t.curveGlows[#t.curveGlows + 1] = pick
+    t[key .. "ReadyWrap"], t[key .. "EnergyWrap"] = ready, energy
 end
 
 local function BuildTile(parent, spec, isSample, anchor)
     local K = S.Kit()
     if not K then return nil end
-    local t = { parent = parent, spec = spec, isSample = isSample, anchor = anchor }
-    K.Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-    local middle = K.Solid(parent, "BORDER", INK)
-    middle:SetPoint("TOPLEFT", C.ICON + 1, -1)
-    middle:SetPoint("BOTTOMRIGHT", -(C.ICON + 1), 1)
-    t.left = Field(parent, "TOPLEFT", 0)
-    t.right = Field(parent, "TOPRIGHT", 0)
-
-    -- The right window's time in the middle and its running foot line (no shaded box at the top left,
-    -- no bar over the icon), on one layer over the native Venom face (+4) and the sweep.
-    local over = CreateFrame("Frame", nil, t.right)
-    over:SetAllPoints(t.right)
-    over:SetFrameLevel(t.right:GetFrameLevel() + 8)
-    t.over = over
-    t.right.hpOver = over
-    t.seconds = S.FieldTime(t.right)
-    t.run = S.FieldRun(t.right, "run")
-    S.SetTime(t.right, nil)
+    local t = { parent = parent, spec = spec, isSample = isSample, anchor = anchor, window = WindowMode(spec), curveGlows = {} }
+    S.CardOnly(t)
+    -- The window's time in the picture and what is left of it as the line at its foot.
+    t.run = S.FieldRun(t.main, "run")
+    t.seconds = S.FieldTime(t.main)
 
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist", "swing" }) do
-        local plate, text = K.Plate(parent, K.PLAQUES[kind], "", C.PLATE_W, K.BADGE_H, K.BADGE_SIZE)
-        S.PlacePlaque(plate, parent)
+        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
         plate:SetFrameLevel(parent:GetFrameLevel() + 6)
         plate:Hide()
         t.plates[kind] = { plate = plate, text = text }
     end
-
-    -- No marks under the plaque (two marks that only doubled "ready" and the window).
-
-    -- Combat: native <= 50% Energy RUSH plaque (level +10, above SHANK at +9 so the 5 min CD wins at <= 50%).
-    if spec == "combat" then
-        local rReady = CreateFrame("Frame", nil, parent)
-        rReady:SetSize(C.PLATE_W, K.BADGE_H)
-        S.PlacePlaque(rReady, parent)
-        rReady:SetFrameLevel(parent:GetFrameLevel() + 10)
-        local rEnergy = CreateFrame("Frame", nil, rReady)
-        rEnergy:SetAllPoints(rReady)
-        local rPlate = K.Plate(rEnergy, K.PLAQUES.twist, "RUSH", C.PLATE_W, K.BADGE_H, K.BADGE_SIZE)
-        rPlate:SetAllPoints(rEnergy)
-        rPlate:Show()
-        if isSample then
-            rReady:Hide()
-        else
-            rReady:Show(); rReady:SetAlpha(0)
-            rEnergy:Show(); rEnergy:SetAlpha(0)
-        end
-        t.rushReadyWrap, t.rushEnergyWrap = rReady, rEnergy
-    end
-
-    -- Native Energy-gated SHANK plaque overlay (level +9, below Ghostly Strike GARROTE at +11).
-    local readyWrap = CreateFrame("Frame", nil, parent)
-    readyWrap:SetSize(C.PLATE_W, K.BADGE_H)
-    S.PlacePlaque(readyWrap, parent)
-    readyWrap:SetFrameLevel(parent:GetFrameLevel() + 9)
-    local energyWrap = CreateFrame("Frame", nil, readyWrap)
-    energyWrap:SetAllPoints(readyWrap)
-    local shankPlate = K.Plate(energyWrap, K.PLAQUES.twist, "SHANK", C.PLATE_W, K.BADGE_H, K.BADGE_SIZE)
-    shankPlate:SetAllPoints(energyWrap)
-    shankPlate:Show()
-    if isSample then
-        readyWrap:Hide()
-    else
-        readyWrap:Show(); readyWrap:SetAlpha(0)
-        energyWrap:Show(); energyWrap:SetAlpha(0)
-    end
-    t.shankReadyWrap, t.shankEnergyWrap = readyWrap, energyWrap
-
-    function t.Lay()
-        local side = S.GlowRoom(C.ICON, C.H)
-        local w = math.max(C.W, 2 * C.ICON + C.PLATE_W + 2 * side)
-        parent:SetSize(w, C.H)
-        t.width = w
-        t.layKind = S.GlowKind()
-        return w
-    end
-    t.Lay()
+    function t.Lay() return (S.CardLay(t)) end
 
     if not isSample then
-        AttachVenom(t)
+        -- SHANK, over it RUSH (the 5 min cooldown wins at <= 50% Energy), over both Ghostly Strike's GARROTE.
+        CurveHead(t, "shank", 8, "SHANK", "shank")
+        if spec == "combat" then CurveHead(t, "rush", 12, "RUSH", "adrenalineRush") end
         if spec == "sub" then AttachGhostly(t) end
-        if t.Lay and not S.Locked() then t.Lay() end
     end
     return t
 end
@@ -937,136 +744,80 @@ local function RiposteReady()
 end
 
 local PLAQUE_SAY_KEY = { assa = "plaque:assa", combat = "plaque:combat", sub = "plaque:sub" }
-local WINDOW_WHY = { venom = "window:venom", ar = "window:ar", flurry = "window:flurry", dm = "window:dm", none = "window:none" }
+-- A window: its word, its picture's spell, how long it lasts, what is left of it, a preview's rest.
+local WINDOWS = {
+    venom = { word = "VENOM", spell = "venomBuff", dur = C.VENOM_DUR, Left = VenomLeft, sample = 4.2 },
+    ar = { word = "ADRENALINE", spell = "adrenalineRush", dur = C.AR_DUR, Left = ArLeft, sample = 11.4 },
+    flurry = { word = "FLURRY", spell = "bladeFlurry", dur = C.BF_DUR, Left = BfLeft, sample = 11.4 },
+    mark = { word = "DEATH MARK", spell = "deathMark", dur = DURATION, Left = MarkLeft, sample = 3.8 },
+}
 
-local function Paint(t, now, isPreview, preShankReady, preRiposteReady, preArCastable)
+local function Relay(t)
+    if t.layKind ~= S.GlowKind() and not S.Locked() then
+        local w = t.Lay()
+        if t.anchor then t.anchor.w = w end
+    end
+end
+
+local function Paint(t, now, isPreview, shankReady, riposteReady)
     local K = S.Kit()
-    local spec = t.spec or "sub"
-    local mode = t.rightMode or RightMode(spec)
-    local shankReady = isPreview
-        or (preShankReady ~= nil and preShankReady)
-        or (preShankReady == nil and S.Knows("shank") == true and S.Castable("shank") and S.InRange("shank") ~= false)
-    local riposteReady
-    if isPreview or spec ~= "combat" or not S.inCombat then
-        riposteReady = false
-    elseif preRiposteReady ~= nil then
-        riposteReady = preRiposteReady
-    else
-        riposteReady = RiposteReady()
-    end
+    local win = WINDOWS[t.window]
+    local left = win and (isPreview and win.sample or win.Left(now)) or 0
 
-    -- A window on the right field runs (its time in the middle and a foot line in "läuft"; it does
-    -- not light, nothing on it is to be pressed then). Venom, Death Mark, Adrenaline Rush and Blade Flurry alike.
-    local rightLeft, rightDur, rightWord = 0, 1, nil
-    if isPreview then
-        -- Live HUD preview / unlock with rightMode == "none" stays honest (no fake timer over an empty slot).
-        if t.isSample or mode ~= "none" then
-            if mode == "venom" or (t.isSample and spec == "assa") then
-                rightLeft, rightDur, rightWord = 4.2, C.VENOM_DUR, "VENOM"
-            elseif mode == "flurry" then
-                rightLeft, rightDur, rightWord = 11.4, C.BF_DUR, "FLURRY"
-            elseif mode == "ar" or (t.isSample and spec == "combat") then
-                rightLeft, rightDur, rightWord = 11.4, C.AR_DUR, "ADRENALINE"
-            else
-                rightLeft, rightDur, rightWord = 3.8, DURATION, "DEATH MARK"
-            end
-        end
-    elseif mode == "mark" then
-        rightLeft, rightDur, rightWord = MarkLeft(now), DURATION, "DEATH MARK"
-    elseif mode == "ar" then
-        rightLeft, rightDur, rightWord = ArLeft(now), C.AR_DUR, "ADRENALINE"
-    elseif mode == "flurry" then
-        rightLeft, rightDur, rightWord = BfLeft(now), C.BF_DUR, "FLURRY"
-    elseif mode == "venom" then
-        rightLeft, rightDur, rightWord = VenomLeft(now), C.VENOM_DUR, "VENOM"
-    end
-
-    local word, kind
+    -- A window that runs is green, not lit; gold is for pressing now (RIPOSTE, SHANK, RUSH).
+    local word, kind, spell, lit, why = "WAIT", "wait", "shank", false, nil
     if riposteReady then
-        word, kind = "RIPOSTE", "twist"
-    elseif rightLeft > 0 then
-        -- An open window (filled green, "Fenster offen"); gold is for pressing now (RIPOSTE, SHANK, RUSH).
-        word, kind = rightWord, "swing"
-    elseif shankReady then
-        word, kind = "READY", "wait"
-    else
-        word, kind = "WAIT", "wait"
+        word, kind, spell, lit, why = "RIPOSTE", "twist", "riposte", true, "riposte"
+    elseif left > 0 then
+        word, kind, spell, lit, why = win.word, "swing", win.spell, true, "window:" .. t.window
+    elseif isPreview or shankReady then
+        -- Ready, but there is still Energy to spend: gray, until the game's own SHANK in gold covers it.
+        word, lit, why = "SHANK", isPreview == true, "shank:ready"
     end
 
     if t.kind ~= kind then
         for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind = kind
-        t.word = nil
+        t.kind, t.word = kind, nil
     end
-    if t.word ~= word then
-        local p = t.plates[kind]
-        p.text.hpFull = nil
-        p.text:SetText(word)
-        if K and K.FitPlaque then K.FitPlaque(p.text) end
-        t.word = word
+    if t.word ~= word or t.wordSpell ~= spell then
+        local text = t.plates[kind].text
+        text.hpFull = nil
+        text:SetText(S.HeadWord(word, spell))
+        if K and K.FitPlaque then K.FitPlaque(text) end
+        t.word, t.wordSpell = word, spell
     end
+    -- Shank with its cooldown while it is waited for; the others have none or a time of their own.
+    S.CardSpell(t.main, spell, spell == "shank" and not isPreview)
+    S.Lit(t.main, lit)
+    local running = spell ~= "shank" and spell ~= "riposte"
+    S.SetTime(t.main, running and left or nil)
+    S.SetRun(t.main, running and left / win.dur or nil, "run")
+    Relay(t)
 
-    local arGateLit = (not isPreview) and mode == "ar" and rightLeft <= 0 and S.inCombat
-        and Db().rogueAdrenalineGate ~= false and S.Has("adrenalineRush")
-        and (preArCastable ~= nil and preArCastable or (preArCastable == nil and S.Castable("adrenalineRush")))
-    S.Lit(t.left, shankReady)
-    S.Lit(t.right, rightLeft > 0 or arGateLit)
-    t.fieldR = rightLeft > 0 and "run" or (arGateLit and "ready" or "wait")
-
-    if t.Lay and t.layKind ~= S.GlowKind() and not S.Locked() then
-        local w = t.Lay()
-        if t.anchor then t.anchor.w = w end
-    end
-
-    -- The glow follows the word that says now: Shank, or Adrenaline Rush to be cast; a running window
-    -- shows its foot line instead.
-    local glowLOn = (shankReady and not isPreview and not riposteReady)
-    local glowROn = arGateLit and not riposteReady and rightLeft <= 0
+    local glow = riposteReady == true
     local gk, gc = S.GlowKind(), S.GlowColor()
-    if t.glowPrevL ~= glowLOn or t.glowPrevR ~= glowROn or t.glowPrevK ~= gk or t.glowPrevC ~= gc then
-        t.glowL = glowLOn and gk or "none"
-        t.glowR = glowROn and gk or "none"
-        t.left.glow(t.glowL, gc)
-        t.right.glow(t.glowR, gc)
-        t.glowPrevL, t.glowPrevR, t.glowPrevK, t.glowPrevC = glowLOn, glowROn, gk, gc
+    if t.glowOn ~= glow or t.glowKind ~= gk or t.glowColor ~= gc then
+        t.glow = glow and gk or "none"
+        t.main.glow(t.glow, gc)
+        for _, pick in ipairs(t.curveGlows) do pick(gk, gc) end
+        t.glowOn, t.glowKind, t.glowColor = glow, gk, gc
     end
 
     if not (isPreview or t.isSample) then
-        local why = riposteReady and "riposte"
-            or (rightLeft > 0 and (WINDOW_WHY[mode] or ("window:" .. mode)))
-            or (shankReady and "shank:ready")
-            or (S.Knows("shank") ~= true and "shank:unknown")
-            or (not S.Castable("shank") and "shank:cd")
-            or (S.InRange("shank") == false and "shank:range")
-            or "shank:ready"
+        why = why or (S.Knows("shank") ~= true and "shank:unknown") or (S.Castable("shank") and "shank:range") or "shank:cd"
         if t.saidWord ~= word or t.saidWhy ~= why then
             t.saidWord, t.saidWhy = word, why
-            Say(PLAQUE_SAY_KEY[spec] or ("plaque:" .. spec), word .. " " .. why)
+            Say(PLAQUE_SAY_KEY[t.spec], word .. " " .. why)
         end
-        if spec == "combat" then
+        if t.spec == "combat" then
             st.riposteWhy = riposteReady and "ready"
                 or (Db().rogueRiposte == false and "option")
-                or (not S.Has("riposte") and "noTalent")
-                or (not S.inCombat and "ooc") or "idle"
+                or (not S.Has("riposte") and "noTalent") or "idle"
         end
-    end
-
-    local sweep = rightLeft <= 0
-    if t.right.cooldown and t.sweepShown ~= sweep then
-        t.right.cooldown:SetAlpha(sweep and 1 or 0)
-        t.sweepShown = sweep
-    end
-    if rightLeft > 0 then
-        S.SetTime(t.right, rightLeft)
-        S.SetRun(t.right, rightLeft / rightDur, "run")
-    else
-        S.SetTime(t.right, nil)
-        S.SetRun(t.right, nil)
     end
 
     if t.ghostWrap then
-        local showGhost = (not isPreview) and S.inCombat and Db().rogueGhostly ~= false and S.Has("ghostlyStrike")
-        S.Visible(t.ghostWrap, showGhost)
+        S.Visible(t.ghostWrap, not isPreview and S.inCombat and Db().rogueGhostly ~= false and S.Has("ghostlyStrike"))
     end
 end
 R.Paint = Paint
@@ -1082,7 +833,7 @@ R.tiles, R.anchors = tiles, anchors
 local ANCHOR_NAMES = { assa = L.ROGUE_TILE_ASSA, combat = L.ROGUE_TILE_COMBAT, sub = L.ROGUE_TILE_SUB }
 for _, spec in ipairs(SPEC_ORDER) do
     local meta = SPEC_META[spec]
-    local a = S.Anchor(meta.anchorKey, ANCHOR_NAMES[spec], 0, meta.anchorY, C.W, C.H)
+    local a = S.Anchor(meta.anchorKey, ANCHOR_NAMES[spec], 0, meta.anchorY, S.CARD.W, C.H)
     a.module = m
     a.enabled = function() return SpecOn(spec) end
     a.bottomExtra = function() return S.ChipBottomExtra(a, "ROGUE") end
@@ -1094,43 +845,9 @@ for _, spec in ipairs(SPEC_ORDER) do
 end
 R.anchor = anchors.sub
 
-local function SetRight(t)
-    local mode = RightMode(t.spec)
-    t.rightMode = mode
-    if mode == "mark" then
-        S.SetIcon(t.right, "deathMark")
-    elseif mode == "ar" then
-        S.SetIcon(t.right, "adrenalineRush")
-    elseif mode == "flurry" then
-        S.SetIcon(t.right, "bladeFlurry")
-    elseif mode == "venom" then
-        S.SetIcon(t.right, "venomBuff")
-    else
-        t.right.icon:SetTexture(nil)
-    end
-    if t.venomFaces then
-        for _, face in ipairs(t.venomFaces) do face:SetShown(mode == "venom") end
-    end
-    if mode ~= "mark" and mode ~= "ar" and mode ~= "flurry" and t.right.cooldown and t.right.cooldown.Clear then
-        pcall(t.right.cooldown.Clear, t.right.cooldown)
-    end
-end
-R.SetRight = SetRight
-
-local function SweepTile(t)
-    if not t then return end
-    if t.left and t.left.cooldown then t.sweepL = S.Sweep(t.left.cooldown, "shank") end
-    if t.right and t.right.cooldown then
-        if t.rightMode == "mark" then t.sweepR = S.Sweep(t.right.cooldown, "deathMark")
-        elseif t.rightMode == "ar" then t.sweepR = S.Sweep(t.right.cooldown, "adrenalineRush")
-        elseif t.rightMode == "flurry" then t.sweepR = S.Sweep(t.right.cooldown, "bladeFlurry")
-        else t.sweepR = nil end
-    end
-end
-
 local function Sweeps()
     if not ns.ClassDisplaysEnabled() then return end
-    for _, spec in ipairs(SPEC_ORDER) do SweepTile(tiles[spec]) end
+    for _, t in pairs(tiles) do S.CardSpell(t.main) end
 end
 
 local function EnsureTile(spec)
@@ -1144,9 +861,6 @@ local function EnsureTile(spec)
         t.frame = f
         t.anchor = a
         a.w = t.width
-        S.SetIcon(t.left, "shank")
-        SetRight(t)
-        SweepTile(t)
         S.Visible(f, false)
         tiles[spec] = t
     end
@@ -1164,12 +878,6 @@ local function Tile(spec)
 end
 R.Tile = Tile
 
-local function FlushPending(t)
-    if not t or S.Locked() then return end
-    if t.venomPending then AttachVenom(t) end
-    if t.ghostPending then AttachGhostly(t) end
-end
-
 local function UpdateSpec(spec, now, on)
     local t = tiles[spec] or (on and EnsureTile(spec)) or nil
     if not t then return end
@@ -1178,41 +886,27 @@ local function UpdateSpec(spec, now, on)
     if show then
         local shankReady = S.Knows("shank") == true and S.Castable("shank") and S.InRange("shank") ~= false
         local riposte = spec == "combat" and RiposteReady() or false
-        local arCast = nil
-        if spec == "combat" and (t.rightMode or RightMode(spec)) == "ar"
-            and Db().rogueAdrenalineGate ~= false and S.Has("adrenalineRush") then
-            arCast = S.Castable("adrenalineRush")
-        end
-        Paint(t, now, false, shankReady, riposte, arCast)
+        Paint(t, now, false, shankReady, riposte)
         ApplyShankGate(t, riposte, shankReady)
-        if spec == "combat" then ApplyRushGate(t, now, riposte, arCast) end
+        if spec == "combat" then ApplyRushGate(t, now, riposte, t.window == "ar" and S.Castable("adrenalineRush")) end
         S.Visible(t.frame, true)
     elseif unlocked[spec] and on then
-        t._shankZero, t._rushState = nil, nil
         Paint(t, now, true)
-        if t.shankReadyWrap then t.shankReadyWrap:SetAlpha(0) end
-        if t.rushReadyWrap then t.rushReadyWrap:SetAlpha(0) end
-        if t.ghostWrap then S.Visible(t.ghostWrap, false) end
-        if t.left and t.left.glowTop then t.left.glowTop:SetAlpha(1) end
-        if t.right and t.right.glowTop then t.right.glowTop:SetAlpha(1) end
+        Shut(t, "shank")
+        if t.rushReadyWrap then Shut(t, "rush") end
         S.Visible(t.frame, true)
     else
-        t._shankZero, t._rushState = nil, nil
         S.Visible(t.frame, false)
-        if t.shankReadyWrap then t.shankReadyWrap:SetAlpha(0) end
-        if t.rushReadyWrap then t.rushReadyWrap:SetAlpha(0) end
+        Shut(t, "shank")
+        if t.rushReadyWrap then Shut(t, "rush") end
         if t.ghostWrap then S.Visible(t.ghostWrap, false) end
     end
     if not S.Locked() then
         -- The parent mutes the tile. The native overlays follow its saved spec
         -- so a pre-pull pause need not change their hierarchy in combat.
         local configured = on or (not ns.ClassDisplaysEnabled() and R.SpecOn(spec))
-        if t.venomWrap then t.venomWrap:SetShown(configured and S.Has("venom")) end
         if t.ghostWrap then t.ghostWrap:SetShown(configured and Db().rogueGhostly ~= false and S.Has("ghostlyStrike")) end
-        if t.Lay and t.layKind ~= S.GlowKind() then
-            local w = t.Lay()
-            if t.anchor then t.anchor.w = w end
-        end
+        Relay(t)
     end
 end
 
@@ -1440,7 +1134,7 @@ function m.OnCombat(_, entering)
         return
     end
     ReadEnchants()
-    for _, spec in ipairs(SPEC_ORDER) do FlushPending(tiles[spec]) end
+    if tiles.sub then AttachGhostly(tiles.sub) end
     Update(ns.Now())
 end
 
@@ -1452,10 +1146,11 @@ function m.OnProfile()
         if SpecOn(spec) then EnsureTile(spec) end
         local t = tiles[spec]
         if t then
-            FlushPending(t)
-            S.SetIcon(t.left, "shank")
-            SetRight(t)
-            SweepTile(t)
+            t.window = WindowMode(spec)
+            if spec == "sub" then AttachGhostly(t) end
+            -- The ranks may have changed, and a picture can come a moment after the login.
+            local spell = rawget(t.main, "hpSpell")
+            if spell then S.SetIcon(t.main, spell) end
         end
     end
     Update(ns.Now())
@@ -1482,7 +1177,6 @@ local function Box(t, key, why)
     if t[key .. "Pending"] then return "pending" end
     return "none"
 end
-local function Sw(v) return v == nil and "-" or TF(v) end
 local function Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
 
 local OPTS = {
@@ -1559,22 +1253,17 @@ function m.Check(_, add)
         local on = SpecOn(spec)
         local t = tiles[spec]
         if on or t then
-            local mode = t and t.rightMode or RightMode(spec)
+            local mode = t and t.window or WindowMode(spec)
             local a = anchors[spec]
-            add(spec .. "Tile=" .. (t and "built" or (S.Locked() and "fight" or "unbuilt")) .. " right=" .. mode)
+            add(spec .. "Tile=" .. (t and "built" or (S.Locked() and "fight" or "unbuilt")) .. " window=" .. mode)
             if t then
-                add(("%s:vis=%s plaque=%s/%s glow=%s/%s R=%s"):format(spec, Vis(t.frame), tostring(t.word or "-"),
-                    tostring(t.kind or "-"), tostring(t.glowL or "none"), tostring(t.glowR or "none"),
-                    tostring(t.fieldR or "-")))
-                add(("%s:pos=%s,%s w=%s sw=%s/%s"):format(spec, Coord(db[a.key .. "X"]), Coord(db[a.key .. "Y"]),
-                    Coord(t.width), Sw(t.sweepL), Sw(t.sweepR)))
-                if spec == "assa" then
-                    add("assaBox:v=" .. Box(t, "venom", st.venomWhy))
-                elseif spec == "combat" then
+                add(("%s:vis=%s plaque=%s/%s pic=%s glow=%s"):format(spec, Vis(t.frame), tostring(t.word or "-"),
+                    tostring(t.kind or "-"), tostring(rawget(t.main, "hpSpell") or "-"), tostring(t.glow or "none")))
+                add(("%s:pos=%s,%s w=%s"):format(spec, Coord(db[a.key .. "X"]), Coord(db[a.key .. "Y"]), Coord(t.width)))
+                if spec == "combat" then
                     add("combatGate:ar=" .. st.arWhy .. " rip=" .. st.riposteWhy)
-                    add("combatBox:v=" .. Box(t, "venom", st.venomWhy))
-                else
-                    add("subBox:v=" .. Box(t, "venom", st.venomWhy) .. " g=" .. Box(t, "ghost", st.ghostWhy))
+                elseif spec == "sub" then
+                    add("subBox:g=" .. Box(t, "ghost", st.ghostWhy))
                 end
             end
         end
@@ -1601,24 +1290,15 @@ end
 -- ---------------------------------------------------------------------------------------------
 local function SpecSample(spec)
     return function(parent)
-        local K = S.Kit()
-        if not K then return nil end
         local f = CreateFrame("Frame", nil, parent)
         local holder = CreateFrame("Frame", nil, f)
-        holder:SetSize(C.W, C.H)
+        holder:SetSize(S.CARD.W, C.H)
         holder:SetPoint("LEFT", f, "LEFT", 0, 0)
         local t = BuildTile(holder, spec, true)
         if not t then return nil end
-        t.rightMode = spec == "assa" and "venom" or (spec == "combat" and "ar" or "mark")
-        local get = C_Spell and C_Spell.GetSpellTexture
-        if type(get) == "function" then
-            local ok1, tex1 = pcall(get, 1329283)
-            if ok1 and tex1 then t.left.icon:SetTexture(tex1) end
-            local ok2, tex2 = pcall(get, SPEC_META[spec].sampleRight)
-            if ok2 and tex2 then t.right.icon:SetTexture(tex2) end
-        end
+        t.window = SPEC_META[spec].sample
         local function Refresh()
-            t.glowPrevK, t.layKind = nil, nil
+            t.glowKind, t.layKind = nil, nil
             Paint(t, ns.Now(), true)
             f:SetSize(t.width, C.H)
         end

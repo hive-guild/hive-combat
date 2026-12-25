@@ -325,7 +325,8 @@ local function SampleFor(stage, specKey)
     local db = Db()
     local key = specKey or "card"
     if specKey == "ret" then
-        key = table.concat({ key, tostring(db.twistStyle), tostring(db.twistA), tostring(db.twistB), tostring(db.twistAtA) }, ":")
+        key = table.concat({ key, ns.Twist.EmptyKey(), tostring(db.sealChip), tostring(db.sealStyle), tostring(db.sealScale),
+            tostring(db.twistJudge), tostring(db.retVengeance) }, ":")
     end
     local sample = stage.samples[key]
     if not sample then

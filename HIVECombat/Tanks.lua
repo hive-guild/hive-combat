@@ -1,8 +1,9 @@
 -- Tanks.lua: the warrior's and the bear's tank tiles.
 --
 -- What it shows, and from what:
---   * T1 taunt tile: Taunt (warrior) or Growl (bear) under a TAUNT plaque, the reserves beside it
---     (Mocking Blow and Challenging Shout; Challenging Roar). Readiness is isActive of the spell's cooldown
+--   * T1 the taunts: the single one at the card's left, Taunt or, while it cools, Mocking Blow (warrior); the bear's
+--     Growl is the card itself, TAUNT. At the card's right the mass taunt (Challenging Shout, Challenging Roar) with
+--     the seconds it holds. Readiness is isActive of the spell's cooldown
 --     and the player's own casts (Specs.lua, S.Ready); the sweep and its seconds are the game's own
 --     (S.Sweep, a duration object never read). No off-tank red: a warrior's Taunt is a button pressed on
 --     purpose.
@@ -13,13 +14,16 @@
 --   * T3 Shield Block: the cast sets Forever's two charges (in the logs: two stacks as it goes up,
 --     3.4 s in the median), every BLOCK or BLOCK_REDUCED on the player (UNIT_COMBAT, plain in a fight)
 --     takes one, the last ends it (wowsims); without a block it runs out after 7 s, its
---     aura's time (spells_auto_gen.go 2565), and taking the shield off ends it; its cooldown is 5 s.
---   * The warrior's Revenge field (option warriorRevenge, on for a new install): reactive proc beside the reserves,
---     lit and glowing only when a dodge, parry or block makes it usable, with the game's sweep on its 5 s cooldown.
+--     aura's time (spells_auto_gen.go 2565), and taking the shield off ends it; its cooldown is 5 s. It is the
+--     warrior's card: BLOCK, gold while it is due, else with its charges and seconds.
+--   * The warrior's Revenge (option warriorRevenge, on for a new install): reactive, so REVENGE is the card while a dodge,
+--     parry or block makes it usable and Shield Block is not due. Without Shield Block on the tile the single taunt is
+--     the card and Revenge the field at its left.
 --   * The bear's Lacerate field (talent Lacerate only): the game's own aura container on the target,
 --     harmful auras of the player's by spell ID, its stacks drawn by the game and never read
 --     (Blizzard_CustomAuraContainer.lua:79-85: "Spell ID matching is only permitted for ... harmful buffs
---     on non-assistable units"; Catnip measured Lacerate on the target).
+--     on non-assistable units"; Catnip measured Lacerate on the target), with its seconds and the line of its 15 s;
+--     its place is dim while it is missing.
 --
 -- When a tank is a tank (probe 8):
 --   * warrior: Shield Slam or Defiance learned, and in Defensive Stance. The stance is the active form's
@@ -36,7 +40,6 @@ local S = ns.Specs
 if not S then return end
 local Plain = ns.Plain
 local L = ns.L
-local INK = S.INK   -- obsidian (UI.COLOR.ink; its fallback in Specs.lua)
 
 local TK = {}
 ns.Tanks = TK
@@ -57,14 +60,15 @@ S.Text({
     TANK_OFF = { "Off", "Aus" },
     TANK_TAUNT_TILE = { "Taunt Tile", "Spott-Kachel" },
     TANK_TAUNT_TILE_TIP = {
-        "Taunt, Mocking Blow and Challenging Shout, in Defensive Stance. Mocking Blow still needs Battle Stance.",
-        "Spott, Spöttischer Schlag und Herausforderungsruf, in Verteidigungshaltung. Spöttischer Schlag braucht "
-            .. "trotzdem Kampfhaltung.",
+        "Taunt and Challenging Shout, in Defensive Stance. While Taunt cools down you see Mocking Blow, which still "
+            .. "needs Battle Stance.",
+        "Spott und Herausforderungsruf, in Verteidigungshaltung. Solange Spott abklingt, siehst du Spöttischer Schlag, "
+            .. "der trotzdem Kampfhaltung braucht.",
     },
     TANK_REVENGE = { "Revenge", "Rache" },
     TANK_REVENGE_TIP = {
-        "Lights up next to the taunt tile when you can use it.",
-        "Leuchtet neben der Spott-Kachel auf, sobald du es benutzen kannst.",
+        "REVENGE when you can use it and Shield Block isn't due.",
+        "REVENGE, sobald du sie benutzen kannst und Schildblock nicht dran ist.",
     },
     TANK_TAUNT_CARD = { "Failed Taunts", "Verfehlter Spott" },
     TANK_TAUNT_CARD_TIP = {
@@ -113,7 +117,7 @@ S.Text({
     TANK_ANCHOR_BEAR = { "Bear Tile", "Bären-Kachel" },
 })
 
--- Revenge ranks for its reactive proc field: Specs.lua's list (Forever's data). A cast is also told by its ID
+-- Revenge ranks for its reactive proc: Specs.lua's list (Forever's data). A cast is also told by its ID
 -- here (OnCast), whatever S.Is knows. Static 6 s strikes (Shield Slam, Primal Bite) are intentionally omitted to
 -- keep tank tiles free of action-bar clutter.
 if not S.RANKS.revenge then S.RANKS.revenge = { 6572, 6574, 7379, 11600, 11601, 25288 } end
@@ -126,8 +130,6 @@ S.WatchKnown("taunt", "mockingBlow", "challengingShout", "shieldBlock", "growl",
 -- The field's sweep is the game's either way (S.Sweep).
 local BASE = { taunt = 8, mockingBlow = 120, challengingShout = 600, shieldBlock = 5, growl = 8, challengingRoar = 600,
     revenge = 5 }
--- Reactive proc fields beside the reserves: warrior's Revenge (#1 threat/rage proc).
-local STRIKES = { "revenge" }
 for key, base in pairs(BASE) do S.Watch(key, base) end
 
 -- What a single-target taunt is, per class: these may be resisted, and a card says so. The shouts
@@ -259,123 +261,77 @@ function TK.TauntReady(class)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- The tile: in the twist tile's row look (Twist.lua, CardBase): black ground, a dark middle, icon
--- fields with the game's sweep, words on plaques, the Tile look page's highlight around what is due.
+-- The tile: the card every class's is (Specs.lua, S.CardRow), the game's sweep on its fields, the highlight of the Tile
+-- look page around what is due.
 -- ---------------------------------------------------------------------------------------------
-local FIELD, SMALL, GAP = S.TILE.FIELD, S.TILE.SMALL, S.TILE.GAP
-local ROW_H = FIELD
--- The Signal design: the row of fields is the tile, 34 high, its middle on the anchor's (the class's main place,
--- -190, as Arms and Fury). TAUNT is a
--- word over the taunt's field, shown only while the taunt is ready (S.Label: 13 OUTLINE, gold, 6 or the highlight's
--- room over it), so it takes no room of the row: the gaps beside the taunt are the highlight's room alone (the bear
--- 14 -> 6). BLOCK keeps its plaque (54 x 18, word 14; filled only while it is the one to press), Shield Block's
--- charges are a figure in the field's corner chip (a count of the addon's own: shown from 1) and its 7 s a running
--- foot line; a mass taunt's seconds stand in the middle of its reserve over a foot line in amber (the tank
--- cooldowns' tone for it); Lacerate's stacks in the game's corner chip from 2 (S.NativeCount). The fields stand on one
--- band (UI.Band) as high as they are.
--- Every word and figure of the tank tiles at S.TILE's sizes, never under 12 (UI.TYPE.MICRO), so that all of it reads
--- well. BLOCK is wide enough for its word in the widest of the addon's fonts (Overpass, unscaled), so
--- FitPlaque never takes a size off: 46.5 at 14 in 54 - 6.
-local LABEL_ROW, LABEL_GAP = S.TILE.LABEL_ROW or 14, S.TILE.LABEL_GAP or 6
-local PLAQUE_W, PLAQUE_H, PLAQUE_SIZE = 54, S.TILE.PLAQUE_H, S.TILE.PLAQUE_SIZE
-local BLOCK_KINDS = { "twist", "run", "wait" }   -- ready (now) / charges running / waiting
--- The room a tank tile keeps free over its row for the TAUNT word (S.MainDrop, the mover's tab): its row and its gap.
-local function LabelRoom()
-    local _, up = S.GlowRoom(FIELD)
-    return LABEL_ROW + math.max(LABEL_GAP, up or 0)
-end
-TK.LabelRoom = LabelRoom
+local FIELD, TILE_H = S.CARD.FIELD, S.CARD.H
+-- The tile is the card (Specs.lua) with one place on either side: the single taunt left, the mass taunt right. The picture is
+-- the spell its head names: Shield Block or Revenge, without the block the single taunt; the bear's is Growl, with
+-- Lacerate at its left. The head is gold only while its spell is the one to press; a taunt that stands beside the picture has
+-- the frame while it is ready. Shield Block's charges are a figure in the picture's corner (a count of the
+-- addon's own: shown from 1) and its 7 s a running foot line; a mass taunt's seconds stand in the middle of its
+-- field over a foot line in amber (the tank cooldowns' tone for it); Lacerate's stacks, seconds
+-- and line are the game's (S.BindTimedStack).
+local HEAD_KINDS = { "twist", "run", "wait" }   -- ready (now) / charges running / waiting
 
 local function Kit() return S.Kit() end
 
-local function Solid(parent, layer, c, a)
-    local t = parent:CreateTexture(nil, layer)
-    t:SetColorTexture(c[1], c[2], c[3], a or 1)
-    return t
-end
-
--- A plaque in each of the given colours, all in one place; Paint shows the one wanted.
-local function Plaques(parent, word, w, h, size, kinds)
-    local kit = Kit()
-    local set = { word = word }
-    for _, kind in ipairs(kinds) do
-        local plate, text = kit.Plate(parent, kit.PLAQUES[kind], word, w, h, size)
+-- The card's head in each colour it takes, all in one place; Paint shows the one wanted.
+local function Heads(parent)
+    local set = {}
+    for _, kind in ipairs(HEAD_KINDS) do
+        local plate, text = S.Head(parent, Kit().PLAQUES[kind], "")
+        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
         plate:Hide()
         set[kind] = { plate = plate, text = text }
     end
-    function set.Paint(kind)
+    function set.Paint(word, kind)
         local fk = ns.FontKey and ns.FontKey() or nil
-        if set.kind == kind and set.font == fk then return end
-        for _, k in ipairs(kinds) do
+        if set.kind == kind and set.word == word and set.font == fk then return end
+        for _, k in ipairs(HEAD_KINDS) do
             local p = set[k]
             if k == kind then
-                p.text:SetText(set.word)
-                if kit.FitPlaque then kit.FitPlaque(p.text) end
-                p.plate:Show()
-            else
-                p.plate:Hide()
+                p.text:SetText(S.HeadWord(word))
+                Kit().FitPlaque(p.text)
             end
+            p.plate:SetShown(k == kind)
         end
-        set.kind, set.font = kind, fk
-    end
-    function set.Point(...)
-        for _, k in ipairs(kinds) do set[k].plate:SetPoint(...) end
+        set.word, set.kind, set.font = word, kind, fk
     end
     return set
 end
 
--- A field with its highlight over it (shown while it is due).
-local function GlowField(parent, size, key)
-    local f = S.Field(parent, size, key)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetAllPoints(f)
-    local kit = Kit()
-    local okG, top, pick = pcall(kit.Glow, holder, nil, size, size)
-    if okG and pick then
-        f.pick = pick
-        if top and top.GetFrameLevel and f.cooldown then holder:SetFrameLevel(f.cooldown:GetFrameLevel() + 1) end
-    end
-    holder:Hide()
-    f.glow = holder
+-- A field with its highlight over it (shown while it is due). big: it is the card's picture wherever it stands.
+local function GlowField(parent, big)
+    local f = S.Field(parent, FIELD, nil, big and S.CARD.TIME or nil)
+    S.CardShape(f)
+    local holder, pick = S.CardLights(f)
+    f.pick = pick
     function f.SetGlow(on)
         on = on == true
-        if on and f.pick then
-            local k, c = S.GlowKind(), S.GlowColor()
-            if f.glowK ~= k or f.glowC ~= c then
-                if pcall(f.pick, k, c) then f.glowK, f.glowC = k, c end
-            end
-        end
-        if f.glowOn ~= on then
-            holder:SetShown(on)
-            f.glowOn = on
-        end
+        local k, c = on and S.GlowKind() or "none", S.GlowColor()
+        local at = rawget(f, "hpCard") ~= nil
+        if f.glowOn == on and f.glowK == k and f.glowC == c and f.glowAt == at then return end
+        if pcall(pick, k, c) then f.glowOn, f.glowK, f.glowC, f.glowAt = on, k, c, at end
     end
+    f.light = holder
+    return f
+end
+local function SideField(parent, key)
+    local f = S.Field(parent, FIELD, key)
+    S.CardShape(f)
     return f
 end
 
 -- The faces: built for the live tile and, the same way, for the options' preview.
--- parts: which parts there are ("block", "taunt", "lacerate"); keys of the main taunt and its reserves.
-local function BuildFace(parent, def)
-    local face = { parts = {}, def = def }
-    -- The band under the row: spans the lane, a frame of the row's height from the first field to the last.
-    local lane = CreateFrame("Frame", nil, parent)
-    lane:SetSize(FIELD, FIELD)
-    face.lane = lane
-    if ns.UI and ns.UI.Band then
-        face.band = ns.UI.Band(parent)
-    else
-        -- UI.lua missing until the game restarts: a plain black ground with a dark middle (INK).
-        local bg = Solid(parent, "BACKGROUND", { 0, 0, 0 })
-        bg:SetAllPoints(lane)
-        local middle = Solid(parent, "BORDER", INK)
-        middle:SetPoint("TOPLEFT", lane, "TOPLEFT", 1, -1)
-        middle:SetPoint("BOTTOMRIGHT", lane, "BOTTOMRIGHT", -1, 1)
-        face.bg, face.middle = bg, middle
-    end
+-- def: which parts there are (block, revenge, lacerate), the main taunt, the one that stands in for it (second) and the
+-- mass taunt (reserves). still: a preview, without the game's cooldowns.
+local function BuildFace(parent, def, still)
+    local face = { parts = {}, def = def, still = still }
+    face.card, face.heads = S.CardFrame(parent), Heads(parent)
     if def.block then
         local b = { }
-        b.field = GlowField(parent, FIELD, "shieldBlock")
-        b.plaque = Plaques(parent, "BLOCK", PLAQUE_W, PLAQUE_H, PLAQUE_SIZE, BLOCK_KINDS)
+        b.field = GlowField(parent, true)
         -- The charges as a figure in the field's corner chip (the addon's own count, shown from 1), Shield Block's
         -- seconds as the running foot line.
         b.chip = S.FieldCount(b.field)
@@ -383,235 +339,111 @@ local function BuildFace(parent, def)
         face.parts.block = b
     end
     local t = {}
-    t.field = GlowField(parent, FIELD, def.taunt)
+    t.field = GlowField(parent, not def.block)
     t.reserves = {}
     for i, key in ipairs(def.reserves) do
-        local field = S.Field(parent, SMALL, key)
-        -- A mass taunt's seconds while it holds: the time in the middle (14 in a 28), a foot line in amber.
+        local field = SideField(parent, key)
+        -- A mass taunt's seconds while it holds: the time in the middle (16), a foot line in amber.
         S.FieldTime(field)
         S.FieldRun(field, "amber")
         t.reserves[i] = { key = key, field = field }
     end
     face.parts.taunt = t
     if def.lacerate then
-        -- The spell's own icon, dim: the game's button over it shows the debuff bright, with its stacks.
-        local field = S.Field(parent, SMALL, "lacerate")
+        -- The spell's own icon, dim: the game's button over it shows the debuff bright, with its stacks and time.
+        local field = SideField(parent, "lacerate")
         S.Lit(field, false)
         face.parts.lacerate = { field = field }
-    end
-    -- Reactive proc strikes: lit when usable & castable, the game's sweep on their cooldown (Revenge).
-    for _, key in ipairs(STRIKES) do
-        if def[key] then
-            local field = key == "revenge" and GlowField(parent, SMALL, key) or S.Field(parent, SMALL, key)
-            face.parts[key] = { field = field }
+        if still then
+            face.parts.lacerate.face = S.TimedStackFace(field, { size = FIELD, fillParent = true, foot = true, tone = "run",
+                icon = 1328617, secs = "11", stacks = 4, barShare = 11 / 15 })
         end
     end
+    if def.revenge then face.parts.revenge = { field = GlowField(parent) } end
     return face
 end
 
--- The fields from left to right; the big piece (BLOCK, else the taunt) stands in the middle whatever its place here,
--- which only settles a tie (TK.SplitSides). Warrior: Taunt | Shield Block BLOCK | Mocking Blow, Challenging Shout,
--- Revenge.
-local WARRIOR_ORDER = { "taunt", "block", "reserves", "revenge" }
+-- The two places beside the card, left and right. Warrior: the single taunt (Revenge where that one is the card) | the
+-- mass taunt.
+local WARRIOR_ORDER = { "taunt", "reserves" }
 -- Bear balanced default: Lacerate (left) | Growl/TAUNT (center) | Challenging Roar (right).
-local BEAR_ORDER = { "lacerate", "taunt", "reserves" }
+local BEAR_ORDER = { "lacerate", "reserves" }
 S.RegisterTileOrder({
     key = "warriorTank", class = "WARRIOR", labelKey = "TILE_ORDER_WTANK", default = WARRIOR_ORDER,
     items = {
-        { key = "block",    label = "Block",    de = "Block",    icon = 2565 },
-        { key = "taunt",    label = "Taunt",    de = "Spott",    icon = 355 },
-        { key = "reserves", label = "Reserves", de = "Reserven", icon = 1161 },
-        { key = "revenge",  label = "Revenge",  de = "Rache",    icon = 6572 },
+        { key = "taunt",    label = "Taunt",     de = "Spott",     icon = 355 },
+        { key = "reserves", label = "AoE taunt", de = "AoE-Spott", icon = 1161 },
     },
 })
 S.RegisterTileOrder({
     key = "bearTank", class = "DRUID", labelKey = "TILE_ORDER_BEAR", default = BEAR_ORDER,
     items = {
         { key = "lacerate", label = "Lacerate", de = "Aufschlitzen", icon = 1328617 },
-        { key = "taunt",    label = "Growl",    de = "Knurren",      icon = 6795 },
         { key = "reserves", label = "Roar",     de = "Gebrüll",      icon = 5209 },
     },
 })
 
--- Which side of the big piece each of the other fields stands on: a big piece like Block stays central among the
--- rest, never with too many icons on one side, in every spec and combination. others: the fields in the order chosen
--- (tileOrder), the big piece left out; before: how many of them that order puts before the big piece;
--- attached: the big piece's own icons on its left (Shield Block's beside BLOCK).
--- Returns how many of the others stand on the left: the icons left and right differ by one at most, and of the counts
--- that allow, the one nearest the chosen order. The others keep their order from left to right.
-function TK.SplitSides(n, before, attached)
-    local a = attached or 0
-    local lo = math.max(0, math.ceil((n - a - 1) / 2))
-    local hi = math.min(n, math.floor((n - a + 1) / 2))
-    if lo > hi then lo = hi end
-    return math.max(lo, math.min(hi, before or 0))
-end
-
--- Lays the shown parts out: the big piece (the BLOCK plaque where it stands, else the taunt's field) with its middle
--- on the tile's middle, so on the anchor's middle and the class's main axis (Specs.lua, S.MainPlace); the other fields
--- beside it, as many left as right where that can be (TK.SplitSides), in the chosen order from left to right. The frame
--- is the row (34 high) and as wide on both sides of that middle; the band lies under the fields alone. Every
--- glowing field keeps S.GlowRoom air from its neighbours; the TAUNT word over the taunt's field takes no room of the row
--- (it stands over the tile, LabelRoom). Returns the width and height.
+-- Lays the shown parts out: the picture (Shield Block where it stands, else the taunt) with its middle on the tile's
+-- middle, so on the anchor's middle and the class's main axis (Specs.lua, S.MainPlace), and one place on either side of it,
+-- in the chosen order. Returns the width and height.
 local function LayFace(parent, face, show)
-    local side = S.GlowRoom(FIELD)
-    local sSide = S.GlowRoom(SMALL)
-    local y = 0
-
-    local b = face.parts.block
-    local blockOn = b ~= nil and show.block == true
-    if b then
-        b.field:SetShown(blockOn)
-        if not blockOn then
-            b.plaque.kind = nil
-            for _, k in ipairs(BLOCK_KINDS) do b.plaque[k].plate:Hide() end
-        end
-    end
-    local t = face.parts.taunt
-    local tauntOn = show.taunt == true
-    t.field:SetShown(tauntOn)
-    local resShown = {}
-    for _, r in ipairs(t.reserves) do
-        local onR = tauntOn and r.shown ~= false
-        r.field:SetShown(onR)
-        if onR then resShown[#resShown + 1] = r end
-    end
-    local lac = face.parts.lacerate
+    local b, t = face.parts.block, face.parts.taunt
+    local lac, rev = face.parts.lacerate, face.parts.revenge
+    local blockOn, tauntOn = b ~= nil and show.block == true, show.taunt == true
     local lacOn = lac ~= nil and tauntOn and show.lacerate == true
+    local revOn = rev ~= nil and tauntOn and not blockOn and show.revenge == true
+    if b then b.field:SetShown(blockOn) end
+    t.field:SetShown(tauntOn)
     if lac then lac.field:SetShown(lacOn) end
-    local rev = face.parts.revenge
-    local revOn = rev ~= nil and tauntOn and show.revenge == true
     if rev then rev.field:SetShown(revOn) end
-
-    local orderKey = face.def.block and "warriorTank" or "bearTank"
-    local orderDef = face.def.block and WARRIOR_ORDER or BEAR_ORDER
-    local order = S.TileOrder(orderKey, orderDef)
-    -- Every field that stands, one by one in the chosen order (the reserves each on their own: a group of two is
-    -- what tipped the balance). w: its width; lreq/rreq: the room it wants from a neighbour on that side (a highlight's
-    -- reach and air); edgeL/edgeR: its room at the tile's edge; core: the big piece's middle from the unit's left; icons:
-    -- how many of its own icons stand left of that middle. The taunt's room is its highlight's alone.
-    local tauntRoom = side
-    local units = {}
-    local function Unit(kind, w, lreq, rreq, edgeL, edgeR, extra)
-        local u = extra or {}
-        u.kind, u.w, u.lreq, u.rreq, u.edgeL, u.edgeR = kind, w, lreq, rreq, edgeL, edgeR
-        units[#units + 1] = u
-        return u
+    local mass = t.reserves[1]
+    local massOn = tauntOn and mass.shown ~= false
+    mass.field:SetShown(massOn)
+    local core = blockOn and b.field or (tauntOn and t.field) or nil
+    local at = { lacerate = lacOn and lac.field, reserves = massOn and mass.field,
+        taunt = core ~= t.field and tauntOn and t.field or revOn and rev.field }
+    face.card:SetShown(core ~= nil)
+    if not core then for _, k in ipairs(HEAD_KINDS) do face.heads[k].plate:Hide() end; face.heads.kind = nil end
+    if core then S.CardShape(core, face.card) end
+    local order = S.TileOrder(face.def.block and "warriorTank" or "bearTank", face.def.block and WARRIOR_ORDER or BEAR_ORDER)
+    local left, right = at[order[1]], at[order[2]]
+    if left then S.CardShape(left) end
+    if right then S.CardShape(right) end
+    local w = S.CardRow(parent, face.card, { left or nil }, { right or nil })
+    -- What the game draws over Lacerate's place has its corners cut where the place has (out of a fight, where it takes it).
+    if lac and lac.face and lac.face.cell then
+        pcall(S.Kit().Join, lac.face.cell, lac.face.frame, S.CardRoom() < 0 and (left == lac.field and "right" or "left") or nil)
     end
-    for _, key in ipairs(order) do
-        if key == "block" and blockOn then
-            -- Shield Block's icon (its highlight while ready) and the BLOCK plaque beside it, centered as one piece.
-            Unit("block", FIELD + side + PLAQUE_W, side, 0, 0, 4, { core = (FIELD + side + PLAQUE_W) / 2, icons = 1 })
-        elseif key == "taunt" and tauntOn then
-            Unit("taunt", FIELD, tauntRoom, tauntRoom, side, side, { core = FIELD / 2, icons = 0 })
-        elseif key == "reserves" then
-            for _, r in ipairs(resShown) do Unit("reserve", SMALL, 0, 0, 3, 3, { field = r.field }) end
-        elseif key == "lacerate" and lacOn then
-            Unit("lacerate", SMALL, 0, 0, 3, 3, { field = lac.field })
-        elseif key == "revenge" and revOn then
-            Unit("revenge", SMALL, sSide, sSide, math.max(3, sSide), math.max(3, sSide), { field = rev.field })
-        end
-    end
-
-    -- The big piece: BLOCK where it stands, else the taunt. The others split around it (TK.SplitSides).
-    local coreAt
-    for i, u in ipairs(units) do if u.kind == "block" then coreAt = i end end
-    if not coreAt then for i, u in ipairs(units) do if u.kind == "taunt" then coreAt = i end end end
-    local seq = {}
-    if coreAt then
-        local core = units[coreAt]
-        local others = {}
-        for i, u in ipairs(units) do if i ~= coreAt then others[#others + 1] = u end end
-        local nLeft = TK.SplitSides(#others, coreAt - 1, core.icons)
-        for i = 1, nLeft do seq[#seq + 1] = others[i] end
-        seq[#seq + 1] = core
-        for i = nLeft + 1, #others do seq[#seq + 1] = others[i] end
-        face.lay = { core = core.kind, left = nLeft + core.icons, right = #others - nLeft }
-    else
-        seq = units
-        face.lay = { core = "none", left = 0, right = #units }
-    end
-
-    -- The room between two neighbours: their highlights' reach and air, never less than the tile's gaps (a reserve
-    -- beside a reserve GAP, BLOCK and the taunt 3 GAP, the taunt beside any other GAP: its room is its highlight's;
-    -- else 2 GAP).
-    local function Between(a, bU)
-        local base = 2 * GAP
-        if a.kind == "reserve" and bU.kind == "reserve" then base = GAP end
-        if a.kind == "taunt" or bU.kind == "taunt" then base = GAP end
-        if (a.kind == "block" and bU.kind == "taunt") or (a.kind == "taunt" and bU.kind == "block") then base = 3 * GAP end
-        return math.max(base, a.rreq + bU.lreq)
-    end
-    -- Left to right from 0, then moved so that the big piece's middle is the tile's.
-    local x, minX, maxX = 0, 0, FIELD
-    for i, u in ipairs(seq) do
-        if i == 1 then x = u.edgeL else x = x + Between(seq[i - 1], u) end
-        u.x = x
-        x = x + u.w
-    end
-    if #seq > 0 then
-        minX, maxX = 0, seq[#seq].x + seq[#seq].w + seq[#seq].edgeR
-    end
-    local mid = coreAt and (units[coreAt].x + units[coreAt].core) or (minX + maxX) / 2
-    local half = math.ceil(math.max(mid - minX, maxX - mid, FIELD / 2))
-    local shift = half - mid
-    local w = 2 * half
-    face.lay.w, face.lay.mid = w, half
-
-    for _, u in ipairs(seq) do
-        local ux = u.x + shift
-        if u.kind == "block" then
-            b.field:ClearAllPoints()
-            b.field:SetPoint("TOPLEFT", parent, "TOPLEFT", ux, y)
-            for _, k in ipairs(BLOCK_KINDS) do
-                b.plaque[k].plate:ClearAllPoints()
-                b.plaque[k].plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-            end
-            b.plaque.Point("LEFT", parent, "TOPLEFT", ux + FIELD + side, y - FIELD / 2)
-        elseif u.kind == "taunt" then
-            t.field:ClearAllPoints()
-            t.field:SetPoint("TOPLEFT", parent, "TOPLEFT", ux, y)
-        else
-            u.field:ClearAllPoints()
-            u.field:SetPoint("LEFT", parent, "TOPLEFT", ux, y - FIELD / 2)
-        end
-    end
-    -- The band under the fields only, from the first field's left edge to the last one's right (the BLOCK plaque's where
-    -- it stands last): a side left empty for the middle's sake stays open.
-    local gx0, gx1 = 0, 0
-    if #seq > 0 then
-        gx0 = seq[1].x + shift
-        gx1 = seq[#seq].x + seq[#seq].w + shift
-    end
-    face.lay.x0, face.lay.x1 = gx0, gx1
-    local lane = face.lane
-    lane:ClearAllPoints()
-    lane:SetPoint("TOPLEFT", parent, "TOPLEFT", gx0, y)
-    lane:SetSize(math.max(1, gx1 - gx0), ROW_H)
-    if face.band then
-        if #seq > 0 then face.band:Span(lane, lane) else face.band:Hide() end
-    end
-    return w, ROW_H
+    face.core = core == t.field and "taunt" or core and "block" or "none"
+    face.lay = { core = face.core, left = left and 1 or 0, right = right and 1 or 0, w = w }
+    return w, TILE_H
 end
 
 -- Paints a face from a state: { block = "ready"|"charged"|"wait", charges = n, unsure = n, blockShare = 0..1,
--- taunt = "ready"|"wait", reserves = { key = bool }, revenge = bool }. What it painted stands in face.drawn (/hc check).
+-- single = the taunt's spell, taunt = "ready"|"wait", reserves = { key = bool }, revenge = bool }. What it painted stands in
+-- face.drawn (/hc check).
 local DIM_TEXT = S.DIM
 local LIGHT_TEXT = (ns.UI and ns.UI.COLOR and ns.UI.COLOR.text) or { 0.933, 0.941, 0.953 }
+local TAUNT_WORD = { mockingBlow = "MOCKING" }
 local function PaintFace(face, state)
     local drawn = face.drawn or {}
     face.drawn = drawn
+    local sweep = not face.still
     local b = face.parts.block
     if b and b.field:IsShown() then
-        -- Filled only while it is the one to press: yellow ready, hollow green while its charges run, slate waiting.
-        local kind = state.block == "charged" and "run" or (state.block == "ready" and "twist" or "wait")
-        b.plaque.Paint(kind)
-        b.field.SetGlow(state.block == "ready")
-        S.Lit(b.field, state.block ~= "wait")
+        -- Filled only while its spell is the one to press: yellow ready, hollow green while Shield Block's charges run, slate
+        -- waiting. Revenge comes in between, with nothing of the block in its picture.
+        local rev = state.block ~= "ready" and state.revenge == true
+        local ready = rev or state.block == "ready"
+        face.heads.Paint(rev and "REVENGE" or "BLOCK", ready and "twist" or state.block == "charged" and "run" or "wait")
+        S.CardSpell(b.field, rev and "revenge" or "shieldBlock", sweep, true)
+        b.field.SetGlow(ready)
+        S.Lit(b.field, ready or state.block == "charged")
         -- The charges in the corner chip (from 1); a charge that may be gone (a block reported just after the
         -- cast) in dim where no sure one is left. Its seconds as the running foot line.
-        local sure, unsure = state.charges or 0, state.unsure or 0
+        local sure, unsure = not rev and state.charges or 0, not rev and state.unsure or 0
         local count = sure > 0 and sure or unsure
+        local share = not rev and state.block == "charged" and (state.blockShare or 1) or nil
         if b.chip then
             b.chip:SetCount(count)
             local isUnsure = sure <= 0 and unsure > 0
@@ -621,17 +453,19 @@ local function PaintFace(face, state)
                 b.chip.hpUnsure = isUnsure
             end
         end
-        S.SetRun(b.field, state.block == "charged" and (state.blockShare or 1) or nil, "run")
+        S.SetRun(b.field, share, "run")
         -- Kept as numbers (painted five times a second in a fight: no string made here), written out by /hc check.
         drawn.chip, drawn.chipUnsure = count, sure <= 0 and unsure > 0
-        drawn.run = state.block == "charged" and (state.blockShare or 1) or nil
+        drawn.run = share
     end
     local t = face.parts.taunt
     if t.field:IsShown() then
         local ready = state.taunt == "ready"
-        -- TAUNT only as the state it tells: gold over the field while the taunt is ready, nothing while it waits.
-        t.label = S.Label(t.field, ready and "TAUNT" or nil, "now")
-        drawn.label = ready
+        -- TAUNT in the head where the taunt is the picture; beside it the field alone tells it.
+        local single = state.single or face.def.taunt
+        S.CardSpell(t.field, single, sweep, true)
+        if face.core == "taunt" then face.heads.Paint(TAUNT_WORD[single] or "TAUNT", ready and "twist" or "wait") end
+        drawn.label, drawn.single = ready, single
         t.field.SetGlow(ready)
         S.Lit(t.field, ready)
         local up = 0
@@ -652,13 +486,11 @@ local function PaintFace(face, state)
         end
         drawn.massUp = up
     end
-    for _, key in ipairs(STRIKES) do
-        local p = face.parts[key]
-        if p and p.field:IsShown() then
-            local lit = state[key] == true
-            S.Lit(p.field, lit)
-            if p.field.SetGlow then p.field.SetGlow(lit) end
-        end
+    local rev = face.parts.revenge
+    if rev and rev.field:IsShown() then
+        S.CardSpell(rev.field, "revenge", sweep, true)
+        S.Lit(rev.field, state.revenge == true)
+        rev.field.SetGlow(state.revenge == true)
     end
 end
 
@@ -700,13 +532,10 @@ S.Want(WARRIOR_EVENTS)
 S.Want(BEAR_EVENTS)
 
 warrior.block = { charges = 0, run = 0 }
-warrior.def = { block = true, taunt = "taunt", reserves = { "mockingBlow", "challengingShout" }, revenge = true }
+warrior.def = { block = true, taunt = "taunt", second = "mockingBlow", reserves = { "challengingShout" }, revenge = true }
 bear.def = { taunt = "growl", reserves = { "challengingRoar" }, lacerate = true }
-warrior.anchor = S.Anchor("warriorTankTile", L.TANK_ANCHOR_WARRIOR, 0, -170, 200, ROW_H)
-bear.anchor = S.Anchor("bearTankTile", L.TANK_ANCHOR_BEAR, 0, -170, 160, ROW_H)
--- The TAUNT word stands over the row: a tile under another of the class's main tiles keeps that room
--- free over itself (S.MainDrop), and the mover's tab keeps clear of it.
-warrior.anchor.topExtra, bear.anchor.topExtra = LabelRoom, LabelRoom
+warrior.anchor = S.Anchor("warriorTankTile", L.TANK_ANCHOR_WARRIOR, 0, -170, S.CARD.T, TILE_H)
+bear.anchor = S.Anchor("bearTankTile", L.TANK_ANCHOR_BEAR, 0, -170, S.CARD.T, TILE_H)
 
 local function Profile(m)
     if m == warrior then
@@ -775,21 +604,10 @@ local function BuildLacerate(m)
             initializeFrame = function(b)
                 b:SetAllPoints(c)
                 b:EnableMouse(false)
-                local icon = b:CreateTexture(nil, "ARTWORK")
-                icon:SetPoint("TOPLEFT", 1, -1)
-                icon:SetPoint("BOTTOMRIGHT", -1, 1)
-                icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-                b:SetIcon(icon)
-                -- The stacks in the corner chip as every native stack (S.NativeCount: the game's figure
-                -- on a chip it shows from 2 on; at 1 it hides its figure, and an empty chip would stand there).
-                local _, _, took = S.NativeCount(b, b, { min = 2 })
-                if not took then
-                    -- UI.lua missing until the game restarts: the game's figure alone, in the corner.
-                    local count = b:CreateFontString(nil, "OVERLAY")
-                    ns.SetFont(count, S.TILE.COUNT_SIZE or 13, "OUTLINE")
-                    count:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
-                    b:SetApplicationCount(count, {})
-                end
+                local obj = S.TimedStackFace(b, { size = FIELD, fillParent = true, foot = true, tone = "run" })
+                lac.face = obj
+                local _, _, okCount, okTime, okBar = S.BindTimedStack(b, obj, { min = 1, max = 5 })
+                lac.count, lac.time, lac.bar = okCount, okTime, okBar
             end,
         })
         if button == false then error("slot refused") end
@@ -842,7 +660,10 @@ local function Layout(m)
     local w, h = LayFace(f, face, Shown(m))
     f:SetSize(w, h)
     m.anchor.w, m.anchor.h = w, h
-    if face.parts.lacerate and Shown(m).lacerate then BuildLacerate(m) end
+    if face.parts.lacerate and Shown(m).lacerate and not face.parts.lacerate.container then
+        BuildLacerate(m)
+        LayFace(f, face, Shown(m))   -- its corners
+    end
     m.laid = true
 end
 
@@ -857,21 +678,21 @@ local function State(m)
     for k in pairs(state.reserves) do state.reserves[k] = nil end
     state.block, state.charges, state.unsure, state.blockShare = nil, nil, nil, nil
     state.taunt = S.Castable(m.def.taunt) and "ready" or "wait"
+    state.single = m.def.taunt
     -- Lit where ready and readably castable now (rage, stance): as the card names them.
-    local mbReady
-    for _, key in ipairs(m.def.reserves) do
-        local rdy = S.Ready(key) == "ready"
-        if key == "mockingBlow" then mbReady = rdy end
-        state.reserves[key] = rdy and S.Usable(key) == true
-    end
-    -- Mocking Blow wants Battle Stance (wowsims/forever spells_auto_gen.go), the tile stands in Defensive Stance: there
-    -- the game calls it unusable for the stance alone. Lit there when its cooldown is ready, the reserve a stance dance
-    -- away (else it never lights on the tile); in Battle Stance castable as the others.
-    if state.reserves.mockingBlow == false and mbReady and not TK.BattleStance() then
-        state.reserves.mockingBlow = true
+    for _, key in ipairs(m.def.reserves) do state.reserves[key] = S.Castable(key) end
+    -- Mocking Blow takes the taunt's place while Taunt cools. It wants Battle Stance (wowsims/forever spells_auto_gen.go), the
+    -- tile stands in Defensive Stance: there the game calls it unusable for the stance alone, so its cooldown, its rage and its
+    -- range decide, a stance dance away; in Battle Stance castable as the others.
+    local second = m.def.second
+    if second then
+        local usable, noPower = S.Usable(second)
+        state.second = S.Knows(second) ~= false and S.Ready(second) == "ready"
+            and not S.Far(second) and (usable == true or not TK.BattleStance() and noPower ~= true)
+        if state.second and S.Ready(m.def.taunt) == "cooling" then state.single, state.taunt = second, "ready" end
     end
     if m.def.revenge then
-        state.revenge = Db().warriorRevenge ~= false and S.Castable("revenge")
+        state.revenge = Db().warriorRevenge ~= false and S.Knows("revenge") ~= false and S.Castable("revenge")
             and S.InRange("revenge") ~= false
     end
     if m == warrior then
@@ -903,6 +724,7 @@ local function Describe(m, state, why)
 end
 local function TileText(m)
     local text = "tile=" .. tostring(m.tileWhy or "-") .. " taunt=" .. tostring(m.tileTaunt or "-")
+    if m.def.second then text = text .. "(" .. tostring(m.stateBuf and m.stateBuf.single or "-") .. ")" end
     if m == warrior then
         text = text .. " block=" .. tostring(m.tileBlock or "-") .. " charges=" .. tostring(m.block.charges)
             .. ((m.block.maybe or 0) > 0 and ("(" .. m.block.maybe .. "?)") or "")
@@ -918,19 +740,24 @@ local function LayText(m)
         .. " w=" .. tostring(lay.w)
 end
 TK.LayText = LayText
+-- The spell whose picture the card shows.
+local function PictureOf(m)
+    local part = m.face and m.face.parts[m.face.core or "none"]
+    return tostring(part and part.field.hpSpell or "-")
+end
 
--- What the tile drew last: the TAUNT word, Shield Block's corner chip ("?" an unsure charge) and running
--- line, the mass taunts running on their reserves, the band's span.
+-- What the tile drew last: the head's word, whether the taunt is lit, Shield Block's corner chip ("?" an unsure charge) and running
+-- line, the mass taunts running on their reserves.
 local function DrawnText(m)
     local d = m.face and m.face.drawn
     if not d then return nil end
-    local lay = m.face.lay or {}
-    local text = "drawn label=" .. (d.label and "TAUNT" or "-")
+    local text = "drawn head=" .. tostring(m.face.heads.word or "-") .. "/" .. tostring(m.face.heads.kind or "-")
+        .. " " .. tostring(d.single or "taunt") .. "=" .. (d.label and "lit" or "-")
     if m.face.parts.block then
         text = text .. " chip=" .. ((d.chip or 0) > 0 and (d.chip .. (d.chipUnsure and "?" or "")) or "-")
             .. " run=" .. (d.run and ("%.1f"):format(d.run) or "-")
     end
-    return text .. " mass=" .. tostring(d.massUp or 0) .. " band=" .. tostring(lay.x0 or "-") .. ".." .. tostring(lay.x1 or "-")
+    return text .. " mass=" .. tostring(d.massUp or 0)
 end
 TK.DrawnText = DrawnText
 
@@ -1034,13 +861,11 @@ end
 local function Sweeps(m)
     if not m.face then return end
     local t = m.face.parts.taunt
-    S.Sweep(t.field.cooldown, m.def.taunt)
+    S.CardSpell(t.field)
     for _, r in ipairs(t.reserves) do S.Sweep(r.field.cooldown, r.key) end
-    if m.face.parts.block then S.Sweep(m.face.parts.block.field.cooldown, "shieldBlock") end
-    -- Reactive proc strikes (Revenge): a fight's start sweeps it anew.
-    for _, key in ipairs(STRIKES) do
+    for _, key in ipairs({ "block", "revenge" }) do
         local p = m.face.parts[key]
-        if p and p.field:IsShown() then S.Sweep(p.field.cooldown, key) end
+        if p then S.CardSpell(p.field) end
     end
 end
 
@@ -1420,6 +1245,7 @@ local function Fields(m, add)
             .. (S.Knows(key) == false and "/unknown" or "") .. (extra or "")
     end
     Field(m.def.taunt)
+    if m.def.second then Field(m.def.second) end
     for _, key in ipairs(m.def.reserves) do
         local left = ns.TankCDs and ns.TankCDs.ActiveLeft and ns.TankCDs.ActiveLeft(key) or nil
         Field(key, (left and left > 0) and ("/up" .. math.ceil(left)) or nil)
@@ -1470,9 +1296,9 @@ function warrior.Check(m, add)
     if m.face and m.face.drawn then add(DrawnText(m)) end
     Display(m, add)
     Fields(m, add)
-    -- Mocking Blow wants Battle Stance: in Defensive Stance lit by its cooldown alone (State).
-    add("mockLit=" .. TF(m.stateBuf and m.stateBuf.reserves and m.stateBuf.reserves.mockingBlow))
-    -- Revenge reactive proc field: option, known, shown, lit and range.
+    -- Mocking Blow wants Battle Stance: in Defensive Stance ready by its cooldown alone (State). The card's picture.
+    add("mockReady=" .. TF(m.stateBuf and m.stateBuf.second) .. " pic=" .. PictureOf(m))
+    -- Revenge: option, known, wanted, usable now and range.
     add("revenge opt=" .. TF(Db().warriorRevenge ~= false) .. " known=" .. TF(S.Knows("revenge"))
         .. " shown=" .. TF(Shown(m).revenge) .. " lit=" .. TF(m.stateBuf and m.stateBuf.revenge)
         .. " range=" .. TF(S.InRange("revenge")) .. " rend=" .. TF(Db().warriorRend == true))
@@ -1505,9 +1331,9 @@ function bear.Check(m, add)
     if m.face and m.face.drawn then add(DrawnText(m)) end
     Display(m, add)
     Fields(m, add)
-    local show = Shown(m)
-    add("shown lac=" .. TF(show.lacerate))
+    add("shown lac=" .. TF(Shown(m).lacerate) .. " pic=" .. PictureOf(m))
     local lac = m.face and m.face.parts.lacerate
+    add("lacDraw count=" .. TF(lac and lac.count) .. " time=" .. TF(lac and lac.time) .. " bar=" .. TF(lac and lac.bar))
     add("lacField=" .. (lac and (lac.container and "bound" or (lac.failed and ("failed:" .. lac.failed) or "none")) or "none"))
     add("card=" .. TF(CardOn(m)) .. (S.linesWhy and ("(nolines:" .. tostring(S.linesWhy) .. ")") or ""))
     if m.lastRank then add((m.lastKey or "cast") .. "=" .. tostring(m.lastRank)) end
@@ -1521,38 +1347,36 @@ local PROFILE_NEEDS = { "shieldSlam", "defiance" }
 
 -- show: what the preview shows, or a function that says it as it is laid out (an option the page holds). Fixed states
 -- only: nothing here asks the player's talents or known spells (a class's preview may show another class's tile).
--- The preview keeps the TAUNT word's room over its row inside its frame (the stage and the class guide fit the frame).
 local function Sample(def, state, show, alphaFn)
     return function(parent)
         local f = CreateFrame("Frame", nil, parent)
         local row = CreateFrame("Frame", nil, f)
         row:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
-        local face = BuildFace(row, def)
+        local face = BuildFace(row, def, true)
         for _, r in ipairs(face.parts.taunt.reserves) do r.shown = true end
-        local function Lay()
-            local w, h = LayFace(row, face, type(show) == "function" and show() or show)
-            row:SetSize(w, h)
-            f:SetSize(w, h + LabelRoom())
-            if alphaFn then f:SetAlpha(alphaFn()) end
-        end
-        Lay()
-        PaintFace(face, state)
         -- A highlight chosen on the Tile look page lays the preview out anew, as it does the tile.
         function f.Refresh()
-            Lay()
+            local shows = type(show) == "function" and show() or show
+            local w, h = LayFace(row, face, shows)
+            row:SetSize(w, h)
+            f:SetSize(w, h)
+            if alphaFn then f:SetAlpha(alphaFn()) end
+            -- Beside the block's charges Revenge would take their card: it is lit only in the field of its own.
+            state.revenge = shows.revenge == true and not shows.block
             PaintFace(face, state)
         end
+        f.Refresh()
         f.face, f.row = face, row
         return f
     end
 end
 
--- The previews' states: the warrior's with Revenge lit (shown as its option says, or always in the full
--- preview), the bear's with Growl, Challenging Roar and Lacerate.
+-- The previews' states: the warrior's with a charge of Shield Block left, the bear's with Growl ready and Lacerate
+-- on the target.
 local WARRIOR_SAMPLE = { block = "charged", charges = 1, blockShare = 0.55, taunt = "ready",
-    reserves = { mockingBlow = false, challengingShout = true }, revenge = true }
+    reserves = { challengingShout = true } }
 local WARRIOR_SHOW_FULL = { block = true, taunt = true, revenge = true }
-local BEAR_SAMPLE = { taunt = "ready", reserves = { challengingRoar = false } }
+local BEAR_SAMPLE = { taunt = "ready", reserves = { challengingRoar = true } }
 local BEAR_SHOW = { taunt = true, lacerate = true }
 local SAMPLE_FULL = {
     WARRIOR = Sample(warrior.def, WARRIOR_SAMPLE, WARRIOR_SHOW_FULL),
@@ -1593,10 +1417,12 @@ S.Page({
         -- At the nameplates: the same section on all three tank pages (Plates.lua, P.BuildThreatOptions).
         if ns.Plates and ns.Plates.BuildThreatOptions then ns.Plates.BuildThreatOptions(page, kit, "WARRIOR", Need) end
     end,
-    -- Revenge in the preview as its option says (the stage refreshes the preview as an option changes).
+    -- What stands as the options say (the stage refreshes the preview as one changes); all of it, dimmed, with the tile off.
     sample = Sample(warrior.def, WARRIOR_SAMPLE, function()
         local db = Db()
-        return { block = true, taunt = true, revenge = db.warriorRevenge ~= false }
+        local block, taunt = db.warriorBlock == true, TileMode(db.warriorTauntTile) ~= "off"
+        local none = not (block or taunt)
+        return { block = block or none, taunt = taunt or none, revenge = db.warriorRevenge ~= false }
     end, function() return TileOn(warrior) and 1 or 0.3 end),
 })
 
@@ -1625,7 +1451,6 @@ TK.Refresh = Refresh
 TK.State = State
 -- For the tests: a face built and laid out as the tile's (every option and order).
 TK.BuildFace, TK.LayFace = BuildFace, LayFace
-TK.PLAQUE_W = PLAQUE_W
 
 -- New Lacerate ranks into the bear tile's own container, out of combat (Plates.lua, P.Refilter).
 function TK.RefilterLacerate(ids)

@@ -323,7 +323,7 @@ local function Face(tile, spell)
         holder:SetAllPoints(tile)
         holder:SetFrameLevel((cooldown and cooldown:GetFrameLevel() or tile:GetFrameLevel()) + 1)
         local s = Size()
-        local _, pick = kit.Glow(holder, nil, s, s)
+        local _, pick = kit.Glow(holder, nil, s, s, nil, true)
         pick("none", "gold")
         tile.rim = pick
     end
@@ -385,7 +385,7 @@ local function BandHost()
     host:SetSize(1, 1)
     host:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     band.host = host
-    if ns.UI and ns.UI.Band then band.band = ns.UI.Band(host) end
+    if ns.UI and ns.UI.Band then band.band = ns.UI.Band(host, { plain = true }) end
     return host
 end
 -- The band from the first to the last of the spells standing (by their places), or none.
@@ -450,8 +450,7 @@ function M.RowPlace(readOnly)
         local _, u = specs.GlowRoom(specs.TILE.ICON_W, tileH)
         up = math.max(2, u or 2)
     end
-    local strip = ns.Prot and ns.Prot.C and ns.Prot.C.STRIP_H or 18   -- the spell block strip (Prot.lua)
-    local prot = tileH / 2 + up + strip
+    local prot = tileH / 2 + up + 18   -- as high over a tile as it always stood
     local twist = prot
     if ns.Twist and ns.Twist.Size and ns.Twist.SampleExtent then
         local okS, _, th = pcall(ns.Twist.Size)
@@ -695,8 +694,9 @@ local function SlotPos(idx, total, s, mode)
         local S = ns.Specs
         mode = S and S.SideDockMode and S.SideDockMode("holySpellsDock") or "balanced"
     end
+    -- From the middle outward in either.
     if mode == "free" and ns.Prot and ns.Prot.holyAnchor then
-        return "free", (idx - 1) * (s + SPACING), 0
+        return "free", -(total * s + (total - 1) * SPACING) / 2 + s / 2 + (idx - 1) * (s + SPACING), 0
     end
     -- Every other mode: the holy row over the main place, the spells that stand side by side without a gap, the row
     -- centred (M.RowPlace). Left, right and balanced decide what stands beside a tile; the row stands over it.
@@ -709,7 +709,7 @@ local function Place(tile, s, side, offset, yOff, scale, freeAnchor, rowMx, rowM
     scale = scale or ns.TwistScale()
     yOff = yOff or 0
     if side == "free" and (freeAnchor or (ns.Prot and ns.Prot.holyAnchor and ns.Specs and ns.Specs.AnchorFrame)) then
-        anchor, myPoint, relPoint = freeAnchor or ns.Specs.AnchorFrame(ns.Prot.holyAnchor), "LEFT", "LEFT"
+        anchor, myPoint, relPoint = freeAnchor or ns.Specs.AnchorFrame(ns.Prot.holyAnchor), "CENTER", "CENTER"
         x, y = offset, yOff
     else
         mx, my, lift = rowMx, rowMy, rowLift
@@ -747,7 +747,9 @@ local function PrepareMaskedFace(face)
         Sweep(face, maskRank, maskNow, maskForce)
         if face.hpSwept ~= true then maskAllSwept = false end
     end
-    face:SetShown(maskState ~= nil and (maskState == "ready" or face.hpSwept == true))
+    -- Dim without a sweep where the client gives none: its place in the row is kept, and an empty one stood the row
+    -- off its middle.
+    face:SetShown(maskState ~= nil)
 end
 
 local planBuf, slotOfBuf, sureBuf, maskedBuf, leftBuf, rightBuf = {}, {}, {}, {}, {}, {}
@@ -788,7 +790,8 @@ local function MaskedSpell(spell, kind, rank, state, oom, now, force, s, side, o
 end
 
 -- update: SPELL_UPDATE_COOLDOWN's payload, scoped separately for each spell.
-local function Refresh(update, fresh)
+local Refresh
+function Refresh(update, fresh)
     local db = ns.db
     local known = fresh and {} or looks.known
     local inWanted = fresh and {} or looks.inWanted
@@ -883,7 +886,10 @@ local function Refresh(update, fresh)
                 or (active and configured and (heard and "notWanted" or "events") or "class/off"))
         end
         spell.why, spell.state, spell.oom = why, state, oom
-        if not masked then spell.native = nil end
+        -- What could not be drawn at this target takes no place in the row.
+        local left = masked and spell.undrawn == targetRevision
+        if left then masked = nil end
+        if not (masked or left) then spell.native = nil end   -- why it was not drawn stays, for /hc check
         M.NoteSpell(spell, show)
         if wantedNow and spell.key == "hammer" and not spell.name then anyCooling = true end
         if show or (masked and state ~= nil) then visibleTotal = visibleTotal + 1 end
@@ -938,6 +944,7 @@ local function Refresh(update, fresh)
     end
     local slotIdx = 0
     local bandFirst, bandLast, firstSlot, lastSlot, banded = nil, nil, nil, nil, 0
+    local undrawn = false
     for i = 1, nOrdered do
         local p = plan[i]
         local spell, rank, show, oom, stateUnknown = p.spell, p.rank, p.show, p.oom, p.stateUnknown
@@ -953,8 +960,9 @@ local function Refresh(update, fresh)
             if ok and drawn then
                 slotIdx = slotIdx + 1
                 if state ~= "ready" then anyCooling = true end
-            elseif spell.mask then
-                ns.CreatureDisplay.Hide(spell.mask)
+            else
+                if spell.mask then ns.CreatureDisplay.Hide(spell.mask) end
+                if state ~= nil then undrawn, spell.undrawn = true, targetRevision end
             end
         elseif spell.mask then
             ns.CreatureDisplay.Hide(spell.mask)
@@ -1028,6 +1036,7 @@ local function Refresh(update, fresh)
             end
         end
     end
+    if undrawn then return Refresh(nil, fresh) end   -- once: it is left out now
     if banded > 0 or band.host then SpanBand(bandFirst, bandLast, banded, scale) end
     if ns.MeleeRange and ns.MeleeRange.Place then
         if hasRowPlace then ns.MeleeRange.Place(rowMx, rowMy, rowLift, scale)
@@ -1207,7 +1216,7 @@ function M.Sample(parent)
             local tile = rawget(group, spell.key)
             if tile then first = first or tile; last = tile end
         end
-        group.band = ns.UI.Band(group)
+        group.band = ns.UI.Band(group, { plain = true })
         group.band:Span(first, last)
     end
     -- Its edges again whenever it shows: the frame around it may take its scale only after this.
@@ -1225,7 +1234,7 @@ local function PlaceUnlockSample()
     holder:ClearAllPoints()
     local a = ns.Prot and ns.Prot.holyAnchor
     if a and ns.Specs.SideDockMode(a) == "free" then
-        holder:SetPoint("LEFT", ns.Specs.AnchorFrame(a), "LEFT", 0, 0)
+        holder:SetPoint("CENTER", ns.Specs.AnchorFrame(a), "CENTER", 0, 0)
     else
         local mx, my, lift = M.RowPlace()
         holder:SetPoint("BOTTOM", UIParent, "CENTER", mx, my + lift)
@@ -1597,6 +1606,16 @@ do
             local width = UIParent and UIParent:GetWidth()
             if ns.Plain and ns.Plain(width) and type(width) == "number" and width >= 480 then
                 ws = math.min(ws, math.max(0.5, (width / 2 - 4) / (221 + 176)))
+            end
+            -- Grown by the warnings' size it still stands over a paladin's holy row.
+            if CurrentClass() == "PALADIN" and M.RowPlace then
+                local rs = scale or (ns.TwistScale and ns.TwistScale() or 1)
+                local mx, my, lift = M.RowPlace()
+                local half, foot, top = M.RowWidth(M.ROW_MAX) / 2, (my + lift) * rs, (my + lift + Size()) * rs
+                local halfW, halfH = pill.w * ws / 2, PILL_H * ws / 2
+                if rx + halfW > (mx - half) * rs - 4 and rx - halfW < (mx + half) * rs + 4 and ry + halfH > foot and ry - halfH < top + 4 then
+                    ry = math.ceil(top + halfH + 4)
+                end
             end
             -- Keep OUT OF MELEE clear of active class chips above tall multi-tile stacks (e.g. Fury-Prot + NO REND).
             local sp, cls = ns.Specs, CurrentClass()

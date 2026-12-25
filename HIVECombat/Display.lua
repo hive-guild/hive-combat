@@ -1522,6 +1522,9 @@ local function SealCaption(seal)
     return ShortSealName(name) or L.CARD_SEALS
 end
 
+-- A seal's name keeps one colour, however many copies went off: how many the count beside it and the figures tell.
+local function TitleColor(color, colors) return color == D_LAY.MUTED_COLOR and color or colors[1] end
+
 local sealParts, sealArgs, sealOwn = {}, {}, {}
 local function ClearList(t)
     for i = #t, 1, -1 do t[i] = nil end
@@ -1581,11 +1584,11 @@ local function SetSeal(f, payload, color, font)
     if payload.generic then
         -- Copies of no counted seal: the seal before names them where it is known. Not the
         -- one up: its name on another seal's copies would be wrong.
-        Kind(f, SealCaption(payload.sourceSeal), color)
+        Kind(f, SealCaption(payload.sourceSeal), TitleColor(color, D_LAY.SEAL_COLORS))
         f.main:SetText("×" .. payload.count)
         if c2 >= c1 then Amounts(payload, c1, c2, sealParts, sealArgs, true) end
     else
-        Kind(f, L.CARD_COMMAND, color)
+        Kind(f, L.CARD_COMMAND, TitleColor(color, D_LAY.COMMAND_COLORS))
         local count = payload.stacks and (payload.command .. "/" .. payload.stacks) or ("×" .. payload.command)
         -- All seal procs: Command's lone proc while it is up is one hit, no count beside it.
         if payload.single then count = "" end

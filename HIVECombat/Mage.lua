@@ -1,5 +1,11 @@
 -- Mage.lua: Arcane, Fire and Frost/Frostfire tiles for WoW Forever mages.
 --
+-- Each tile is one card, its head and its picture the spell to press next:
+--   * Arcane: BLAST, WRATH / TOO LATE, FIRE BLAST, CONSERVE, MISSILES, with the Arcane Charges as marks and their 18 s as its time.
+--   * Fire: FIRE BLAST, ARCANE, PYRO 1.5s, MISSILES, HOLD or BUILD. At its left Heating Up's stacks, at its right the Scorch
+--     timer; without the timer there the card alone, the stacks as the picture's count.
+--   * Frost: SHATTER (Frostbolt), then LANCE, or LANCE x4, with Fingers of Frost's charges, CONE, BARRIER, SNAP or FROST.
+--
 -- Grounded in WoW Forever game data (wowsims/forever a73af71451):
 --   * Arcane:
 --     - Arcane Blast (400574..1239700, 1.5 s cast) stacks Arcane Charges (400573) up to 4, lasting 18 s from
@@ -17,26 +23,27 @@
 --     - Without Arcane Wrath (Deep Fire): one Arcane Blast stack is the point (deepFire.apl.json): AB UP while it runs,
 --       BLAST once it is gone or about to go. In Auto that build has the Fire tile alone, which calls AB itself
 --       between its Fire Blasts, before Missile Barrage (the file's order).
+--     - A ready Fire Blast in range goes before every Arcane Blast (arcane.apl.json): FIRE BLAST, unless the Fire tile says it.
 --     - Missile Barrage (talent 400588, buff 400589, 15 s): native HELPFUL|PLAYER AuraContainer overlay ("MISSILES").
 --   * Fire (and Arcane-Fire / Frostfire hybrids):
 --     - Heating Up (talent 400624, buff 400625, 20 s, max 3 stacks): Fire Blast (8 s CD) always grants +1 stack
 --       on hit (+2 on crit), and 3 stacks cut Pyroblast from 6 s to 1.5 s (talents_fire.go).
---     - Native AuraContainer draws the exact stack count and drives two native SetApplicationBar gates:
---       >= 2 stacks + Fire Blast ready -> "FIRE BLAST"; >= 3 stacks -> "PYRO 1.5s".
+--     - Native AuraContainer draws the exact stack count and drives a native SetApplicationBar gate:
+--       3 stacks -> "PYRO 1.5s". FIRE BLAST whenever Fire Blast is ready and in range.
 --   * Frost (and Frostfire):
 --     - Fingers of Frost (talent 400647, buff 400669, 15 s): native AuraContainer highlights Ice Lance ("LANCE x4":
 --       +300 % on a frozen target, 1240047; measured x4.05), only while Ice Lance is off its 8 s cooldown
 --       (category 19, shared with Fire Blast; ice_lance.go:17-19).
+--       By default SHATTER on the last charge: Frostbolt, and LANCE while that is cast (frost.apl.json: both use the charge).
 --     - Winter's Chill (talent 11180, debuff 12579 on the target, up to 5 stacks, 15 s, spent by Cone of Cold):
 --       native SetApplicationBar gate at exactly 5 stacks -> "CONE" while Cone of Cold is ready (frost.apl.json).
---     - Cold Snap lights only while Cone of Cold has at least 7 s left (frost.apl.json), by the own cast's time.
+--     - SNAP only while Cone of Cold has at least 7 s left (frost.apl.json), by the own cast's time.
 --     - Frostfire (Heating Up + Fingers of Frost, no Ice Barrier): no Frost tile in Auto. ffb.apl.json never casts Ice
 --       Lance: it would take the proc from Frostfire Bolt and Fire Blast's shared cooldown with it.
 --   * Improved Scorch (talent 11095): Fire Vulnerability (22959, 30 s, 1-5 stacks, each mage's own)
---     -> native NO SCORCH chip while missing on the enemy target, plus a compact 32x32 native
---     HARMFUL|PLAYER side timer (S.TimedStackFace + S.BindTimedStack + warning ColorCurve) showing
---     remaining seconds and 1-5 stacks while active (works for Deep Fire, Frostfire 0/29/22 and
---     Arcane-Fire / leveling builds with Improved Scorch even without Heating Up).
+--     -> native NO SCORCH chip while missing on the enemy target, plus a native HARMFUL|PLAYER timer
+--     (S.TimedStackFace + S.BindTimedStack + warning ColorCurve) showing remaining seconds and 1-5 stacks while
+--     active: beside the Fire card, or on an anchor of its own (builds with Improved Scorch but no Fire tile).
 --     - Ice Barrier (11426..13033, 30 s CD): native inverted missing-buff AuraContainer gate ("BARRIER") whenever
 --       off cooldown and the shield is absent (including after an early break from damage).
 local _, ns = ...
@@ -48,7 +55,6 @@ local Plain, L = ns.Plain, ns.L
 local M = {}
 ns.Mage = M
 
-local INK = S.INK   -- obsidian (UI.COLOR.ink; its fallback in Specs.lua)
 
 local C = {
     TICK = 0.1,
@@ -65,18 +71,15 @@ local C = {
     SNAP_CD = 600,         -- Cold Snap (12472, 10 min base CD; live CD read via GetSpellCooldown)
     AB_CAST = 1.5,         -- Arcane Blast cast time (400574..1239700): Deep Fire recasts once the stack ends sooner
     AB_CAST_MAX = 2.0,     -- an Arcane Blast in progress is over by then, whatever became of it
+    FROSTBOLT_MAX = 10,    -- the same for a Frostbolt, slowed and pushed back
+    PYRO_MAX = 15,         -- the same for a Pyroblast
+    CHARGE_LAG = 0.15,     -- Fingers of Frost's charge goes a moment after the cast that used it
     TAG_W = 92,            -- missing-debuff chip under the tile (Warlock.lua NO IMMOLATE)
-    -- The shared measures (Specs.lua, S.TILE; the fallbacks are the same values). The chip 18
-    -- high with its word at 12, the Arcane window's time in the middle of its field with a foot line, the
-    -- stacks in the corner chip, the Arcane charges as marks under the plaque (UI.Marks: 12 wide, 2 apart).
     TAG_H = S.TILE.TAG_H or 18,
-    TAG_SIZE = S.TILE.TAG_SIZE or 12,
     SCORCH_ICON = 22959,   -- Fire Vulnerability (22959, Improved Scorch debuff icon)
+    SCORCH_FALLBACK = 135827,   -- its icon by file, where the client does not tell it yet
     SCORCH_WARN_AT = 5,    -- warn below 6 s (amber at 3-5 s, ember red below 3 s)
-    W = S.TILE.ICON_W * 2 + S.TILE.MID,
-    H = S.TILE.H,
-    ICON = S.TILE.ICON_W,
-    PLATE_W = S.TILE.PLATE_W or 72,
+    H = S.CARD.H,
 }
 
 S.Text({
@@ -121,26 +124,29 @@ S.Text({
     MAGE_SCORCH_TIMER_ANCHOR = { "Scorch Timer", "Versengen-Timer" },
     MAGE_FIRE = { "Fire Tile", "Feuer-Kachel" },
     MAGE_FIRE_TIP = {
-        "FIRE BLAST at 2 Heating Up stacks, PYRO 1.5s at 3. ARCANE BLAST when that buff needs renewing.",
-        "FIRE BLAST bei 2 Stapeln Aufheizen, PYRO 1.5s bei 3. ARCANE BLAST, wenn dieser Buff erneuert werden muss.",
+        "FIRE BLAST when it's ready, PYRO 1.5s at 3 stacks of Heating Up. ARCANE when that buff needs renewing.",
+        "FIRE BLAST, wenn er bereit ist, PYRO 1.5s bei 3 Stapeln Aufheizen. ARCANE, wenn dieser Buff erneuert "
+            .. "werden muss.",
     },
     MAGE_FROST_TILE = { "Frost Tile", "Frost-Kachel" },
     MAGE_FROST = { "Frost Tile", "Frost-Kachel" },
     MAGE_FROST_TIP = {
-        "Fingers of Frost with SHATTER or LANCE x4, and CONE at 5 stacks of Winter's Chill.",
-        "Eisige Finger mit SHATTER oder LANCE x4, dazu CONE bei 5 Stapeln Winterkälte.",
+        "SHATTER is Frostbolt on your last Fingers of Frost, LANCE comes while it casts. CONE at 5 stacks of Winter's "
+            .. "Chill.",
+        "SHATTER heißt Frostblitz auf den letzten Stapel Eisige Finger, LANCE kommt, während er zaubert. CONE bei "
+            .. "5 Stapeln Winterkälte.",
     },
     MAGE_FOF_MODE = { "Fingers of Frost", "Eisige Finger" },
     MAGE_FOF_MODE_TIP = {
-        "1 stack: SHATTER on the last one, for Frostbolt into Ice Lance. 1-2 stacks: LANCE x4 on both.",
-        "1 Stapel: SHATTER beim letzten, für Frostblitz mit Eislanze. 1–2 Stapel: LANCE x4 bei beiden.",
+        "1 stack: SHATTER on the last one, then LANCE. 1-2 stacks: LANCE x4 on both, good for packs.",
+        "1 Stapel: SHATTER beim letzten, danach LANCE. 1–2 Stapel: LANCE x4 bei beiden, gut für Gruppen.",
     },
     MAGE_FOF_SHATTER = { "1 Stack (Shatter)", "1 Stapel (Shatter)" },
     MAGE_FOF_ANY = { "1-2 Stacks", "1–2 Stapel" },
     MAGE_COLD_SNAP = { "Cold Snap", "Kälteeinbruch" },
     MAGE_COLD_SNAP_TIP = {
-        "Lights up for 3 seconds after Cone of Cold, when the reset is worth the most.",
-        "Leuchtet 3 Sekunden lang nach Kältekegel. Dann bringt das Zurücksetzen am meisten.",
+        "SNAP for 3 seconds after Cone of Cold, when the reset is worth the most.",
+        "SNAP für 3 Sekunden nach Kältekegel. Dann bringt das Zurücksetzen am meisten.",
     },
     MAGE_WRATH_ANY = { "0+", "0+" },
     MAGE_SCORCH = { "No Scorch", "Kein Versengen" },
@@ -294,11 +300,11 @@ local st = {
     pomActive = false,
     wrathCasting = false,
     abCastUntil = nil,
+    frostboltUntil = nil, settleUntil = nil,
     arcaneState = "BLAST",
     fireState = "BUILD",
-    frostState = "CAST",
     manaWhy = "off",
-    mbWhy = "none", huWhy = "none", fofWhy = "none", barrierWhy = "none",
+    mbWhy = "none", huWhy = "none", huStackWhy = "none", fofWhy = "none", barrierWhy = "none",
     coneWhy = "none", scorchWhy = "none", snapWhy = "none",
     lanceReady = false, coneArmed = false, scorchArmed = false, conserveHeld = false, snapOn = false,
 }
@@ -348,8 +354,7 @@ local function ArcaneState(now)
     d.left = left
     d.state = "BLAST"
     d.palette = "wait"
-    d.glow = nil
-    d.wrathLit = wrathReady
+    d.glow = false
     d.mode = mode
     d.why = nil
     -- The Arcane Blast beyond the stacks, which gives way to CONSERVE; building them does not. Pure Arcane (0+) has no
@@ -359,16 +364,16 @@ local function ArcaneState(now)
     -- d.why: the reason in a word or two, for /hc check (never a number the game protects: own casts and timers only).
     if st.wrathCasting then
         -- Already casting an Arcane Wrath that started in time: hold WRATH instead of flashing TOO LATE mid-cast.
-        d.state, d.palette, d.wrathLit, d.why = "WRATH", "twist", true, "casting"
+        d.state, d.palette, d.why = "WRATH", "twist", "casting"
     elseif pom and wrathReady then
         -- The next cast takes Presence of Mind: Arcane Wrath, whatever the stacks (arcane/arcaneFireFill.apl.json).
-        d.state, d.palette, d.glow, d.why = "WRATH", "twist", "right", "pom"
+        d.state, d.palette, d.glow, d.why = "WRATH", "twist", true, "pom"
     elseif stacks >= wrathNeed and wrathKnown then
         if wrathReady then
             -- The cast time only where Wrath is actually ready and left <= 4 s (avoids a C_Spell.GetSpellInfo table per tick).
             local enoughTime = anyStacks or (left >= 4.0) or (left >= (WrathCastTime() + C.WRATH_MARGIN))
             if enoughTime then
-                d.state, d.palette, d.glow, d.why = "WRATH", "twist", "right", STACKS_GE[wrathNeed] or ("stacks>=" .. wrathNeed)
+                d.state, d.palette, d.glow, d.why = "WRATH", "twist", true, STACKS_GE[wrathNeed] or ("stacks>=" .. wrathNeed)
             elseif left > 0 then
                 d.state, d.palette, d.why = "TOO LATE", "warn", "left<cast"
             else
@@ -382,23 +387,33 @@ local function ArcaneState(now)
         if stacks > 0 and left > C.AB_CAST then
             d.state, d.palette, d.why = "AB UP", "wait", "noWrath:stack up"
         else
-            -- Recast now: the filled word and the glow on the field it names.
-            d.state, d.palette, d.glow, d.why = "BLAST", "twist", "left", "noWrath:recast"
+            d.state, d.palette, d.glow, d.why = "BLAST", "twist", true, "noWrath:recast"
         end
     else
         -- No stack yet: start the window now, filled and lit; a stack up: the window runs.
-        d.state, d.palette, d.glow = "BLAST", stacks > 0 and "swing" or "twist", stacks == 0 and "left" or nil
+        d.state, d.palette, d.glow = "BLAST", stacks > 0 and "swing" or "twist", stacks == 0
         d.why = wrathKnown and (STACKS_LT[wrathNeed] or ("stacks<" .. wrathNeed)) or "wrath?"
     end
     if d.state == "BLAST" then
         -- Too few stacks, or a window that ends before another cast lands in it: this one is worth its mana.
         local full = wrathKnown and (anyStacks and C.AB_MAX or wrathNeed) or 1
         d.filler = stacks >= full and left > C.AB_CAST
+        -- One that builds the stacks is to be pressed; over the full stacks the window just runs.
+        if d.palette == "swing" and not d.filler then d.palette = "twist" end
+    end
+    -- A ready Fire Blast in range goes before every Arcane Blast, also before those that build the stacks (arcane.apl.json,
+    -- arcaneFireFill.apl.json); a due Arcane Wrath goes first. With the Fire tile on, that one says so.
+    if (d.state == "BLAST" or d.state == "AB UP") and not FireOn() and S.Castable("fireBlast")
+        and TargetEnemy() == true and S.InRange("fireBlast") == true then
+        d.state, d.palette, d.glow, d.why, d.filler = "FIRE BLAST", "twist", true, "fb:ready", false
     end
     -- Conserve by hand: the Arcane Blast filler gives way, a due Arcane Wrath and the stacks do not.
     if mode == "conserve" and d.filler then
-        d.state, d.palette, d.glow, d.why = "CONSERVE", "wait", nil, "mode:conserve"
+        d.state, d.palette, d.glow, d.why = "CONSERVE", "wait", false, "mode:conserve"
     end
+    -- Out of its range the word stays, dark.
+    d.far = d.why ~= "casting" and (d.state == "WRATH" and S.Far("arcaneWrath") or d.state == "BLAST" and S.Far("arcaneBlast"))
+    if d.far then d.palette, d.glow = "wait", false end
     return d
 end
 M.ArcaneState = ArcaneState
@@ -417,624 +432,394 @@ end
 M.BlastDue = BlastDue
 
 -- ---------------------------------------------------------------------------------------------
--- Shared tile building helper (Row look matching Twist.lua / Hunter.lua / Prot.lua).
+-- The card: one picture under a head, both the spell to press next.
 -- ---------------------------------------------------------------------------------------------
-local function Field(parent, point, x)
-    local K = S.Kit()
-    local f = S.Field(parent, C.H)
-    f:SetSize(C.ICON, C.H)
-    f:SetPoint(point, parent, point, x, 0)
-    K.Crop(f.icon, C.ICON - 2, C.H - 2)
-    -- Wrap K.Glow in a dedicated parent frame so ApplyManaGate dims ALL highlight styles (corners, rim,
-    -- proc, ants, pulse, pixel, sweep) cleanly when CONSERVE activates.
-    local glowWrap = CreateFrame("Frame", nil, f)
-    glowWrap:SetAllPoints(f)
-    local _, pick = K.Glow(glowWrap, nil, C.ICON, C.H)
-    f.glowTop, f.glow = glowWrap, pick
-    pick("none")
-    return f
-end
-
-local function BaseTile(parent, pipCount)
+local function BaseTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
-    local t = { parent = parent }
-    K.Solid(parent, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-    local middle = K.Solid(parent, "BORDER", INK)
-    middle:SetPoint("TOPLEFT", C.ICON + 1, -1)
-    middle:SetPoint("BOTTOMRIGHT", -(C.ICON + 1), 1)
-    t.left = Field(parent, "TOPLEFT", 0)
-    t.right = Field(parent, "TOPRIGHT", 0)
-
-    -- The Arcane window's time in the middle of the left field, the time left as its foot line.
-    t.seconds = S.FieldTime(t.left)
-    t.bar = S.FieldRun(t.left, "guard")
-    S.SetTime(t.left, nil)
-
+    local t = { parent = parent, isSample = isSample }
+    S.CardOnly(t)
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist", "swing", "warn" }) do
-        local plate, text = K.Plate(parent, K.PLAQUES[kind], "", C.PLATE_W, K.BADGE_H, K.BADGE_SIZE)
-        S.PlacePlaque(plate, parent, pipCount and pipCount > 0)
+        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
         plate:SetFrameLevel(parent:GetFrameLevel() + 6)
         plate:Hide()
         t.plates[kind] = { plate = plate, text = text }
     end
-
-    -- The Arcane charges: marks under the plaque, as they count something (12 wide, 2 apart on a black carrier).
-    if pipCount and pipCount > 0 then t.marks = S.MarksUnder(t.plates.wait.plate, pipCount) end
-
-    -- The tile's size and the chip under it follow the highlight's kind (S.GlowRoom). The tile holds the game's aura
-    -- containers: laid out of a fight only (Relay; as Rogue.lua).
-    function t.Lay()
-        local side, up = S.GlowRoom(C.ICON, C.H)
-        local w = math.max(C.W, 2 * C.ICON + C.PLATE_W + 2 * side)
-        parent:SetSize(w, C.H)
-        t.width = w
-        t.layKind = S.GlowKind()
-        t.belowGap = math.max(4, up)
-        if t.snap then
-            local snapSide = S.GlowRoom(C.H, C.H)
-            t.snapGap = side + snapSide
-            t.dockMode = S.AttachSide(t.snap, parent, t.snapGap, t.snapAnchor)
-            -- The band joins Cold Snap to the tile: its piece lies in Cold Snap's frame, so that it
-            -- comes and goes with it, one unit onto the tile and the field (the band's key lines lie on theirs).
-            if t.snapBand then
-                local bridge = t.snapBridge
-                bridge:ClearAllPoints()
-                if t.dockMode == "free" then
-                    t.snapBand:Hide()
-                else
-                    local a, b = parent, t.snap
-                    if t.dockMode == "left" then a, b = t.snap, parent end
-                    bridge:SetPoint("TOPLEFT", a, "TOPRIGHT", -1, 0)
-                    bridge:SetPoint("BOTTOMRIGHT", b, "BOTTOMLEFT", 1, 0)
-                    t.snapBand:Span(bridge, bridge)
-                end
-            end
-        end
-        return w
-    end
-    t.Lay()
+    -- The tile holds the game's aura containers: laid out of a fight only (Relay).
+    function t.Lay() return (S.CardLay(t)) end
     return t
 end
 
--- The highlight on the field the game's word points to (Pyroblast under PYRO 1.5s), drawn inside the
--- game's gate so that it comes and goes with the word; its kind picked anew out of a fight only (SyncGateGlows).
-local function GateGlow(t, owner, b, field)
-    local K = S.Kit()
+-- The highlight inside the game's gate, so that it comes and goes with the word (PYRO 1.5s); its kind picked anew out of
+-- a fight only (SyncGateGlows).
+local function GateGlow(t, owner, b)
     local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
-    host:SetAllPoints(field)
-    host:SetFrameLevel(field:GetFrameLevel() + 3)
-    local _, pick = K.Glow(host, b and b.AddAuraShownAnimation and b or nil, C.ICON, C.H)
+    host:SetAllPoints(t.main)
+    host:SetFrameLevel(owner:GetFrameLevel() + 1)
+    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, t.main)
     local kind, color = S.GlowKind(), S.GlowColor()
     pick(kind, color)
     t.gateGlows = t.gateGlows or {}
     t.gateGlows[#t.gateGlows + 1] = pick
-    t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
-    return host
+    t.gateGlowKind, t.gateGlowColor = kind, color
 end
 
 local function SyncGateGlows(t)
     if not (t and t.gateGlows) or S.Locked() then return end
     local kind, color = S.GlowKind(), S.GlowColor()
-    if t.gateGlowKind == kind and t.gateGlowColor == color then return end   -- no string per tick
+    if t.gateGlowKind == kind and t.gateGlowColor == color then return end
     for _, pick in ipairs(t.gateGlows) do pcall(pick, kind, color) end
-    t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
+    t.gateGlowKind, t.gateGlowColor = kind, color
 end
 
--- Laid anew only where the highlight's kind or side-dock mode changed, and out of a fight.
+-- Laid anew only where the highlight's kind or the side of the Scorch timer changed, and out of a fight.
 local function Relay(t)
-    if t.Lay and (t.layKind ~= S.GlowKind() or (t.snap and t.dockMode ~= S.SideDockMode(t.snapAnchor))) and not S.Locked() then
+    if (t.layKind ~= S.GlowKind() or (t.Side and t.Side() ~= t.timerSide)) and not S.Locked() then
         local w = t.Lay()
         if t.anchor then t.anchor.w = w end
     end
-    if t.gateGlows then SyncGateGlows(t) end
+    SyncGateGlows(t)
 end
 
 local function SetPlaque(t, word, palette)
     local K = S.Kit()
-    local kind = palette or "wait"
-    if t.kind ~= kind then
-        for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind = kind
-        t.word = nil
+    if t.kind ~= palette then
+        for k, p in pairs(t.plates) do p.plate:SetShown(k == palette) end
+        t.kind, t.word = palette, nil
     end
     if t.word ~= word then
-        local p = t.plates[kind]
-        p.text.hpFull = nil
-        p.text:SetText(word)
-        if K and K.FitPlaque then K.FitPlaque(p.text) end
+        local text = t.plates[palette].text
+        text.hpFull = nil
+        text:SetText(S.HeadWord(word))
+        if K and K.FitPlaque then K.FitPlaque(text) end
         t.word = word
     end
 end
 
+-- The word, its spell's picture (lit or waiting; sweep false: without its cooldown) and whether it is highlighted.
+local function Paint(t, word, palette, spell, lit, glow, sweep)
+    SetPlaque(t, word, palette)
+    S.CardSpell(t.main, spell, sweep)
+    S.Lit(t.main, lit)
+    Relay(t)
+    local kind, color = S.GlowKind(), S.GlowColor()
+    if t.glowOn ~= glow or t.glowKind ~= kind or t.glowColor ~= color then
+        t.glow = glow and kind or "none"
+        t.main.glow(t.glow, color)
+        t.glowOn, t.glowKind, t.glowColor = glow, kind, color
+    end
+end
+
 -- ---------------------------------------------------------------------------------------------
--- Native overlays: Mana step curve (CONSERVE), Missile Barrage, Heating Up (2 & 3 stacks), FoF.
+-- What the game or a curve draws over the card: the mana step curve (CONSERVE), Missile Barrage, Heating Up,
+-- Fingers of Frost, Winter's Chill, the missing Ice Barrier. Each brings its own picture and covers all under it.
 -- ---------------------------------------------------------------------------------------------
-local manaLowCurve, manaHighCurve, manaCurveFor
-local function ManaCurves(share)
-    if manaLowCurve and manaHighCurve and manaCurveFor == share then return manaLowCurve, manaHighCurve end
+local manaCurve, manaCurveFor
+local function ManaCurve(share)
+    if manaCurve and manaCurveFor == share then return manaCurve end
     local util = _G.C_CurveUtil
     local types = Enum and Enum.LuaCurveType
-    if not (util and type(util.CreateCurve) == "function" and types and types.Step) then return nil, nil, "no curve" end
-    local ok1, low = pcall(util.CreateCurve)
-    local ok2, high = pcall(util.CreateCurve)
-    if not (ok1 and low and ok2 and high) then return nil, nil, "curve refused" end
-    local okSet = pcall(low.SetType, low, types.Step)
-        and pcall(low.AddPoint, low, 0, 1) and pcall(low.AddPoint, low, share, 0)
-        and pcall(high.SetType, high, types.Step)
-        and pcall(high.AddPoint, high, 0, 0) and pcall(high.AddPoint, high, share, 1)
-    if not okSet then return nil, nil, "curve refused" end
-    manaLowCurve, manaHighCurve, manaCurveFor = low, high, share
-    return low, high
+    if not (util and type(util.CreateCurve) == "function" and types and types.Step) then return nil, "no curve" end
+    local ok, low = pcall(util.CreateCurve)
+    if not (ok and low and pcall(low.SetType, low, types.Step) and pcall(low.AddPoint, low, 0, 1)
+        and pcall(low.AddPoint, low, share, 0)) then
+        return nil, "curve refused"
+    end
+    manaCurve, manaCurveFor = low, share
+    return low
 end
 
--- wrapped: the container sits in a wrapper of the addon's own, whose alpha a fight may set (FoF only while Ice Lance
--- is ready) without touching the aura button.
-local function AttachPresenceOverlay(t, groupKey, spellIDs, wordText, plaqueKind, level, whyField, wrapped)
-    if t[groupKey .. "Built"] or t[groupKey .. "Failed"] then return end
-    if S.Locked() then t[groupKey .. "Pending"] = true; return end
-    t[groupKey .. "Pending"] = false
+-- One native part of a tile: built once, out of a fight only (pending until then), a refusal noted and tried again.
+local function Attach(t, key, why, build)
+    if t[key .. "Built"] or t[key .. "Failed"] then return end
+    if S.Locked() then t[key .. "Pending"] = true; return end
+    t[key .. "Pending"] = false
     local okA, whyA = S.EnsureAuraContainer()
-    if not okA then t[groupKey .. "Failed"] = true; st[whyField] = whyA; return end
-    local K = S.Kit()
+    if not okA then t[key .. "Failed"], st[why] = true, whyA; return end
+    local ok, err = pcall(build)
+    if not ok then
+        t[key .. "Failed"], st[why] = true, tostring(err):sub(1, 28)
+        S.RetryField(t, key, function() Attach(t, key, why, build) end)
+        return
+    end
+    t[key .. "Built"], st[why] = true, "built"
+end
+
+local function Ids(rankKey)
     local ids = {}
-    for _, id in ipairs(spellIDs) do ids[id] = true end
-    local ok, err = pcall(function()
-        local host = t.parent
-        if wrapped then
-            local wrap = CreateFrame("Frame", nil, t.parent)
-            wrap:SetAllPoints(t.parent)
-            wrap:SetFrameLevel(t.parent:GetFrameLevel() + level - 1)
-            wrap:Show()
-            wrap:SetAlpha(0)
-            t[groupKey .. "Wrap"] = wrap
-            host = wrap
+    for _, id in ipairs(S.RANKS[rankKey]) do ids[id] = true end
+    return ids
+end
+
+-- The game's container for one aura; init(button) hangs in the button what it shows with it.
+local function Auras(host, unit, filter, key, rankKey, init)
+    local box = CreateFrame("AuraContainer", nil, host, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+    box:SetSize(1, 1)
+    box:SetPoint("TOPLEFT", host, "TOPLEFT", 0, 0)
+    if box:SetUnit(unit) == false then error("unit refused", 0) end
+    local added = box:AddAuraGroup(key, filter, {
+        maxFrameCount = 1,
+        candidateFilters = { includeSpellIDs = Ids(rankKey) },
+        layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
+        initializeFrame = function(b)
+            b:SetSize(1, 1)
+            b:EnableMouse(false)
+            init(b)
+        end,
+    })
+    if added == false then error("group refused", 0) end
+    box:Show()
+    return box
+end
+
+-- A frame of the addon's own over the head, whose alpha a fight may set without touching the game's button.
+local function Wrap(t, level, on)
+    local wrap = CreateFrame("Frame", nil, t.parent)
+    S.PlacePlaque(wrap, t.parent)
+    wrap:SetSize(S.CARD.W, S.CARD.HEAD)
+    wrap:SetFrameLevel(t.parent:GetFrameLevel() + level)
+    wrap:Show()
+    wrap:SetAlpha(on and 1 or 0)
+    return wrap
+end
+
+-- A head with the picture of the spell it names (hold: that spell waits).
+local function Cover(owner, at, level, palette, word, spell, hold)
+    local face = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
+    face:SetAllPoints(at)
+    face:SetFrameLevel(level)
+    S.HeadFill(face, S.Kit().PLAQUES[palette], word, "picture")
+    S.HeadPicture(face, spell)
+    if hold then
+        local v = S.TILE.WAIT_SHADE
+        face.hpPicture:SetDesaturated(true)
+        face.hpPicture:SetVertexColor(v, v, v)
+    end
+    return face
+end
+
+-- The same shown by the game while the button's aura has min stacks and more (never hidden again over max).
+local function Gate(b, wrap, up, min, max, ...)
+    if not b.SetApplicationBar then return end
+    local gate = CreateFrame("StatusBar", nil, b)
+    gate:SetAllPoints(wrap)
+    gate:SetFrameLevel(wrap:GetFrameLevel() + up)
+    local face = Cover(gate, gate, wrap:GetFrameLevel() + up + 1, ...)
+    b:SetApplicationBar(gate, { minApplications = min, maxApplications = max })
+    return gate, face
+end
+
+-- The game hides its figure at one stack; this formatter keeps the last one's "1".
+local countFormat
+local function CountFormatter()
+    if countFormat then return countFormat end
+    local su = _G.C_StringUtil
+    if not (su and type(su.CreateNumericRuleFormatter) == "function") then return nil end
+    local ok, fmt = pcall(su.CreateNumericRuleFormatter)
+    if ok and fmt and pcall(fmt.SetBreakpoints, fmt, { { threshold = 0, format = "" }, { threshold = 1, format = "%d" } }) then
+        countFormat = fmt
+    end
+    return countFormat
+end
+
+-- The game's stacks as the picture's count, `level` over the tile, in the frame host. Returns the frame that shows or
+-- hides it.
+local function PictureCount(t, host, level, key, rankKey, max)
+    local wrap = CreateFrame("Frame", nil, host)
+    wrap:SetAllPoints(t.main)
+    wrap:SetFrameLevel(t.parent:GetFrameLevel() + level)
+    local chip
+    local box = Auras(wrap, "player", "HELPFUL|PLAYER", key, rankKey, function(b)
+        if b.SetApplicationCount then
+            chip = S.NativeCount(b, t.main, { min = 1, max = max, formatter = CountFormatter() })
         end
-        local box = CreateFrame("AuraContainer", nil, host, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        S.PlacePlaque(box, t.parent, t.marks)
-        box:SetSize(C.PLATE_W, K.BADGE_H)
-        box:SetFrameLevel(t.parent:GetFrameLevel() + level)
-        if box:SetUnit("player") == false then error("unit refused") end
-        local added = box:AddAuraGroup(groupKey, "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = C.PLATE_W, elementHeight = K.BADGE_H, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(C.PLATE_W, K.BADGE_H)
-                b:EnableMouse(false)
-                K.PlaqueFill(b, K.PLAQUES[plaqueKind])
-                local word = K.PlaqueText(b, wordText, K.PLAQUES[plaqueKind], K.BADGE_SIZE)
-                word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                if K.FitPlaque then K.FitPlaque(word) end
-            end,
-        })
-        if added == false then error("group refused") end
-        box:Show()
-        t[groupKey .. "Box"] = box
     end)
-    if not ok then
-        t[groupKey .. "Failed"] = true
-        S.RetryField(t, groupKey, function() AttachPresenceOverlay(t, groupKey, spellIDs, wordText, plaqueKind, level, whyField, wrapped) end)
-        st[whyField] = tostring(err):sub(1, 28)
-        return
-    end
-    t[groupKey .. "Built"] = true
-    st[whyField] = "built"
+    return wrap, box, chip
 end
 
--- Heating Up (400625, max 3 stacks): stack count on left icon + native ready gates via SetApplicationBar options
--- (Twist.lua / Prot.lua pattern): >= 2 stacks + Fire Blast ready -> FIRE BLAST (green); >= 3 stacks -> PYRO 1.5s (gold).
-local function AttachHeatingUp(t)
-    if t.huBuilt or t.huFailed then return end
-    if S.Locked() then t.huPending = true; return end
-    t.huPending = false
-    local okA, whyA = S.EnsureAuraContainer()
-    if not okA then t.huFailed, st.huWhy = true, whyA; return end
-    local K = S.Kit()
-    local ids = {}
-    for _, id in ipairs(S.RANKS.heatingUpBuff) do ids[id] = true end
-    local ok, err = pcall(function()
-        local box = CreateFrame("AuraContainer", nil, t.left, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        box:SetAllPoints(t.left)
-        box:SetFrameLevel(t.left:GetFrameLevel() + 5)
-        if box:SetUnit("player") == false then error("unit refused") end
-        local added = box:AddAuraGroup("HeatingUp", "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = C.ICON, elementHeight = C.H, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(C.ICON, C.H)
-                b:EnableMouse(false)
-                -- The game's stacks in the corner chip from 2 on (the game hides its figure at 1). The chip
-                -- holds the button's own bar; the 3-stack gate below is a second button's (Heating Up 3).
-                if b.SetApplicationCount then
-                    local chip = S.NativeCount(b, t.left, { min = 2, max = 3 })
-                    t.huChip = chip or t.huChip
-                end
-            end,
-        })
-        if added == false then error("group refused") end
-        box:Show()
-        t.huBox = box
-
-        -- The 3-stack gate on a container of its own (one bar per button: the chip above holds the stacks' one).
-        local box3 = CreateFrame("AuraContainer", nil, t.parent, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        box3:SetSize(1, 1)
-        box3:SetPoint("TOPLEFT", t.parent, "TOPLEFT", 0, 0)
-        if box3:SetUnit("player") == false then error("unit3 refused") end
-        local added3 = box3:AddAuraGroup("HeatingUp3", "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(1, 1)
-                b:EnableMouse(false)
-                if b.SetApplicationBar then
-                    -- Native 3-stack gate: gold TWIST plaque for the positive 1.5 s Pyroblast proc.
-                    local gate3 = CreateFrame("StatusBar", nil, b)
-                    S.PlacePlaque(gate3, t.parent)
-                    gate3:SetSize(C.PLATE_W, K.BADGE_H)
-                    gate3:SetFrameLevel(t.parent:GetFrameLevel() + 12)
-                    local f3 = CreateFrame("Frame", nil, gate3, "DisableUntrustedLayoutScriptsTemplate")
-                    f3:SetAllPoints(gate3)
-                    K.PlaqueFill(f3, K.PLAQUES.twist)
-                    local w3 = K.PlaqueText(f3, "PYRO 1.5s", K.PLAQUES.twist, K.BADGE_SIZE)
-                    w3:SetPoint("CENTER", 0, K.TEXT_DROP)
-                    if K.FitPlaque then K.FitPlaque(w3) end
-                    -- PYRO 1.5s points to Pyroblast: its field lights with the word.
-                    GateGlow(t, f3, b, t.right)
-                    b:SetApplicationBar(gate3, { minApplications = 3, maxApplications = 3 })
-                end
-            end,
-        })
-        if added3 == false then error("group3 refused") end
-        box3:Show()
-        t.hu3Box = box3
-
-        -- Second AuraContainer strictly for the 2-stack FB->PYRO gate (green SWING plaque), hosted inside our own
-        -- wrapper frame so combat only toggles alpha on hu2Wrap without touching the aura button.
-        local wrap2 = CreateFrame("Frame", nil, t.parent)
-        S.PlacePlaque(wrap2, t.parent)
-        wrap2:SetSize(C.PLATE_W, K.BADGE_H)
-        wrap2:SetFrameLevel(t.parent:GetFrameLevel() + 10)
-        wrap2:Show()
-        wrap2:SetAlpha(0)
-        t.hu2Wrap = wrap2
-        local box2 = CreateFrame("AuraContainer", nil, wrap2, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        box2:SetSize(1, 1)
-        box2:SetPoint("TOPLEFT", wrap2, "TOPLEFT", 0, 0)
-        if box2:SetUnit("player") == false then error("unit2 refused") end
-        local added2 = box2:AddAuraGroup("HeatingUp2", "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(1, 1)
-                b:EnableMouse(false)
-                if b.SetApplicationBar then
-                    local gate2 = CreateFrame("StatusBar", nil, b)
-                    gate2:SetAllPoints(wrap2)
-                    gate2:SetFrameLevel(wrap2:GetFrameLevel() + 1)
-                    local f2 = CreateFrame("Frame", nil, gate2, "DisableUntrustedLayoutScriptsTemplate")
-                    f2:SetAllPoints(gate2)
-                    K.PlaqueFill(f2, K.PLAQUES.swing)
-                    local w2 = K.PlaqueText(f2, "FIRE BLAST", K.PLAQUES.swing, K.BADGE_SIZE)
-                    w2:SetPoint("CENTER", 0, K.TEXT_DROP)
-                    if K.FitPlaque then K.FitPlaque(w2) end
-                    b:SetApplicationBar(gate2, { minApplications = 2, maxApplications = 3 })
-                end
-            end,
-        })
-        if added2 == false then error("group2 refused") end
-        box2:Show()
-        t.hu2Box = box2
+-- MISSILES while Missile Barrage is up.
+local function AttachMissiles(t, key, why, on)
+    Attach(t, key, why, function()
+        local wrap = Wrap(t, 10, on)
+        t[key .. "Box"] = Auras(wrap, "player", "HELPFUL|PLAYER", key, "missileBarrageBuff", function(b)
+            Cover(b, wrap, wrap:GetFrameLevel() + 2, "twist", "MISSILES", "arcaneMissiles")
+        end)
+        t[key .. "Wrap"] = wrap
     end)
-    if not ok then
-        t.huFailed, st.huWhy = true, tostring(err):sub(1, 28)
-        S.RetryField(t, "hu", function() AttachHeatingUp(t) end)
+end
+
+-- Heating Up (400625, up to 3 stacks). PYRO 1.5s from the third one on; before it the stacks themselves (AttachStacks).
+local function AttachPyro(t)
+    Attach(t, "hu", "huWhy", function()
+        local wrap = Wrap(t, 14, true)
+        t.huBox = Auras(wrap, "player", "HELPFUL|PLAYER", "HeatingUp3", "heatingUpBuff", function(b)
+            local _, face = Gate(b, wrap, 1, 3, 3, "twist", "PYRO 1.5s", "pyroblast")
+            if face then GateGlow(t, face, b) end
+        end)
+        t.huWrap = wrap
+    end)
+end
+
+-- Its corners only. The field lies in the game's own aura button, which can still be closed to addons right after a fight.
+local function JoinStacks(t)
+    if t.huFace then pcall(S.Kit().Join, t.huFace.hpCell, t.huFace, S.CardRoom() < 0 and (t.timerSide == "left" and "left" or "right") or nil) end
+end
+
+-- The stacks: beside the card a lit field over the gray one, the figure in its corner; on the card alone the
+-- picture's count. Which of them stands is laid out (Lay), the other is built when it is first needed.
+local function AttachStacks(t)
+    if not t.timerSide then
+        Attach(t, "huPic", "huStackWhy", function()
+            t.huPicWrap, t.huPicBox, t.huChip = PictureCount(t, t.main, 2, "HeatingUp", "heatingUpBuff", 3)
+        end)
         return
     end
-    t.huBuilt, st.huWhy = true, "built"
+    Attach(t, "huSide", "huStackWhy", function()
+        t.huSideBox = Auras(t.hu, "player", "HELPFUL|PLAYER", "HeatingUp", "heatingUpBuff", function(b)
+            local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
+            face:SetSize(S.CARD.FIELD, S.CARD.FIELD)   -- of its own size: the figure is measured by it
+            face:SetPoint("CENTER", t.hu, "CENTER", 0, 0)
+            face:SetFrameLevel(t.hu:GetFrameLevel() + 5)
+            face.hpCardW, face.hpCell = S.CARD.FIELD, S.Kit().Cell(face)
+            local icon = face:CreateTexture(nil, "ARTWORK")
+            icon:SetPoint("TOPLEFT", 1, -1)
+            icon:SetPoint("BOTTOMRIGHT", -1, 1)
+            face.icon = icon
+            S.CardCrop(icon, face)
+            pcall(b.SetIcon, b, icon)
+            if ns.UI then
+                ns.UI.Unsnap(icon)
+                ns.UI.IconVignette(face, icon, 1)
+            end
+            local count, fmt = S.CountFigure(face), CountFormatter()
+            if not (fmt and pcall(b.SetApplicationCount, b, count, { formatter = fmt })) then
+                pcall(b.SetApplicationCount, b, count, {})
+            end
+            t.huFace, t.huCount = face, count
+            JoinStacks(t)
+        end)
+    end)
+end
+
+-- Frostfire (0/28/23, ffb.apl.json step 5): HOLD BLAST whenever 2 Fingers of Frost stacks are banked, so that no Shatter
+-- window goes to Fire Blast; under MISSILES and PYRO 1.5s.
+local function AttachFfbHold(t)
+    if not S.Has("fingersOfFrost") then return end
+    Attach(t, "ffbHold", "ffbHoldWhy", function()
+        local wrap = Wrap(t, 8)
+        t.ffbHoldBox = Auras(wrap, "player", "HELPFUL|PLAYER", "FfbHoldFb", "fingersOfFrostBuff", function(b)
+            Gate(b, wrap, 1, 2, 2, "wait", "HOLD BLAST", "fireBlast", true)
+        end)
+        t.ffbHoldWrap = wrap
+    end)
 end
 
 -- Native inverted missing-buff gate for Ice Barrier (11426..13033, same proven sliding-clip pattern as MARK / NO FLAME):
 -- shows BARRIER immediately whenever the shield is absent (even if broken early by damage) and Ice Barrier is castable.
 local function AttachMissingBarrier(t)
-    if t.barrierBuilt or t.barrierFailed then return end
-    if S.Locked() then t.barrierPending = true; return end
-    t.barrierPending = false
-    local util = _G.AnchorUtil
-    local axis = util and util.FlowLayoutAxis and util.FlowLayoutAxis.Horizontal
-    local flow = util and util.FlowDirection
-    if not (axis and flow and flow.Right and flow.Down) then
-        t.barrierFailed, st.barrierWhy = true, "no flow layout"
-        return
-    end
-    local okA, whyA = S.EnsureAuraContainer()
-    if not okA then t.barrierFailed, st.barrierWhy = true, whyA; return end
-    local K = S.Kit()
-    local function MakeMissingWin(groupKey, rankKey, word)
-        local ids = {}
-        for _, id in ipairs(S.RANKS[rankKey]) do ids[id] = true end
-        local win = CreateFrame("Frame", nil, t.parent)
-        S.PlacePlaque(win, t.parent)
-        win:SetSize(C.PLATE_W, K.BADGE_H)
-        -- Strictly above the 2-stack FROST cover (parent+13/face+14) so BARRIER is never masked when the buff drops
-        -- while 2 FoF stacks are up (win clips to empty/transparent whenever the watched buff is active).
-        win:SetFrameLevel(t.parent:GetFrameLevel() + 16)
+    local function MissingWindow(groupKey, rankKey)
+        local util = _G.AnchorUtil
+        local axis = util and util.FlowLayoutAxis and util.FlowLayoutAxis.Horizontal
+        local flow = util and util.FlowDirection
+        if not (axis and flow and flow.Right and flow.Down) then error("no flow layout", 0) end
+        -- Over the card and its count, under what Fingers of Frost shows: a charge runs out, the shield waits (the window
+        -- is empty whenever the watched buff is active).
+        local win = Wrap(t, 8)
+        win:SetHeight(S.CARD.H)   -- as high as the card: the head brings the picture and the frame round it
         win:SetClipsChildren(true)
-        win:Show()
-        win:SetAlpha(0)
         local c = CreateFrame("AuraContainer", nil, win, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        if c:SetUnit("player") == false then error("unit refused") end
+        if c:SetUnit("player") == false then error("unit refused", 0) end
         c:SetFlowLayoutAxis(axis)
         c:SetFlowLayoutAnchorPoint("TOPLEFT")
         c:SetFlowLayoutGrowthDirection(flow.Right, flow.Down)
-        c:SetSize(1, K.BADGE_H)
+        c:SetSize(1, S.CARD.HEAD)
         c:SetPoint("TOPRIGHT", win, "TOPLEFT", 1, 0)
         local added = c:AddAuraGroup(groupKey, "HELPFUL|PLAYER", {
             maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = C.PLATE_W + 1, elementHeight = K.BADGE_H, elementSpacing = -1 },
+            candidateFilters = { includeSpellIDs = Ids(rankKey) },
+            layout = { elementWidth = S.CARD.W + 1, elementHeight = S.CARD.HEAD, elementSpacing = -1 },
             initializeFrame = function(b)
-                b:SetSize(C.PLATE_W + 1, K.BADGE_H)
+                b:SetSize(S.CARD.W + 1, S.CARD.HEAD)
                 b:SetAlpha(0)
                 b:EnableMouse(false)
             end,
         })
-        if added == false then error("group refused") end
+        if added == false then error("group refused", 0) end
         c:Show()
         local tag = CreateFrame("Frame", nil, win, "DisableUntrustedLayoutScriptsTemplate")
-        tag:SetSize(C.PLATE_W, K.BADGE_H)
-        K.PlaqueFill(tag, K.PLAQUES.twist)
-        local label = K.PlaqueText(tag, word, K.PLAQUES.twist, K.BADGE_SIZE)
-        label:SetPoint("CENTER", 0, K.TEXT_DROP)
-        if K.FitPlaque then K.FitPlaque(label) end
-        S.DecoratePlaque(tag, label, "iceBarrier", true)
-        tag.hpWord = label
-        tag:SetPoint("TOP", c, "TOPLEFT", C.PLATE_W / 2, 0)
+        tag:SetSize(S.CARD.W, S.CARD.HEAD)
+        tag:SetPoint("TOP", c, "TOPLEFT", S.CARD.W / 2, 0)
+        tag.hpWord = S.HeadFill(tag, S.Kit().PLAQUES.twist, "BARRIER", "picture")
+        S.HeadPicture(tag, "iceBarrier")
         return win, c, tag
     end
-    local ok, err = pcall(function()
-        t.barrierWrap, t.barrierContainer, t.barrierTag = MakeMissingWin("IceBarrierMissing", "iceBarrier", "BARRIER")
-        t.frigidWrap, t.frigidContainer, t.frigidTag = MakeMissingWin("FrigidPowerMissing", "frigidPowerBuff", "BARRIER")
+    Attach(t, "barrier", "barrierWhy", function()
+        t.barrierWrap, t.barrierContainer, t.barrierTag = MissingWindow("IceBarrierMissing", "iceBarrier")
+        t.frigidWrap, t.frigidContainer, t.frigidTag = MissingWindow("FrigidPowerMissing", "frigidPowerBuff")
     end)
-    if not ok then
-        t.barrierFailed, st.barrierWhy = true, tostring(err):sub(1, 28)
-        S.RetryField(t, "barrier", function() AttachMissingBarrier(t) end)
-        return
-    end
-    t.barrierBuilt, st.barrierWhy = true, "built"
 end
 
-local function FofCountFormatter()
-    local su = _G.C_StringUtil
-    if not (su and type(su.CreateNumericRuleFormatter) == "function") then return nil end
-    local ok, fmt = pcall(su.CreateNumericRuleFormatter)
-    if not ok or not fmt then return nil end
-    if not pcall(fmt.SetBreakpoints, fmt, { { threshold = 0, format = "" }, { threshold = 1, format = "%d" } }) then
-        return nil
-    end
-    return fmt
-end
-
--- Fingers of Frost (400669, up to 2 charges): native stack count (2 -> 1 via numeric formatter so "1" never vanishes)
--- on the Ice Lance icon + two mode wrappers inside FingersOfFrostWrap (whose alpha follows Ice Lance's 8 s cooldown):
---   * "shatter" (default): native SetApplicationBar(min=1) draws SHATTER at level +1 while a sibling native
---     SetApplicationBar(min=2) cover plaque at level +3 opaquely masks it with FROST at 2 stacks (Blizzard's
---     SetApplicationBar shows whenever applications >= minApplications, so the 2-stack cover guarantees SHATTER appears
---     only on the final 1-stack for Frostbolt + Ice Lance double-shattering).
---   * "any": presence overlay flashes LANCE x4 on 1-2 stacks.
+-- Fingers of Frost (400669, up to 2 charges): the native count and two modes inside FingersOfFrostWrap (whose alpha
+-- follows Ice Lance's 8 s cooldown):
+--   * "shatter" (default): on the last charge Frostbolt, then Ice Lance (frost.apl.json: Ice Lance at 1 charge while an own
+--     Frostbolt is cast, so that both use it). SHATTER and LANCE both stand from 1 charge on, the cast's start and end
+--     changes between them (PaintFrost); FROST covers them at 2 (SetApplicationBar shows from minApplications on).
+--   * "any": LANCE x4 on 1-2 charges (frost.apl.json, its group for three targets and more).
 local function AttachFingersOfFrost(t)
-    if t.FingersOfFrostBuilt or t.FingersOfFrostFailed then return end
-    if S.Locked() then t.FingersOfFrostPending = true; return end
-    t.FingersOfFrostPending = false
-    local okA, whyA = S.EnsureAuraContainer()
-    if not okA then t.FingersOfFrostFailed, st.fofWhy = true, whyA; return end
-    local K = S.Kit()
-    local ids = {}
-    for _, id in ipairs(S.RANKS.fingersOfFrostBuff) do ids[id] = true end
-    local countFmt = FofCountFormatter()
-    local ok, err = pcall(function()
-        -- Native stack counter (2 -> 1) on t.left, visible even while Ice Lance cools.
-        local stackBox = CreateFrame("AuraContainer", nil, t.left, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        stackBox:SetAllPoints(t.left)
-        stackBox:SetFrameLevel(t.left:GetFrameLevel() + 5)
-        if stackBox:SetUnit("player") == false then error("unit refused") end
-        local addedStack = stackBox:AddAuraGroup("FingersOfFrostStacks", "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = C.ICON, elementHeight = C.H, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(C.ICON, C.H)
-                b:EnableMouse(false)
-                -- The game's stacks in the corner chip, here from 1 on: the formatter keeps the last
-                -- stack's "1" (the SHATTER stack), which the game would hide.
-                if b.SetApplicationCount then
-                    local chip = S.NativeCount(b, t.left, { min = 1, max = 2, formatter = countFmt })
-                    t.fofChip = chip or t.fofChip
-                end
-            end,
-        })
-        if addedStack == false then error("group refused") end
-        stackBox:Show()
-
-        -- Outer wrapper gated by Ice Lance 8 s readiness (alpha 1 when ready, 0 on CD).
-        local wrap = CreateFrame("Frame", nil, t.parent)
-        S.PlacePlaque(wrap, t.parent)
-        wrap:SetSize(C.PLATE_W, K.BADGE_H)
-        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 10)
-        wrap:Show()
-        wrap:SetAlpha(0)
-
-        -- 1-stack Double-Shatter gate: SHATTER at >= 1 stack (level +1), covered opaquely by FROST at >= 2 stacks (level +3).
-        local shatterWrap = CreateFrame("Frame", nil, wrap)
-        shatterWrap:SetAllPoints(wrap)
-        shatterWrap:Show()
-        shatterWrap:SetAlpha(0)
-        local shatterGate, coverGate
-        local shatterBox = CreateFrame("AuraContainer", nil, shatterWrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        shatterBox:SetSize(1, 1)
-        shatterBox:SetPoint("TOPLEFT", shatterWrap, "TOPLEFT", 0, 0)
-        if shatterBox:SetUnit("player") == false then error("shatter unit refused") end
-        local addedShatter = shatterBox:AddAuraGroup("FingersOfFrostShatter", "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(1, 1)
-                b:EnableMouse(false)
-                if b.SetApplicationBar then
-                    local gate = CreateFrame("StatusBar", nil, b)
-                    gate:SetAllPoints(wrap)
-                    gate:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                    local face = CreateFrame("Frame", nil, gate, "DisableUntrustedLayoutScriptsTemplate")
-                    face:SetAllPoints(gate)
-                    K.PlaqueFill(face, K.PLAQUES.twist)
-                    local word = K.PlaqueText(face, "SHATTER", K.PLAQUES.twist, K.BADGE_SIZE)
-                    word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                    if K.FitPlaque then K.FitPlaque(word) end
-                    b:SetApplicationBar(gate, { minApplications = 1, maxApplications = 1 })
-                    shatterGate = gate
-                end
-            end,
-        })
-        if addedShatter == false then error("shatter group refused") end
-        shatterBox:Show()
-
-        local coverBox = CreateFrame("AuraContainer", nil, shatterWrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        coverBox:SetSize(1, 1)
-        coverBox:SetPoint("TOPLEFT", shatterWrap, "TOPLEFT", 0, 0)
-        if coverBox:SetUnit("player") == false then error("cover unit refused") end
-        local addedCover = coverBox:AddAuraGroup("FingersOfFrostCover", "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(1, 1)
-                b:EnableMouse(false)
-                if b.SetApplicationBar then
-                    local gate = CreateFrame("StatusBar", nil, b)
-                    gate:SetAllPoints(wrap)
-                    gate:SetFrameLevel(wrap:GetFrameLevel() + 3)
-                    local face = CreateFrame("Frame", nil, gate, "DisableUntrustedLayoutScriptsTemplate")
-                    face:SetAllPoints(gate)
-                    K.PlaqueFill(face, K.PLAQUES.wait)
-                    local word = K.PlaqueText(face, "FROST", K.PLAQUES.wait, K.BADGE_SIZE)
-                    word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                    if K.FitPlaque then K.FitPlaque(word) end
-                    b:SetApplicationBar(gate, { minApplications = 2, maxApplications = 2 })
-                    coverGate = gate
-                end
-            end,
-        })
-        if addedCover == false then error("cover group refused") end
-        coverBox:Show()
-
-        -- Any-stack (1-2 stacks) presence overlay -> LANCE x4.
-        local anyWrap = CreateFrame("Frame", nil, wrap)
-        anyWrap:SetAllPoints(wrap)
-        anyWrap:Show()
-        anyWrap:SetAlpha(0)
-        local anyBox = CreateFrame("AuraContainer", nil, anyWrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        anyBox:SetSize(1, 1)
-        anyBox:SetPoint("TOPLEFT", anyWrap, "TOPLEFT", 0, 0)
-        if anyBox:SetUnit("player") == false then error("any unit refused") end
-        local addedAny = anyBox:AddAuraGroup("FingersOfFrostAny", "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(1, 1)
-                b:EnableMouse(false)
-                local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
-                face:SetAllPoints(wrap)
-                face:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                K.PlaqueFill(face, K.PLAQUES.twist)
-                local word = K.PlaqueText(face, "LANCE x4", K.PLAQUES.twist, K.BADGE_SIZE)
-                word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                if K.FitPlaque then K.FitPlaque(word) end
-            end,
-        })
-        if addedAny == false then error("any group refused") end
-        anyBox:Show()
-
-        t.FingersOfFrostBox = stackBox
-        t.FingersOfFrostWrap = wrap
-        t.fofShatterWrap, t.fofShatterBox, t.fofCoverBox = shatterWrap, shatterBox, coverBox
-        t.fofShatterGate, t.fofCoverGate = shatterGate, coverGate
-        t.fofAnyWrap, t.fofAnyBox = anyWrap, anyBox
+    Attach(t, "FingersOfFrost", "fofWhy", function()
+        local rank = "fingersOfFrostBuff"
+        local wrap = Wrap(t, 10)
+        local function Switch(parent)
+            local frame = CreateFrame("Frame", nil, parent)
+            frame:SetAllPoints(wrap)
+            frame:SetFrameLevel(wrap:GetFrameLevel())
+            frame:Show()
+            frame:SetAlpha(0)
+            return frame
+        end
+        local shatter, any = Switch(wrap), Switch(wrap)
+        local bolt, lance = Switch(shatter), Switch(shatter)
+        t.fofShatterBox = Auras(bolt, "player", "HELPFUL|PLAYER", "FingersOfFrostShatter", rank, function(b)
+            t.fofShatterGate = Gate(b, wrap, 1, 1, 1, "twist", "SHATTER", "frostbolt")
+        end)
+        t.fofLanceBox = Auras(lance, "player", "HELPFUL|PLAYER", "FingersOfFrostLance", rank, function(b)
+            t.fofLanceGate = Gate(b, wrap, 1, 1, 1, "twist", "LANCE", "iceLance")
+        end)
+        t.fofCoverBox = Auras(shatter, "player", "HELPFUL|PLAYER", "FingersOfFrostCover", rank, function(b)
+            t.fofCoverGate = Gate(b, wrap, 3, 2, 2, "wait", "FROST", "frostbolt", true)
+        end)
+        t.fofAnyBox = Auras(any, "player", "HELPFUL|PLAYER", "FingersOfFrostAny", rank, function(b)
+            Cover(b, wrap, wrap:GetFrameLevel() + 2, "twist", "LANCE x4", "iceLance")
+        end)
+        -- The charges on those pictures, and on the card's own while Ice Lance cools: there under BARRIER.
+        local _
+        _, t.FingersOfFrostBox, t.fofChip = PictureCount(t, wrap, 10, "FingersOfFrostStacks", rank, 2)
+        _, t.fofBaseBox, t.fofBaseChip = PictureCount(t, t.main, 2, "FingersOfFrostWaiting", rank, 2)
+        t.FingersOfFrostWrap, t.fofShatterWrap, t.fofAnyWrap = wrap, shatter, any
+        t.fofBoltHead, t.fofLanceHead = bolt, lance
     end)
-    if not ok then
-        t.FingersOfFrostFailed, st.fofWhy = true, tostring(err):sub(1, 28)
-        S.RetryField(t, "FingersOfFrost", function() AttachFingersOfFrost(t) end)
-        return
-    end
-    t.FingersOfFrostBuilt, st.fofWhy = true, "built"
 end
 
 -- Winter's Chill (12579, own debuff on the target, max 5): a native gate at exactly 5 stacks -> CONE, inside a wrapper
--- whose alpha follows Cone of Cold's readiness (the Heating Up 2-stack pattern). Nothing is read: the game draws it.
+-- whose alpha follows Cone of Cold's readiness. Nothing is read: the game draws it.
 local function AttachWintersChill(t)
-    if t.coneBuilt or t.coneFailed then return end
     if not S.Has("wintersChill") then return end
-    if S.Locked() then t.conePending = true; return end
-    t.conePending = false
-    local okA, whyA = S.EnsureAuraContainer()
-    if not okA then t.coneFailed, st.coneWhy = true, whyA; return end
-    local K = S.Kit()
-    local ids = {}
-    for _, id in ipairs(S.RANKS.wintersChillDebuff) do ids[id] = true end
-    local ok, err = pcall(function()
-        local wrap = CreateFrame("Frame", nil, t.parent)
-        S.PlacePlaque(wrap, t.parent)
-        wrap:SetSize(C.PLATE_W, K.BADGE_H)
-        -- Strictly above BARRIER (parent+16/tag+17) and the 2-stack FROST cover (parent+13/face+14) so CONE always wins.
-        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 19)
-        wrap:Show()
-        wrap:SetAlpha(0)
-        local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        box:SetSize(1, 1)
-        box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
-        if box:SetUnit("target") == false then error("unit refused") end
-        local added = box:AddAuraGroup("WintersChill", "HARMFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(1, 1)
-                b:EnableMouse(false)
-                if b.SetApplicationBar then
-                    local gate = CreateFrame("StatusBar", nil, b)
-                    gate:SetAllPoints(wrap)
-                    gate:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                    local face = CreateFrame("Frame", nil, gate, "DisableUntrustedLayoutScriptsTemplate")
-                    face:SetAllPoints(gate)
-                    K.PlaqueFill(face, K.PLAQUES.twist)
-                    local word = K.PlaqueText(face, "CONE", K.PLAQUES.twist, K.BADGE_SIZE)
-                    word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                    if K.FitPlaque then K.FitPlaque(word) end
-                    b:SetApplicationBar(gate, { minApplications = 5, maxApplications = 5 })
-                end
-            end,
-        })
-        if added == false then error("group refused") end
-        box:Show()
-        t.coneWrap, t.coneBox = wrap, box
+    Attach(t, "cone", "coneWhy", function()
+        -- A state, not an order: how near the target stands nobody tells, and the cone reaches 10 yards. So its head is dark, and
+        -- what Fingers of Frost asks for stands over it.
+        local wrap = Wrap(t, 5)
+        t.coneBox = Auras(wrap, "target", "HARMFUL|PLAYER", "WintersChill", "wintersChillDebuff", function(b)
+            Gate(b, wrap, 1, 5, 5, "run", "CONE", "coneOfCold")
+        end)
+        t.coneWrap = wrap
     end)
-    if not ok then
-        t.coneFailed, st.coneWhy = true, tostring(err):sub(1, 28)
-        S.RetryField(t, "cone", function() AttachWintersChill(t) end)
-        return
-    end
-    t.coneBuilt, st.coneWhy = true, "built"
 end
 
 -- Fire Vulnerability (22959, Improved Scorch):
 --   * missing on the enemy target -> independent movable NO SCORCH chip (Specs.lua S.ChipAnchor);
---   * active on the enemy target -> compact 32x32 native HARMFUL|PLAYER side timer (S.TimedStackFace +
---     S.BindTimedStack + warning ColorCurve) showing remaining seconds and 1-5 stacks.
+--   * active on the enemy target -> native HARMFUL|PLAYER side timer (S.TimedStackFace + S.BindTimedStack + warning
+--     ColorCurve) with its seconds and 1-5 stacks, at the right of the Fire card or on an anchor of its own.
 -- Both depend on Improved Scorch + knowing Scorch (not Heating Up), so Deep Fire, Frostfire (0/29/22),
 -- Arcane-Fire (31/20/0) and leveling Fire mages all get them automatically.
 local function ScorchKnown()
@@ -1122,6 +907,14 @@ local function ApplyScorchWarnColor(b, secs)
     return "plain"
 end
 
+-- Fire Vulnerability's field: stacks, seconds and the line at its foot, the game's or a sample's.
+local function ScorchFace(button, opts)
+    opts = opts or {}
+    opts.size, opts.fillParent, opts.foot, opts.icon = S.CARD.FIELD, true, true, C.SCORCH_ICON
+    local face = S.TimedStackFace(button, opts)
+    face.icon:SetTexture(S.SpellTexture(C.SCORCH_ICON) or C.SCORCH_FALLBACK)
+    return face
+end
 local function AttachScorchTimer()
     if scorchTimer.built or scorchTimer.failed then return end
     if S.Locked() then scorchTimer.pending = true; return end
@@ -1133,7 +926,8 @@ local function AttachScorchTimer()
     local ok, err = pcall(function()
         local wrap = CreateFrame("Frame", "HIVECombatMageScorchTimer", UIParent)
         wrap:SetFrameStrata("MEDIUM")
-        wrap:SetSize(C.H, C.H)
+        wrap:SetSize(S.CARD.FIELD, S.CARD.FIELD)
+        wrap:SetFrameLevel(S.AnchorFrame(M.anchors.fire):GetFrameLevel() + 6)   -- over its gray place
         wrap:Show()
         wrap:SetAlpha(0)
         local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
@@ -1150,10 +944,10 @@ local function AttachScorchTimer()
                 b:SetFrameLevel(box:GetFrameLevel() + 1)
                 b:SetAllPoints(box)
                 b:EnableMouse(false)
-                local obj = S.TimedStackFace(b, { size = C.H, fillParent = true, icon = C.SCORCH_ICON })
-                if obj and obj.icon and not obj.icon:GetTexture() then obj.icon:SetTexture(135827) end
+                local obj = ScorchFace(b)
                 S.BindTimedStack(b, obj, { min = 1, max = 5 })
-                scorchTimer.warnTier = ApplyScorchWarnColor(b, obj and obj.secs)
+                scorchTimer.face = obj
+                scorchTimer.warnTier = ApplyScorchWarnColor(b, obj.secs)
             end,
         })
         if added == false then error("slot refused") end
@@ -1191,15 +985,13 @@ local function RefreshTargetAuras(tiles)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Anchors & tiles: Arcane, Fire, Frost (staggered default Y positions so hybrid pairs including
--- Frostfire 0/28/22 never overlap even with NO SCORCH below Fire and every highlight's S.GlowRoom).
+-- Anchors & tiles: Arcane, Fire, Frost (staggered default Y positions so that hybrid pairs, with NO SCORCH below Fire
+-- and every highlight's S.GlowRoom, never overlap).
 -- ---------------------------------------------------------------------------------------------
-local arcaneAnchor = S.Anchor("mageArcane", L.MAGE_ARCANE_TILE, 0, -190, C.W, C.H)
-local fireAnchor = S.Anchor("mageFire", L.MAGE_FIRE_TILE, 0, -252, C.W, C.H)
-local frostAnchor = S.Anchor("mageFrost", L.MAGE_FROST_TILE, 0, -324, C.W, C.H)
-local snapAnchor = S.SideAnchor("mageSnapDock", L.ANCHOR_SIDE_SNAP or "Cold Snap", 120, -324, C.H, C.H, m, FrostOn)
-local scorchTimerAnchor = S.SideAnchor("mageScorchDock", L.MAGE_SCORCH_TIMER_ANCHOR or "Scorch timer", 120, -190, C.H, C.H, m, ScorchTimerOn)
-M.snapAnchor = snapAnchor
+local arcaneAnchor = S.Anchor("mageArcane", L.MAGE_ARCANE_TILE, 0, -190, S.CARD.W, C.H)
+local fireAnchor = S.Anchor("mageFire", L.MAGE_FIRE_TILE, 0, -252, S.CARD.T, C.H)
+local frostAnchor = S.Anchor("mageFrost", L.MAGE_FROST_TILE, 0, -324, S.CARD.W, C.H)
+local scorchTimerAnchor = S.SideAnchor("mageScorchDock", L.MAGE_SCORCH_TIMER_ANCHOR or "Scorch timer", 120, -190, S.CARD.FIELD, S.CARD.FIELD, m, ScorchTimerOn)
 M.scorchTimerAnchor = scorchTimerAnchor
 arcaneAnchor.module, arcaneAnchor.enabled = m, ArcaneOn
 fireAnchor.module, fireAnchor.enabled = m, FireOn
@@ -1210,100 +1002,69 @@ M.anchors = { arcane = arcaneAnchor, fire = fireAnchor, frost = frostAnchor }
 local tiles = {}
 local unlocked = {}
 
-local function SnapSide()
-    if S.Has("coldSnap") and Db().mageColdSnap ~= false then return S.SideDockMode(snapAnchor) end
+-- Where the Scorch timer stands beside the Fire card, Heating Up at the other side: "left", "right" (balanced), or nil: it
+-- has a place of its own, or there is none, and the card stands alone. By the settings, not by a pause of the displays:
+-- the row then keeps its shape for a fight that resumes them.
+local function ScorchSide()
+    local mode = S.SideDockMode(scorchTimerAnchor)
+    if mode == "free" or not ((FireWhy()) and ScorchTimerConfigured()) then return nil end
+    return mode == "left" and "left" or "right"
+end
+scorchTimerAnchor.noHost = function() return not (FireWhy()) end
+
+-- How far a card reaches to the side, for the gear procs beside it.
+local function CardReach() return S.CARD.W / 2 + (S.GlowRoom(S.CARD.W, C.H)) end
+arcaneAnchor.gearReach, frostAnchor.gearReach = CardReach, CardReach
+fireAnchor.gearReach = function()
+    if ScorchSide() then return (S.SideRoom()) end
+    return CardReach()
 end
 
--- Resolve the side without creating frames. Gear procs need the same geometry
--- before the first target or Cone of Cold, while both cues may still be hidden.
-local function ScorchDock()
-    local side = S.SideDockMode(scorchTimerAnchor)
-    if FireOn() then return fireAnchor, "fire", side end
-    if ArcaneOn() then return arcaneAnchor, "arcane", side end
-    if FrostOn() then
-        local snap = SnapSide()
-        if side ~= "free" and snap and snap ~= "free" then side = snap == "left" and "right" or "left" end
-        return frostAnchor, "frost", side
-    end
-    return scorchTimerAnchor, "free", "free"
+-- One piece with the field beside it, at the side where that stands (nil: alone).
+local function JoinFace(face, side)
+    if not (face and face.cell) or face.joint == (side or "none") then return end
+    if pcall(S.Kit().Join, face.cell, face.frame, side, side == "right") then face.joint = side or "none" end
 end
 
-local function GearReach(a)
-    local gap = S.GlowRoom(C.ICON, C.H)
-    local right = math.max(C.W / 2, C.ICON + C.PLATE_W / 2 + gap) + gap
-    local snap = a == frostAnchor and SnapSide()
-    if snap == "right" or snap == "balanced" then return right + C.H + 2 * S.GlowRoom(C.H, C.H) end
-    if ScorchTimerOn() then
-        local host, _, side = ScorchDock()
-        if host == a and (side == "right" or side == "balanced") then return right + C.H end
-    end
-    return right
-end
-arcaneAnchor.gearReach, fireAnchor.gearReach, frostAnchor.gearReach = GearReach, GearReach, GearReach
-
-local function ScorchTimerHost()
-    local a, kind, side = ScorchDock()
-    return (tiles[kind] and tiles[kind].frame) or S.AnchorFrame(a), kind, S.GlowRoom(C.ICON, C.H), side
-end
-
-scorchTimerAnchor.noHost = function()
-    return ScorchDock() == scorchTimerAnchor
-end
-
-local function PlaceScorchTimerFrame(frame, forUnlock)
-    if not frame or S.Locked() then return "none" end
-    local sc = (ns.TwistScale and ns.TwistScale()) or 1
-    if frame.SetScale then frame:SetScale(sc) end
-    local host, kind, gap, side = ScorchTimerHost()
+-- A frame of the timer over its place in the Fire row, or on its own anchor.
+local function PlaceTimerFrame(frame, face)
+    if S.Locked() then return "none" end
+    local side = ScorchSide()
+    if frame.SetScale then frame:SetScale(ns.TwistScale and ns.TwistScale() or 1) end
     frame:ClearAllPoints()
-    if side == "free" or kind == "free" or not host then
-        local sf = S.AnchorFrame(scorchTimerAnchor)
-        frame:SetPoint("CENTER", sf, "CENTER", 0, 0)
-        return "free"
+    if side then
+        local host = S.AnchorFrame(fireAnchor)
+        local x, y = S.CardEdge(side)
+        if side == "left" then frame:SetPoint("RIGHT", host, "LEFT", x, y) else frame:SetPoint("LEFT", host, "RIGHT", x, y) end
+    else
+        frame:SetPoint("CENTER", S.AnchorFrame(scorchTimerAnchor), "CENTER", 0, 0)
     end
-    local room = forUnlock and type(rawget(host, "hpRoom")) == "table" and rawget(host, "hpRoom") or nil
-    if side == "left" then
-        local roomL = (room and room[1]) or 0
-        local leftOff = roomL > 0 and math.max(gap, roomL + 6) or gap
-        frame:SetPoint("RIGHT", host, "LEFT", -leftOff, 0)
-        return kind
-    end
-    local roomR = (room and room[2]) or 0
-    local rightOff = roomR > 0 and math.max(gap, roomR + 6) or gap
-    frame:SetPoint("LEFT", host, "RIGHT", rightOff, 0)
-    return kind
+    JoinFace(face, side and S.CardRoom() < 0 and (side == "left" and "right" or "left") or nil)
+    return side and "fire" or "free"
+end
+
+local function SyncChrome(u, kind)
+    if not u.chromeFrame then return end
+    local docked = kind ~= "free" and ns.unlocked == true
+    u.chromeFrame:SetShown(docked)
+    u.chromeFrame:EnableMouse(docked)
 end
 
 local function PlaceScorchTimer()
     if S.Locked() or not ns.ClassDisplaysOn() then return end
-    scorchTimer.dockMode = S.SideDockMode and S.SideDockMode(scorchTimerAnchor) or "balanced"
+    scorchTimer.dockMode = S.SideDockMode(scorchTimerAnchor)
     scorchTimer.glowKind = S.GlowKind()
-    if scorchTimer.wrap then
-        scorchTimer.hostKind = PlaceScorchTimerFrame(scorchTimer.wrap, false)
-    end
+    if scorchTimer.wrap then scorchTimer.hostKind = PlaceTimerFrame(scorchTimer.wrap, scorchTimer.face) end
     local u = scorchTimer.unlock
-    if u and u:IsShown() then
-        local uKind = PlaceScorchTimerFrame(u, true)
-        if u.chromeFrame then
-            local docked = uKind ~= "free" and ns.unlocked == true
-            u.chromeFrame:SetShown(docked)
-            u.chromeFrame:EnableMouse(docked)
-        end
-    end
+    if u and u:IsShown() then SyncChrome(u, PlaceTimerFrame(u, u.face)) end
 end
 M.PlaceScorchTimer = PlaceScorchTimer
 
 local function BuildScorchTimerSample(parent, withChrome)
     local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(C.H, C.H)
-    if S.TimedStackFace then
-        f.face = S.TimedStackFace(f, {
-            size = C.H, fillParent = true, icon = C.SCORCH_ICON, secs = "24", stacks = 5, barShare = 0.8,
-        })
-        if f.face and f.face.icon and not f.face.icon:GetTexture() then
-            f.face.icon:SetTexture(135827)
-        end
-    end
+    f:SetSize(S.CARD.FIELD, S.CARD.FIELD)
+    f:SetFrameLevel((withChrome and S.AnchorFrame(fireAnchor) or parent):GetFrameLevel() + 6)
+    f.face = ScorchFace(f, { secs = "24", stacks = 5, barShare = 0.8 })
     if withChrome and ns.UI and ns.UI.MoverChrome then
         local cf = CreateFrame("Frame", nil, f)
         cf:SetAllPoints(f)
@@ -1327,20 +1088,13 @@ local function SyncUnlockScorchTimer(show)
             scorchTimerAnchor.sideTarget, scorchTimerAnchor.sideChrome = u, u.chrome
         end
         local u = scorchTimer.unlock
-        if u then
-            local host = ScorchTimerHost()
-            local strata = (host and host.GetFrameStrata and host:GetFrameStrata()) or "DIALOG"
-            if strata ~= "TOOLTIP" then strata = "DIALOG" end
-            if u.SetFrameStrata then u:SetFrameStrata(strata) end
-            local kind = PlaceScorchTimerFrame(u, true)
-            if u.chromeFrame then
-                local docked = kind ~= "free" and ns.unlocked == true
-                u.chromeFrame:SetShown(docked)
-                u.chromeFrame:EnableMouse(docked)
-            end
-            u:Show()
-            if ns.unlocked == true and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
-        end
+        local host = S.AnchorFrame(ScorchSide() and fireAnchor or scorchTimerAnchor)
+        local strata = host.GetFrameStrata and host:GetFrameStrata() or "DIALOG"
+        if strata ~= "TOOLTIP" then strata = "DIALOG" end
+        if u.SetFrameStrata then u:SetFrameStrata(strata) end
+        SyncChrome(u, PlaceTimerFrame(u, u.face))
+        u:Show()
+        if ns.unlocked == true and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
     elseif scorchTimer.unlock then
         if scorchTimer.unlock.chromeFrame then scorchTimer.unlock.chromeFrame:Hide() end
         scorchTimer.unlock:Hide()
@@ -1353,349 +1107,253 @@ function M.SetUnlocked(on)
 end
 
 local function BuildArcane(parent, isSample)
-    local t = BaseTile(parent, C.AB_MAX)
+    local t = BaseTile(parent, isSample)
     if not t then return nil end
-    t.isSample = isSample
-    S.SetIcon(t.left, "arcaneBlast")
-    S.SetIcon(t.right, "arcaneWrath")
+    -- The Arcane charges as marks along the foot, the window's time over them.
+    t.marks = S.CardMarks(t.main, C.AB_MAX)
+    t.seconds = S.FieldTime(t.main)
     if not isSample then
-        -- Native CONSERVE overlay driven by UnitPowerPercent(Mana, stepCurve) in Auto mode.
-        local K = S.Kit()
-        -- The wrapper hides CONSERVE while WRATH is due; the overlay's own alpha is the game's mana curve.
-        local hold = CreateFrame("Frame", nil, parent)
-        hold:SetAllPoints(parent)
-        hold:SetFrameLevel(parent:GetFrameLevel() + 7)
-        t.conserveWrap = hold
-        local overlay = CreateFrame("Frame", nil, hold)
-        S.PlacePlaque(overlay, parent, true)
-        overlay:SetSize(C.PLATE_W, K.BADGE_H)
-        overlay:SetFrameLevel(parent:GetFrameLevel() + 8)
-        K.PlaqueFill(overlay, K.PLAQUES.wait)
-        local word = K.PlaqueText(overlay, "CONSERVE", K.PLAQUES.wait, K.BADGE_SIZE)
-        word:SetPoint("CENTER", 0, K.TEXT_DROP)
-        if K.FitPlaque then K.FitPlaque(word) end
-        overlay:SetAlpha(0)
-        t.conserve = overlay
-        AttachPresenceOverlay(t, "MissileBarrage", S.RANKS.missileBarrageBuff, "MISSILES", "swing", 11, "mbWhy")
+        -- The wrapper hides CONSERVE while another word is due; the cover's own alpha is the game's mana curve.
+        t.conserveWrap = Wrap(t, 7, true)
+        t.conserve = Cover(t.conserveWrap, t.conserveWrap, parent:GetFrameLevel() + 8, "wait", "CONSERVE", "scorch")
+        t.conserve:SetAlpha(0)
+        AttachMissiles(t, "MissileBarrage", "mbWhy", true)
     end
     return t
 end
 
--- Frostfire (0/28/23, ffb.apl.json step 5): holds Fire Blast whenever 2 Fingers of Frost stacks are banked so
--- you don't spend a Shatter window on Fire Blast; sits at level +11 over FIRE BLAST (+10), under PYRO 1.5s (+12).
-local function AttachFfbHold(t)
-    if t.ffbHoldBuilt or t.ffbHoldFailed then return end
-    if not S.Has("fingersOfFrost") then return end
-    if S.Locked() then t.ffbHoldPending = true; return end
-    t.ffbHoldPending = false
-    local okA, whyA = S.EnsureAuraContainer()
-    if not okA then t.ffbHoldFailed, st.ffbHoldWhy = true, whyA; return end
-    local K = S.Kit()
-    local ids = {}
-    for _, id in ipairs(S.RANKS.fingersOfFrostBuff) do ids[id] = true end
-    local ok, err = pcall(function()
-        local wrap = CreateFrame("Frame", nil, t.parent)
-        S.PlacePlaque(wrap, t.parent)
-        wrap:SetSize(C.PLATE_W, K.BADGE_H)
-        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 11)
-        wrap:Show()
-        wrap:SetAlpha(0)
-        local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-        box:SetSize(1, 1)
-        box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
-        if box:SetUnit("player") == false then error("unit refused") end
-        local added = box:AddAuraGroup("FfbHoldFb", "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
-            initializeFrame = function(b)
-                b:SetSize(1, 1)
-                b:EnableMouse(false)
-                if b.SetApplicationBar then
-                    local gate = CreateFrame("StatusBar", nil, b)
-                    gate:SetAllPoints(wrap)
-                    gate:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                    local face = CreateFrame("Frame", nil, gate, "DisableUntrustedLayoutScriptsTemplate")
-                    face:SetAllPoints(gate)
-                    K.PlaqueFill(face, K.PLAQUES.wait)
-                    -- Which spell is held, without doubt (FB read as Fireball or Frostbolt): Fire Blast, the
-                    -- left field, whose word on this tile is FIRE BLAST ("HOLD FIRE BLAST" fits no plaque of 88).
-                    local word = K.PlaqueText(face, "HOLD BLAST", K.PLAQUES.wait, K.BADGE_SIZE)
-                    word:SetPoint("CENTER", 0, K.TEXT_DROP)
-                    if K.FitPlaque then K.FitPlaque(word) end
-                    b:SetApplicationBar(gate, { minApplications = 2, maxApplications = 2 })
-                end
-            end,
-        })
-        if added == false then error("group refused") end
-        box:Show()
-        t.ffbHoldWrap, t.ffbHoldBox = wrap, box
-    end)
-    if not ok then
-        t.ffbHoldFailed, st.ffbHoldWhy = true, tostring(err):sub(1, 28)
-        S.RetryField(t, "ffbHold", function() AttachFfbHold(t) end)
-        return
-    end
-    t.ffbHoldBuilt, st.ffbHoldWhy = true, "built"
+local function AttachFireParts(t)
+    AttachPyro(t)
+    AttachStacks(t)
+    if S.Has("missileBarrage") then AttachMissiles(t, "FireMissiles", "fireMbWhy") end
+    AttachFfbHold(t)
 end
 
+-- Heating Up | Fire Blast's card | the Scorch timer, its places gray until the game draws them; without the timer beside
+-- it the card alone, the stacks as the picture's count.
 local function BuildFire(parent, isSample)
-    local t = BaseTile(parent, 0)
+    local t = BaseTile(parent, isSample)
     if not t then return nil end
-    t.isSample = isSample
-    S.SetIcon(t.left, "fireBlast")
-    S.SetIcon(t.right, "pyroblast")
-    if not isSample then
-        AttachHeatingUp(t)
-        if S.Has("missileBarrage") then
-            AttachPresenceOverlay(t, "FireMissiles", S.RANKS.missileBarrageBuff, "MISSILES", "swing", 11, "fireMbWhy", true)
-        end
-        AttachFfbHold(t)
+    t.hu, t.scorch = S.Field(parent, S.CARD.FIELD, "heatingUpBuff"), S.Field(parent, S.CARD.FIELD)
+    t.scorch.icon:SetTexture(S.SpellTexture(C.SCORCH_ICON) or C.SCORCH_FALLBACK)
+    for _, f in ipairs({ t.hu, t.scorch }) do
+        S.CardShape(f)
+        S.Lit(f, false)
     end
+    if isSample then
+        t.timer = BuildScorchTimerSample(t.scorch)
+        t.timer:SetAllPoints(t.scorch)
+        -- Another spec's page: as a Fire mage with Improved Scorch has it.
+        t.Side = function()
+            if (FireWhy()) then return ScorchSide() end
+            return Db().mageScorchTimer ~= false and "right" or nil
+        end
+    else
+        t.Side = ScorchSide
+    end
+    function t.Lay()
+        S.CardLay(t)
+        local side = t.Side()
+        t.timerSide = side
+        t.hu:SetShown(side ~= nil)
+        t.scorch:SetShown(side ~= nil)
+        if side then
+            local left, right = t.hu, t.scorch
+            if side == "left" then left, right = right, left end
+            t.width = S.CardRow(parent, t.card, { left }, { right })
+        end
+        if not isSample then AttachStacks(t) end
+        if t.huPicWrap then S.Visible(t.huPicWrap, side == nil) end
+        local at = S.CardRoom() < 0 and side or nil
+        JoinStacks(t)
+        if t.timer then JoinFace(t.timer.face, at and (at == "left" and "right" or "left")) end
+        return t.width
+    end
+    if not isSample then AttachFireParts(t) end
+    t.Lay()
     return t
+end
+
+local function AttachFrostParts(t)
+    AttachMissingBarrier(t)
+    AttachFingersOfFrost(t)
+    AttachWintersChill(t)
 end
 
 local function BuildFrost(parent, isSample)
-    local t = BaseTile(parent, 0)
+    local t = BaseTile(parent, isSample)
     if not t then return nil end
-    t.isSample = isSample
-    S.SetIcon(t.left, "iceLance")
-    S.SetIcon(t.right, "iceBarrier")
-    if not isSample then
-        -- Dynamic Cold Snap cue beside the Frost tile (shown via alpha only while Cone of Cold cools and Cold Snap is ready).
-        local K = S.Kit()
-        -- No static word over it (SNAP named the field; its icon does), on the band beside the tile.
-        local snap = S.Field(parent, C.H)
-        local sTop, sPick = K.Glow(snap, nil, C.H, C.H)
-        snap.glowTop, snap.glow = sTop, sPick
-        sPick("none")
-        S.SetIcon(snap, "coldSnap")
-        if ns.UI and ns.UI.Band then
-            local bridge = CreateFrame("Frame", nil, snap)
-            bridge:SetFrameLevel(parent:GetFrameLevel())
-            t.snapBridge, t.snapBand = bridge, ns.UI.Band(bridge)
-        end
-        snap:Show()
-        snap:SetAlpha(0)
-        t.snap = snap
-        t.Lay()
-        AttachMissingBarrier(t)
-        AttachFingersOfFrost(t)
-        AttachWintersChill(t)
-    end
+    if not isSample then AttachFrostParts(t) end
     return t
+end
+
+local function EnsureTile(key, on, a, build)
+    if tiles[key] or not on() then return end
+    local f = S.AnchorFrame(a)
+    local t = build(f, false)
+    if not t then return end
+    t.frame, t.anchor, a.w, tiles[key] = f, a, t.width, t
+    S.Visible(f, false)
 end
 
 local function EnsureTiles()
     if not S.Active(m) or S.Locked() then return end
-    if ArcaneOn() and not tiles.arcane then
-        local f = S.AnchorFrame(arcaneAnchor)
-        tiles.arcane = BuildArcane(f, false)
-        if tiles.arcane then tiles.arcane.frame, tiles.arcane.anchor = f, arcaneAnchor; arcaneAnchor.w = tiles.arcane.width; S.Visible(f, false) end
-    end
-    if FireOn() and not tiles.fire then
-        local f = S.AnchorFrame(fireAnchor)
-        tiles.fire = BuildFire(f, false)
-        if tiles.fire then tiles.fire.frame, tiles.fire.anchor = f, fireAnchor; fireAnchor.w = tiles.fire.width; S.Visible(f, false) end
-    end
+    EnsureTile("arcane", ArcaneOn, arcaneAnchor, BuildArcane)
+    EnsureTile("fire", FireOn, fireAnchor, BuildFire)
+    EnsureTile("frost", FrostOn, frostAnchor, BuildFrost)
     if ScorchOn() then
         scorchChip.Ensure()
     end
     if ScorchTimerOn() and not (scorchTimer.built or scorchTimer.failed) then
         AttachScorchTimer()
     end
-    if FrostOn() and not tiles.frost then
-        local f = S.AnchorFrame(frostAnchor)
-        tiles.frost = BuildFrost(f, false)
-        if tiles.frost then
-            tiles.frost.frame, tiles.frost.anchor, tiles.frost.snapAnchor = f, frostAnchor, snapAnchor
-            tiles.frost.Lay()
-            frostAnchor.w = tiles.frost.width
-            S.Visible(f, false)
-        end
-    end
 end
 M.EnsureTiles = EnsureTiles
 M.tiles = tiles
 
-local function ResetArcaneGlowAlpha(t)
-    if t.left and t.left.glowTop then t.left.glowTop:SetAlpha(1) end
-    if t.right and t.right.glowTop then t.right.glowTop:SetAlpha(1) end
-end
-
-local HELD = { WRATH = "held:wrath", ["TOO LATE"] = "held:late", ["AB UP"] = "held:stack up" }
+local HELD = { WRATH = "held:wrath", ["TOO LATE"] = "held:late", ["AB UP"] = "held:stack up", ["FIRE BLAST"] = "held:fireBlast" }
 local function ApplyManaGate(t, d)
-    if not (t and t.conserve) then return end
+    if not t.conserve then return end
     -- A due Arcane Wrath and the stacks themselves are cast whatever the mana (arcaneFireFill.apl.json): no CONSERVE
-    -- over them, their glow kept. Nor over TOO LATE and AB UP, which advise no Arcane Blast to save.
+    -- over them. Nor over TOO LATE, AB UP and FIRE BLAST, which advise no Arcane Blast to save.
     local held = d.filler == false and (HELD[d.state] or "held:stacks") or nil
     st.conserveHeld = held
-    if t.conserveWrap then S.Visible(t.conserveWrap, not held) end
+    S.Visible(t.conserveWrap, not held)
     local db = Db()
-    local share = tonumber(db.mageConserveAt) or 0.35
-    if db.mageArcaneMode ~= "auto" or share <= 0 or not S.inCombat then
-        if not t.manaGateOff then
-            t.conserve:SetAlpha(0)
-            ResetArcaneGlowAlpha(t)
-            t.manaGateOff = true
+    local mode, share = db.mageArcaneMode or "auto", tonumber(db.mageConserveAt) or 0.35
+    local why = mode ~= "auto" and mode or (share <= 0 and "off") or (not S.inCombat and "ooc") or nil
+    if not why then
+        local get = _G.UnitPowerPercent
+        local curve, refused = ManaCurve(share)
+        why = type(get) ~= "function" and "no UnitPowerPercent" or refused
+        if curve and not why then
+            local power = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
+            local ok, value = pcall(get, "player", power, false, curve)
+            if not ok then why = "power refused"
+            elseif not pcall(t.conserve.SetAlpha, t.conserve, value) then why = "alpha refused" end
         end
-        st.manaWhy = db.mageArcaneMode ~= "auto" and db.mageArcaneMode or (share <= 0 and "off" or "ooc")
-        return
     end
-    local get = _G.UnitPowerPercent
-    local lowCurve, highCurve, why = ManaCurves(share)
-    if type(get) ~= "function" then why = "no UnitPowerPercent" end
-    if why then
-        if not t.manaGateOff then t.conserve:SetAlpha(0); ResetArcaneGlowAlpha(t); t.manaGateOff = true end
-        st.manaWhy = why
-        return
-    end
-    local power = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
-    local okLow, lowVal = pcall(get, "player", power, false, lowCurve)
-    if not okLow then
-        if not t.manaGateOff then t.conserve:SetAlpha(0); ResetArcaneGlowAlpha(t); t.manaGateOff = true end
-        st.manaWhy = "power refused"
-        return
-    end
-    local okSet = pcall(t.conserve.SetAlpha, t.conserve, lowVal)
-    if not okSet then
-        if not t.manaGateOff then t.conserve:SetAlpha(0); ResetArcaneGlowAlpha(t); t.manaGateOff = true end
-        st.manaWhy = "alpha refused"
-        return
-    end
-    t.manaGateOff = false
-    -- Synchronize the Arcane Blast glow with the inverse curve so it fades out when CONSERVE takes over; Arcane
-    -- Wrath's stays (it is cast under CONSERVE too), and so does Arcane Blast's while it builds the stacks.
-    local okHigh, highVal = pcall(get, "player", power, false, highCurve)
-    if held then
-        if t.left and t.left.glowTop then t.left.glowTop:SetAlpha(1) end
-    elseif okHigh then
-        if t.left and t.left.glowTop then pcall(t.left.glowTop.SetAlpha, t.left.glowTop, highVal) end
-    end
-    if t.right and t.right.glowTop then t.right.glowTop:SetAlpha(1) end
-    st.manaWhy = "on"
+    if why and not t.manaGateOff then t.conserve:SetAlpha(0) end
+    t.manaGateOff = why ~= nil
+    st.manaWhy = why or "on"
 end
 
+-- CONSERVE wants a cheap filler: Scorch.
+local ARCANE_SPELL = { WRATH = "arcaneWrath", ["TOO LATE"] = "arcaneWrath", CONSERVE = "scorch", ["FIRE BLAST"] = "fireBlast" }
 local function PaintArcane(t, d)
-    SetPlaque(t, d.state, d.palette)
+    -- The window's time stands in the picture, so none of a cooldown's.
+    Paint(t, d.state, d.palette, ARCANE_SPELL[d.state] or "arcaneBlast", d.state ~= "TOO LATE" and d.state ~= "AB UP" and not d.far,
+        d.glow == true, false)
     -- The charges in guard (a resource), in miss once it is too late.
     if t.marks then t.marks:FillMarks(d.stacks, d.state == "TOO LATE" and "miss" or "guard") end
-    S.Lit(t.right, d.wrathLit == true)
-    Relay(t)
-    local gk, gc = S.GlowKind(), S.GlowColor()
-    if t.glowPrevD ~= d.glow or t.glowPrevK ~= gk or t.glowPrevC ~= gc then
-        t.glowL = d.glow == "left" and gk or "none"
-        t.glowR = d.glow == "right" and gk or "none"
-        t.left.glow(t.glowL, gc)
-        t.right.glow(t.glowR, gc)
-        t.glowPrevD, t.glowPrevK, t.glowPrevC = d.glow, gk, gc
+    S.SetTime(t.main, d.left > 0 and d.left or nil)
+end
+
+-- The preview's own count of Heating Up, where the game's stands in a fight (nil: none).
+local function PreviewStacks(t, n)
+    S.Lit(t.hu, n ~= nil)
+    if n or rawget(t.hu, "hpCount") then S.SetCount(t.hu, n) end
+    if t.timerSide then n = nil end
+    if n or rawget(t.main, "hpCount") then S.SetCount(t.main, n) end
+end
+
+local function PaintFire(t, fbReady, abDue)
+    -- Fire Blast first, then the Arcane Blast stack, then Missile Barrage (deepFire.apl.json).
+    local ab = abDue == true and not fbReady
+    PreviewStacks(t, nil)
+    -- PYRO is told while it is to be begun, not while it is cast, nor in the moment the stacks take to go after it.
+    if t.huWrap then
+        local now = ns.Now()
+        S.Visible(t.huWrap, not (st.pyroUntil and now < st.pyroUntil or st.pyroSettle and now < st.pyroSettle))
     end
-    -- The window's time in the middle of Arcane Blast's field, the foot line in the plaque's signal: now under WRATH,
-    -- miss once too late, guard while the charges build.
-    if d.left and d.left > 0 then
-        local tenths = math.floor(d.left * 10 + 1e-6)
-        if t.tenths ~= tenths then S.SetTime(t.left, d.left); t.tenths = tenths end
-        local tone = d.state == "TOO LATE" and "miss" or (d.state == "WRATH" and "now" or "guard")
-        S.SetRun(t.left, math.min(1, math.max(0, d.left / C.AB_WINDOW)), tone)
-    elseif t.tenths ~= false then
-        S.SetTime(t.left, nil)
-        S.SetRun(t.left, nil)
-        t.tenths = false
+    if ab then
+        local far = S.Far("arcaneBlast")
+        Paint(t, "ARCANE BLAST", far and "wait" or "twist", "arcaneBlast", not far, not far)
+    elseif fbReady then
+        -- A Frostfire build's HOLD BLAST (the game's, two Fingers of Frost) would stand over a highlighted Fire Blast: there
+        -- it stays dark (in doubt, silent).
+        Paint(t, "FIRE BLAST", "twist", "fireBlast", true, not S.Has("fingersOfFrost"))
+    else
+        Paint(t, "BUILD", "wait", "fireBlast", false, false)
+    end
+    if t.ffbHoldWrap then S.Visible(t.ffbHoldWrap, S.inCombat and fbReady and S.Has("fingersOfFrost")) end
+    if t.FireMissilesWrap then
+        S.Visible(t.FireMissilesWrap, S.inCombat and S.Has("missileBarrage") and not ArcaneOn() and not ab and not fbReady)
     end
 end
 
-local function PaintFire(t, fbReady, pyroReady, abDue)
-    -- Fire Blast first, then the Arcane Blast stack, then Missile Barrage (deepFire.apl.json).
-    local ab = abDue == true and not fbReady
-    if ab then SetPlaque(t, "ARCANE BLAST", "twist")
-    else SetPlaque(t, fbReady and "FIRE BLAST" or "BUILD", fbReady and "swing" or "wait") end
-    S.Lit(t.left, fbReady)
-    S.Lit(t.right, pyroReady)
-    if t.hu2Wrap then S.Visible(t.hu2Wrap, fbReady) end
-    if t.ffbHoldWrap then S.Visible(t.ffbHoldWrap, S.inCombat and fbReady and S.Has("fingersOfFrost")) end
-    if t.FireMissilesWrap then S.Visible(t.FireMissilesWrap, S.inCombat and S.Has("missileBarrage") and not ArcaneOn() and not ab) end
-    Relay(t)
-    -- FIRE BLAST (one word below and at two Heating Up stacks) lights Fire Blast; PYRO 1.5s lights Pyroblast
-    -- from the game's gate. A Frostfire build's HOLD BLAST (the game's, two Fingers of Frost) would stand over a lit
-    -- Fire Blast: there it stays dark (in doubt, silent).
-    local fbLit = fbReady and not S.Has("fingersOfFrost")
-    local gk, gc = S.GlowKind(), S.GlowColor()
-    if t.glowPrevL ~= fbLit or t.glowPrevK ~= gk or t.glowPrevC ~= gc then
-        t.glowL, t.glowR = fbLit and gk or "none", "none"
-        t.left.glow(t.glowL, gc)
-        t.right.glow("none", gc)
-        t.glowPrevL, t.glowPrevK, t.glowPrevC = fbLit, gk, gc
-    end
+-- As in a fight at two Heating Up stacks.
+local function PreviewFire(t)
+    Paint(t, "FIRE BLAST", "twist", "fireBlast", true, true, false)
+    PreviewStacks(t, 2)
 end
 
 local function PaintFrost(t)
     local db = Db()
+    if rawget(t.main, "hpCount") then S.SetCount(t.main, nil) end   -- the preview's; the game counts in a fight
     local barrierWanted = db.mageBarrier ~= false and S.Has("iceBarrier")
     local barrierReady = barrierWanted and S.Castable("iceBarrier")
-    st.frostState = barrierReady and "ARMED" or "CAST"
-    -- Ice Lance shares its 8 s cooldown with Fire Blast (category 19): lit, and SHATTER / LANCE x4 open, only while ready.
+    -- Ice Lance shares its 8 s cooldown with Fire Blast (category 19): SHATTER, LANCE and LANCE x4 open only while ready.
     local lanceReady = S.Knows("iceLance") == true and S.Castable("iceLance")
     local fofMode = db.mageFrostFoF == "any" and "any" or "shatter"
     local coneArmed = S.inCombat and S.Has("wintersChill") and S.Knows("coneOfCold") == true and S.Castable("coneOfCold")
-    -- Dynamic Cold Snap cue: only with talent learned, while Cone of Cold has at least 7 s left and Cold Snap is ready.
+    -- Cold Snap only with the talent, while Cone of Cold has at least 7 s left and Cold Snap is ready.
     -- A Cone of Cold cast before the tile heard it (a /reload) has no time to go by: silent.
     local snapWanted = db.mageColdSnap ~= false and S.Has("coldSnap")
     local cocLeft = S.CooldownLeft("coneOfCold")
     local cocCooling = cocLeft ~= nil and cocLeft >= C.SNAP_LEFT
-    local snapReady = snapWanted and cocCooling and S.Castable("coldSnap")
-    local snapOn = S.inCombat and snapReady
+    local snapOn = S.inCombat and snapWanted and cocCooling and S.Castable("coldSnap")
     st.lanceReady, st.coneArmed, st.snapOn = lanceReady, coneArmed, snapOn
-    SetPlaque(t, "FROST", "wait")
-    S.Lit(t.left, lanceReady)
-    S.Lit(t.right, barrierReady)
+    -- The lowest of all: whatever the game draws stands over it.
+    if snapOn then Paint(t, "SNAP", "twist", "coldSnap", true, true)
+    else Paint(t, "FROST", "wait", "frostbolt", false, false, false) end
     local barrierMode = db.mageBarrierMode == "frigid" and "frigid" or "shield"
     if t.barrierWrap then S.Visible(t.barrierWrap, S.inCombat and barrierReady and barrierMode == "shield") end
     if t.frigidWrap then S.Visible(t.frigidWrap, S.inCombat and barrierReady and barrierMode == "frigid") end
     if t.FingersOfFrostWrap then S.Visible(t.FingersOfFrostWrap, lanceReady) end
     if t.fofShatterWrap then S.Visible(t.fofShatterWrap, fofMode == "shatter") end
     if t.fofAnyWrap then S.Visible(t.fofAnyWrap, fofMode == "any") end
+    -- LANCE for as long as an own Frostbolt is cast. For a moment after it neither: the charge it used is still there, and
+    -- the card's own FROST looks as the cover of two did.
+    local now = ns.Now()
+    st.fofHead = (st.frostboltUntil and now < st.frostboltUntil and "lance") or (st.settleUntil and now < st.settleUntil and "settle")
+        or "shatter"
+    if t.fofBoltHead then
+        S.Visible(t.fofBoltHead, st.fofHead == "shatter")
+        S.Visible(t.fofLanceHead, st.fofHead == "lance")
+    end
     if t.coneWrap then S.Visible(t.coneWrap, coneArmed) end
-    if t.snap then
-        S.Visible(t.snap, snapOn)
-        S.Lit(t.snap, snapOn)
-    end
-    if not t.isSample then
-        -- Why each gate is open or shut: the game's container draws the rest (Fingers of Frost, Winter's Chill at 5).
-        st.lanceWhy = lanceReady and "open" or (S.Knows("iceLance") ~= true and "noSpell:iceLance")
-            or (S.Ready("iceLance") and S.Usable("iceLance") == false and "lance:oom") or "lance:cd"
-        st.coneArm = coneArmed and "armed" or (not S.inCombat and "ooc") or (not S.Has("wintersChill") and "noTalent:wintersChill")
-            or (S.Knows("coneOfCold") ~= true and "noSpell:coneOfCold") or "cone:cd"
-        st.barrierArm = (S.inCombat and barrierReady) and "armed" or (db.mageBarrier == false and "option")
-            or (not S.Has("iceBarrier") and "noTalent:iceBarrier") or (not barrierReady and "barrier:cd") or "ooc"
-        st.snapWhy = snapOn and "ready" or (not S.Has("coldSnap") and "noTalent")
-            or (db.mageColdSnap == false and "option") or (not S.inCombat and "ooc")
-            or (not cocCooling and (S.Ready("coneOfCold") == "cooling" and "coc:soon" or "coc:ready"))
-            or (S.Ready("coldSnap") == "cooling" and "snap:cd")
-            or (S.Usable("coldSnap") == false and "snap:oom") or "snap:cd?"
-        Say("lance", st.lanceWhy)
-        Say("cone", st.coneArm)
-        Say("barrier", st.barrierArm)
-        Say("coldSnap", st.snapWhy)
-    end
-    Relay(t)
-    local glowKind, glowColor = S.GlowKind(), S.GlowColor()
-    if t.glowPrevB ~= barrierReady or t.glowPrevS ~= snapOn or t.glowPrevK ~= glowKind or t.glowPrevC ~= glowColor then
-        t.glowL, t.glowR = "none", "none"
-        t.left.glow("none", glowColor)
-        t.right.glow("none", glowColor)
-        if t.snap then t.snap.glow(snapOn and glowKind or "none", glowColor) end
-        t.glowPrevB, t.glowPrevS, t.glowPrevK, t.glowPrevC = barrierReady, snapOn, glowKind, glowColor
-    end
+    -- Why each gate is open or shut: the game's container draws the rest (Fingers of Frost, Winter's Chill at 5).
+    st.lanceWhy = lanceReady and "open" or (S.Knows("iceLance") ~= true and "noSpell:iceLance")
+        or (S.Ready("iceLance") and S.Usable("iceLance") == false and "lance:oom") or "lance:cd"
+    st.coneArm = coneArmed and "armed" or (not S.inCombat and "ooc") or (not S.Has("wintersChill") and "noTalent:wintersChill")
+        or (S.Knows("coneOfCold") ~= true and "noSpell:coneOfCold") or "cone:cd"
+    st.barrierArm = (S.inCombat and barrierReady) and "armed" or (db.mageBarrier == false and "option")
+        or (not S.Has("iceBarrier") and "noTalent:iceBarrier") or (not barrierReady and "barrier:cd") or "ooc"
+    st.snapWhy = snapOn and "ready" or (not S.Has("coldSnap") and "noTalent")
+        or (db.mageColdSnap == false and "option") or (not S.inCombat and "ooc")
+        or (not cocCooling and (S.Ready("coneOfCold") == "cooling" and "coc:soon" or "coc:ready"))
+        or (S.Ready("coldSnap") == "cooling" and "snap:cd")
+        or (S.Usable("coldSnap") == false and "snap:oom") or "snap:cd?"
+    Say("lance", st.lanceWhy)
+    Say("cone", st.coneArm)
+    Say("barrier", st.barrierArm)
+    Say("coldSnap", st.snapWhy)
 end
+
+-- SHATTER stands on the last Fingers of Frost stack: its 1 on the picture.
+local function PreviewFrost(t)
+    local any = Db().mageFrostFoF == "any"
+    Paint(t, any and "LANCE x4" or "SHATTER", "twist", any and "iceLance" or "frostbolt", true, true, false)
+    S.SetCount(t.main, 1)
+    for _, key in ipairs({ "FingersOfFrostWrap", "barrierWrap", "frigidWrap", "coneWrap" }) do S.Visible(t[key], false) end
+end
+
+local ARCANE_SAMPLE = { stacks = 4, left = 9.4, state = "WRATH", palette = "twist", glow = true }
 
 local function Sweeps()
     if not ns.ClassDisplaysOn() then return end
-    local a, f, r = tiles.arcane, tiles.fire, tiles.frost
-    if a and a.right.cooldown then a.sweepR = S.Sweep(a.right.cooldown, "arcaneWrath") end
-    if f and f.left.cooldown then f.sweepL = S.Sweep(f.left.cooldown, "fireBlast") end
-    if r and r.right.cooldown then r.sweepR = S.Sweep(r.right.cooldown, "iceBarrier") end
-    if r and r.left.cooldown then r.sweepL = S.Sweep(r.left.cooldown, "iceLance") end
-    if r and r.snap and r.snap.cooldown then r.sweepSnap = S.Sweep(r.snap.cooldown, "coldSnap") end
+    for _, t in pairs(tiles) do S.CardSpell(t.main) end
 end
 
 local function UpdateScorch(preEnemy, hasPreEnemy)
@@ -1732,7 +1390,7 @@ local function UpdateScorch(preEnemy, hasPreEnemy)
     st.scorchArm = reason
     scorchChip.armWhy = reason
 
-    -- Active Fire Vulnerability timer & 1-5 stacks (32x32 native HARMFUL|PLAYER side field).
+    -- The timer of an active Fire Vulnerability.
     local tWant = ScorchTimerOn()
     if tWant and not (scorchTimer.built or scorchTimer.failed) then
         AttachScorchTimer()
@@ -1823,14 +1481,12 @@ Update = function(now)
             Say("conserve", st.conserveHeld or st.manaWhy)
             S.Visible(tiles.arcane.frame, true)
         elseif unlocked.arcane and on then
-            PaintArcane(tiles.arcane, { stacks = 4, left = 9.4, state = "WRATH", palette = "twist", glow = "right", wrathLit = true })
-            if tiles.arcane.conserve then tiles.arcane.conserve:SetAlpha(0) end
-            ResetArcaneGlowAlpha(tiles.arcane)
+            PaintArcane(tiles.arcane, ARCANE_SAMPLE)
+            tiles.arcane.conserve:SetAlpha(0)
             S.Visible(tiles.arcane.frame, true)
         else
             S.Visible(tiles.arcane.frame, false)
-            if tiles.arcane.conserve then tiles.arcane.conserve:SetAlpha(0) end
-            ResetArcaneGlowAlpha(tiles.arcane)
+            tiles.arcane.conserve:SetAlpha(0)
         end
     end
     local fireOn = FireOn()
@@ -1845,7 +1501,6 @@ Update = function(now)
             local fbCastable = S.Castable("fireBlast")
             local inRange = enemy and S.InRange("fireBlast") == true
             local fb = fbCastable and inRange
-            local pyro = S.Knows("pyroblast") == true and S.Usable("pyroblast") ~= false
             local due, abWhy = BlastDue(now)
             local abDue = due and enemy
             st.fireAb = due and not enemy and "noEnemy" or abWhy
@@ -1867,18 +1522,10 @@ Update = function(now)
                 st.fireState, st.fireWhy = fireState, fireWhy
                 Say("fire", fireState .. " " .. fireWhy)
             end
-            -- The stacks are the game's (the native chip); the preview's count of its own stands down.
-            if rawget(tiles.fire.left, "hpCount") then S.SetCount(tiles.fire.left, nil) end
-            PaintFire(tiles.fire, fb, pyro, abDue)
+            PaintFire(tiles.fire, fb, abDue)
             S.Visible(tiles.fire.frame, true)
         elseif unlocked.fire and fireOn then
-            PaintFire(tiles.fire, true, true)
-            -- As in a fight at two Heating Up stacks: FIRE BLAST filled green (as the game draws it), the stacks in the
-            -- corner chip, Fire Blast lit.
-            SetPlaque(tiles.fire, "FIRE BLAST", "swing")
-            S.SetCount(tiles.fire.left, 2)
-            tiles.fire.left.glow(S.GlowKind(), S.GlowColor())
-            tiles.fire.glowPrevL = nil
+            PreviewFire(tiles.fire)
             S.Visible(tiles.fire.frame, true)
         else
             S.Visible(tiles.fire.frame, false)
@@ -1889,23 +1536,15 @@ Update = function(now)
         local on = FrostOn()
         local show = on and S.inCombat
         if show then
-            if rawget(tiles.frost.left, "hpCount") then S.SetCount(tiles.frost.left, nil) end
             PaintFrost(tiles.frost)
             S.Visible(tiles.frost.frame, true)
         elseif unlocked.frost and on then
-            PaintFrost(tiles.frost)
-            SetPlaque(tiles.frost, Db().mageFrostFoF == "any" and "LANCE x4" or "SHATTER", "twist")
-            -- SHATTER stands on the last Fingers of Frost stack: its 1 in the corner chip.
-            S.SetCount(tiles.frost.left, 1)
-            S.Lit(tiles.frost.left, true)
-            if tiles.frost.barrierWrap then S.Visible(tiles.frost.barrierWrap, false) end
-            if tiles.frost.snap then S.Visible(tiles.frost.snap, false); tiles.frost.snap.glow("none", S.GlowColor()); tiles.frost.glowPrevS = nil end
+            PreviewFrost(tiles.frost)
             S.Visible(tiles.frost.frame, true)
         else
             S.Visible(tiles.frost.frame, false)
             if tiles.frost.barrierWrap then S.Visible(tiles.frost.barrierWrap, false) end
             if tiles.frost.coneWrap then S.Visible(tiles.frost.coneWrap, false) end
-            if tiles.frost.snap then S.Visible(tiles.frost.snap, false); tiles.frost.snap.glow("none", S.GlowColor()); tiles.frost.glowPrevS = nil end
         end
     end
     -- A highlight kind changed while the tiles were hidden or in a fight: laid anew out of it.
@@ -1924,7 +1563,6 @@ arcaneAnchor.OnUnlock = function(on)
     unlocked.arcane = on == true
     if not S.inCombat then
         Update(ns.Now())
-        if not FireOn() then SyncUnlockScorchTimer(on == true or ns.unlocked == true) end
     end
 end
 fireAnchor.OnUnlock = function(on)
@@ -1938,7 +1576,6 @@ frostAnchor.OnUnlock = function(on)
     unlocked.frost = on == true
     if not S.inCombat then
         Update(ns.Now())
-        if not FireOn() and not ArcaneOn() then SyncUnlockScorchTimer(on == true or ns.unlocked == true) end
     end
 end
 scorchTimerAnchor.OnUnlock = function(on)
@@ -1996,6 +1633,14 @@ function m.OnOptionCombat()
     if not ok then Fail(err) end
 end
 
+local function Guid(v) return Plain(v) and type(v) == "string" and v ~= "" and v or nil end
+-- Whether it ends the cast begun as `mine`: pressing the button again while it runs sends UNIT_SPELLCAST_FAILED under another
+-- GUID, and the cast goes on.
+local function EndsCast(event, mine, guid)
+    if event == "UNIT_SPELLCAST_INTERRUPTED" then return not mine or not guid or guid == mine end
+    return mine ~= nil and guid == mine
+end
+
 function m.OnEvent(_, event, a1, a2, a3, a4)
     -- Muting the tiles does not restart the mage's 18 s window. Keep own cast
     -- timestamps, PoM consumption and Wrath interrupts without running the HUD.
@@ -2003,32 +1648,37 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     local live = enabled and S.inCombat
     local now = ns.Now()
     if event == "UNIT_SPELLCAST_START" then
-        if Plain(a1) and a1 == "player" and Num(a3) and S.Is("arcaneWrath", a3) then
-            st.wrathCasting = true
-            st.wrathGuid = (Plain(a2) and type(a2) == "string" and a2 ~= "") and a2 or nil
-            if live then Update(now) end
-        elseif Plain(a1) and a1 == "player" and Num(a3) and S.Is("arcaneBlast", a3) then
-            st.abCastUntil = now + C.AB_CAST_MAX
-            if live then Update(now) end
+        if not (Plain(a1) and a1 == "player" and Num(a3)) then return end
+        -- Another cast under way: no Frostbolt is.
+        local bolt = S.Is("frostbolt", a3)
+        local change = bolt or st.frostboltUntil ~= nil
+        st.frostboltUntil, st.frostboltGuid, st.settleUntil = bolt and now + C.FROSTBOLT_MAX or nil, bolt and Guid(a2) or nil, nil
+        local pyro = S.Is("pyroblast", a3)
+        change = change or pyro or st.pyroUntil ~= nil
+        st.pyroUntil, st.pyroGuid, st.pyroSettle = pyro and now + C.PYRO_MAX or nil, pyro and Guid(a2) or nil, nil
+        if S.Is("arcaneWrath", a3) then
+            st.wrathCasting, st.wrathGuid, change = true, Guid(a2), true
+        elseif S.Is("arcaneBlast", a3) then
+            st.abCastUntil, change = now + C.AB_CAST_MAX, true
         end
+        if change and live then Update(now) end
     elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
-        if event == "UNIT_SPELLCAST_INTERRUPTED" and st.abCastUntil and Plain(a1) and a1 == "player"
-            and (not Num(a3) or S.Is("arcaneBlast", a3)) then
-            st.abCastUntil = nil
-            if live then Update(now) end
+        if not (Plain(a1) and a1 == "player") then return end
+        local function Of(key) return not Num(a3) or S.Is(key, a3) end
+        local change = false
+        if event == "UNIT_SPELLCAST_INTERRUPTED" and st.abCastUntil and Of("arcaneBlast") then
+            st.abCastUntil, change = nil, true
         end
-        -- Match castGUID so button-mashing (which emits UNIT_SPELLCAST_FAILED with a new GUID while the
-        -- original Arcane Wrath cast continues) never drops st.wrathCasting into a false TOO LATE.
-        if Plain(a1) and a1 == "player" and st.wrathCasting and (not Num(a3) or S.Is("arcaneWrath", a3)) then
-            local guid = (Plain(a2) and type(a2) == "string" and a2 ~= "") and a2 or nil
-            local matches = (event == "UNIT_SPELLCAST_INTERRUPTED" and (not st.wrathGuid or not guid or guid == st.wrathGuid))
-                or (event == "UNIT_SPELLCAST_FAILED" and st.wrathGuid ~= nil and guid == st.wrathGuid)
-            if matches then
-                st.wrathCasting = false
-                st.wrathGuid = nil
-                if live then Update(now) end
-            end
+        if st.wrathCasting and Of("arcaneWrath") and EndsCast(event, st.wrathGuid, Guid(a2)) then
+            st.wrathCasting, st.wrathGuid, change = false, nil, true
         end
+        if st.frostboltUntil and Of("frostbolt") and EndsCast(event, st.frostboltGuid, Guid(a2)) then
+            st.frostboltUntil, st.frostboltGuid, change = nil, nil, true
+        end
+        if st.pyroUntil and Of("pyroblast") and EndsCast(event, st.pyroGuid, Guid(a2)) then
+            st.pyroUntil, st.pyroGuid, change = nil, nil, true
+        end
+        if change and live then Update(now) end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not (Plain(a1) and a1 == "player" and Num(a3)) then return end
         local id = a3
@@ -2050,6 +1700,14 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
                 st.abStacks = math.min(C.AB_MAX, st.abStacks + 1)
             end
             if enabled then S.Note(m, "AB " .. st.abStacks .. "/4") end
+            if live then Update(now) end
+            return
+        end
+        if S.Is("pyroblast", id) then
+            st.pyroUntil, st.pyroGuid, st.pyroSettle = nil, nil, now + C.CHARGE_LAG
+        end
+        if S.Is("frostbolt", id) then
+            st.frostboltUntil, st.frostboltGuid, st.settleUntil = nil, nil, now + C.CHARGE_LAG
             if live then Update(now) end
             return
         end
@@ -2101,12 +1759,20 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         st.wrathCasting = false
         st.wrathGuid = nil
         st.abCastUntil = nil
+        st.frostboltUntil, st.frostboltGuid, st.settleUntil = nil, nil, nil
+        st.pyroUntil, st.pyroGuid, st.pyroSettle = nil, nil, nil
         if event == "PLAYER_DEAD" then st.abStart, st.abStacks = nil, 0 end
         if not enabled then return end
         if event == "PLAYER_ENTERING_WORLD" then Drive(S.inCombat) end
         EnsureTiles()
         Update(now)
     end
+end
+
+local function AttachParts()
+    if tiles.arcane then AttachMissiles(tiles.arcane, "MissileBarrage", "mbWhy", true) end
+    if tiles.fire then AttachFireParts(tiles.fire) end
+    if tiles.frost then AttachFrostParts(tiles.frost) end
 end
 
 function m.OnCombat(_, entering)
@@ -2119,22 +1785,8 @@ function m.OnCombat(_, entering)
     -- Keep Arcane Charges window and Presence of Mind across brief OOC gaps between chain pulls;
     -- ArcaneState expires the 18 s window naturally by timestamp.
     EnsureTiles()
-    if tiles.arcane and tiles.arcane.MissileBarragePending then
-        AttachPresenceOverlay(tiles.arcane, "MissileBarrage", S.RANKS.missileBarrageBuff, "MISSILES", "swing", 11, "mbWhy")
-    end
-    if tiles.fire and tiles.fire.huPending then AttachHeatingUp(tiles.fire) end
-    if tiles.frost then
-        if tiles.frost.barrierPending then AttachMissingBarrier(tiles.frost) end
-        if tiles.frost.FingersOfFrostPending then AttachFingersOfFrost(tiles.frost) end
-    end
-    -- Talents learned since the tiles were built (or a build left for the fight's end): attached out of combat.
-    if tiles.frost then AttachWintersChill(tiles.frost) end
-    if tiles.fire then
-        if S.Has("missileBarrage") then
-            AttachPresenceOverlay(tiles.fire, "FireMissiles", S.RANKS.missileBarrageBuff, "MISSILES", "swing", 11, "fireMbWhy", true)
-        end
-        AttachFfbHold(tiles.fire)
-    end
+    -- Builds left for the fight's end, and talents learned since the tiles were built.
+    AttachParts()
     if scorchTimer.pending and ScorchTimerOn() then AttachScorchTimer() end
     Update(now)
 end
@@ -2143,15 +1795,11 @@ function m.OnProfile()
     if not S.Active(m) then return end
     Drive(S.inCombat)
     EnsureTiles()
-    if tiles.frost then
-        AttachWintersChill(tiles.frost)
-        if tiles.frost.snap then S.SetIcon(tiles.frost.snap, "coldSnap") end
-    end
-    if tiles.fire then
-        if S.Has("missileBarrage") then
-            AttachPresenceOverlay(tiles.fire, "FireMissiles", S.RANKS.missileBarrageBuff, "MISSILES", "swing", 11, "fireMbWhy", true)
-        end
-        AttachFfbHold(tiles.fire)
+    if not S.Locked() then AttachParts() end
+    -- The ranks may have changed, and a picture can come a moment after the login.
+    for _, t in pairs(tiles) do
+        local spell = rawget(t.main, "hpSpell")
+        if spell then S.SetIcon(t.main, spell) end
     end
     Update(ns.Now())
 end
@@ -2174,7 +1822,6 @@ local function Box(t, key, why)
     if t[key .. "Pending"] then return "pending" end
     return "none"
 end
-local function Sw(v) return v == nil and "-" or TF(v) end
 local function Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
 local OPTS = { "mageArcane", "mageArcaneMode", "mageConserveAt", "mageWrathAt", "mageFire", "mageFrost", "mageFrostFoF",
     "mageColdSnap", "mageBarrier", "mageBarrierMode", "mageScorch", "mageScorchTimer" }
@@ -2190,7 +1837,7 @@ local function Opts(add)
     if not any then add("opts=default") end
 end
 
--- One tile's part: wanted and why, built or why not, shown, plaque, highlights, sweeps, anchor.
+-- One tile's part: wanted and why, built or why not, shown, its word, the picture's spell, highlight, anchor.
 local function TilePart(add, name, on, why, t, a)
     add(name .. "=" .. tostring(Db()[a.key]) .. "/" .. (on and "on" or "off") .. " why=" .. why)
     if not t then
@@ -2199,8 +1846,8 @@ local function TilePart(add, name, on, why, t, a)
         add(name .. "Built=F why=" .. whyNot)
         return
     end
-    add(("%sVis=%s plaque=%s/%s glow=%s/%s sweep=%s/%s"):format(name, Vis(t.frame), tostring(t.word or "-"),
-        tostring(t.kind or "-"), tostring(t.glowL or "none"), tostring(t.glowR or "none"), Sw(t.sweepL), Sw(t.sweepR)))
+    add(("%sVis=%s plaque=%s/%s pic=%s glow=%s"):format(name, Vis(t.frame), tostring(t.word or "-"),
+        tostring(t.kind or "-"), tostring(rawget(t.main, "hpSpell") or "-"), tostring(t.glow or "none")))
     add(("%sAnchor=%s,%s w=%s"):format(name, Coord(Db()[a.key .. "X"]), Coord(Db()[a.key .. "Y"]), Coord(t.width))
         .. (a.pending and " pending" or ""))
 end
@@ -2221,11 +1868,11 @@ function m.Check(_, add)
     if aOn then
         local left = st.abStart and math.max(0, st.abStart + C.AB_WINDOW - ns.Now()) or 0
         add(("ab=%d left=%.1fs state=%s why=%s"):format(st.abStacks, left, st.arcaneState, tostring(st.arcaneWhy or "-")))
-        -- The window's time in its field, its foot line's signal, the charges' marks.
+        -- The window's time in the picture, the charges' marks at its foot.
         local a = t.arcane
-        local time = a and rawget(a.left, "hpTime")
-        add(("look time=%s run=%s marks=%s"):format(time and time:IsShown() and (rawget(time, "text") or time:GetText() or "") or "-",
-            tostring(a and a.bar and a.bar:IsShown() and a.bar.hpTone or "-"), tostring(a and a.marks and a.marks.hpCount or "none")))
+        local time = a and a.seconds
+        add(("look time=%s marks=%s"):format(time and time:IsShown() and (rawget(time, "text") or time:GetText() or "") or "-",
+            tostring(a and a.marks and a.marks.hpCount or "none")))
         local at = (tonumber(db.mageWrathAt) or -1) < 0 and "auto:" .. WrathNeed() or tostring(db.mageWrathAt)
         add(("wrathAt=%s mode=%s casting=%s pom=%s"):format(at, tostring(db.mageArcaneMode),
             TF(st.wrathCasting), TF(st.pomActive)))
@@ -2236,10 +1883,11 @@ function m.Check(_, add)
     local fOn, fWhy = FireWhy()
     TilePart(add, "fire", fOn, fWhy, t.fire, fireAnchor)
     if fOn then
-        add(("fireState=%s why=%s huBox=%s"):format(st.fireState, tostring(st.fireWhy or "-"), Box(t.fire, "hu", st.huWhy)))
-        -- The stacks in the game's corner chip, Fire Blast's highlight, Pyroblast's inside PYRO 1.5s.
-        add(("look huChip=%s fbGlow=%s pyroGlow=%d"):format(t.fire and t.fire.huChip and "native" or "none",
-            tostring(t.fire and t.fire.glowL or "none"), t.fire and t.fire.gateGlows and #t.fire.gateGlows or 0))
+        local f = t.fire
+        add(("fireState=%s why=%s pyroBox=%s"):format(st.fireState, tostring(st.fireWhy or "-"), Box(f, "hu", st.huWhy)))
+        -- Where Heating Up's stacks stand (beside the card or as the picture's count), the highlight inside PYRO 1.5s.
+        add(("look stacks=%s box=%s pyroGlow=%d"):format(f and f.timerSide and "beside" or "picture",
+            Box(f, f and f.timerSide and "huSide" or "huPic", st.huStackWhy), f and f.gateGlows and #f.gateGlows or 0))
         add("fireAb=" .. tostring(st.fireAb or "-"))
         if st.fireMbWhy and st.fireMbWhy ~= "off" then add("fireMb=" .. tostring(st.fireMbWhy)) end
         if st.ffbHoldWhy and st.ffbHoldWhy ~= "off" then add("ffbHold=" .. tostring(st.ffbHoldWhy)) end
@@ -2259,9 +1907,8 @@ function m.Check(_, add)
     TilePart(add, "frost", rOn, rWhy, t.frost, frostAnchor)
     if rOn then
         add(("lance=%s fofBox=%s"):format(tostring(st.lanceWhy or "-"), Box(t.frost, "FingersOfFrost", st.fofWhy)))
-        -- Fingers of Frost's stacks in the game's corner chip (from 1), Cold Snap's band.
-        add(("look fofChip=%s snapBand=%s"):format(t.frost and t.frost.fofChip and "native" or "none",
-            t.frost and t.frost.snapBand and (t.frost.snapBand.first and "on" or "off") or "none"))
+        -- Fingers of Frost's stacks as the picture's count (the game's, from 1); its head by the own Frostbolt.
+        add(("look fofCount=%s fofHead=%s"):format(t.frost and t.frost.fofChip and "native" or "none", tostring(st.fofHead or "-")))
         add(("fofMode=%s coldSnap=%s"):format(tostring(db.mageFrostFoF or "shatter"), tostring(st.snapWhy or "-")))
         add(("cone=%s box=%s"):format(tostring(st.coneArm or "-"), Box(t.frost, "cone", st.coneWhy)))
         add(("barrier=%s box=%s%s"):format(tostring(st.barrierArm or "-"),
@@ -2279,66 +1926,27 @@ M.ArcaneWhy, M.FireWhy, M.FrostWhy = ArcaneWhy, FireWhy, FrostWhy
 -- ---------------------------------------------------------------------------------------------
 -- Spec option pages (Arcane, Fire, Frost) and stage previews.
 -- ---------------------------------------------------------------------------------------------
-local function ArcaneSample(parent)
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-    local t = BuildArcane(holder, true)
-    if not t then return nil end
-    local function Refresh()
-        t.glowPrevK, t.layKind = nil, nil
-        PaintArcane(t, { stacks = 4, left = 9.4, state = "WRATH", palette = "twist", glow = "right", wrathLit = true })
-        f:SetSize(t.width, C.H)
+local function Sample(build, paint)
+    return function(parent)
+        local f = CreateFrame("Frame", nil, parent)
+        local holder = CreateFrame("Frame", nil, f)
+        holder:SetSize(S.CARD.W, C.H)
+        holder:SetPoint("LEFT", f, "LEFT", 0, 0)
+        local t = build(holder, true)
+        if not t then return nil end
+        local function Refresh()
+            t.glowKind, t.layKind = nil, nil
+            paint(t)
+            f:SetSize(t.width, C.H)
+        end
+        Refresh()
+        f.tile, f.Refresh = t, Refresh
+        return f
     end
-    Refresh()
-    f.tile, f.Refresh = t, Refresh
-    return f
 end
-
-local function FireSample(parent)
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-    local t = BuildFire(holder, true)
-    if not t then return nil end
-    -- The stacks as the game draws them in a fight: the corner chip.
-    S.SetCount(t.left, 2)
-    local function Refresh()
-        t.glowPrevK, t.layKind = nil, nil
-        PaintFire(t, true, true)
-        SetPlaque(t, "FIRE BLAST", "swing")
-        t.left.glow(S.GlowKind(), S.GlowColor())
-        f:SetSize(t.width, C.H)
-    end
-    Refresh()
-    f.tile, f.Refresh = t, Refresh
-    return f
-end
-
-local function FrostSample(parent)
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-    local t = BuildFrost(holder, true)
-    if not t then return nil end
-    S.SetCount(t.left, 1)
-    local function Refresh()
-        t.glowPrevK = nil
-        t.Lay()
-        SetPlaque(t, Db().mageFrostFoF == "any" and "LANCE x4" or "SHATTER", "twist")
-        S.Lit(t.left, true)
-        S.Lit(t.right, true)
-        t.left.glow("none", S.GlowColor())
-        t.right.glow("none", S.GlowColor())
-        f:SetSize(t.width, C.H)
-    end
-    Refresh()
-    f.tile, f.Refresh = t, Refresh
-    return f
-end
+local ArcaneSample = Sample(BuildArcane, function(t) PaintArcane(t, ARCANE_SAMPLE) end)
+local FireSample = Sample(BuildFire, PreviewFire)
+local FrostSample = Sample(BuildFrost, PreviewFrost)
 
 -- The page of the spec the player plays, by the same choice as the sample (Intro.lua, Specs.lua S.TilePage).
 function M.SpecKey()
