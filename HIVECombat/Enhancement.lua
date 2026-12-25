@@ -735,9 +735,7 @@ end
 
 -- The pictures beside the card.
 local function SideIcons(t)
-    local get = C_Spell and C_Spell.GetSpellTexture
-    local ok, tex = pcall(get, C.MAELSTROM_ICON)
-    if ok and Plain(tex) and tex then t.left.icon:SetTexture(tex) else S.SetIcon(t.left, "lightningBolt") end
+    S.Picture(t.left.icon, C.MAELSTROM_ICON, "lightningBolt")
     S.SetIcon(t.right, "flameShock")
 end
 
@@ -791,6 +789,7 @@ local function Tile()
     if not (S.Active(m) and TileOn()) then return nil end
     if S.Locked() then return nil end
     local f = S.AnchorFrame(anchor)
+    S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
     tile = BuildTile(f, false)
     if tile then
         E._tile = tile

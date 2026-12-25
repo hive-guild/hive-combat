@@ -5308,12 +5308,7 @@ do
         icon:SetPoint("BOTTOMRIGHT", at, "BOTTOMRIGHT", -1, strip and 8 or 1)
         if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(icon) end
         K.Crop(icon, D.W - 2, D.FIELD - 2 - (strip and 7 or 0), D.ZOOM, D.MID)
-        local id = type(spell) == "number" and spell or S.Rank(spell) or (S.RANKS[spell] or {})[1]
-        local get = C_Spell and C_Spell.GetSpellTexture
-        if id and type(get) == "function" then
-            local ok, texture = pcall(get, id)
-            if ok and texture then icon:SetTexture(texture) end
-        end
+        S.Picture(icon, spell, nil, true)
         if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(face, icon, 0):SetDrawLayer("BORDER", 1) end
         if strip then S.CardStrip(face, at, "BORDER") end
         face.hpPicture, face.hpPictureAt = icon, at
@@ -5873,14 +5868,49 @@ function S.Label(field, word, tone)
     return fs
 end
 
-function S.SetIcon(field, key)
-    local id = S.Rank(key)
-    local get = C_Spell and C_Spell.GetSpellTexture
-    if id and type(get) == "function" then
-        local ok, texture = pcall(get, id)
-        if ok and texture then field.icon:SetTexture(texture) end
+-- A spell's picture on a texture (specs: spell IDs or keys of S.RANKS, the first the client tells). None told, which
+-- happens for a moment after a login: the question mark, never the bare black ground or the last spell's picture, and it
+-- is asked for again every second. calm: only out of a fight, for what hangs in the game's own frames.
+S.NO_ICON = 134400   -- Interface\\Icons\\INV_Misc_QuestionMark
+do
+    local untold, waiting = {}, false
+    -- Auto Shot is a hunter's whole card between two strikes: its icon from the game's data, whatever the client tells.
+    local ART = { autoShot = 132369 }
+    local function Told(a, b)
+        local texture = ART[a] or S.SpellTexture(a)
+        if texture == nil and b ~= nil then texture = S.SpellTexture(b) end
+        if texture == 0 then return nil end   -- no file: drawn as nothing
+        return texture
     end
+    local Ask
+    local function Again()
+        if waiting then return end
+        waiting = true
+        ns.After(1, Ask)
+    end
+    function Ask()
+        waiting = false
+        local locked = Locked()
+        for texture, want in pairs(untold) do
+            if not (locked and want.calm) then
+                local got = Told(want.a, want.b)
+                if got then untold[texture] = nil; texture:SetTexture(got) else want.left = want.left - 1 end
+                if want.left <= 0 then untold[texture] = nil end   -- a minute: the client does not know it
+            end
+        end
+        if next(untold) then Again() end
+    end
+    function S.Picture(texture, a, b, calm)
+        local got = Told(a, b)
+        texture:SetTexture(got or S.NO_ICON)
+        if got then untold[texture] = nil; return end
+        untold[texture] = { a = a, b = b, calm = calm, left = 60 }
+        Again()
+    end
+    -- The texture shows something else now.
+    function S.PictureDone(texture) untold[texture] = nil end
 end
+function S.SetIcon(field, key) S.Picture(field.icon, key) end
 
 -- Bright and lit, or waiting: drained and darkened to S.TILE.WAIT_SHADE, opaque, so the world does not
 -- show through it (transparent it looks milky on a bright world). field.hpShade: the shade it has.

@@ -1191,6 +1191,7 @@ local tile, unlocked
 local function Tile()
     if tile then return tile end
     local f = S.AnchorFrame(anchor)
+    f:Hide()   -- unseen until it is built: a build that breaks off leaves no black field
     tile = BuildTile(f)
     if tile then
         tile.frame = f
@@ -1500,6 +1501,7 @@ do
     function BM.Tile()
         if BM.tile then return BM.tile end
         local f = S.AnchorFrame(BM.anchor)
+        f:Hide()
         BM.tile = BM.BuildSpecTile(f, C.HAWK_MAX)
         BM.anchor.specTile = BM.tile
         if BM.tile then
@@ -1513,6 +1515,7 @@ do
     function MM.Tile()
         if MM.tile then return MM.tile end
         local f = S.AnchorFrame(MM.anchor)
+        f:Hide()
         MM.tile = BM.BuildSpecTile(f, C.SNIPER_CHARGES)
         MM.anchor.specTile = MM.tile
         if MM.tile then

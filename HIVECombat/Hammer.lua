@@ -298,8 +298,8 @@ local function Face(tile, spell)
     tile.icon:SetPoint("TOPLEFT", 1, -1)
     tile.icon:SetPoint("BOTTOMRIGHT", -1, 1)
     tile.icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-    local ok, texture = Call(C_Spell and C_Spell.GetSpellTexture, spell.ranks[1])
-    if ok and texture then tile.icon:SetTexture(texture); Unsnapped(tile.icon) end
+    ns.Specs.Picture(tile.icon, spell.ranks[1])
+    Unsnapped(tile.icon)
     local UI = ns.UI
     local cooldown
     if UI and UI.Cooldown then

@@ -626,6 +626,7 @@ local function EnsureTile(m)
     if m.frame then return m.frame end
     local f = S.AnchorFrame(m.anchor)
     f:SetFrameStrata("MEDIUM")
+    S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
     m.frame = f
     m.face = BuildFace(f, m.def)
     f:SetAlpha(0)

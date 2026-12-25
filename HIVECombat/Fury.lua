@@ -596,13 +596,8 @@ end
 
 -- Flurry's own icon under the game's button, dim: the button shows the buff bright over it, with its stacks.
 local function BuffIcon(field, spellID, fallback)
-    local get = C_Spell and C_Spell.GetSpellTexture
-    local tex
-    if type(get) == "function" then
-        local ok, got = pcall(get, spellID)
-        if ok and got then tex = got end
-    end
-    field.icon:SetTexture(tex or fallback)
+    local texture = fallback and (S.SpellTexture(spellID) or fallback)
+    if texture then field.icon:SetTexture(texture) else S.Picture(field.icon, spellID) end
 end
 local function FlurryIcon(field) BuffIcon(field, FLURRY_BUFF) end
 local function GoreDrinkerIcon(field) BuffIcon(field, GORE_DRINKER_BUFF, GORE_DRINKER_ICON) end
@@ -833,9 +828,9 @@ F.Lay = Lay
 local function Build()
     if tile then return tile end
     local f = S.AnchorFrame(anchor)
+    S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
     f:SetSize(TILE_W, TILE_H)
     f.width = TILE_W
-    tile = f
     BuildCard(f)
     local field = S.Field(f, FIELD, "recklessSwings")
     S.CardShape(field)
@@ -871,6 +866,7 @@ local function Build()
     -- Shown from the start at alpha 0: a fight changes only its alpha (S.Visible); Flurry's container is in it.
     f:Show()
     f:SetAlpha(0)
+    tile = f   -- only whole: half a tile would fail with every look at it
     Lay()
     return f
 end

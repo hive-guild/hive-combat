@@ -856,6 +856,7 @@ local function EnsureTile(spec)
     if S.Locked() then return nil end
     local a = anchors[spec]
     local f = S.AnchorFrame(a)
+    S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
     local t = BuildTile(f, spec, false, a)
     if t then
         t.frame = f

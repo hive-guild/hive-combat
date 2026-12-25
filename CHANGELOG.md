@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.5
+
+Two of you wrote that HIVE only shows a black box. We couldn't reproduce it in game, but we found three weak spots that fit, and fixed them:
+
+- **Hunter:** Since 1.5.2, Auto Shot is the only icon on the weave tile while it says **SHOOT**, so without that icon all you'd see is a black box. The tile now brings its own Auto Shot icon.
+- **Missing icon:** If the game didn't hand over a spell's icon right away, the tile could stay black. Now it shows a question mark and gets the icon as soon as the game has it.
+- **Interrupted setup:** If something went wrong while a class tile was being built, its black background could stay on your screen. Now an unfinished tile stays hidden.
+
+Still seeing a black box? Type `/hc check` while it's there and send us the text, along with your class.
+
 ## 1.5.4
 
 Protection Paladins no longer see empty placeholders, Vengeance now shows in the unlocked layout, and the remaining seconds for Redoubt and Vengeance sit above the icons instead of being crammed next to the stack count. In the Retribution tab, 0/21/30 builds now see Holy Shield instead of an inactive twist preview.

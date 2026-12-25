@@ -695,10 +695,9 @@ local function DueFace(parent, kind, style, open)
     Corners(cut)
     return face, text, frame, sign
 end
--- A seal's picture on the pieces that show it. None is set where the game knows none.
+-- A seal's picture on the pieces that show it. They can hang in the game's own frames: asked again out of a fight only.
 local function Dress(pieces, seal)
-    local icon = Icon(seal)
-    if icon then for _, piece in pairs(pieces) do piece:SetTexture(icon) end end
+    for _, piece in pairs(pieces) do ns.Specs.Picture(piece, seal.seal, nil, true) end
 end
 
 -- When it is time: the face in gold, and the highlight chosen.

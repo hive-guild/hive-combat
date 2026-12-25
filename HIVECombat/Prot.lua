@@ -784,10 +784,13 @@ local function ShieldFace(parent, sealParent, isPageSample)
         for key, spell in pairs(face.places and { redoubt = 20128, veng = 20050, reck = 20177 } or {}) do
             local pic = face.places[key].icon
             if key ~= "reck" and vengShow and redoubtShow then
+                S.PictureDone(pic)
                 pic:SetColorTexture(1, 1, 1, 1)
                 if ns.UI and ns.UI.Blend then ns.UI.Blend(pic, kit.TRACK, kit.RAISED) end
+            elseif key == "veng" then
+                pic:SetTexture(S.VENGEANCE_ART)
             else
-                pic:SetTexture(key == "veng" and S.VENGEANCE_ART or Texture(spell))
+                S.Picture(pic, spell)
             end
         end
         for key, shown in pairs({ redoubt = redoubtShow, veng = vengShow, reck = reckShow }) do
@@ -1389,10 +1392,12 @@ end
 local function Build()
     if tiles.shield then return end
     local f = S.AnchorFrame(shieldAnchor)
+    S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
     tiles.shield = ShieldFace(f, f)
     tiles.shield.aurasAnchor = aurasAnchor
     tiles.shield.frame:SetPoint("LEFT", f, "LEFT", 0, 0)
     local t = S.AnchorFrame(tauntAnchor)
+    S.Visible(t, false)
     tiles.taunt = TauntFace(t)
     tiles.taunt.frame:SetAllPoints(t)
     P.Relay()

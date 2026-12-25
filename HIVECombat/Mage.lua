@@ -1190,6 +1190,7 @@ end
 local function EnsureTile(key, on, a, build)
     if tiles[key] or not on() then return end
     local f = S.AnchorFrame(a)
+    S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
     local t = build(f, false)
     if not t then return end
     t.frame, t.anchor, a.w, tiles[key] = f, a, t.width, t

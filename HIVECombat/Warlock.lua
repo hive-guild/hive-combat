@@ -609,6 +609,7 @@ end
 local function EnsureTile(which, on, a)
     if tiles[which] or not on() then return end
     local f = S.AnchorFrame(a)
+    S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
     local t = BaseTile(f)
     if not t then return end
     if which == "aff" then

@@ -547,6 +547,7 @@ local function TileFor(key)
     local a = anchors[key]
     if not a then return nil end
     local f = S.AnchorFrame(a)
+    S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
     local t = BuildTile(f, key, false)
     if t then
         t.frame = f

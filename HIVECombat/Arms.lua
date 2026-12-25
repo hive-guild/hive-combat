@@ -722,6 +722,7 @@ local function Tile()
     if not (S.Active(m) and TileOn()) then return nil end
     if S.Locked() then return nil end
     local f = S.AnchorFrame(anchor)
+    S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
     tile = BuildTile(f, false)
     if tile then
         A._tile = tile

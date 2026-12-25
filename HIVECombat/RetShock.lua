@@ -172,16 +172,7 @@ function RS.Size()
     return CalcWidth(), C.H
 end
 
-local function SetSpellTex(field, id, fallback)
-    local get = C_Spell and C_Spell.GetSpellTexture
-    if type(get) ~= "function" then return end
-    local ok, tex = pcall(get, id)
-    if ok and Plain(tex) and tex then field.icon:SetTexture(tex); return end
-    if fallback then
-        local ok2, tex2 = pcall(get, fallback)
-        if ok2 and Plain(tex2) and tex2 then field.icon:SetTexture(tex2) end
-    end
-end
+local function SetSpellTex(field, id, fallback) S.Picture(field.icon, id, fallback) end
 
 -- ---------------------------------------------------------------------------------------------
 -- Native HELPFUL|PLAYER overlay for Divine Favor (20216): CRIT SHOCK + glow on Holy Shock.
@@ -598,6 +589,7 @@ local function EnsureTile()
     if tile then return tile end
     if S.Locked() then return nil end
     local f = S.AnchorFrame(anchor)
+    S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
     local t = BuildTile(f, false)
     if t then
         t.frame = f
