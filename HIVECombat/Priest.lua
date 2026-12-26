@@ -203,14 +203,7 @@ function P.TileOn()
 end
 local function TileOn() return ns.ClassDisplaysEnabled() and P.TileOn() end
 
-local function TargetEnemy()
-    local okE, exists = pcall(_G.UnitExists, "target")
-    if not (okE and Plain(exists) and exists == true) then return false end
-    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
-    local okD, dead = pcall(_G.UnitIsDead, "target")
-    if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
-    return attack == true and dead ~= true
-end
+local TargetEnemy = S.TargetEnemy
 
 local st = {
     flayStart = nil,
@@ -270,14 +263,18 @@ local dec = { valid = false }
 local function Decide(now, preEnemy)
     local flay = FlayLeft(now)
     local enemy = preEnemy ~= nil and (preEnemy == true) or (TargetEnemy() == true)
-    local mbReady = enemy and S.Knows("mindBlast") == true and S.Castable("mindBlast") and S.InRange("mindBlast") ~= false
+    -- A ready Mind Blast must not cover an instant while the player has to run.
+    -- Only the channel's own stop (or its end time) releases HOLD FLAY.
+    local moving = enemy and S.Moving()
+    local mbReady = enemy and S.Knows("mindBlast") == true and S.Castable("mindBlast") and not S.Far("mindBlast")
+        and not (moving and S.Moving("mindBlast"))
     local swdReady = enemy and S.Knows("shadowWordDeath") == true and S.Castable("shadowWordDeath") and S.InRange("shadowWordDeath") ~= false
-    local flayReady = enemy and S.Knows("mindFlay") == true and S.Usable("mindFlay") == true and S.InRange("mindFlay") == true
+    local flayReady = enemy and not moving and S.Knows("mindFlay") == true and S.Usable("mindFlay") == true and S.InRange("mindFlay") == true
 
     local d = dec
     d.valid = true
     d.state, d.palette, d.spell, d.lit, d.glow = "WAIT", "wait", "mindBlast", false, false
-    d.why = enemy and "none ready" or "noTarget"
+    d.why = moving and "moving" or enemy and "none ready" or "noTarget"
     d.mbReady = mbReady
     d.swdActive = (flay <= 0) and (not mbReady) and swdReady
     d.sacReady = (Db().priestSacrifice ~= false) and S.Knows("darkSacrifice") == true and S.Castable("darkSacrifice")

@@ -91,10 +91,12 @@ S.Text({
         "SPEAR, mit x2 bei Riesen und Drachkin. In Kampfhaltung kommt es zuerst, in Berserkerhaltung, sobald Blutdurst "
             .. "und Wirbelwind abklingen.",
     },
-    FURY_REND = { "No Rend", "Kein Verwunden" },
+    FURY_REND = { "Rend", "Verwunden" },
     FURY_REND_TIP = {
-        "NO REND in combat, for when you weave it in. Gone below 20% target health.",
-        "NO REND im Kampf, falls du es mit reinnimmst. Unter 20 % Zielleben ist Schluss.",
+        "If you use Rend, see how long your bleed has left or NO REND if it's missing. Both disappear at 20% "
+            .. "health.",
+        "Wenn du Verwunden spielst, siehst du die Restzeit deiner Blutung oder NO REND, wenn sie fehlt. Bei 20 % "
+            .. "Zielleben verschwindet beides.",
     },
     FURY_TILE = { "Reckless Swings", "Reckless Swings" },
 })
@@ -180,14 +182,7 @@ end
 local function DefensiveStance()
     return ns.Tanks and ns.Tanks.DefensiveStance and ns.Tanks.DefensiveStance() == true or false
 end
-local function TargetEnemy()
-    local okE, exists = pcall(_G.UnitExists, "target")
-    if not (okE and Plain(exists) and exists == true) then return false end
-    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
-    local okD, dead = pcall(_G.UnitIsDead, "target")
-    if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
-    return attack == true and dead ~= true
-end
+local TargetEnemy = S.TargetEnemy
 -- 17/34/0 Fury weaves Spearing Strike (Battle Stance, 15 s CD, +15 rage). Keep silent when the Arms tile already owns it,
 -- and in "auto" require at least one Fury talent so a leveling Arms warrior who turns armsTile off doesn't get a lone spear.
 local function SpearTalent()
@@ -251,6 +246,7 @@ local function SpearReady(preEnemy)
         if stance == "battle" then return false, "unusable" end
     end
     if stance == "battle" then return true, "ready" end
+    if ns.Arms.StanceLocked() then return false, "stanceCD" end
     local room, why = WeaveRoom()
     if not room then return false, why end
     return true, "weave"
@@ -295,7 +291,8 @@ local function OverpowerCurve(share)
     local ok, cv = pcall(function()
         local c = util.CreateCurve()
         c:SetType(step)
-        c:AddPoint(0, 1)
+        c:AddPoint(0, 0)
+        c:AddPoint(0.05, 1)
         c:AddPoint(share, 1)
         c:AddPoint(share + 0.005, 0)
         c:AddPoint(1, 0)
@@ -308,6 +305,7 @@ local function OverpowerWeave()
     if S.Knows("overpower") ~= true then return false, "unknown" end
     if S.Ready("overpower") ~= "ready" then return false, "cd" end
     if ns.Arms.Stance() == "battle" then return false, "battle" end
+    if ns.Arms.StanceLocked() then return false, "stanceCD" end
     local _, noPower = S.Usable("overpower")
     if noPower == true then return false, "nopower" end
     if S.InRange("overpower") == false then return false, "range" end
@@ -328,7 +326,7 @@ local function ApplyOverpower(t, on)
         end
         if ok and pcall(wrap.SetAlpha, wrap, value) then
             t.opZero = false
-            why = share == OP_RAGE_2H and "rage<=70" or "rage<=40"
+            why = share == OP_RAGE_2H and "rage5-70" or "rage5-40"
         else
             due, why = false, "noCurve"
         end
@@ -415,6 +413,10 @@ local function NextFuryCue(preDef, enemy, rot, spear)
     local btKnown = rot and S.Knows("bloodthirst") == true
     local wwKnown = rot and not def and S.Knows("whirlwind") == true
     local prio = Prio()
+    if enemy == false then
+        if wwKnown and S.Castable("whirlwind") then return "whirlwind", "WW", true, "ww:ready" end
+        return btKnown and "bloodthirst" or "spearingStrike", "WAIT", false, "noTarget"
+    end
     local usable, noPower = S.Usable("execute")
     if usable == true then st.execPhase = true
     elseif usable == false and noPower ~= true then st.execPhase = nil end
@@ -792,6 +794,33 @@ S.RegisterTileOrder({
     },
 })
 
+-- Arms can reach Reckless Swings without Bloodthirst. Keep the charge
+-- counter with Mortal Strike, opposite the target's Rend clock.
+local function WithArms()
+    return TileMode() == "auto" and RecklessOn() and not (RotationTalent() or FlurryOn() or GoreDrinkerOn())
+        and ns.Arms.TileOn()
+end
+local function PlaceArmsCounter(f)
+    local arms = WithArms() and ns.Arms.Tile()
+    if not arms then
+        if f.armsCounter then S.Visible(f.armsCounter, false) end
+        return
+    end
+    local field = f.armsCounter
+    if not field then
+        field = S.Field(arms.frame, FIELD, "recklessSwings")
+        S.CardShape(field)
+        f.armsChip = S.FieldCount(field)
+        S.FieldRun(field, "run")
+        f.armsCounter = field
+    end
+    local gap = S.CardRoom()
+    field:ClearAllPoints()
+    field:SetPoint("BOTTOMRIGHT", arms.card, "BOTTOMLEFT", -gap, 0)
+    S.Kit().Join(field.hpCell, field, gap < 0 and "right" or nil)
+    S.Visible(field, false)
+end
+
 -- The picture and one field on either side of it, swapped where the order says so.
 -- Out of a fight only (Flurry's and Gore Drinker's containers live in the frame); anchor width follows so the mover matches exactly.
 local function Lay()
@@ -822,6 +851,7 @@ local function Lay()
     f.layKind = S.GlowKind()
     f.orderSig = table.concat(order, ",")
     anchor.w, anchor.h = f.width, TILE_H
+    PlaceArmsCounter(f)
 end
 F.Lay = Lay
 
@@ -831,6 +861,7 @@ local function Build()
     S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
     f:SetSize(TILE_W, TILE_H)
     f.width = TILE_W
+    f.armsCounter = false
     BuildCard(f)
     local field = S.Field(f, FIELD, "recklessSwings")
     S.CardShape(field)
@@ -908,6 +939,7 @@ function F.Refresh(now)
     local t = tile
     if not t then return end
     if not ns.ClassDisplaysOn() then
+        S.Visible(t.armsCounter, false)
         S.Visible(t, false)
         return
     end
@@ -926,7 +958,9 @@ function F.Refresh(now)
     local anySpec = rsOn or flOn or gdOn or rotTal or spTal
     local show = (S.inCombat and (rsOn or flOn or gdOn or rotOn or spOn)) or unlocked
     -- It holds Flurry's and Gore Drinker's containers of the game's: only its alpha in a fight (S.Visible), shown out of one.
-    S.Visible(t, show == true)
+    local docked = t.armsCounter and WithArms()
+    S.Visible(t, show == true and not docked)
+    S.Visible(t.armsCounter, show and docked)
     if not S.Locked() then
         t:Show()
         if t.layKind ~= S.GlowKind() or t.orderSig ~= S.TileOrderSig("fury", DEFAULT_ORDER)
@@ -953,6 +987,11 @@ function F.Refresh(now)
     local share = activeRS and math.max(0, math.min(1, (SAFE - (now - st.castAt)) / SAFE)) or (unlocked and 0.75 or nil)
     if t.chip then t.chip:SetCount(count) end
     S.SetRun(t.reckless, share, "run")
+    if docked then
+        S.Lit(t.armsCounter, activeRS or unlocked)
+        t.armsChip:SetCount(count)
+        S.SetRun(t.armsCounter, share, "run")
+    end
     st.drawnCount, st.drawnShare = count, share   -- numbers: written out by /hc check only
     -- After its charges the place is gray and no more: the cooldown is the action bar's.
     local fallbackUnlocked = unlocked and not anySpec
@@ -983,7 +1022,7 @@ function F.Refresh(now)
         local live = S.inCombat
         local spellKey, tag, lit, why
         if live then
-            if spOn then enemy = TargetEnemy() end
+            enemy = TargetEnemy()
             spellKey, tag, lit, why = NextFuryCue(def, enemy, rotOn, spOn)
             Say("cue", tag, why)
         else
@@ -1001,12 +1040,12 @@ function F.Refresh(now)
         end
     end
     if not spOn then st.spearWhy = nil end
-    ApplyOverpower(t, S.inCombat and isCard and rotOn and not def)
+    ApplyOverpower(t, S.inCombat and isCard and rotOn and not def and enemy ~= false)
     if t.giantView then st.giantDraw = ns.Arms.DrawGiant(t.giantView, spear, enemy, st.revision) end
 end
 
 anchor.module = m
-anchor.enabled = AnyWanted
+anchor.enabled = function() return AnyWanted() and not WithArms() end
 anchor.OnUnlock = function(on)
     unlocked = on == true
     -- Every anchor hears every unlock (Specs.lua, S.SetUnlocked): the tile is built only where it is wanted
@@ -1226,7 +1265,7 @@ function m.Check(_, add)
     if cueWhy == "on" and def then cueWhy = S.Has("defiance") and "on(def:defiance)" or "stance:defensive" end
     local any = RecklessOn() or FlurryOn() or gdOn or RotationOn() or spOn
     add("active=" .. (any and "yes" or ("no why=" .. PartWhy("furyReckless", "recklessSwings"))))
-    add("rsWhy=" .. PartWhy("furyReckless", "recklessSwings"))
+    add("rsWhy=" .. PartWhy("furyReckless", "recklessSwings") .. " armsSide=" .. TF(WithArms()))
     local flWhy = PartWhy("furyFlurry", "flurry")
     add("flWhy=" .. (flWhy == "on" and not F.FlurryPlaced() and "goreDrinker" or flWhy))
     add("prio=" .. Prio() .. " impWW=" .. TF(S.Talent("improvedWhirlwind")) .. " defTal=" .. TF(S.Talent("defiance")))
@@ -1270,8 +1309,10 @@ function m.Check(_, add)
         add("drawn rs=" .. (n > 0 and (n .. "/" .. ("%.1f"):format(st.drawnShare or 0)) or "-") .. " flIcon=" .. Seen(tile.flurryIcon))
     end
     add("op=" .. SpellWord("overpower") .. " opWeave=" .. tostring(st.opWhy or "none"))
-    add("exec=" .. SpellWord("execute", true) .. " bt=" .. SpellWord("bloodthirst")
-        .. " ww=" .. SpellWord("whirlwind") .. " sp=" .. SpellWord("spearingStrike"))
+    add("exec=" .. SpellWord("execute", true))
+    add("bt=" .. SpellWord("bloodthirst"))
+    add("ww=" .. SpellWord("whirlwind"))
+    add("sp=" .. SpellWord("spearingStrike"))
     local t = tile
     if t then
         add("frame=" .. Seen(t) .. " rsField=" .. Seen(t.reckless) .. " cueField=" .. Seen(t.cue)
@@ -1288,12 +1329,7 @@ function m.Check(_, add)
     local moved = x ~= ns.DEFAULTS.furyTileX or y ~= ns.DEFAULTS.furyTileY
     add(("anchor=%s(%s,%s) w=%s"):format(moved and "moved" or "default", tostring(x), tostring(y), tostring(anchor.w))
         .. (anchor.pending and " pending" or ""))
-    local diff = {}
-    for k, v in pairs(m.defaults) do
-        if db[k] ~= nil and db[k] ~= v then diff[#diff + 1] = k .. "=" .. tostring(db[k]) end
-    end
-    table.sort(diff)
-    if #diff == 0 then add("opts=default") else add("opts:"); for _, d in ipairs(diff) do add(d) end end
+    -- S.CheckLines already appends all changed settings for this module.
     if errors > 0 then add("errors=" .. errors) end
 end
 

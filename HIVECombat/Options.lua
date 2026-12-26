@@ -2021,6 +2021,7 @@ local function Size(f)
 end
 
 local function SceneCard(world, def, classColor)
+    if type(def) == "function" then def = def() end
     local f = ns.NewMessage(world)
     local kind, payload = def
     if def == "seal" or def == "windfury" then
@@ -3555,6 +3556,12 @@ local function BuildMessagesPages(messages, placement, scalePage)
         SliderRow(placement, "plateTargetGap", L.PLATE_TARGET_GAP, L.PLATE_TARGET_GAP_TIP, 0, 80, 1, Pixels, true, nil, plateVis)
         SliderRow(placement, "plateDockGap", L.PLATE_DOCK_GAP, L.PLATE_DOCK_GAP_TIP, 0, 80, 1, Pixels, true, nil, plateVis)
     end
+    if ns.MultiDot then
+        local supported = ns.MultiDot.Supported
+        Section(placement, L.DOTS_TITLE, supported, nil, "Spell_Shadow_AbominationExplosion")
+        ToggleRow(placement, "multiDot", L.DOTS_ON, L.DOTS_ON_TIP, nil, supported).dimBy = "classDisplays"
+        SliderRow(placement, "dotScale", L.DOTS_SIZE, L.DOTS_SIZE_TIP, 0.8, 1.6, 0.05, Percent, true, nil, supported).dimBy = "multiDot"
+    end
     Section(placement, L.SEC_TILE_LAYOUT, nil, nil, "INV_Misc_Gem_Variety_02")
     SegmentRow(placement, "tileSideDock", L.TILE_SIDE_DOCK, L.TILE_SIDE_DOCK_TIP, 248,
         { { "balanced", L.TILE_DOCK_BALANCED }, { "left", L.POS_LEFT }, { "right", L.POS_RIGHT }, { "free", L.TILE_DOCK_FREE } })
@@ -3736,6 +3743,9 @@ local TERMS = {
     hunterMark = "mark|hunters mark|mal des jaegers", hunterNoPet = "no pet", hunterPetLow = "pet low",
     hunterPetOut = "pet out", hunterSting = "no sting", hunterAspectWarn = "pack on|cheetah on",
     hunterTrack = "track|track beasts|track dragonkin|track demons|track elementals|track giants|track undead|track humanoids",
+    hunterWeaveView = "auto shot|melee swing|raptor strike|trap cooldown|nahkampfschwung|raptorstoss|falle|weave timer",
+    multiDot = "multidot|multi dot|multi-dot|dots|bleeds|blutungen|off target|nebenziele|auf weiteren zielen|corruption|moonfire|pain|flame shock|serpent sting",
+    dotScale = "multidot size|dot timer|dot groesse|list size|skalierung",
     hunterWeave = "weave|hit|stay|back|raptor strike|raptorstoss|mongoose bite|mungobiss", hunterTrap = "trap", hunterHawk = "hawk", hunterSniper = "sniper",
     shamanShield = "no shield|no water shield", imbueHint = "no weapon imbue", imbueSoon = "imbue ends soon",
     totemHint = "no windfury totem|totem out of range", totemRedrop = "re drop totem|redrop totem",

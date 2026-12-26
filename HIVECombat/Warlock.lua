@@ -88,10 +88,12 @@ S.Text({
         "Demonic Brand charges on your target, and SOUL FIRE when Decimation makes it fast and free.",
         "Demonic-Brand-Ladungen am Ziel, und SOUL FIRE, wenn Dezimierung es schnell und gratis macht.",
     },
-    WL_DEMO_BRAND = { "No Demonic Brand", "Kein Demonic Brand" },
+    WL_DEMO_BRAND = { "Demonic Brand", "Demonic Brand" },
     WL_DEMO_BRAND_TIP = {
-        "NO BRAND in combat. Searing Pain puts it back.",
-        "NO BRAND im Kampf. Sengender Schmerz setzt es neu.",
+        "Watch for the amber timer when you can refresh Demonic Brand with Searing Pain in the last 2.5 seconds. "
+            .. "NO BRAND means it's missing.",
+        "Kannst du Demonic Brand mit Sengender Schmerz erneuern, siehst du die letzten 2,5 Sekunden in Gelb. "
+            .. "Fehlt das Mal, erscheint NO BRAND.",
     },
     WL_DEMO_NOPET = { "No Demon", "Kein Dämon" },
     WL_DEMO_NOPET_TIP = {
@@ -258,14 +260,7 @@ local function AffOn() return ns.ClassDisplaysEnabled() and W.AffOn() end
 local function DemoOn() return ns.ClassDisplaysEnabled() and W.DemoOn() end
 local function DestroOn() return ns.ClassDisplaysEnabled() and W.DestroOn() end
 
-local function TargetEnemy()
-    local okE, exists = pcall(_G.UnitExists, "target")
-    if not (okE and Plain(exists) and exists == true) then return false end
-    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
-    local okD, dead = pcall(_G.UnitIsDead, "target")
-    if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
-    return attack == true and dead ~= true
-end
+local TargetEnemy = S.TargetEnemy
 
 local st = {
     chanKind = nil, -- "wrack"
@@ -444,6 +439,8 @@ local function AttachBuffOverlay(t, o)
         return
     end
     t[p .. "Built"], st[o.why] = true, "built"
+    t[p .. "Side"] = S.AuraSide(t.parent, o.group, o.ranks, o.spell)
+    t.heldProc = t[p .. "Side"]
 end
 
 local NIGHTFALL = { prefix = "nf", why = "nfWhy", ranks = "nightfallBuff", group = "Nightfall", word = "BOLT", spell = "shadowBolt" }
@@ -544,6 +541,48 @@ W.chipAnchors = {
     sfShadow = sfShadowChip.anchor, sfFire = sfFireChip.anchor,
 }
 
+-- Both Brand builds leave room for Searing Pain in the last 2.5 seconds.
+-- A miss cannot renew Brand. The target aura alone supplies the clock.
+local function BrandTime(t, ids)
+    local fmt = S.NumberRules({
+        { threshold = 0, step = 0.1, min = 0.1, format = "%.1f" },
+        { threshold = 2.5, format = "" },
+    })
+    if not fmt then return end
+    local wrap = CreateFrame("Frame", nil, t.main)
+    wrap:SetAllPoints(t.main)
+    wrap:SetFrameLevel(t.main:GetFrameLevel() + 3)
+    wrap:SetAlpha(0)
+    local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+    box:SetAllPoints(wrap)
+    if box:SetUnit("target") == false then return end
+    local bound
+    local added = box:AddAuraSlot("BrandTime", "HARMFUL|PLAYER", {
+        candidateFilters = { includeSpellIDs = ids },
+        initializeFrame = function(b)
+            b:SetAllPoints(box)
+            b:EnableMouse(false)
+            local time = b:CreateFontString(nil, "OVERLAY")
+            ns.SetFont(time, S.CARD.TIME, "OUTLINE")
+            time:SetPoint("CENTER", b)
+            local color = ns.UI.SIGNAL.amber.text
+            time:SetTextColor(color[1], color[2], color[3])
+            bound = b:SetDurationText(time, { textFormatter = fmt }) ~= false
+        end,
+    })
+    if added == false or not bound then wrap:Hide(); return end
+    box:Show()
+    t.brandTime, t.brandClock = wrap, box
+end
+
+local function CastingPain()
+    local current = _G.C_Spell and _G.C_Spell.IsCurrentSpell
+    local rank = S.Rank("searingPain")
+    if type(current) ~= "function" or not rank then return false end
+    local ok, value = pcall(current, rank)
+    return ok and Plain(value) and value == true
+end
+
 local function AttachDemonicBrand(t)
     if t.brandBuilt or t.brandFailed then return end
     if S.Locked() then t.brandPending = true; return end
@@ -583,6 +622,7 @@ local function AttachDemonicBrand(t)
         return
     end
     t.brandBuilt, st.brandWhy = true, "built"
+    pcall(BrandTime, t, ids)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -654,8 +694,13 @@ end
 local function PaintDemo(t, isPreview, enemy)
     if enemy == nil then enemy = TargetEnemy() == true end
     local spReady = isPreview or (enemy and S.Knows("searingPain") == true and S.Usable("searingPain") == true
-        and S.InRange("searingPain") == true)
+        and S.InRange("searingPain") == true and not S.Moving("searingPain"))
     Paint(t, "BRAND", "wait", "searingPain", spReady, false, false)
+    if t.brandTime then
+        local armed = not isPreview and spReady and DemoBrandWanted() and not st.castingPain and S.CastRemaining() == 0
+        S.Visible(t.brandTime, armed)
+        st.brandTime = armed and "armed" or "held"
+    end
     -- The preview's charges as the game draws them in a fight; there its own stand down.
     if isPreview or rawget(t.main, "hpCount") then S.SetCount(t.main, isPreview and 3 or nil) end
 end
@@ -666,7 +711,7 @@ local function DecimationOn(enemy)
     -- An enemy in Soul Fire's range too (else a far target keeps SOUL FIRE lit).
     if enemy == nil then enemy = TargetEnemy() == true end
     return S.inCombat and DemoOn() and S.Has("decimation") and S.Knows("soulFire") == true and S.Castable("soulFire")
-        and enemy and S.InRange("soulFire") == true
+        and enemy and S.InRange("soulFire") == true and not S.Moving("soulFire")
 end
 
 -- Why SOUL FIRE may show or not, a word: the game then shows it while Decimation is up (never read here).
@@ -679,6 +724,7 @@ local function DecimationWhy()
     if S.Usable("soulFire") ~= true then return "soulFire:unusable" end
     if TargetEnemy() ~= true then return "noEnemy" end
     if S.InRange("soulFire") ~= true then return "soulFire:range" end
+    if S.Moving("soulFire") then return "soulFire:moving" end
     return "armed"
 end
 
@@ -762,7 +808,7 @@ local function UpdateChips(enemy, conReady, sbReady)
     st.affDotsWhy = anyAffBuilt and "built" or affFail or (anyAffPend and "pending") or "none"
 
     local wantBrand = DemoBrandWanted()
-    local liveBrand = enemy == true and S.Knows("searingPain") == true
+    local liveBrand = enemy == true and S.Knows("searingPain") == true and not st.castingPain
     local showBrand, brandShown = brandChip.Apply(wantBrand, liveBrand)
     st.noBrandWhy = brandChip.why
     brandChip.armWhy = showBrand and "armed" or (not wantBrand and "off") or (not S.inCombat and "ooc")
@@ -794,7 +840,11 @@ local function RefreshTargetAuras()
     if DemoOn() and tiles.demo and tiles.demo.brandBox and tiles.demo.brandBox.UpdateAllAuras then
         pcall(tiles.demo.brandBox.UpdateAllAuras, tiles.demo.brandBox)
     end
-    if DemoBrandWanted() then brandChip.RefreshTarget() end
+    if DemoBrandWanted() then
+        brandChip.RefreshTarget()
+        local box = tiles.demo and tiles.demo.brandClock
+        if box then pcall(box.UpdateAllAuras, box) end
+    end
     if DestroImmoWanted() then immoChip.RefreshTarget() end
 end
 
@@ -815,10 +865,14 @@ Update = function(now)
         local show = affOn and (S.inCombat or unlocked.aff)
         local wrack = ChannelLeft("wrack", now) > 0
         local nfWrack = Db().wlAffNightfallWrack == true
-        if tiles.aff.nfWrap then S.Visible(tiles.aff.nfWrap, S.inCombat and affOn and (not wrack or nfWrack)) end
+        -- Nightfall makes Shadow Bolt instant. It still needs a target in range.
+        local mask = not affOn and "tileOff" or (wrack and not nfWrack and "wrack")
+            or not enemy and "noTarget" or S.Far("shadowBolt") and "range" or "armed"
+        if tiles.aff.nfWrap then S.Visible(tiles.aff.nfWrap, mask == "armed") end
+        S.Visible(tiles.aff.nfSide, S.inCombat and affOn and mask ~= "armed")
         if S.inCombat then
             -- BOLT held back while Wrack channels by default (wowsims); optional toggle allows immediate clipping.
-            st.nfMask = not affOn and "tileOff" or ((wrack and not nfWrack) and "wrack" or "armed")
+            st.nfMask = mask
             Say("aff", show and "shown" or "off", st.nfMask)
         end
         if show then
@@ -828,10 +882,12 @@ Update = function(now)
             S.Visible(tiles.aff.frame, false)
         end
     end
+    st.castingPain = demoOn and enemy and CastingPain()
     if tiles.demo then
         local show = demoOn and (S.inCombat or unlocked.demo)
         local dec = DecimationOn(enemy)
         if tiles.demo.decWrap then S.Visible(tiles.demo.decWrap, dec) end
+        S.Visible(tiles.demo.decSide, S.inCombat and demoOn and S.Has("decimation") and not dec)
         if S.inCombat then Say("demo", show and "shown" or "off", dec and "soulFire:armed" or "soulFire:held") end
         if show then
             local preview = not S.inCombat and unlocked.demo
@@ -1028,10 +1084,12 @@ function m.Check(_, add)
     -- One part each: a refusal's reason can be long (S.Wrap cuts a part at 74 characters).
     add("nf=" .. st.nfWhy); add("affDots=" .. st.affDotsWhy); add("brand=" .. st.brandWhy)
     add(("noBrand=%s/%s"):format(st.noBrandWhy, tostring(Db().wlDemoBrand ~= false)))
+    if DemoOn() then add("brandTime=" .. tostring(st.brandTime or "none")) end
     add("dec=" .. st.decWhy); add("sp=" .. TF(S.Knows("searingPain"))); add("destroDots=" .. st.destroDotsWhy)
     add("sb=" .. st.sbWhy)
     local aff, demo, destro = tiles.aff, tiles.demo, tiles.destro
     local now = ns.Now()
+    add("nfSide=" .. Seen(aff and aff.nfSide) .. " decSide=" .. Seen(demo and demo.decSide))
     -- Affliction: Wrack's channel, Nightfall's BOLT (held while Wrack channels), the COR / BOA / SL chips.
     add("aff: why=" .. TileWhy("aff", AffOn, "wlAff", "wrack/nightfall"))
     add("frame=" .. Seen(aff and aff.frame) .. " wrack=" .. (ChannelLeft("wrack", now) > 0 and "channel" or "off") .. " nf=" .. Seen(aff and aff.nfWrap)

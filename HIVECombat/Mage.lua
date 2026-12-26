@@ -70,7 +70,9 @@ local C = {
     SNAP_LEFT = 7,         -- Cold Snap only while Cone of Cold still has this long to go (frost.apl.json)
     SNAP_CD = 600,         -- Cold Snap (12472, 10 min base CD; live CD read via GetSpellCooldown)
     AB_CAST = 1.5,         -- Arcane Blast cast time (400574..1239700): Deep Fire recasts once the stack ends sooner
-    AB_CAST_MAX = 2.0,     -- an Arcane Blast in progress is over by then, whatever became of it
+    AB_CAST_MAX = 6,       -- safety timeout for a slowed or delayed Blast
+    MISSILES_MAX = 6,      -- no readable clock: wait for the channel's end, never print a guessed duration
+    WRATH_MAX = 10,        -- even a slowed Wrath must let go if the cast's end was missed
     FROSTBOLT_MAX = 10,    -- the same for a Frostbolt, slowed and pushed back
     PYRO_MAX = 15,         -- the same for a Pyroblast
     CHARGE_LAG = 0.15,     -- Fingers of Frost's charge goes a moment after the cast that used it
@@ -189,6 +191,10 @@ local EVENTS = {
     PLAYER_ENTERING_WORLD = true,
     PLAYER_DEAD = true,
     UNIT_SPELLCAST_START = true,
+    UNIT_SPELLCAST_STOP = true,
+    UNIT_SPELLCAST_CHANNEL_START = true,
+    UNIT_SPELLCAST_CHANNEL_UPDATE = true,
+    UNIT_SPELLCAST_CHANNEL_STOP = true,
     UNIT_SPELLCAST_INTERRUPTED = true,
     UNIT_SPELLCAST_FAILED = true,
     UNIT_SPELLCAST_SUCCEEDED = true,
@@ -223,20 +229,14 @@ M.module = m
 S.Want(EVENTS)
 
 local function Db() return ns.db or {} end
+---@secret-guard v accessible
 local function Num(v) return Plain(v) and type(v) == "number" end
 local function TF(v)
     if v == true then return "T" elseif v == false then return "F" end
     return "?"
 end
 
-local function TargetEnemy()
-    local okE, exists = pcall(_G.UnitExists, "target")
-    if not (okE and Plain(exists) and exists == true) then return false end
-    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
-    local okD, dead = pcall(_G.UnitIsDead, "target")
-    if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
-    return attack == true and dead ~= true
-end
+local TargetEnemy = S.TargetEnemy
 
 -- Whether a tile is wanted, and why (for /hc check): the setting, else what is learned.
 local function Want(v, keys)
@@ -261,7 +261,17 @@ local function ArcaneWhy()
     end
     return false, "noTalent:" .. table.concat(ARCANE_KEYS, "+")
 end
-local function FireWhy() return Want(Db().mageFire, FIRE_KEYS) end
+-- Arcane Fire spends Heating Up on Pyroblast inside the Arcane cycle.
+-- Frostfire keeps its own two-stack HOLD BLAST gate on the Fire card.
+local function ArcaneFire()
+    local db = Db()
+    return db.mageFire == "auto" and db.mageArcane ~= "off" and S.Has("arcanePower")
+        and S.Has("heatingUp") and not S.Has("fingersOfFrost")
+end
+local function FireWhy()
+    if ArcaneFire() then return false, "hybrid:arcaneTile" end
+    return Want(Db().mageFire, FIRE_KEYS)
+end
 local function FrostWhy()
     local v = Db().mageFrost
     -- Frostfire (0/29/22): Fingers of Frost go to Frostfire Bolt, never to Ice Lance (ffb.apl.json); the Fire tile
@@ -310,13 +320,17 @@ local st = {
 }
 M.state = st
 
-local function WrathCastTime()
-    local id = S.Rank("arcaneWrath")
-    local info = id and C_Spell and type(C_Spell.GetSpellInfo) == "function" and select(2, pcall(C_Spell.GetSpellInfo, id))
-    if type(info) == "table" and Plain(info.castTime) and type(info.castTime) == "number" and info.castTime > 0 then
-        return info.castTime / 1000
-    end
-    return C.WRATH_CAST
+local function ClearMissiles()
+    st.missilesUntil, st.missilesGuid, st.missilesTimed = nil, nil, nil
+end
+
+local function Channeling(now)
+    if st.missilesUntil and now >= st.missilesUntil then ClearMissiles() end
+    return st.missilesUntil ~= nil
+end
+
+local function BlastTime(now)
+    return S.CastRemaining(now) + (S.CastSeconds("arcaneBlast") or C.AB_CAST)
 end
 
 -- From how many stacks Arcane Wrath is due: the player's choice, or Auto by the build (Arcane-Fire has Heating Up).
@@ -329,7 +343,10 @@ end
 local arcaneDec = {}
 local STACKS_GE = { [0] = "stacks>=0", "stacks>=1", "stacks>=2", "stacks>=3", "stacks>=4", "stacks>=5" }
 local STACKS_LT = { [0] = "stacks<0", "stacks<1", "stacks<2", "stacks<3", "stacks<4", "stacks<5" }
-local function ArcaneState(now)
+local function ArcaneState(now, enemy)
+    if st.wrathUntil and now >= st.wrathUntil then
+        st.wrathCasting, st.wrathGuid, st.wrathUntil = false, nil, nil
+    end
     local stacks = 0
     local left = 0
     if st.abStart then
@@ -361,6 +378,21 @@ local function ArcaneState(now)
     -- number of its own to reach: the full four.
     -- Every other state keeps its word: TOO LATE says what CONSERVE would hide.
     d.filler = false
+    if Channeling(now) then
+        d.state, d.palette, d.why, d.far = "HOLD", "swing", "missiles", false
+        d.left = st.missilesTimed and st.missilesUntil - now or 0
+        return d
+    end
+    if enemy == nil then enemy = TargetEnemy() end
+    if enemy == false and not st.wrathCasting then
+        d.far, d.why = true, "noEnemy"
+        return d
+    end
+    -- Look one cast ahead only while a confirmed Blast is still running. Its mark
+    -- and the charge clock belong to SUCCEEDED, even if the player queues Wrath.
+    local remaining = wrathKnown and not anyStacks and S.CastRemaining(now) or 0
+    local pending = st.abCastUntil and now < st.abCastUntil and remaining > 0 and left > remaining
+    local nextStacks = pending and math.min(C.AB_MAX, stacks + 1) or stacks
     -- d.why: the reason in a word or two, for /hc check (never a number the game protects: own casts and timers only).
     if st.wrathCasting then
         -- Already casting an Arcane Wrath that started in time: hold WRATH instead of flashing TOO LATE mid-cast.
@@ -368,12 +400,12 @@ local function ArcaneState(now)
     elseif pom and wrathReady then
         -- The next cast takes Presence of Mind: Arcane Wrath, whatever the stacks (arcane/arcaneFireFill.apl.json).
         d.state, d.palette, d.glow, d.why = "WRATH", "twist", true, "pom"
-    elseif stacks >= wrathNeed and wrathKnown then
+    elseif nextStacks >= wrathNeed and wrathKnown then
         if wrathReady then
-            -- The cast time only where Wrath is actually ready and left <= 4 s (avoids a C_Spell.GetSpellInfo table per tick).
-            local enoughTime = anyStacks or (left >= 4.0) or (left >= (WrathCastTime() + C.WRATH_MARGIN))
+            local enoughTime = anyStacks or left >= remaining + (S.CastSeconds("arcaneWrath") or C.WRATH_CAST) + C.WRATH_MARGIN
             if enoughTime then
                 d.state, d.palette, d.glow, d.why = "WRATH", "twist", true, STACKS_GE[wrathNeed] or ("stacks>=" .. wrathNeed)
+                if stacks < wrathNeed then d.why = "afterBlast" end
             elseif left > 0 then
                 d.state, d.palette, d.why = "TOO LATE", "warn", "left<cast"
             else
@@ -384,7 +416,7 @@ local function ArcaneState(now)
         end
     elseif S.Knows("arcaneWrath") == false then
         -- No Arcane Wrath (Deep Fire with Missile Barrage): one stack is the point; recast once it ends before a cast.
-        if stacks > 0 and left > C.AB_CAST then
+        if stacks > 0 and left > BlastTime(now) then
             d.state, d.palette, d.why = "AB UP", "wait", "noWrath:stack up"
         else
             d.state, d.palette, d.glow, d.why = "BLAST", "twist", true, "noWrath:recast"
@@ -397,15 +429,22 @@ local function ArcaneState(now)
     if d.state == "BLAST" then
         -- Too few stacks, or a window that ends before another cast lands in it: this one is worth its mana.
         local full = wrathKnown and (anyStacks and C.AB_MAX or wrathNeed) or 1
-        d.filler = stacks >= full and left > C.AB_CAST
+        d.filler = stacks >= full and left > BlastTime(now)
         -- One that builds the stacks is to be pressed; over the full stacks the window just runs.
         if d.palette == "swing" and not d.filler then d.palette = "twist" end
     end
     -- A ready Fire Blast in range goes before every Arcane Blast, also before those that build the stacks (arcane.apl.json,
     -- arcaneFireFill.apl.json); a due Arcane Wrath goes first. With the Fire tile on, that one says so.
-    if (d.state == "BLAST" or d.state == "AB UP") and not FireOn() and S.Castable("fireBlast")
-        and TargetEnemy() == true and S.InRange("fireBlast") == true then
+    local blocked = not pom and not st.wrathCasting and S.Moving(d.state == "WRATH" and "arcaneWrath" or "arcaneBlast")
+    -- The Fire filler can spend a global before Wrath if the window
+    -- will still cover the whole cast. Never take Presence of Mind.
+    local spare = d.state == "WRATH" and ArcaneFire() and not (pom or st.wrathCasting)
+        and left >= remaining + 1.5 + (S.CastSeconds("arcaneWrath") or C.WRATH_CAST) + C.WRATH_MARGIN
+    if (d.state == "BLAST" or d.state == "AB UP" or blocked or spare) and not FireOn() and S.Castable("fireBlast")
+        and enemy == true and S.InRange("fireBlast") == true then
         d.state, d.palette, d.glow, d.why, d.filler = "FIRE BLAST", "twist", true, "fb:ready", false
+    elseif blocked and d.state ~= "TOO LATE" then
+        d.palette, d.glow, d.why, d.filler = "wait", false, "moving", false
     end
     -- Conserve by hand: the Arcane Blast filler gives way, a due Arcane Wrath and the stacks do not.
     if mode == "conserve" and d.filler then
@@ -425,7 +464,8 @@ local function BlastDue(now)
     if not (S.Knows("arcaneBlast") == true and S.Knows("arcaneWrath") == false) then return false, "off" end
     if ArcaneOn() then return false, "arcaneTile" end
     if st.abCastUntil and now < st.abCastUntil then return false, "casting" end
-    if st.abStart and st.abStart + C.AB_WINDOW - now > C.AB_CAST then return false, "up" end
+    if st.abStart and st.abStart + C.AB_WINDOW - now > BlastTime(now) then return false, "up" end
+    if not st.pomActive and S.Moving("arcaneBlast") then return false, "moving" end
     if S.Usable("arcaneBlast") ~= true then return false, "oom" end
     return true, "due"
 end
@@ -646,6 +686,8 @@ local function AttachMissiles(t, key, why, on)
             Cover(b, wrap, wrap:GetFrameLevel() + 2, "twist", "MISSILES", "arcaneMissiles")
         end)
         t[key .. "Wrap"] = wrap
+        t[key .. "Side"] = S.AuraSide(t.parent, key, "missileBarrageBuff", "arcaneMissiles")
+        t.heldProc = t[key .. "Side"]
     end)
 end
 
@@ -1106,6 +1148,25 @@ function M.SetUnlocked(on)
     SyncUnlockScorchTimer(active)
 end
 
+local function AttachArcaneFire(t)
+    if not ArcaneFire() then return end
+    if not t.hu then
+        t.hu = CreateFrame("Frame", nil, t.parent)
+        t.hu:SetSize(S.CARD.FIELD, S.CARD.FIELD)
+        t.timerSide = "right"
+        function t.Lay()
+            local w = S.CardLay(t)
+            t.hu:ClearAllPoints()
+            t.hu:SetPoint("BOTTOMRIGHT", t.card, "BOTTOMLEFT", -S.CardRoom(), 0)
+            JoinStacks(t)
+            return w
+        end
+        t.Lay()
+    end
+    AttachPyro(t)
+    AttachStacks(t)
+end
+
 local function BuildArcane(parent, isSample)
     local t = BaseTile(parent, isSample)
     if not t then return nil end
@@ -1118,6 +1179,7 @@ local function BuildArcane(parent, isSample)
         t.conserve = Cover(t.conserveWrap, t.conserveWrap, parent:GetFrameLevel() + 8, "wait", "CONSERVE", "scorch")
         t.conserve:SetAlpha(0)
         AttachMissiles(t, "MissileBarrage", "mbWhy", true)
+        AttachArcaneFire(t)
     end
     return t
 end
@@ -1212,7 +1274,8 @@ end
 M.EnsureTiles = EnsureTiles
 M.tiles = tiles
 
-local HELD = { WRATH = "held:wrath", ["TOO LATE"] = "held:late", ["AB UP"] = "held:stack up", ["FIRE BLAST"] = "held:fireBlast" }
+local HELD = { WRATH = "held:wrath", ["TOO LATE"] = "held:late", ["AB UP"] = "held:stack up", ["FIRE BLAST"] = "held:fireBlast",
+    HOLD = "held:missiles" }
 local function ApplyManaGate(t, d)
     if not t.conserve then return end
     -- A due Arcane Wrath and the stacks themselves are cast whatever the mana (arcaneFireFill.apl.json): no CONSERVE
@@ -1240,10 +1303,11 @@ local function ApplyManaGate(t, d)
 end
 
 -- CONSERVE wants a cheap filler: Scorch.
-local ARCANE_SPELL = { WRATH = "arcaneWrath", ["TOO LATE"] = "arcaneWrath", CONSERVE = "scorch", ["FIRE BLAST"] = "fireBlast" }
+local ARCANE_SPELL = { WRATH = "arcaneWrath", ["TOO LATE"] = "arcaneWrath", CONSERVE = "scorch", ["FIRE BLAST"] = "fireBlast",
+    HOLD = "arcaneMissiles" }
 local function PaintArcane(t, d)
     -- The window's time stands in the picture, so none of a cooldown's.
-    Paint(t, d.state, d.palette, ARCANE_SPELL[d.state] or "arcaneBlast", d.state ~= "TOO LATE" and d.state ~= "AB UP" and not d.far,
+    Paint(t, d.state, d.palette, ARCANE_SPELL[d.state] or "arcaneBlast", d.state ~= "TOO LATE" and d.state ~= "AB UP" and not d.far and d.why ~= "moving",
         d.glow == true, false)
     -- The charges in guard (a resource), in miss once it is too late.
     if t.marks then t.marks:FillMarks(d.stacks, d.state == "TOO LATE" and "miss" or "guard") end
@@ -1258,15 +1322,17 @@ local function PreviewStacks(t, n)
     if n or rawget(t.main, "hpCount") then S.SetCount(t.main, n) end
 end
 
-local function PaintFire(t, fbReady, abDue)
+local function CanPyro(now, enemy)
+    return enemy ~= false and not (st.pyroUntil and now < st.pyroUntil or st.pyroSettle and now < st.pyroSettle)
+        and not S.Far("pyroblast") and (st.pomActive or not S.Moving("pyroblast"))
+end
+
+local function PaintFire(t, fbReady, abDue, enemy)
     -- Fire Blast first, then the Arcane Blast stack, then Missile Barrage (deepFire.apl.json).
     local ab = abDue == true and not fbReady
     PreviewStacks(t, nil)
     -- PYRO is told while it is to be begun, not while it is cast, nor in the moment the stacks take to go after it.
-    if t.huWrap then
-        local now = ns.Now()
-        S.Visible(t.huWrap, not (st.pyroUntil and now < st.pyroUntil or st.pyroSettle and now < st.pyroSettle))
-    end
+    if t.huWrap then S.Visible(t.huWrap, CanPyro(ns.Now(), enemy)) end
     if ab then
         local far = S.Far("arcaneBlast")
         Paint(t, "ARCANE BLAST", far and "wait" or "twist", "arcaneBlast", not far, not far)
@@ -1279,7 +1345,10 @@ local function PaintFire(t, fbReady, abDue)
     end
     if t.ffbHoldWrap then S.Visible(t.ffbHoldWrap, S.inCombat and fbReady and S.Has("fingersOfFrost")) end
     if t.FireMissilesWrap then
-        S.Visible(t.FireMissilesWrap, S.inCombat and S.Has("missileBarrage") and not ArcaneOn() and not ab and not fbReady)
+        local enabled = S.inCombat and S.Has("missileBarrage") and not ArcaneOn()
+        local held = enemy == false or ab or fbReady or S.Moving() or S.Far("arcaneMissiles")
+        S.Visible(t.FireMissilesWrap, enabled and not held)
+        S.Visible(t.FireMissilesSide, enabled and held)
     end
 end
 
@@ -1289,13 +1358,13 @@ local function PreviewFire(t)
     PreviewStacks(t, 2)
 end
 
-local function PaintFrost(t)
+local function PaintFrost(t, enemy)
     local db = Db()
     if rawget(t.main, "hpCount") then S.SetCount(t.main, nil) end   -- the preview's; the game counts in a fight
     local barrierWanted = db.mageBarrier ~= false and S.Has("iceBarrier")
     local barrierReady = barrierWanted and S.Castable("iceBarrier")
     -- Ice Lance shares its 8 s cooldown with Fire Blast (category 19): SHATTER, LANCE and LANCE x4 open only while ready.
-    local lanceReady = S.Knows("iceLance") == true and S.Castable("iceLance")
+    local lanceReady = enemy ~= false and S.Knows("iceLance") == true and S.Castable("iceLance") and not S.Far("iceLance")
     local fofMode = db.mageFrostFoF == "any" and "any" or "shatter"
     local coneArmed = S.inCombat and S.Has("wintersChill") and S.Knows("coneOfCold") == true and S.Castable("coneOfCold")
     -- Cold Snap only with the talent, while Cone of Cold has at least 7 s left and Cold Snap is ready.
@@ -1317,16 +1386,16 @@ local function PaintFrost(t)
     -- LANCE for as long as an own Frostbolt is cast. For a moment after it neither: the charge it used is still there, and
     -- the card's own FROST looks as the cover of two did.
     local now = ns.Now()
-    st.fofHead = (st.frostboltUntil and now < st.frostboltUntil and "lance") or (st.settleUntil and now < st.settleUntil and "settle")
-        or "shatter"
+    st.fofHead = enemy == false and "noEnemy" or (st.frostboltUntil and now < st.frostboltUntil and "lance") or (st.settleUntil and now < st.settleUntil and "settle")
+        or (S.Far("frostbolt") and "range") or (not st.pomActive and S.Moving("frostbolt") and "moving") or "shatter"
     if t.fofBoltHead then
         S.Visible(t.fofBoltHead, st.fofHead == "shatter")
         S.Visible(t.fofLanceHead, st.fofHead == "lance")
     end
     if t.coneWrap then S.Visible(t.coneWrap, coneArmed) end
     -- Why each gate is open or shut: the game's container draws the rest (Fingers of Frost, Winter's Chill at 5).
-    st.lanceWhy = lanceReady and "open" or (S.Knows("iceLance") ~= true and "noSpell:iceLance")
-        or (S.Ready("iceLance") and S.Usable("iceLance") == false and "lance:oom") or "lance:cd"
+    st.lanceWhy = lanceReady and "open" or enemy == false and "noEnemy" or (S.Knows("iceLance") ~= true and "noSpell:iceLance")
+        or (S.Far("iceLance") and "lance:range") or (S.Ready("iceLance") and S.Usable("iceLance") == false and "lance:oom") or "lance:cd"
     st.coneArm = coneArmed and "armed" or (not S.inCombat and "ooc") or (not S.Has("wintersChill") and "noTalent:wintersChill")
         or (S.Knows("coneOfCold") ~= true and "noSpell:coneOfCold") or "cone:cd"
     st.barrierArm = (S.inCombat and barrierReady) and "armed" or (db.mageBarrier == false and "option")
@@ -1470,14 +1539,27 @@ Update = function(now)
         Sweeps()
     end
     st.disabled, st.paused = not enabled, not routine
+    local missiles = Channeling(now)
+    local cachedEnemy
+    if S.inCombat then cachedEnemy = TargetEnemy() end
+    local arcaneOn = ArcaneOn()
     if tiles.arcane then
-        local on = ArcaneOn()
+        local on = arcaneOn
         local show = on and S.inCombat
+        if not show then S.Visible(tiles.arcane.MissileBarrageSide, false) end
+        local hybrid = show and ArcaneFire()
+        S.Visible(tiles.arcane.hu, hybrid)
+        S.Visible(tiles.arcane.huWrap, hybrid and not missiles and CanPyro(now, cachedEnemy))
         if show then
-            local d = ArcaneState(now)
+            local d = ArcaneState(now, cachedEnemy)
             st.arcaneState, st.arcaneWhy = d.state, d.why
             Say("arcane", d.state .. " " .. tostring(d.why))
             PaintArcane(tiles.arcane, d)
+            if tiles.arcane.MissileBarrageWrap then
+                local held = cachedEnemy == false or S.Moving() or S.Far("arcaneMissiles") or hybrid and d.state == "FIRE BLAST"
+                S.Visible(tiles.arcane.MissileBarrageWrap, not missiles and not held)
+                S.Visible(tiles.arcane.MissileBarrageSide, not missiles and held)
+            end
             ApplyManaGate(tiles.arcane, d)
             Say("conserve", st.conserveHeld or st.manaWhy)
             S.Visible(tiles.arcane.frame, true)
@@ -1491,13 +1573,24 @@ Update = function(now)
         end
     end
     local fireOn = FireOn()
-    local cachedEnemy, hasEnemy = nil, false
     if tiles.fire then
         local show = fireOn and S.inCombat
-        if show then
+        if not show then S.Visible(tiles.fire.FireMissilesSide, false) end
+        if show and missiles then
+            local f = tiles.fire
+            st.fireState, st.fireWhy, st.fireAb = arcaneOn and "BUILD" or "HOLD", "missiles", "channel"
+            Say("fire", st.fireState .. " missiles")
+            PreviewStacks(f, nil)
+            S.Visible(f.huWrap, false)
+            S.Visible(f.ffbHoldWrap, false)
+            S.Visible(f.FireMissilesWrap, false)
+            S.Visible(f.FireMissilesSide, false)
+            if arcaneOn then Paint(f, "BUILD", "wait", "fireBlast", false, false, false)
+            else Paint(f, "HOLD", "swing", "arcaneMissiles", true, false, false) end
+            S.Visible(f.frame, true)
+        elseif show then
             -- FIRE BLAST only at a living enemy in Fire Blast's range (else a Fireball from 30 yards out is told to
             -- Fire Blast, which reaches 20).
-            cachedEnemy, hasEnemy = TargetEnemy(), true
             local enemy = cachedEnemy == true
             local fbCastable = S.Castable("fireBlast")
             local inRange = enemy and S.InRange("fireBlast") == true
@@ -1523,7 +1616,7 @@ Update = function(now)
                 st.fireState, st.fireWhy = fireState, fireWhy
                 Say("fire", fireState .. " " .. fireWhy)
             end
-            PaintFire(tiles.fire, fb, abDue)
+            PaintFire(tiles.fire, fb, abDue, cachedEnemy)
             S.Visible(tiles.fire.frame, true)
         elseif unlocked.fire and fireOn then
             PreviewFire(tiles.fire)
@@ -1532,12 +1625,24 @@ Update = function(now)
             S.Visible(tiles.fire.frame, false)
         end
     end
-    UpdateScorch(cachedEnemy, hasEnemy)
+    UpdateScorch(cachedEnemy, S.inCombat)
     if tiles.frost then
         local on = FrostOn()
         local show = on and S.inCombat
-        if show then
-            PaintFrost(tiles.frost)
+        if show and missiles then
+            local f = tiles.frost
+            st.lanceReady, st.coneArmed, st.snapOn = false, false, false
+            st.lanceWhy, st.fofHead, st.snapWhy, st.coneArm, st.barrierArm = "channel", "channel", "channel", "channel", "channel"
+            S.Visible(f.FingersOfFrostWrap, false)
+            S.Visible(f.barrierWrap, false)
+            S.Visible(f.frigidWrap, false)
+            S.Visible(f.coneWrap, false)
+            if rawget(f.main, "hpCount") then S.SetCount(f.main, nil) end
+            if arcaneOn or fireOn then Paint(f, "FROST", "wait", "frostbolt", false, false, false)
+            else Paint(f, "HOLD", "swing", "arcaneMissiles", true, false, false) end
+            S.Visible(f.frame, true)
+        elseif show then
+            PaintFrost(tiles.frost, cachedEnemy)
             S.Visible(tiles.frost.frame, true)
         elseif unlocked.frost and on then
             PreviewFrost(tiles.frost)
@@ -1618,7 +1723,7 @@ M.driver = driver
 local acc = 0
 driver:SetScript("OnUpdate", function(_, elapsed)
     acc = acc + (elapsed or 0)
-    local step = st.abStart ~= nil and C.TICK or 0.2
+    local step = (st.abStart or st.missilesUntil) and C.TICK or 0.2
     if acc < step then return end
     acc = 0
     if not (ns.db and S.Active(m) and S.inCombat) then driver:Hide(); return end
@@ -1638,8 +1743,25 @@ local function Guid(v) return Plain(v) and type(v) == "string" and v ~= "" and v
 -- Whether it ends the cast begun as `mine`: pressing the button again while it runs sends UNIT_SPELLCAST_FAILED under another
 -- GUID, and the cast goes on.
 local function EndsCast(event, mine, guid)
-    if event == "UNIT_SPELLCAST_INTERRUPTED" then return not mine or not guid or guid == mine end
-    return mine ~= nil and guid == mine
+    if event == "UNIT_SPELLCAST_FAILED" then return mine ~= nil and guid == mine end
+    return not mine or not guid or guid == mine
+end
+
+-- Missile Barrage is spent at the start. The channel itself protects all its
+-- ticks, including a normal cast without the proc. Pushback can shorten it.
+local function TrackMissiles(now, guid)
+    st.missilesGuid = guid
+    local get = _G.UnitChannelInfo
+    if type(get) == "function" then
+        local ok, _, _, _, start, finish = pcall(get, "player")
+        if ok and Num(start) and Num(finish) then
+            if start <= now * 1000 and finish > now * 1000 then
+                st.missilesUntil, st.missilesTimed = finish / 1000, true
+                return
+            end
+        end
+    end
+    st.missilesUntil, st.missilesTimed = now + C.MISSILES_MAX, false
 end
 
 function m.OnEvent(_, event, a1, a2, a3, a4)
@@ -1648,7 +1770,22 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     local enabled = ns.ClassDisplaysEnabled()
     local live = enabled and S.inCombat
     local now = ns.Now()
-    if event == "UNIT_SPELLCAST_START" then
+    if event == "UNIT_SPELLCAST_CHANNEL_START" then
+        if not (Plain(a1) and a1 == "player") then return end
+        local missiles = S.Is("arcaneMissiles", a3)
+        local change = missiles or st.missilesUntil or st.abCastUntil or st.wrathCasting
+        st.abCastUntil, st.abGuid = nil, nil
+        st.wrathCasting, st.wrathUntil, st.wrathGuid = false, nil, nil
+        st.frostboltUntil, st.frostboltGuid, st.pyroUntil, st.pyroGuid = nil, nil, nil, nil
+        if missiles then TrackMissiles(now, Guid(a2)) else ClearMissiles() end
+        if change and live then Update(now) end
+    elseif event == "UNIT_SPELLCAST_CHANNEL_UPDATE" or event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+        if not (st.missilesUntil and Plain(a1) and a1 == "player" and EndsCast(event, st.missilesGuid, Guid(a2))) then return end
+        if Num(a3) and not S.Is("arcaneMissiles", a3) then return end
+        if event == "UNIT_SPELLCAST_CHANNEL_STOP" then ClearMissiles()
+        else TrackMissiles(now, st.missilesGuid or Guid(a2)) end
+        if live then Update(now) end
+    elseif event == "UNIT_SPELLCAST_START" then
         if not (Plain(a1) and a1 == "player" and Num(a3)) then return end
         -- Another cast under way: no Frostbolt is.
         local bolt = S.Is("frostbolt", a3)
@@ -1657,21 +1794,37 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         local pyro = S.Is("pyroblast", a3)
         change = change or pyro or st.pyroUntil ~= nil
         st.pyroUntil, st.pyroGuid, st.pyroSettle = pyro and now + C.PYRO_MAX or nil, pyro and Guid(a2) or nil, nil
-        if S.Is("arcaneWrath", a3) then
-            st.wrathCasting, st.wrathGuid, change = true, Guid(a2), true
-        elseif S.Is("arcaneBlast", a3) then
-            st.abCastUntil, change = now + C.AB_CAST_MAX, true
-        end
+        local wrath = S.Is("arcaneWrath", a3)
+        change = change or wrath or st.wrathCasting
+        st.wrathCasting, st.wrathGuid, st.wrathUntil = wrath, wrath and Guid(a2) or nil, wrath and now + C.WRATH_MAX or nil
+        local blast = S.Is("arcaneBlast", a3)
+        change = change or blast or st.abCastUntil or st.missilesUntil
+        st.abCastUntil, st.abGuid = blast and now + C.AB_CAST_MAX or nil, blast and Guid(a2) or nil
+        ClearMissiles()
         if change and live then Update(now) end
+    elseif event == "UNIT_SPELLCAST_STOP" then
+        -- STOP may precede SUCCEEDED. Allow the real result to settle before the next tick.
+        if not (Plain(a1) and a1 == "player") then return end
+        if st.abCastUntil and S.Is("arcaneBlast", a3) and EndsCast(event, st.abGuid, Guid(a2)) then
+            st.abCastUntil, st.abGuid = nil, nil
+            if live then Update(now) end
+        elseif st.wrathCasting and S.Is("arcaneWrath", a3)
+            and EndsCast(event, st.wrathGuid, Guid(a2)) then
+            st.wrathUntil = now + C.CHARGE_LAG
+        end
     elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
         if not (Plain(a1) and a1 == "player") then return end
         local function Of(key) return not Num(a3) or S.Is(key, a3) end
         local change = false
-        if event == "UNIT_SPELLCAST_INTERRUPTED" and st.abCastUntil and Of("arcaneBlast") then
-            st.abCastUntil, change = nil, true
+        if st.abCastUntil and Of("arcaneBlast") and EndsCast(event, st.abGuid, Guid(a2)) then
+            st.abCastUntil, st.abGuid, change = nil, nil, true
+        end
+        if st.missilesUntil and Of("arcaneMissiles") and EndsCast(event, st.missilesGuid, Guid(a2)) then
+            ClearMissiles()
+            change = true
         end
         if st.wrathCasting and Of("arcaneWrath") and EndsCast(event, st.wrathGuid, Guid(a2)) then
-            st.wrathCasting, st.wrathGuid, change = false, nil, true
+            st.wrathCasting, st.wrathGuid, st.wrathUntil, change = false, nil, nil, true
         end
         if st.frostboltUntil and Of("frostbolt") and EndsCast(event, st.frostboltGuid, Guid(a2)) then
             st.frostboltUntil, st.frostboltGuid, change = nil, nil, true
@@ -1692,7 +1845,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             st.pomActive = false
         end
         if S.Is("arcaneBlast", id) then
-            st.abCastUntil = nil
+            if EndsCast(event, st.abGuid, Guid(a2)) then st.abCastUntil, st.abGuid = nil, nil end
             -- Arcane Charges lasts 18 s from the FIRST stack; nothing refreshes or spends it.
             if not st.abStart or now >= st.abStart + C.AB_WINDOW then
                 st.abStart = now
@@ -1714,7 +1867,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         end
         if S.Is("arcaneWrath", id) then
             st.wrathCasting = false
-            st.wrathGuid = nil
+            st.wrathGuid, st.wrathUntil = nil, nil
             S.Cast("arcaneWrath")
             Sweeps()
             if live then Update(now) end
@@ -1758,8 +1911,9 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_DEAD" then
         st.pomActive = false
         st.wrathCasting = false
-        st.wrathGuid = nil
-        st.abCastUntil = nil
+        st.wrathGuid, st.wrathUntil = nil, nil
+        st.abCastUntil, st.abGuid = nil, nil
+        ClearMissiles()
         st.frostboltUntil, st.frostboltGuid, st.settleUntil = nil, nil, nil
         st.pyroUntil, st.pyroGuid, st.pyroSettle = nil, nil, nil
         if event == "PLAYER_DEAD" then st.abStart, st.abStacks = nil, 0 end
@@ -1771,7 +1925,10 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
 end
 
 local function AttachParts()
-    if tiles.arcane then AttachMissiles(tiles.arcane, "MissileBarrage", "mbWhy", true) end
+    if tiles.arcane then
+        AttachMissiles(tiles.arcane, "MissileBarrage", "mbWhy", true)
+        AttachArcaneFire(tiles.arcane)
+    end
     if tiles.fire then AttachFireParts(tiles.fire) end
     if tiles.frost then AttachFrostParts(tiles.frost) end
 end
@@ -1856,6 +2013,10 @@ end
 -- A report a developer can read without the game: each gate says whether it is open and why.
 function m.Check(_, add)
     local db = Db()
+    local now = ns.Now()
+    if Channeling(now) then
+        add("missiles=channel left=" .. (st.missilesTimed and ("%.1fs"):format(st.missilesUntil - now) or "?"))
+    end
     add(("talents mb=%s hu=%s fof=%s ib=%s ap=%s pom=%s"):format(TF(S.Talent("missileBarrage")), TF(S.Talent("heatingUp")),
         TF(S.Talent("fingersOfFrost")), TF(S.Talent("iceBarrier")), TF(S.Talent("arcanePower")), TF(S.Talent("presenceOfMind"))))
     add(("talents wc=%s is=%s cs=%s known ab=%s aw=%s fb=%s il=%s coc=%s sc=%s"):format(TF(S.Talent("wintersChill")),
@@ -1877,8 +2038,16 @@ function m.Check(_, add)
         local at = (tonumber(db.mageWrathAt) or -1) < 0 and "auto:" .. WrathNeed() or tostring(db.mageWrathAt)
         add(("wrathAt=%s mode=%s casting=%s pom=%s"):format(at, tostring(db.mageArcaneMode),
             TF(st.wrathCasting), TF(st.pomActive)))
+        if st.arcaneWhy == "afterBlast" or st.arcaneWhy == "left<cast" then
+            add(("follow=%.2fs wrath=%.2fs margin=%.2fs"):format(S.CastRemaining(now),
+                S.CastSeconds("arcaneWrath") or C.WRATH_CAST, C.WRATH_MARGIN))
+        end
         add("conserve=" .. tostring(st.conserveHeld or st.manaWhy))
         add("missilesBox=" .. Box(t.arcane, "MissileBarrage", st.mbWhy))
+        add("missilesSide=" .. Vis(a and a.MissileBarrageSide))
+        if ArcaneFire() then
+            add("arcaneFire=on pyro=" .. Box(a, "hu", st.huWhy) .. " stacks=" .. Box(a, "huSide", st.huStackWhy))
+        end
     end
     -- Fire: Fire Blast's readiness opens FIRE BLAST; the game draws the stacks; NO SCORCH under the tile.
     local fOn, fWhy = FireWhy()
@@ -1891,6 +2060,7 @@ function m.Check(_, add)
             Box(f, f and f.timerSide and "huSide" or "huPic", st.huStackWhy), f and f.gateGlows and #f.gateGlows or 0))
         add("fireAb=" .. tostring(st.fireAb or "-"))
         if st.fireMbWhy and st.fireMbWhy ~= "off" then add("fireMb=" .. tostring(st.fireMbWhy)) end
+        if f and f.FireMissilesWrap then add("fireMbSide=" .. Vis(f.FireMissilesSide)) end
         if st.ffbHoldWhy and st.ffbHoldWhy ~= "off" then add("ffbHold=" .. tostring(st.ffbHoldWhy)) end
     end
     if fOn or S.Has("improvedScorch") then

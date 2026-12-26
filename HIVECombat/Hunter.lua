@@ -54,7 +54,7 @@ local L = ns.L
 
 S.Text({
     HUNTER_PAGE = { "Survival", "Überleben" },
-    HUNTER_SEC_SURVIVAL = { "Weave", "Weave" },
+    HUNTER_SEC_SURVIVAL = { "Survival", "Überleben" },
     HUNTER_SEC_MARK = { "Hunter's Mark · All Specs", "Mal des Jägers · alle Specs" },
     HUNTER_SEC_STING = { "Serpent Sting · All Specs", "Schlangenbiss · alle Specs" },
     HUNTER_SEC_PET = { "Pet · All Specs", "Begleiter · alle Specs" },
@@ -62,32 +62,45 @@ S.Text({
     HUNTER_AUTO = { "Auto", "Auto" },
     HUNTER_ON = { "On", "An" },
     HUNTER_OFF = { "Off", "Aus" },
-    HUNTER_WEAVE = { "Weave Tile", "Weave-Kachel" },
+    HUNTER_WEAVE = { "Survival Tile", "Survival-Kachel" },
     HUNTER_WEAVE_TIP = {
-        "WEAVE to go in, HIT, STAY, then BACK before your next Auto Shot. Auto needs Strider Kick, or Expose Prey "
-            .. "with Lacerating Strikes.",
-        "WEAVE heißt rein, dann HIT, STAY und BACK vor dem nächsten Auto Shot. Auto braucht Strider Kick oder "
-            .. "Expose Prey mit Lacerating Strikes.",
+        "With Expose Prey alone, Auto shows your next shot. Choose On if you want to weave too.",
+        "Mit Expose Prey allein zeigt Auto deinen nächsten Schuss. Wähl An, wenn du trotzdem weaven willst.",
+    },
+    HUNTER_TIMERS = { "Weave Display", "Weave-Ansicht" },
+    HUNTER_TIMERS_3 = { "3 Icons", "3 Symbole" },
+    HUNTER_TIMERS_4 = { "4 Icons", "4 Symbole" },
+    HUNTER_TIMERS_COMPACT = { "Compact", "Kompakt" },
+    HUNTER_TIMERS_TIP = {
+        "Watch the line on Raptor Strike for your next swing, or pick 4 Icons to see the seconds next to Auto "
+            .. "Shot. Compact keeps just the next move.",
+        "Die Linie auf Raptor Strike zeigt deinen nächsten Schwung. Mit 4 Symbolen siehst du die Sekunden neben "
+            .. "Auto Shot, mit Kompakt nur den nächsten Schritt.",
     },
     HUNTER_WEAVE_MODE = { "Weave Style", "Weave-Modus" },
     HUNTER_WEAVE_MODE_TIP = {
-        "Auto is Melee with Strider Kick and Normal without it. Normal puts your shots first, Melee stays in without "
-            .. "Auto Shots.",
-        "Auto ist Nahkampf mit Strider Kick und Normal ohne. Normal stellt deine Schüsse voran, Nahkampf bleibt drin, "
-            .. "ganz ohne Auto Shots.",
+        "Auto picks Melee if you've learned Strider Kick. In Normal, leave melee range in time for your next Auto Shot.",
+        "Mit Strider Kick wählt Auto den Nahkampf. Im normalen Modus gehst du für den nächsten Auto Shot wieder auf Distanz.",
     },
     HUNTER_MODE_NORMAL = { "Normal", "Normal" },
     HUNTER_MODE_MELEE = { "Melee", "Nahkampf" },
     HUNTER_TRAP = { "Trap in Melee", "Falle im Nahkampf" },
     HUNTER_TRAP_TIP = {
-        "TRAP when Immolation or Explosive Trap is ready in melee and no strike is. On works without the weave tile too.",
-        "TRAP, wenn im Nahkampf Feuerbrand- oder Sprengfalle bereit ist und kein Schlag. An geht auch ohne Weave-Kachel.",
+        "TRAP shows when you can drop Immolation Trap or Explosive Trap between swings. Choose On to see it even "
+            .. "with the Survival Tile off.",
+        "Bei TRAP kannst du zwischen den Schlägen eine Feuerbrand- oder Sprengfalle legen. Mit An siehst du den "
+            .. "Hinweis auch ohne Survival-Kachel.",
     },
     HUNTER_WINDOW = { "Time to Go In", "Zeit zum Reingehen" },
     HUNTER_WINDOW_TIP = {
-        "How long WEAVE stays up after an Auto Shot. A melee hit resets Auto Shot, so earlier is better.",
-        "So lange steht WEAVE nach einem Auto Shot. Ein Nahkampftreffer setzt den Auto Shot zurück, also lieber "
-            .. "früh rein.",
+        "How long WEAVE can show after an Auto Shot. The earlier you go in, the more time you have to get back out.",
+        "So lange kann WEAVE nach einem Auto Shot erscheinen. Je früher du reinläufst, desto mehr Zeit bleibt für "
+            .. "den Rückweg.",
+    },
+    HUNTER_RAPTOR_CARD = { "Raptor Strike damage", "Schaden von Raptorstoß" },
+    HUNTER_RAPTOR_CARD_TIP = {
+        "Shows the hit beside your target. If you use Weave Cards, the hit goes on that card instead.",
+        "Zeigt den Treffer neben deinem Ziel. Hast du Weave-Karten an, steht der Schaden dort.",
     },
     HUNTER_CARD = { "Weave Cards", "Weave-Karten" },
     HUNTER_CARD_TIP = {
@@ -158,7 +171,7 @@ S.Text({
     HUNTER_UNBOUND = { "Not Bound", "Nicht belegt" },
     HUNTER_PRESS_KEY = { "Press a key...", "Taste drücken..." },
     HUNTER_KEY_IN_USE = { "In use, press again", "Belegt, noch mal drücken" },
-    HUNTER_TILE = { "Weave Tile", "Weave-Kachel" },
+    HUNTER_TILE = { "Survival Tile", "Überleben-Kachel" },
     HUNTER_PAGE_BM = { "Beast Mastery", "Tierherrschaft" },
     HUNTER_PAGE_MM = { "Marksmanship", "Treffsicherheit" },
     HUNTER_PAGE_SUB = { "Weaving, pet and tracking", "Weaven, Begleiter und Aufspüren" },
@@ -168,10 +181,10 @@ S.Text({
     HUNTER_HAWK_TILE = { "Hawk Tile", "Falken-Kachel" },
     HUNTER_HAWK = { "Hawk Tile", "Falken-Kachel" },
     HUNTER_HAWK_TIP = {
-        "HAWK when one is missing or about to end, ARCANE when both are fresh, then AIMED. Hawk and Arcane Shot share a "
-            .. "cooldown.",
-        "HAWK, wenn ein Falke fehlt oder bald ausläuft, ARCANE bei zwei frischen, danach AIMED. Falke und Arkaner "
-            .. "Schuss teilen sich den Cooldown.",
+        "Hawk and Arcane Shot share a cooldown. HAWK comes first if you're missing a hawk or the older one is "
+            .. "about to leave.",
+        "Falke und Arkaner Schuss teilen sich einen Cooldown. HAWK hat Vorrang, wenn ein Falke fehlt oder der "
+            .. "ältere bald verschwindet.",
     },
     HUNTER_HAWK_REFRESH = { "Renew Hawk below", "Falken erneuern unter" },
     HUNTER_HAWK_REFRESH_TIP = {
@@ -182,10 +195,10 @@ S.Text({
     HUNTER_SNIPER_TILE = { "Sniper Tile", "Scharfschützen-Kachel" },
     HUNTER_SNIPER = { "Sniper Tile", "Scharfschützen-Kachel" },
     HUNTER_SNIPER_TIP = {
-        "Your next shot: ARCANE, then AIMED, then SNIPER. After Sniper Shot it counts the 10 seconds and 3 shots with "
-            .. "more range.",
-        "Dein nächster Schuss: ARCANE, dann AIMED, dann SNIPER. Nach Scharfschützenschuss zählt sie die 10 Sekunden "
-            .. "und 3 Schüsse mit mehr Reichweite.",
+        "After Sniper Shot you get extra range for up to 3 shots in 10 seconds. The marks show how many you have "
+            .. "left while you line up your next shot.",
+        "Nach Scharfschützenschuss hast du 10 Sekunden lang mehr Reichweite für bis zu 3 Schüsse. Die Striche "
+            .. "zeigen dir, wie viele noch übrig sind.",
     },
 })
 
@@ -275,7 +288,7 @@ local TRACK_KEYS = {}
 for _, c in pairs(CREATURE) do TRACK_KEYS[#TRACK_KEYS + 1] = c.key end
 table.sort(TRACK_KEYS)
 S.WatchKnown(unpack(TRACK_KEYS))
-S.WatchKnown("aimedShot", "arcaneShot", "multiShot", "summonHawk", "sniperShot", "immolationTrap", "explosiveTrap", "serpentSting",
+S.WatchKnown("raptorStrike", "aimedShot", "arcaneShot", "multiShot", "summonHawk", "sniperShot", "immolationTrap", "explosiveTrap", "serpentSting",
     "callPet", "tameBeast")
 
 -- Readiness of the melee spells, Normal-weave ranged shots, BM/MM spec shots, and shared-cooldown fire traps.
@@ -325,14 +338,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The target: a living enemy, read plain or not at all (nil).
 -- ---------------------------------------------------------------------------------------------
-local function TargetEnemy()
-    local exists = Bool(_G.UnitExists, "target")
-    if exists == false then return false end
-    if exists == nil then return nil end
-    local attack, dead = Bool(_G.UnitCanAttack, "player", "target"), Bool(_G.UnitIsDead, "target")
-    if attack == nil or dead == nil then return nil end
-    return attack and not dead
-end
+local TargetEnemy = S.TargetEnemy
 
 local function TargetGuid()
     local fn = _G.UnitGUID
@@ -367,6 +373,8 @@ local m = S.Module({
         hunterWeaveMode = "auto",    -- "auto" (melee with Strider Kick, else normal), "normal" (shots first) or "melee"
                                      -- (full-melee Survival without Auto Shots; wowsims sv_melee.siml / melee.apl.siml)
         hunterWeaveWindow = 0.6,     -- WEAVE this long after an Auto Shot
+        hunterWeaveView = "three",   -- the main-hand line on Raptor, a separate clock ("four") or the one card ("compact")
+        hunterRaptorCard = true,
         hunterWeaveCard = false,     -- the card after each trip; off until seen in a fight (the
                                      -- rhythm without a readable weapon speed can be a little off)
         hunterWeaveWarn = 1.5,       -- the card's edge ember above this delay
@@ -392,7 +400,7 @@ local m = S.Module({
         PLAYER_ENTERING_WORLD = true, PLAYER_DEAD = true,
         PLAYER_ALIVE = true, PLAYER_UNGHOST = true, PLAYER_MOUNT_DISPLAY_CHANGED = true,
         UNIT_SPELLCAST_SUCCEEDED = true, UNIT_SPELLCAST_CHANNEL_START = true, UNIT_SPELLCAST_CHANNEL_STOP = true,
-        PLAYER_SWING = true, SPELL_UPDATE_COOLDOWN = true,
+        PLAYER_SWING = true, SPELL_UPDATE_COOLDOWN = true, PLAYER_EQUIPMENT_CHANGED = true,
         PLAYER_TARGET_CHANGED = true, MINIMAP_UPDATE_TRACKING = true, UPDATE_BINDINGS = true,
         UNIT_PET = true,
         ENCOUNTER_START = true, ENCOUNTER_END = true, ZONE_CHANGED_NEW_AREA = true, LOADING_SCREEN_DISABLED = true,
@@ -436,6 +444,15 @@ end
 local function WeaveOn() return (WeaveWhy()) end
 H.WeaveOn, H.WeaveWhy = WeaveOn, WeaveWhy
 
+-- Ranged Survival has Expose Prey but no melee talent. Keep the Survival
+-- anchor and its off switch, without enabling melee range or trap advice.
+function H.TurretOn()
+    local db = Db()
+    return db and db.hunterWeave == "auto" and S.Has("exposePrey") and S.Talent("laceratingStrikes") == false
+        and not S.Has("striderKick") and (not S.Has("summonHawk") or db.hunterHawk == "off")
+        and (not S.Has("sniperShot") or db.hunterSniper == "off")
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- /hc check: a note on each change only (not every tick), and the driver's errors where the report shows them.
 -- ---------------------------------------------------------------------------------------------
@@ -456,6 +473,91 @@ end
 local W = { gaps = {}, votes = {}, rank = {}, counts = { casts = 0, ranged = 0, melee = 0, rangePlain = 0, rangeOther = 0 },
     state = "SHOOT", pending = { at = nil, list = {} } }
 H.W = W
+
+-- Raptor Strike replaces a main hand swing. The queue is not a hit. Match a
+-- successful cast to the player's own direct spell line in either order. The
+-- line stays opaque: only the card renderer receives it.
+do
+    local R = {}
+    local WINDOW = 0.035
+    local color = UIK.ClassColor and UIK.ClassColor("HUNTER") or GREEN
+    function W.RaptorWanted()
+        return Db() and Db().hunterRaptorCard ~= false and ns.ClassDisplaysOn()
+            and ns.ProcCardsOn() and S.Knows("raptorStrike") == true
+    end
+    local function WeaveSummary()
+        return Db() and Db().hunterWeaveCard and WeaveOn() and ns.ClassDisplaysOn() and ns.ProcCardsOn()
+    end
+    local function Live()
+        return S.inCombat and ns.specDigitsOn and not S.linesWhy and (W.RaptorWanted() or WeaveSummary())
+    end
+    function W.ResetRaptor(why)
+        R.pending, R.line, R.previous, R.other, R.miss = nil, nil, nil, nil, nil
+        if why then W.raptorResult = why end
+    end
+    local function Near(a, b) return a and math.abs(a - b) <= WINDOW end
+    local function ShowHit(p)
+        if not W.RaptorWanted() or not Live() or not p.proof or p.proof ~= ns.CaptureLogProof() then return "off" end
+        local shown = S.Card({ title = "Raptor Strike", color = color, icon = S.SpellTexture(p.id),
+            lines = { p.text }, anchor = p.anchor })
+        return shown and "hit" or "hidden"
+    end
+    -- An uncertain delay by itself does not invalidate a confirmed strike.
+    function W.ReturnHit(trip, now)
+        local p = trip and trip.hit
+        if not p then return end
+        trip.hit = nil
+        if not trip.switched and now - p.at <= C.TRIP_MAX then
+            W.raptorResult = ShowHit(p)
+            -- A delayed Auto Shot may still close this trip. Never repeat
+            -- the hit on its card or compare protected amounts.
+            if W.raptorResult == "hit" then table.remove(trip.lines, p.slot) end
+        end
+    end
+    local function Finish(p)
+        if R.pending ~= p then return end
+        local hit = R.line
+        local why
+        if not Live() or not p.proof or p.proof ~= ns.CaptureLogProof() then why = "off"
+        elseif not hit or not Near(hit.at, p.at) or hit.proof ~= p.proof then why = "no hit"
+        elseif Near(R.previous, p.at) or Near(R.miss, p.at) then why = "ambiguous"
+        elseif not hit.named and (Near(R.other, p.at) or not ns.spellMissLines) then why = "unconfirmed"
+        elseif Bool(C_Spell and C_Spell.IsCurrentSpell, p.id) then why = "queued"
+        else
+            local trip = p.trip
+            p.trip, p.text = nil, hit.text
+            if trip and trip == W.trip and not trip.switched and W.Period() and WeaveSummary()
+                and not (W.changedAt and W.changedAt > trip.from) and #trip.lines < C.LINES then
+                p.slot = #trip.lines + 1
+                trip.lines[p.slot] = hit.text
+                trip.hit, why = p, "weave"
+            else why = ShowHit(p) end
+        end
+        W.ResetRaptor(why)
+    end
+    function W.RaptorCast(now, id)
+        if not Live() then return end
+        if not S.Is("raptorStrike", id) then
+            R.other = now
+            return
+        end
+        local trip = WeaveSummary() and W.trip or nil
+        if not (trip or W.RaptorWanted()) then return end
+        if R.pending then W.ResetRaptor("duplicate"); return end
+        local p = { at = now, id = id, trip = trip, anchor = ns.CaptureMessageAnchor(), proof = ns.CaptureLogProof() }
+        R.pending = p
+        ns.After(WINDOW + 0.005, function() Finish(p) end)
+    end
+    function W.RaptorLine(now, event, text, spellID, readable)
+        if event ~= "SPELL_DAMAGE" and event:sub(1, 12) ~= "SPELL_MISSED" then return end
+        if not Live() then return end
+        local id = spellID or readable
+        if id and not S.Is("raptorStrike", id) then return end
+        if event ~= "SPELL_DAMAGE" then R.miss = now; return end
+        R.previous = R.line and R.line.at
+        R.line = { at = now, text = text, named = spellID ~= nil, proof = ns.CaptureLogProof() }
+    end
+end
 
 -- Back to the base rhythm before a haste buff (or measured anew where none was); W.changedAt marks it, so a trip
 -- across the change gives no numbers (CloseTrip).
@@ -692,6 +794,7 @@ function W.CloseTrip(trip, now)
         payload.noLog = true
     end
     if S.Card(payload) then
+        trip.hit = nil
         S.Note(m, "card " .. Secs(delay, true) .. " lines=" .. #trip.lines)
     else
         S.Note(m, "card held: cards off")
@@ -706,7 +809,11 @@ function W.TakeLine(trip, entry)
         trip.lines[#trip.lines + 1] = entry.text
     elseif entry.event == "SPELL_DAMAGE" then
         local melee = entry.spellID and S.Which(entry.spellID, MELEE_KEYS)
-        if melee or (entry.spellID == nil and W.meleeCastAt == entry.at) then trip.lines[#trip.lines + 1] = entry.text end
+        -- All Raptor amounts go through the same checks as a single hit.
+        if melee == "raptorStrike" then return end
+        if melee or (entry.spellID == nil and W.meleeCastAt == entry.at and W.raptorCastAt ~= entry.at) then
+            trip.lines[#trip.lines + 1] = entry.text
+        end
     end
 end
 
@@ -749,6 +856,7 @@ H.VolleyActive = W.VolleyActive
 
 function W.OpenTrip(now)
     if not (W.lastShot and S.inCombat) then return end
+    if H.TurretOn() then return end
     if W.pausedShot == W.lastShot then return end
     if W.ShotStale(now) then
         W.pausedShot = W.lastShot
@@ -793,6 +901,7 @@ function W.AutoShot(now, source)
     if trip then
         W.trip = nil
         W.CloseTrip(trip, now)
+        W.ReturnHit(trip, now)
     elseif prev and not volleyBreak then
         local gap = now - prev
         if gap >= C.GAP_MIN and gap <= C.GAP_MAX then W.Record(gap, now) end
@@ -806,12 +915,23 @@ function W.AutoShot(now, source)
 end
 H.AutoShot = W.AutoShot
 
--- Raptor Strike's range to the target: true, false or nil (not plain, no answer). Asked only at a living enemy;
--- each in-combat answer counted.
+-- Raptor Strike can be queued on the way in. Ask for the actual swing ranges first. An unavailable
+-- swing check says nothing; the spell is still a fallback. No change to the game's range listeners.
 function W.InRange(preEnemy, hasPreEnemy)
-    local enemy = hasPreEnemy and preEnemy or TargetEnemy()
+    local enemy = preEnemy
+    if not hasPreEnemy then enemy = TargetEnemy() end
+    W.shotRange, W.rangeVia = nil, "none"
     if enemy ~= true then return nil end
-    local v = S.InRange("raptorStrike")
+    local api = _G.C_SwingTimer and _G.C_SwingTimer.IsTargetWithinSwingRange
+    local v = Bool(api, MAIN_HAND)
+    W.shotRange = Bool(api, RANGED)
+    if v ~= nil then
+        W.rangeVia = "swing"
+    elseif W.shotRange == true then
+        W.rangeVia, v = "ranged", false
+    else
+        W.rangeVia, v = "raptor", S.InRange("raptorStrike")
+    end
     if S.inCombat then
         W.fightRangeAsked = true
         if v == nil then W.counts.rangeOther = W.counts.rangeOther + 1 else W.counts.rangePlain = W.counts.rangePlain + 1 end
@@ -885,12 +1005,16 @@ end
 H.TrapReady = W.TrapReady
 
 do
-    local function ShotBlocks(key)
-        if S.Knows(key) ~= true then return false end
+    -- Keep the next second free for a shot we know is coming back. Shared
+    -- shots start the same watch. A bare cooldown swipe has no readable end.
+    local function ShotBlocks(key, now)
+        if S.Knows(key) ~= true or (key == "aimedShot" and S.Moving(key)) then return false end
         local ready = S.Ready(key)
-        if ready == "cooling" then return false end
-        if ready == "ready" and S.Usable(key) == false then return false end
-        return true
+        if ready == "cooling" then
+            local left = S.CooldownLeft(key, now, ready)
+            return left ~= nil and left <= 1
+        end
+        return ready ~= "ready" or S.Usable(key) ~= false
     end
 
     local function MeleeSwingLeft(now)
@@ -899,7 +1023,7 @@ do
     end
 
     local SOON_KEYS = { "striderKick", "raptorStrike", "mongooseBite" }
-    local function MeleeSoon(now, useKick)
+    local function MeleeSoon(now, useKick, budget)
         local bestKey, bestLeft
         local swingLeft = MeleeSwingLeft(now)
         for _, key in ipairs(SOON_KEYS) do
@@ -907,7 +1031,7 @@ do
                 local left = S.CooldownLeft(key, now)
                 if left then
                     local wait = key == "raptorStrike" and math.max(left, swingLeft) or left
-                    if wait <= C.STAY_SOON and (not bestLeft or wait < bestLeft) then
+                    if wait <= C.STAY_SOON and (not budget or wait < budget) and (not bestLeft or wait < bestLeft) then
                         bestKey, bestLeft = key, wait
                     end
                 end
@@ -966,7 +1090,30 @@ do
         W.pullRangeS, W.pullRangeH = nil, nil
     end
 
-    -- A button to press now: its word and its picture, lit and framed. The time to the next shot belongs to Auto Shot's picture.
+    -- The two clocks never wait for the other action. A ranged swing gives the first interval even before there
+    -- have been enough undelayed Auto Shots to measure a rhythm. Never feed an estimate back into the trip log.
+    function W.Clocks(now, d, nextAt, period)
+        d.handLeft, d.shotLeft, d.shotDur, d.budget = nil, nil, nil, nil
+        if W.VolleyActive(now) then return end
+        local left = MeleeSwingLeft(now)
+        if left > 0 then d.handLeft = left end
+        local freshCast = W.lastShot and W.pausedShot ~= W.lastShot
+        -- A ranged swing is still a clock if the cast callback was absent. Only
+        -- confirmed shots participate in the calibrated rhythm and delay cards.
+        if W.rangedAt and W.rangedDur and (not W.lastShot or W.rangedAt >= W.lastShot - C.AUTO_DEBOUNCE)
+            and (not W.pausedShot or W.rangedAt > W.pausedShot + C.AUTO_DEBOUNCE)
+            and (not W.changedAt or W.rangedAt >= W.changedAt) then
+            local start = W.rangedAt
+            if W.trip and ResetsBool() then start = math.max(start, W.trip.last) end
+            nextAt, period = start + W.rangedDur, W.rangedDur
+        elseif not freshCast then return end
+        if nextAt then
+            d.budget = math.max(0, nextAt - now)
+            if d.budget > 0 then d.shotLeft, d.shotDur = d.budget, period end
+        end
+    end
+
+    -- A button to press now: its word and its picture, lit and framed.
     local function Press(d, state, spell, why)
         d.state, d.spell, d.glow, d.seconds, d.why = state, spell, true, nil, why
     end
@@ -974,20 +1121,50 @@ do
         d.state, d.spell, d.lit, d.seconds, d.why = "STAY", spell, false, nil, why
     end
 
+    -- Ranged Survival follows the two shots it knows. Keep the next Auto
+    -- Shot visible while the player decides whether to stop for Aimed Shot.
+    function W.Ranged(now, enemy)
+        local d = W.rangedDec or {}
+        W.rangedDec = d
+        d.state, d.spell, d.glow, d.why = "SHOOT", "autoShot", false, "turret:wait"
+        d.lit = enemy == true
+        W.Clocks(now, d, W.NextShot(now), W.Period())
+        if enemy ~= true then d.why = "turret:noEnemy"
+        elseif W.VolleyActive(now) or S.CastRemaining(now) > 0 then d.why = "turret:casting"
+        elseif S.Knows("arcaneShot") and S.Castable("arcaneShot") and not S.Far("arcaneShot") then
+            Press(d, "ARCANE", "arcaneShot", "turret:arcane")
+        elseif S.Knows("aimedShot") and S.Castable("aimedShot") and not S.Far("aimedShot") and not S.Moving("aimedShot") then
+            Press(d, "AIMED", "aimedShot", "turret:aimed")
+        end
+        return d
+    end
+
     -- What the card shows now: the word, the spell whose picture stands under it, and on Auto Shot's the seconds to the next shot.
     function W.Decide(now, preEnemy, hasPreEnemy)
         local db = Db()
+        local enemy = preEnemy
+        if not hasPreEnemy then enemy = TargetEnemy() end
+        if H.TurretOn() then return W.Ranged(now, enemy) end
+        local range
+        if S.inCombat or W.OOCPullWanted() then range = W.InRange(enemy, true) end
+        W.range = range
+        -- Two specials can happen during a delayed weave. Only an observed return to
+        -- shooting range cancels inferred melee. An explicit melee build keeps its opener.
+        if W.autoMelee and W.shotRange == true and range == false and W.BuildMode() == "normal" then
+            W.autoMelee, W.meleeSpecials = false, 0
+        end
         local mode = W.Mode()
         local useKick = mode == "melee" and S.Has("striderKick")
-        local raptor = S.Castable("raptorStrike")
+        local rank = S.Rank("raptorStrike")
+        local queued = S.inCombat and rank and Bool(C_Spell and C_Spell.IsCurrentSpell, rank)
+        local raptor = not queued and S.Castable("raptorStrike")
         local kick = useKick and S.Castable("striderKick")
         local open = W.MongooseOpen()
         local mongoose = open and S.Ready("mongooseBite") == "ready"
         local hasHawk = W.HasMeleeHawk()
         local hawk = hasHawk and S.Castable("summonHawk") == true
-        local meleeCore = raptor or kick
+        local meleeCore = queued or raptor or kick
         local instant = kick or mongoose
-        local anyMelee = raptor or instant
         local meleeLeft = MeleeSwingLeft(now)
         local trapReady, trapKey = W.TrapReady()
         local strike
@@ -996,25 +1173,24 @@ do
         elseif raptor then strike = "raptorStrike"
         else strike = open and "mongooseBite" or (useKick and "striderKick" or "raptorStrike") end
         local nextAt = W.NextShot(now)
-        local seconds = nextAt and math.max(0, nextAt - now) or nil
-        local enemy = hasPreEnemy and preEnemy or TargetEnemy()
-        local range
-        if S.inCombat or W.OOCPullWanted() then range = W.InRange(enemy, true) end
-        W.range = range
         local window = tonumber(db and db.hunterWeaveWindow) or 0.6
         local dueAt = nextAt
         local period = W.Period()
         if W.trip and not ResetsBool() and W.lastShot and period then dueAt = W.lastShot + period end
+        if W.trip and W.trip.hit and now - W.trip.hit.at >= C.TRIP_PAUSE then W.ReturnHit(W.trip, now) end
         if W.trip and enemy ~= true and not dueAt and now - W.trip.last > C.TRIP_NO_RHYTHM then
+            W.ReturnHit(W.trip, now)
             W.trip, W.pausedShot = nil, W.lastShot
             S.Note(m, "trip: ended without a shot, no rhythm")
         end
         if W.trip and period and now - W.TripDue(W.trip, period) > C.TRIP_PAUSE then
+            W.ReturnHit(W.trip, now)
             W.trip, W.pausedShot = nil, W.lastShot
             S.Note(m, "trip: a pause, ended")
         end
         if W.trip and ((enemy ~= true and dueAt and now > dueAt + C.TRIP_LOST)
             or now - W.trip.from > C.TRIP_MAX) then
+            W.ReturnHit(W.trip, now)
             W.trip, W.pausedShot = nil, W.lastShot
             S.Note(m, "trip: ended without a shot")
         end
@@ -1022,9 +1198,17 @@ do
         local d = W.dec
         if not d then d = {}; W.dec = d end
         d.spell, d.lit, d.glow = "autoShot", true, false
-        d.seconds, d.period, d.state, d.why = seconds, period, nil, nil
+        W.Clocks(now, d, nextAt, period)
+        d.seconds, d.period, d.state, d.why = d.shotLeft, d.shotDur, nil, nil
+        d.queued, d.raptorReady, d.trapKey, d.trapReady = queued, queued or raptor, trapKey, trapReady
+        -- An on-next-swing strike cannot land before the main hand. Never
+        -- wait out the next known Auto Shot for a second melee hit.
+        local fits = not d.budget or meleeLeft < d.budget
+        local spent = d.budget == 0
         if W.VolleyActive(now) then
             d.state, d.why, d.seconds = "SHOOT", "volley", nil
+        elseif S.CastRemaining(now) > 0 then
+            d.state, d.why = "SHOOT", "casting"
         elseif mode == "melee" then
             if range == true then
                 if mongoose or kick then
@@ -1035,6 +1219,8 @@ do
                     Press(d, "HIT", "raptorStrike", "melee:ready")
                 elseif trapInMelee then
                     Press(d, "TRAP", trapKey, "melee:trap")
+                elseif queued then
+                    Stay(d, "raptorStrike", "melee:queued")
                 else
                     -- No Auto Shot to go back to: the strike that comes up next, dimmed, with its cooldown.
                     local soon = MeleeSoon(now, useKick)
@@ -1066,32 +1252,46 @@ do
                 end
             end
         elseif W.trip then
-            if range == true and instant then
+            if range == true and spent then
+                d.state, d.why = "BACK", "trip:shot due"
+            elseif range == true and instant then
                 Press(d, "HIT", strike, "trip:instant")
-            elseif range == true and raptor and meleeLeft <= C.STAY_SOON then
+            elseif range == true and raptor and fits and meleeLeft <= C.STAY_SOON then
                 Press(d, "HIT", "raptorStrike", W.trip.swung and "trip:raptor+swing" or "trip:swing due")
             elseif trapInMelee then
                 Press(d, "TRAP", trapKey, "trip:trap")
+            elseif range == true and queued and fits and meleeLeft <= C.STAY_SOON then
+                Stay(d, "raptorStrike", "trip:queued")
             elseif range == true then
-                local soon = MeleeSoon(now, useKick)
+                local soon = MeleeSoon(now, useKick, d.budget)
                 if soon then
                     d.state, d.why = "STAY", "trip:soon " .. soon
                 else
                     d.state, d.why = "BACK", "trip:melee done"
                 end
+            elseif W.shotRange == true or (range == false and not d.shotLeft and now - W.trip.last >= (period or C.TRIP_NO_RHYTHM)) then
+                -- Already out. The following shot still closes the trip for the delay card.
+                d.state, d.why = "SHOOT", "trip:at range"
             else
                 d.state = "BACK"
                 d.why = range == false and "trip:range=F" or "trip:range=?"
             end
-        elseif range == true and W.ShotFresh(now) and anyMelee then
+        elseif range == true and W.ShotFresh(now) and spent then
+            d.state, d.why = "BACK", "inRange:shot due"
+        elseif range == true and W.ShotFresh(now) and (instant or (raptor and fits)) then
             Press(d, "HIT", strike, "inRange+melee")
         elseif trapInMelee and W.ShotFresh(now) then
             Press(d, "TRAP", trapKey, "inRange+trap")
+        elseif range == true and W.ShotFresh(now) and queued and fits then
+            Stay(d, "raptorStrike", "inRange:queued")
+        elseif range == true and W.ShotFresh(now) and not fits then
+            d.state, d.why = "BACK", "inRange:slow hand"
         elseif W.lastShot and W.ShotFresh(now) and range ~= nil and enemy == true then
             if now - W.lastShot > window then d.why = "window over"
             elseif not meleeCore then d.why = "melee:cd"
-            elseif ShotBlocks("aimedShot") then d.why = "shot:aimed"
-            elseif ShotBlocks("arcaneShot") then d.why = "shot:arcane"
+            elseif not fits then d.why = "shot:slow hand"
+            elseif ShotBlocks("aimedShot", now) then d.why = "shot:aimed"
+            elseif ShotBlocks("arcaneShot", now) then d.why = "shot:arcane"
             else d.why = "window" end
             if d.why == "window" then d.state, d.glow = "WEAVE", true else d.state = "SHOOT" end
         else
@@ -1105,14 +1305,29 @@ end
 H.Decide = W.Decide
 
 -- ---------------------------------------------------------------------------------------------
--- The tile: the card alone. Its word and its picture name the same button: Auto Shot with the time to the next shot in its
--- middle and the rhythm as its foot line (WEAVE, SHOOT, BACK, and STAY in a weave), or the strike, the hawk, the sting or the
--- trap to press.
--- ---------------------------------------------------------------------------------------------
+-- Raptor on the left carries the main-hand rhythm at its foot. Auto Shot has the middle,
+-- the fire trap the right. The detailed view gives each swing its own clock instead.
+-- The compact view uses the same decision and keeps the single large icon.
 local PLAQUE = { SHOOT = "wait", WEAVE = "twist", HIT = "twist", HAWK = "twist", STING = "twist", TRAP = "twist", STAY = "wait",
+    ARCANE = "twist", AIMED = "twist",
     BACK = "swing" }
--- Spells without a cooldown of their own to show.
-local NO_SWEEP = { autoShot = true, serpentSting = true }
+
+local function Clock(parent, point, icon)
+    local f = S.Field(parent, S.CARD.FIELD, icon)
+    f:SetWidth(S.CARD.W / 2)
+    f:SetPoint(point, parent, point, 0, 0)
+    f.hpCardW = S.CARD.W / 2
+    S.FieldRun(f, "wait")
+    S.FieldTime(f)
+    S.SetTime(f, nil)
+    return f
+end
+
+local function HandIcon(t)
+    local ok, id = Call(_G.GetInventoryItemID, "player", 16)
+    local tex = ok and Plain(id) and id and S.ItemTexture(id)
+    t.hand.icon:SetTexture(tex or "Interface\\Icons\\INV_Sword_27")
+end
 
 local function BuildTile(parent)
     local K = S.Kit()
@@ -1122,7 +1337,14 @@ local function BuildTile(parent)
     t.seconds = S.FieldTime(t.main)
     t.run = S.FieldRun(t.main, "wait")
     S.SetTime(t.main, nil)
-    -- One plaque per colour, one shown at a time.
+    t.raptor, t.trap = S.CardThird(parent), S.CardThird(parent)
+    t.ranged = S.CardThird(parent)
+    S.CardSpell(t.ranged, "autoShot", false)
+    S.FieldRun(t.ranged, "wait")
+    S.FieldTime(t.ranged)
+    S.FieldRun(t.raptor, "run")
+    t.hand, t.auto = Clock(t.main, "BOTTOMLEFT"), Clock(t.main, "BOTTOMRIGHT", "autoShot")
+    HandIcon(t)
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist", "swing" }) do
         local plate, text = S.Head(parent, K.PLAQUES[kind], "SHOOT")
@@ -1130,62 +1352,132 @@ local function BuildTile(parent)
         plate:Hide()
         t.plates[kind] = { plate = plate, text = text }
     end
-    function t.Lay() return (S.CardLay(t)) end
+    function t.Split(split)
+        t.split = split
+        t.shot = t.split and t.auto or t.main
+        t.hand:SetShown(t.split)
+        t.auto:SetShown(t.split)
+        t.main.icon:SetShown(not t.split)
+        if not t.split then S.SetTime(t.hand, nil); S.SetTime(t.auto, nil) end
+        if t.split then S.SetTime(t.main, nil); S.SetRun(t.main, nil) end
+        S.SetRun(t.raptor, nil)
+    end
+    function t.Lay()
+        local db = Db() or {}
+        t.view = db.hunterWeaveView or "three"
+        t.turret = H.TurretOn()
+        t.details = not t.turret and t.view ~= "compact"
+        t.hasTrap = t.details and db.hunterTrap ~= "off" and db.hunterTrap ~= false and (t.preview or W.TrapSpell() ~= nil)
+        t.Split(t.details and t.view == "four")
+        t.raptor:SetShown(t.details)
+        t.trap:SetShown(t.hasTrap)
+        t.ranged:Hide()
+        local left = t.details and t.raptor or (t.turret and t.view ~= "compact" and t.ranged)
+        t.width = S.CardRow(parent, t.card, left and { left } or {}, t.hasTrap and { t.trap } or {})
+        -- Leave the unused space transparent when the trap is disabled or not learned yet.
+        for _, blank in ipairs(parent.hpBlanks) do blank:Hide() end
+        t.layKind = S.GlowKind()
+        t.glowPrevK = nil
+        if t.anchor then t.anchor.w = t.width end
+        return t.width
+    end
     t.Lay()
     return t
 end
 H.BuildTile = BuildTile
+
+local function RunClock(field, left, period, tone)
+    local active = left and left >= 0.1 and period and period > 0
+    S.SetTime(field, active and left or nil)
+    S.SetRun(field, active and (1 - left / period) or nil, tone)
+end
+
+local function FixedFields(t, d, center)
+    local sample = d.sample
+    S.CardSpell(t.raptor, "raptorStrike", not sample, true)
+    S.Lit(t.raptor, sample or d.raptorReady == true)
+    if t.hasTrap then
+        S.CardSpell(t.trap, d.trapKey or "immolationTrap", not sample, true)
+        S.Lit(t.trap, d.trapReady == true)
+        S.SetTime(t.trap, sample and 8.4 or nil)
+    end
+    local tone = d.state == "WEAVE" and "now" or (d.state == "BACK" and "run" or "wait")
+    local shot = sample and d.seconds or d.shotLeft
+    local hand, period = sample and 0.7 or d.handLeft, sample and 2.8 or W.meleeDur
+    if t.split then
+        RunClock(t.hand, hand, period, "run")
+        S.Lit(t.hand, sample or hand ~= nil or W.range == true)
+        S.Lit(t.auto, sample or shot ~= nil or W.shotRange == true)
+    else
+        S.SetRun(t.raptor, hand and period and period > 0 and (1 - hand / period) or nil, "run")
+        if center ~= "autoShot" then shot = nil end
+    end
+    RunClock(t.shot, shot, d.shotDur or d.period, tone)
+    t.runTone = shot and tone or nil
+end
 
 -- Shows a decision on a tile; only what changed is touched.
 local function Paint(t, d, now)
     local K = S.Kit()
     local kind = PLAQUE[d.state] or "wait"
     local word = d.state
+    local glowKind, glowColor = S.GlowKind(), S.GlowColor()
+    local db = Db()
+    if t.view ~= (db.hunterWeaveView or "three") or (t.layKind ~= glowKind and not S.Locked()) then t.Lay() end
     if t.kind ~= kind then
         for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind = kind
-        t.word = nil
+        t.kind, t.word = kind, nil
     end
+    local p = t.plates[kind]
+    local raptor = d.spell == "raptorStrike"
+    local trap = d.state == "TRAP"
+    -- A full melee build has no next shot during its opener and its instants.
+    -- In a weave the shot never leaves its place, even on a missed global.
+    local melee = d.sample and d.spell ~= "autoShot" or not d.sample and W.Mode() == "melee"
+    local split = t.details and t.view == "four" and not melee
+    if t.split ~= split then t.Split(split) end
+    local center = d.spell
+    if t.details and (raptor or trap or not melee) then center = "autoShot" end
+    -- In a weave both cooldowns and the shot clock keep their places.
+    -- A reactive Bite gets the gold word without lighting up Auto Shot.
+    local bite = t.details and not melee and d.spell == "mongooseBite" and d.state == "HIT"
+    if bite then word = "BITE" end
     if t.word ~= word then
-        local p = t.plates[kind]
         p.text.hpFull = nil
         p.text:SetText(word)
-        if K and K.FitPlaque then K.FitPlaque(p.text) end
+        if K.FitPlaque then K.FitPlaque(p.text) end
         t.word = word
     end
-    S.CardSpell(t.main, d.spell, not d.sample and not NO_SWEEP[d.spell])
+    S.CardSpell(t.main, center, false)
     S.Lit(t.main, d.lit ~= false)
-    -- Laid anew only when the highlight style changed, out of combat (Mark.window anchors here; same rule as Arms.lua).
-    local glowKind, glowColor = S.GlowKind(), S.GlowColor()
-    if t.Lay and t.layKind ~= glowKind and not S.Locked() then
-        local w = t.Lay()
-        if t.anchor then t.anchor.w = w end
-    end
-    if t.glowPrev ~= d.glow or t.glowPrevK ~= glowKind or t.glowPrevC ~= glowColor then
-        t.glow = d.glow and glowKind or "none"
-        t.main.glow(t.glow, glowColor)
-        t.glowPrev, t.glowPrevK, t.glowPrevC = d.glow, glowKind, glowColor
-    end
-    if d.seconds then
-        S.SetTime(t.main, d.seconds)
-        local period = d.period or W.Period()
-        local share = period and period > 0 and math.min(1, math.max(0, 1 - d.seconds / period)) or 0
-        -- The rhythm as the foot line: gold while to weave now, "run" on the way back, slate otherwise.
-        local tone = d.state == "WEAVE" and "now" or (d.state == "BACK" and "run" or "wait")
-        S.SetRun(t.main, share, tone)
-        t.runTone = tone
+    if t.turret then
+        local clock = center == "autoShot"
+        t.ranged:SetShown(not clock and t.view ~= "compact" and d.shotLeft ~= nil)
+        RunClock(t.ranged, not clock and d.shotLeft, d.shotDur, "wait")
+        RunClock(t.main, clock and d.shotLeft, d.shotDur, "wait")
+    elseif t.details then
+        FixedFields(t, d, center)
     else
-        S.SetTime(t.main, nil)
-        S.SetRun(t.main, nil)
-        t.runTone = nil
+        local tone = d.state == "WEAVE" and "now" or (d.state == "BACK" and "run" or "wait")
+        RunClock(t.main, d.seconds, d.period, tone)
+        t.runTone = d.seconds and tone or nil
+    end
+    local which = t.details and (raptor and t.raptor or trap and t.trap) or t.main
+    local glow = d.glow and not bite
+    if t.glowPrev ~= glow or t.glowPrevK ~= glowKind or t.glowPrevC ~= glowColor or t.focus ~= which then
+        if t.focus and t.focus ~= which then t.focus.glow("none") end
+        t.glow = glow and glowKind or "none"
+        which.glow(t.glow, glowColor)
+        t.glowPrev, t.glowPrevK, t.glowPrevC, t.focus = glow, glowKind, glowColor, which
     end
     t.painted = now
 end
 H.Paint = Paint
 
+
 local anchor = S.Anchor("hunterWeave", L.HUNTER_TILE, 0, -190, C.W, C.H)
 anchor.module = m
-anchor.enabled = WeaveOn
+anchor.enabled = function() return WeaveOn() or H.TurretOn() end
 local tile, unlocked
 
 local function Tile()
@@ -1205,10 +1497,14 @@ H.Tile = Tile
 
 -- The cooldown sweep of the picture: after a cast and a cooldown event.
 function W.Sweep()
-    if tile and ns.ClassDisplaysEnabled() then S.CardSpell(tile.main) end
+    if tile and tile.details and ns.ClassDisplaysEnabled() then
+        S.CardSpell(tile.raptor)
+        if tile.hasTrap then S.CardSpell(tile.trap) end
+    end
 end
 
 local SAMPLE = { state = "WEAVE", spell = "autoShot", glow = true, seconds = 2.5, period = 2.6, sample = true }
+local SAMPLE_RANGED = { state = "ARCANE", spell = "arcaneShot", glow = true, shotLeft = 1.8, shotDur = 2.6, sample = true }
 local SAMPLE_HAWK = { state = "HAWK", spell = "summonHawk", glow = true, sample = true }
 local SAMPLE_KICK = { state = "HIT", spell = "striderKick", glow = true, sample = true }
 
@@ -1224,14 +1520,30 @@ function W.UpdateTrapHint(show)
 end
 
 function W.UpdateTile(now, preEnemy, hasPreEnemy)
-    local on = ns.ClassDisplaysOn() and WeaveOn()
+    local on = ns.ClassDisplaysOn() and anchor.enabled()
     local t = (on or tile) and Tile() or nil
     local heard, missing = Hears("weave")
     local show = on and S.inCombat and heard
     W.shown = show and true or false
     W.hideWhy = not on and "off" or (not S.inCombat and "ooc") or (not heard and ("noEvent:" .. tostring(missing))) or nil
-    if show and t then
+    -- Ranged Survival and a hidden weave tile share the standalone trap.
+    -- An enemy running in during a channel is no reason to interrupt it.
+    if S.inCombat and (not show or t and t.turret) and W.TrapOn() then
+        local busy = W.VolleyActive(now) and "volley" or S.CastRemaining(now) > 0 and "casting"
+        local ready = not busy and W.TrapReady()
+        local range = ready and W.InRange(preEnemy, hasPreEnemy) or nil
+        W.range = range
+        local trapWhy = busy or (not W.TrapSpell() and "noSpell") or (not ready and "cd")
+            or (range ~= true and ("range=" .. TF(range))) or "shown"
+        if trapWhy ~= W.trapWhy then
+            W.trapWhy = trapWhy
+            Say("trapHint", trapWhy)
+        end
+        W.UpdateTrapHint(ready and range == true)
+    else
         W.UpdateTrapHint(false)
+    end
+    if show and t then
         local d = W.Decide(now, preEnemy, hasPreEnemy)
         if d.state ~= W.state or d.why ~= W.why then
             W.state, W.why = d.state, d.why
@@ -1246,7 +1558,6 @@ function W.UpdateTile(now, preEnemy, hasPreEnemy)
         local d = W.Decide(now, preEnemy, hasPreEnemy)
         if d.state == "STING" or d.state == "HAWK" then
             W.shown, W.hideWhy = true, nil
-            W.UpdateTrapHint(false)
             if d.state ~= W.state or d.why ~= W.why then
                 W.state, W.why = d.state, d.why
                 Say("tile", d.state .. " " .. tostring(d.why))
@@ -1256,26 +1567,11 @@ function W.UpdateTile(now, preEnemy, hasPreEnemy)
             return
         end
     end
-    -- When the weave tile is off and hunterTrap is explicitly On, show a standalone gold TRAP hint in melee.
-    if S.inCombat and not show and W.TrapOn() then
-        local volley = W.VolleyActive(now)
-        local ready = (not volley) and W.TrapReady()
-        local range = ready and W.InRange(preEnemy, hasPreEnemy) or nil
-        W.range = range
-        local trapWhy = volley and "volley" or (not W.TrapSpell() and "noSpell") or (not ready and "cd")
-            or (range ~= true and ("range=" .. TF(range))) or "shown"
-        if trapWhy ~= W.trapWhy then
-            W.trapWhy = trapWhy
-            Say("trapHint", trapWhy)
-        end
-        W.UpdateTrapHint(ready and range == true)
-    else
-        W.UpdateTrapHint(false)
-    end
     if not t then return end
     if unlocked and on then
         local melee = W.Mode() == "melee"
-        Paint(t, melee and W.HasMeleeHawk() and SAMPLE_HAWK or (melee and S.Has("striderKick") and SAMPLE_KICK) or SAMPLE, now)
+        Paint(t, t.turret and SAMPLE_RANGED or melee and W.HasMeleeHawk() and SAMPLE_HAWK
+            or (melee and S.Has("striderKick") and SAMPLE_KICK) or SAMPLE, now)
         if not t.frame:IsShown() then t.frame:Show() end
     else
         if t.frame:IsShown() then t.frame:Hide() end
@@ -1297,22 +1593,23 @@ H.BM, H.MM = BM, MM
 
 do
     local function SpecWhy(v, key)
-        if v == "on" then return true, "option:on" end
         if v == "off" then return false, "option:off" end
+        if v == "on" then
+            -- A saved switch belongs to the build that learned the shot.
+            -- Leave a manual override available while the tree is unreadable.
+            if not S.Has(key) and (S.Talent(key) == false or WeaveOn() or H.TurretOn()
+                or S.Has("summonHawk") or S.Has("sniperShot")) then return false, "noTalent:" .. key end
+            return true, "option:on"
+        end
         if S.Has(key) then return true, "auto:" .. key end
         return false, "noTalent:" .. key
     end
     function BM.Why()
         local db = Db()
         if not db then return false, "noDb" end
-        local v = db.hunterHawk
-        if v == "on" then return true, "option:on" end
-        if v == "off" then return false, "option:off" end
-        if S.Has("summonHawk") then
-            if W.Mode() == "melee" and WeaveOn() then return false, "svMelee" end
-            return true, "auto:summonHawk"
-        end
-        return false, "noTalent:summonHawk"
+        local on, why = SpecWhy(db.hunterHawk, "summonHawk")
+        if on and db.hunterHawk ~= "on" and W.Mode() == "melee" and WeaveOn() then return false, "svMelee" end
+        return on, why
     end
     function MM.Why()
         local db = Db()
@@ -1348,17 +1645,28 @@ do
         local count = #keep
         local oldestLeft = count > 0 and math.max(0, keep[1] - now) or nil
         local db = Db()
+        local d = BM.dec
+        if not d then d = {}; BM.dec = d end
+        d.count, d.left, d.state, d.palette, d.spell, d.glow = count, oldestLeft, "WAIT", "wait", "summonHawk", false
+        -- A melee build can explicitly keep the hawk counter. Leave the
+        -- action to Survival until the player starts shooting again.
+        if db and db.hunterHawk == "on" and W.Mode() == "melee" and WeaveOn() then
+            if count > 0 then d.state, d.palette = "HAWK", "swing" end
+            d.why = "svMelee"
+            return d
+        end
         local refresh = tonumber(db and db.hunterHawkRefresh) or 6.0
         local hawkReady = S.Knows("summonHawk") == true and S.Castable("summonHawk")
         local arcaneReady = S.Knows("arcaneShot") == true and S.Castable("arcaneShot") and not S.Far("arcaneShot")
         -- The last of the list (turret.apl.siml with hawks): while the other two share their cooldown.
-        local aimedReady = S.Knows("aimedShot") == true and S.Castable("aimedShot") and S.InRange("aimedShot") ~= false
+        local aimedReady = S.Knows("aimedShot") == true and S.Castable("aimedShot") and not S.Far("aimedShot") and not S.Moving("aimedShot")
         local needHawk = count < C.HAWK_MAX or (oldestLeft ~= nil and oldestLeft <= refresh)
         -- Too far for the hawk, or for the shot: the next that reaches.
         needHawk = needHawk and not (hawkReady and S.Far("summonHawk"))
-        local d = BM.dec
-        if not d then d = {}; BM.dec = d end
-        d.count, d.left, d.state, d.palette, d.spell, d.glow = count, oldestLeft, "WAIT", "wait", "summonHawk", false
+        if TargetEnemy() == false or W.VolleyActive(now) then
+            d.why = W.VolleyActive(now) and "volley" or "noEnemy"
+            return d
+        end
         if needHawk then
             if hawkReady then d.state, d.palette, d.glow = "HAWK", "twist", true end
             if count < C.HAWK_MAX then
@@ -1410,20 +1718,26 @@ do
         local sniperReady = S.Knows("sniperShot") == true and S.Castable("sniperShot")
         local aimedReady = S.Knows("aimedShot") == true and S.Castable("aimedShot")
         -- Out of its own range (closer than 8 yd, or too far) no shot is advised; an unread range counts as in range.
-        local sniperNear = sniperReady and S.InRange("sniperShot") ~= false
-        local aimedNear = aimedReady and S.InRange("aimedShot") ~= false
+        local sniperNear = sniperReady and not S.Far("sniperShot") and not S.Moving("sniperShot")
+        local aimedNear = aimedReady and not S.Far("aimedShot") and not S.Moving("aimedShot")
         local arcaneNear = S.Knows("arcaneShot") == true and S.Castable("arcaneShot") and S.InRange("arcaneShot") ~= false
         local d = MM.dec
         if not d then d = {}; MM.dec = d end
         d.charges, d.left, d.state, d.palette, d.spell, d.glow = charges, left, "COOL", "wait", "sniperShot", false
         -- The next shot, Sniper Shot's window or not: Arcane Shot, Aimed Shot, and Sniper Shot, the least damage per second of
         -- casting, once neither is ready (turret.apl.siml). A target too far for them leaves it, whose range is longer.
+        if TargetEnemy() == false or W.VolleyActive(now) then
+            d.why = W.VolleyActive(now) and "volley" or "noEnemy"
+            return d
+        end
         if arcaneNear then
             d.state, d.palette, d.spell, d.glow, d.why = "ARCANE", "twist", "arcaneShot", true, "arcane:ready"
         elseif aimedNear then
             d.state, d.palette, d.spell, d.glow, d.why = "AIMED", "twist", "aimedShot", true, "aimed:ready"
         elseif sniperNear then
             d.state, d.palette, d.glow, d.why = "SNIPER", "twist", true, "sniper:ready"
+        elseif (sniperReady or aimedReady) and S.Moving() then
+            d.why = "moving"
         elseif sniperReady then
             d.why = "sniper:range=F"
         else
@@ -1445,15 +1759,22 @@ do
             plate:Hide()
             t.plates[kind] = { plate = plate, text = text }
         end
-        t.marks = S.CardMarks(t.main, pipCount)
-        t.seconds = S.FieldTime(t.main)
+        t.window = pipCount == C.HAWK_MAX and "summonHawk" or "sniperShot"
+        t.side = S.Field(parent, S.CARD.FIELD)
+        S.CardShape(t.side)
+        S.CardSpell(t.side, t.window, false)
+        t.side:Hide()
+        t.mainMarks, t.sideMarks = S.CardMarks(t.main, pipCount), S.CardMarks(t.side, pipCount)
+        t.marks, t.seconds = t.mainMarks, S.FieldTime(t.main)
         S.SetTime(t.main, nil)
+        S.SetTime(t.side, nil)
         function t.Lay() return (S.CardLay(t)) end
         t.Lay()
         return t
     end
 
-    -- count: what the marks along the foot count (nil: none); seconds: the time of what they count, else the spell's cooldown runs.
+    -- Keep the window's time and marks on its own picture. Only make room
+    -- for a second picture when the next shot is a different spell.
     function BM.PaintSpecTile(t, word, palette, spell, glow, count, seconds, sample)
         local K = S.Kit()
         local kind = palette or "wait"
@@ -1469,11 +1790,12 @@ do
             if K and K.FitPlaque then K.FitPlaque(p.text) end
             t.word = word
         end
-        if t.marks then
-            t.marks.On(count ~= nil)
-            t.marks:FillMarks(count or 0, "run")
-        end
-        t.marksOn = count
+        local side = seconds ~= nil and spell ~= t.window
+        t.side:SetShown(side)
+        t.mainMarks.On(not side and count ~= nil)
+        t.sideMarks.On(side)
+        t.marks, t.marksOn = side and t.sideMarks or t.mainMarks, count
+        t.marks:FillMarks(count or 0, "run")
         S.CardSpell(t.main, spell, seconds == nil and not sample)
         S.Lit(t.main, kind ~= "wait")
         local glowKind, glowColor = S.GlowKind(), S.GlowColor()
@@ -1486,7 +1808,9 @@ do
             t.main.glow(t.glow, glowColor)
             t.glowPrev, t.glowPrevK, t.glowPrevC = glow, glowKind, glowColor
         end
-        S.SetTime(t.main, seconds)
+        S.SetTime(t.main, not side and seconds or nil)
+        S.SetTime(t.side, side and seconds or nil)
+        t.seconds = side and t.side.hpTime or t.main.hpTime
     end
 
     anchor.bottomExtra = function() return S.ChipBottomExtra(anchor, "HUNTER") end
@@ -1544,9 +1868,8 @@ do
                 BM.state, BM.why = d.state, d.why
                 Say("hawk", d.state .. " " .. d.why)
             end
-            -- The hawks are counted on their own picture. Waiting, it has the shared cooldown.
-            BM.PaintSpecTile(t, d.state, d.palette, d.spell, d.glow, d.spell == "summonHawk" and d.count or nil,
-                d.state == "HAWK" and d.left or nil)
+            -- The older hawk keeps ticking through the shared cooldown and the next shot.
+            BM.PaintSpecTile(t, d.state, d.palette, d.spell, d.glow, (d.count > 0 or d.spell == "summonHawk") and d.count or nil, d.left)
             if not t.frame:IsShown() then t.frame:Show() end
             return
         end
@@ -1571,7 +1894,7 @@ do
                 MM.state, MM.why, MM.saidCharges = d.state, d.why, d.charges
                 Say("sniper", d.state .. (d.charges > 0 and (" " .. d.charges .. "/3") or "") .. " " .. d.why)
             end
-            -- Whatever goes next: the window's time in the middle, the shots it has left at the foot.
+            -- The timer and the remaining charges belong to Sniper Shot.
             BM.PaintSpecTile(t, d.state, d.palette, d.spell, d.glow, d.charges > 0 and d.charges or nil, d.left)
             if not t.frame:IsShown() then t.frame:Show() end
             return
@@ -2643,6 +2966,8 @@ local function SyncDriver()
 end
 H.SyncDriver = SyncDriver
 function m.OnOptionCombat()
+    if not m.lines() or not ns.ClassDisplaysOn() or not ns.ProcCardsOn() then W.ResetRaptor("off") end
+    if tile then tile.Lay() end
     P.Poll()
     if S.inCombat then P.SyncNoPetCombat(false) end
     PL.Place()
@@ -2745,11 +3070,19 @@ function W.Probe14()
     end
 end
 
+function W.ChannelChanged(now)
+    if not S.inCombat then return end
+    W.UpdateTile(now)
+    BM.Update(now)
+    MM.Update(now)
+end
+
 function m.OnEvent(_, event, a1, a2, a3, a4)
     local now = ns.Now()
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not (Plain(a1) and a1 == "player" and Num(a3)) then return end
         local id = a3
+        if not S.Is("raptorStrike", id) then W.RaptorCast(now, id) end
         if W.meleeAt and S.RestartsSwing(a2, id) then W.meleeAt = now end
         if S.Is("autoShot", id) then
             local wasAutoMelee = W.autoMelee == true
@@ -2774,6 +3107,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             if key == "striderKick" then S.Cast("aimedShot", C.KICK_CD) end
             W.rank[key] = id
             W.meleeCastAt = now
+            W.raptorCastAt = key == "raptorStrike" and now or nil
             W.meleeSpecials = (W.meleeSpecials or 0) + 1
             if W.meleeSpecials >= 2 and not W.autoMelee
                 and (not W.lastShot or (now - W.lastShot) >= (W.Period() or 3.0)) then
@@ -2785,6 +3119,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
                 end
             end
             W.Melee(now)
+            if key == "raptorStrike" then W.RaptorCast(now, id) end
             W.Sweep()
             if key == "striderKick" then BM.SweepSpec() end
             return
@@ -2829,19 +3164,21 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
         if not (Plain(a1) and a1 == "player" and Num(a3)) then return end
         if S.Is("volley", a3) then
+            W.meleeAt, W.meleeDur, W.rangedAt, W.rangedDur = nil, nil, nil, nil
             W.volleyGuid = Guid(a2)
             W.volleyUntil = ReadVolleyEnd(now)
             W.volleyBreak = true
             if W.lastShot then W.pausedShot = W.lastShot end
             if W.trip then
+                W.ReturnHit(W.trip, now)
                 W.trip = nil
                 S.Note(m, "trip: ended by volley")
             end
             S.Note(m, "volley: channel start")
-            if S.inCombat then W.UpdateTile(now) end
+            W.ChannelChanged(now)
         elseif W.volleyUntil then
             W.volleyUntil, W.volleyGuid = nil, nil
-            if S.inCombat then W.UpdateTile(now) end
+            W.ChannelChanged(now)
         end
     elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
         if not (Plain(a1) and a1 == "player" and (not Num(a3) or S.Is("volley", a3))) then return end
@@ -2850,9 +3187,11 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         if W.volleyUntil then
             W.volleyUntil, W.volleyGuid = nil, nil
             S.Note(m, "volley: channel stop")
-            if S.inCombat then W.UpdateTile(now) end
+            W.ChannelChanged(now)
         end
     elseif event == "PLAYER_DEAD" then
+        W.ResetRaptor("dead")
+        W.meleeAt, W.meleeDur, W.rangedAt, W.rangedDur, W.lastShot = nil, nil, nil, nil, nil
         W.ClearSting()
         if W.volleyUntil or W.trip then
             W.volleyUntil, W.volleyGuid, W.trip = nil, nil, nil
@@ -2862,9 +3201,20 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         end
         P.Poll()
         SyncDriver()
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+        if Num(a1) and a1 == 16 then
+            W.meleeAt, W.meleeDur = nil, nil
+            if tile then HandIcon(tile) end
+        end
+        if Num(a1) and a1 == 18 then
+            W.ReturnHit(W.trip, now)
+            W.rangedAt, W.rangedDur, W.lastShot, W.trip = nil, nil, nil, nil
+            W.gaps, W.period, W.off, W.base, W.fastAt, W.hasteEnd, W.hasteFirst, W.hasteUnsure = {}, nil, {}, nil, nil, nil, nil, nil
+        end
     elseif event == "PLAYER_SWING" then
         if not (Plain(a1) and Plain(a2)) then return end
         if a2 == RANGED then
+            if Num(a1) and a1 > 0 and a1 <= 10 then W.rangedAt, W.rangedDur = now, a1 end
             local wasAutoMelee = W.autoMelee == true
             if not W.castSeen then MM.Spend(now, true) end
             W.AutoShot(now, "swing")
@@ -2876,7 +3226,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             W.counts.melee = W.counts.melee + 1
             W.fightMelee = (W.fightMelee or 0) + 1
             -- Raptor Strike goes with the main hand's next swing: only that hand sets its clock.
-            if a2 == MAIN_HAND then W.meleeAt, W.meleeDur = now, type(a1) == "number" and a1 or nil end
+            if a2 == MAIN_HAND and Num(a1) and a1 > 0 and a1 <= 10 then W.meleeAt, W.meleeDur = now, a1 end
             W.Melee(now)
             if W.trip then W.trip.swung = true end
         end
@@ -2890,6 +3240,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     elseif event == "PLAYER_TARGET_CHANGED" then
         T.revision = (T.revision or 0) + 1
         T.pendingKey, T.pendingUntil = nil, nil
+        W.ResetRaptor()
         W.SyncTargetSting(now)
         Mark.Target(now)
         Sting.Target(now)
@@ -2898,6 +3249,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         if S.inCombat then
             if S.Hinting("hunterTrack") then T.Unhint("target changed") end
             T.Check(true)
+            W.UpdateTile(now)
         end
         if not S.inCombat then
             Mark.Build()
@@ -2966,6 +3318,7 @@ function m.OnOOCSync()
 end
 
 function m.lines()
+    if W.RaptorWanted() then return true end
     local db = Db()
     if db and db.hunterWeaveCard and WeaveOn() then return true end
     return ns.DEV == true and S.Has("rapidKilling")
@@ -2979,6 +3332,7 @@ function m.OnLine(_, now, event, text, identity, spellID, readable)
         H.killSeen = true
         return
     end
+    W.RaptorLine(now, event, text, spellID, readable)
     if event ~= "SWING_DAMAGE" and event ~= "SPELL_DAMAGE" then return end
     if event == "SPELL_DAMAGE" and spellID == nil and readable ~= nil and not S.Which(readable, MELEE_KEYS) then return end
     if W.trip then
@@ -2999,9 +3353,15 @@ function m.OnLine(_, now, event, text, identity, spellID, readable)
 end
 
 function m.OnCombat(_, entering)
+    W.ResetRaptor(entering and "waiting" or nil)
+    W.meleeCastAt, W.raptorCastAt = nil, nil
     local now = ns.Now()
+    -- A pack can walk into a Volley already in progress, even between pulls.
+    -- Keep its cast GUID and original end time until the channel actually ends.
+    W.volleyBreak = W.VolleyActive(now)
     if entering then
         W.lastShot, W.trip, W.meleeAt, W.meleeDur, W.pausedShot, W.switchedShot = nil, nil, nil, nil, nil, nil
+        W.rangedAt, W.rangedDur, W.shotRange, W.rangeVia = nil, nil, nil, nil
         W.changedAt, W.meleeSpecials, W.autoMelee = nil, 0, false
         W.pullRangeS, W.pullRangeH = nil, nil
         if W.stingByGuid then
@@ -3010,7 +3370,6 @@ function m.OnCombat(_, entering)
             end
         end
         if W.stingAt and (now - W.stingAt) >= C.STING_DUR then W.stingAt, W.stingGuid = nil, nil end
-        W.volleyUntil, W.volleyGuid, W.volleyBreak = nil, nil, false
         if #W.gaps >= C.GAPS then W.off = {} end
         local okB, bow = pcall(_G.GetInventoryItemID, "player", 18)
         bow = okB and Plain(bow) and bow or nil
@@ -3036,7 +3395,6 @@ function m.OnCombat(_, entering)
     W.trip = nil
     W.meleeSpecials, W.autoMelee = 0, false
     W.ClearSting()
-    W.volleyUntil, W.volleyGuid, W.volleyBreak = nil, nil, false
     T.UpdateAspect()
     if T.aspect and T.aspect.pending then T.BuildAspect() end
     PL.Update()
@@ -3073,6 +3431,12 @@ function m.OnProfile()
         if t and t.Lay and t.layKind ~= S.GlowKind() and not S.Locked() then a.w = t.Lay() end
     end
     Tile()
+    if tile then
+        tile.Lay()
+        S.SetIcon(tile.raptor, "raptorStrike")
+        S.SetIcon(tile.ranged, "autoShot")
+        S.SetIcon(tile.trap, W.TrapSpell() or "immolationTrap")
+    end
     Mark.Build()
     Mark.Refilter()
     Sting.Build()
@@ -3132,6 +3496,7 @@ function m.State()
     local function Flag(v) return v and "on" or "off" end
     local parts = {
         "weave=" .. Flag(weave),
+        "turret=" .. Flag(H.TurretOn()),
         "hawk=" .. Flag(hawk),
         "sniper=" .. Flag(sniper),
         "sting=" .. Flag(sting),
@@ -3141,7 +3506,7 @@ function m.State()
         "track=" .. Flag(track),
         "aspect=" .. Flag(aspect),
     }
-    if weave or hawk or sniper or sting or mark or petOut or noPet or petLow or track or aspect then
+    if weave or H.TurretOn() or hawk or sniper or sting or mark or petOut or noPet or petLow or track or aspect then
         return true, nil, parts
     end
     if db.hunterNoPet and lw == nil then return nil, "unread:loneWolf", parts end
@@ -3163,7 +3528,7 @@ do
         return "T"
     end
     local function Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
-    local OPTS = { "hunterWeave", "hunterWeaveMode", "hunterWeaveWindow", "hunterWeaveCard", "hunterWeaveWarn", "hunterTrap",
+    local OPTS = { "hunterWeave", "hunterWeaveView", "hunterWeaveMode", "hunterWeaveWindow", "hunterWeaveCard", "hunterRaptorCard", "hunterWeaveWarn", "hunterTrap",
         "hunterMark", "hunterMarkAlways", "hunterSting", "hunterPetOut", "hunterNoPet", "hunterPetLow", "hunterPetLowAt",
         "hunterAspectWarn", "hunterTrack", "hunterTrackDungeon", "hunterHawk", "hunterHawkRefresh", "hunterSniper" }
     local function Opts(add, db)
@@ -3183,10 +3548,11 @@ do
             tostring(t.glow or "none")))
         add(("%sAnchor=%s,%s w=%s"):format(name, Coord(db[a.key .. "X"]), Coord(db[a.key .. "Y"]), Coord(t.width))
             .. (a.pending and " pending" or ""))
-        local run = rawget(t.main, "hpRun")
+        local run = rawget(t.details and t.shot or t.main, "hpRun")
         add(("%sSpell=%s foot=%s marks=%s"):format(name, tostring(t.main.hpSpell or "-"),
             run and run:IsShown() and tostring(rawget(run, "hpTone") or "run") or "-",
-            t.marks and tostring(t.marksOn or "off") .. "/" .. tostring(rawget(t.marks, "hpCount") or "?") or "-"))
+            t.marks and tostring(t.marksOn or "off") .. "/" .. tostring(rawget(t.marks, "hpCount") or "?") or "-")
+            .. (t.side and t.side:IsShown() and (" side=" .. t.window) or ""))
     end
     local function Cat2Part()
         local wa, wk = S.Watch("aimedShot"), S.Watch("striderKick")
@@ -3223,6 +3589,10 @@ do
         add((W.shown and ("tile=" .. tostring(W.state)) or ("tile=hidden last=" .. tostring(W.state)))
             .. " fresh=" .. TF(W.ShotFresh(ns.Now())) .. " why=" .. tostring(W.why or "-"))
         TilePart(add, db, "weave", t, anchor)
+        local clock = H.TurretOn() and W.rangedDec or W.dec
+        add(("timers=%s hand=%s shot=%s via=%s shoot=%s queued=%s"):format(t and t.view or "-",
+            clock and clock.handLeft and Short(clock.handLeft) or "-", clock and clock.shotLeft and Short(clock.shotLeft) or "-",
+            W.rangeVia or "-", TF(W.shotRange), TF(clock and clock.queued)))
         local nowS = ns.Now()
         local stingLeft = W.stingAt and (C.STING_DUR - (nowS - W.stingAt)) or nil
         if stingLeft and stingLeft <= 0 then stingLeft = nil end
@@ -3233,6 +3603,7 @@ do
         local resets, how = W.Resets()
         add("reset=" .. (resets and "yes" or "no") .. "(" .. how .. ")")
         add("trip=" .. (W.last and Secs(W.last.delay, true) or "-") .. (W.last and (" lines=" .. W.last.lines) or ""))
+        add("raptor=" .. (W.RaptorWanted() and (W.raptorResult or "ready") or "off"))
         add(("card=%s"):format(db.hunterWeaveCard and "on" or "off why=option"))
         add(("range=%s plain=%d other=%d"):format(TF(W.range), c.rangePlain, c.rangeOther))
         local ranks = {}
@@ -3301,6 +3672,7 @@ do
         holder:SetPoint("CENTER", f, "CENTER", 0, 0)
         local t = BuildTile(holder)
         if not t then return nil end
+        t.preview = true
         -- The guide places both reminders separately. In the strip they stand on either side of the card.
         local mark, pet
         if not guide then
@@ -3308,15 +3680,15 @@ do
             pet = S.SampleHint(f, "PET OUT", nil, "miss", 883)
         end
         local function Refresh()
-            t.glowPrevK = nil
-            Paint(t, SAMPLE, 0)
+            t.Lay()
+            Paint(t, t.turret and SAMPLE_RANGED or SAMPLE, 0)
             local extra = 0
             if mark then
                 local gap = 12
                 mark:ClearAllPoints()
-                mark:SetPoint("LEFT", t.main, "RIGHT", gap, 0)
+                mark:SetPoint("LEFT", holder, "RIGHT", gap, 0)
                 pet:ClearAllPoints()
-                pet:SetPoint("RIGHT", t.main, "LEFT", -gap, 0)
+                pet:SetPoint("RIGHT", holder, "LEFT", -gap, 0)
                 extra = gap + math.max(mark:GetWidth(), pet:GetWidth())
             end
             f:SetSize(t.width + 2 * extra, C.H)
@@ -3362,14 +3734,14 @@ do
     end
 
     function H.SpecKey()
-        if WeaveOn() then return "hunter" end
+        if WeaveOn() or H.TurretOn() then return "hunter" end
         if BM.On() then return "hunterBM" end
         if MM.On() then return "hunterMM" end
         return "hunter"
     end
 
     function H.TileSample(parent)
-        if WeaveOn() then return Sample(parent) end
+        if WeaveOn() or H.TurretOn() then return Sample(parent) end
         if BM.On() then return HawkSample(parent) end
         if MM.On() then return SniperSample(parent) end
         return Sample(parent)
@@ -3408,9 +3780,12 @@ do
             kit.Heading(page, Lk.HUNTER_SEC_SURVIVAL, 2973)
             kit.SegmentRow(page, "hunterWeave", Lk.HUNTER_WEAVE, Lk.HUNTER_WEAVE_TIP, 180,
                 { { "auto", Lk.HUNTER_AUTO }, { "on", Lk.HUNTER_ON }, { "off", Lk.HUNTER_OFF } })
+            kit.SegmentRow(page, "hunterWeaveView", Lk.HUNTER_TIMERS, Lk.HUNTER_TIMERS_TIP, 236,
+                { { "three", Lk.HUNTER_TIMERS_3 }, { "four", Lk.HUNTER_TIMERS_4 }, { "compact", Lk.HUNTER_TIMERS_COMPACT } })
             kit.SegmentRow(page, "hunterWeaveMode", Lk.HUNTER_WEAVE_MODE, Lk.HUNTER_WEAVE_MODE_TIP, 210,
                 { { "auto", Lk.HUNTER_AUTO }, { "normal", Lk.HUNTER_MODE_NORMAL }, { "melee", Lk.HUNTER_MODE_MELEE } })
             kit.SliderRow(page, "hunterWeaveWindow", Lk.HUNTER_WINDOW, Lk.HUNTER_WINDOW_TIP, 0.2, 1.5, 0.1, kit.Seconds, true)
+            kit.ToggleRow(page, "hunterRaptorCard", Lk.HUNTER_RAPTOR_CARD, Lk.HUNTER_RAPTOR_CARD_TIP)
             kit.ToggleRow(page, "hunterWeaveCard", Lk.HUNTER_CARD, Lk.HUNTER_CARD_TIP)
             kit.SliderRow(page, "hunterWeaveWarn", Lk.HUNTER_WARN, Lk.HUNTER_WARN_TIP, 0.5, 3, 0.1, kit.Seconds, true)
             kit.SegmentRow(page, "hunterTrap", Lk.HUNTER_TRAP, Lk.HUNTER_TRAP_TIP, 180,

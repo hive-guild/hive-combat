@@ -16,7 +16,8 @@ Restart WoW once. Damage numbers come from your combat log, and one `/reload` se
 
 ## What it shows
 
-- **Class tile:** your next step, for example `TWIST`, `OVERPOWER`, `WEAVE` or `HOLD FLAY`.
+- **Class tile:** your next step, like `TWIST`, `OP`, `WEAVE` or `HOLD FLAY`. Survival checks if a swing fits before Auto Shot.
+- **Multi-DoT:** an optional list of your other targets and the next DoT or bleed to expire on each one.
 - **Proc cards:** each hit on its own at your target, like both Windfury hits or a seal.
 - **Warnings:** missing buffs, wrong aura, wrong stance.
 - **Trinket Menu:** both trinkets on screen, with swap lists for every spec.

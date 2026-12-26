@@ -92,10 +92,12 @@ S.Text({
         "NO SHIELD in Defensive Stance without one, SHIELD ON when a DPS warrior still carries one.",
         "NO SHIELD in Verteidigungshaltung ohne Schild, SHIELD ON, wenn du als DPS noch eins trägst.",
     },
-    TANK_REND = { "No Rend", "Kein Verwunden" },
+    TANK_REND = { "Rend", "Verwunden" },
     TANK_REND_TIP = {
-        "In Defensive Stance. Gone below 20% target health.",
-        "In Verteidigungshaltung. Unter 20 % Zielleben ist Schluss.",
+        "In Defensive Stance, see how long your bleed has left or NO REND if it's missing. Both disappear at 20% "
+            .. "health.",
+        "In Verteidigungshaltung siehst du die Restzeit deiner Blutung oder NO REND, wenn sie fehlt. Bei 20 % "
+            .. "Zielleben verschwindet beides.",
     },
     TANK_GROWL_TILE = { "Growl Tile", "Knurren-Kachel" },
     TANK_GROWL_TILE_TIP = {
@@ -336,6 +338,12 @@ local function BuildFace(parent, def, still)
         -- seconds as the running foot line.
         b.chip = S.FieldCount(b.field)
         S.FieldRun(b.field, "run")
+        -- A running block and the Revenge proc share the usual single-taunt
+        -- position. A loose enemy always gets the actual taunt back.
+        b.flank = SideField(parent)
+        S.FieldCount(b.flank)
+        S.FieldRun(b.flank, "run")
+        b.flank:Hide()
         face.parts.block = b
     end
     local t = {}
@@ -410,6 +418,16 @@ local function LayFace(parent, face, show)
     if left then S.CardShape(left) end
     if right then S.CardShape(right) end
     local w = S.CardRow(parent, face.card, { left or nil }, { right or nil })
+    if b then
+        local flank = b.flank
+        flank:ClearAllPoints()
+        local onLeft = order[1] == "taunt"
+        local gap = S.CardRoom()
+        flank:SetPoint(onLeft and "BOTTOMRIGHT" or "BOTTOMLEFT", face.card,
+            onLeft and "BOTTOMLEFT" or "BOTTOMRIGHT", onLeft and -gap or gap, 0)
+        S.Kit().Join(flank.hpCell, flank, gap < 0 and (onLeft and "right" or "left") or nil)
+        if not blockOn then flank:Hide() end
+    end
     -- What the game draws over Lacerate's place has its corners cut where the place has (out of a fight, where it takes it).
     if lac and lac.face and lac.face.cell then
         pcall(S.Kit().Join, lac.face.cell, lac.face.frame, S.CardRoom() < 0 and (left == lac.field and "right" or "left") or nil)
@@ -430,9 +448,11 @@ local function PaintFace(face, state)
     face.drawn = drawn
     local sweep = not face.still
     local b = face.parts.block
+    local t = face.parts.taunt
+    local overTaunt = false
     if b and b.field:IsShown() then
         -- Filled only while its spell is the one to press: yellow ready, hollow green while Shield Block's charges run, slate
-        -- waiting. Revenge comes in between, with nothing of the block in its picture.
+        -- waiting. When both matter the head names the first, the small picture shows the other.
         local rev = state.block ~= "ready" and state.revenge == true
         local ready = rev or state.block == "ready"
         face.heads.Paint(rev and "REVENGE" or "BLOCK", ready and "twist" or state.block == "charged" and "run" or "wait")
@@ -441,33 +461,43 @@ local function PaintFace(face, state)
         S.Lit(b.field, ready or state.block == "charged")
         -- The charges in the corner chip (from 1); a charge that may be gone (a block reported just after the
         -- cast) in dim where no sure one is left. Its seconds as the running foot line.
-        local sure, unsure = not rev and state.charges or 0, not rev and state.unsure or 0
+        local other = state.revenge and (state.block == "ready" and "revenge" or state.block == "charged" and "shieldBlock") or nil
+        if state.loose and t.field:IsShown() then other = nil end
+        overTaunt = other ~= nil
+        if other then S.CardSpell(b.flank, other) end
+        b.flank:SetShown(other ~= nil)
+        drawn.flank = other
+        local field = rev and b.flank or b.field
+        local idle = rev and b.field or b.flank
+        S.SetCount(idle, nil)
+        S.SetRun(idle, nil)
+        local sure, unsure = state.charges or 0, state.unsure or 0
         local count = sure > 0 and sure or unsure
-        local share = not rev and state.block == "charged" and (state.blockShare or 1) or nil
-        if b.chip then
-            b.chip:SetCount(count)
+        local share = state.block == "charged" and (state.blockShare or 1) or nil
+        local chip = S.SetCount(field, count)
+        if chip then
             local isUnsure = sure <= 0 and unsure > 0
-            if b.chip.hpUnsure ~= isUnsure then
+            if chip.hpUnsure ~= isUnsure then
                 local c = isUnsure and DIM_TEXT or LIGHT_TEXT
-                b.chip.text:SetTextColor(c[1], c[2], c[3])
-                b.chip.hpUnsure = isUnsure
+                chip.text:SetTextColor(c[1], c[2], c[3])
+                chip.hpUnsure = isUnsure
             end
         end
-        S.SetRun(b.field, share, "run")
+        S.SetRun(field, share, "run")
         -- Kept as numbers (painted five times a second in a fight: no string made here), written out by /hc check.
         drawn.chip, drawn.chipUnsure = count, sure <= 0 and unsure > 0
         drawn.run = share
     end
-    local t = face.parts.taunt
     if t.field:IsShown() then
-        local ready = state.taunt == "ready"
+        t.field:SetAlpha(overTaunt and 0 or 1)
+        local ready = not overTaunt and state.taunt == "ready"
         -- TAUNT in the head where the taunt is the picture; beside it the field alone tells it.
         local single = state.single or face.def.taunt
         S.CardSpell(t.field, single, sweep, true)
         if face.core == "taunt" then face.heads.Paint(TAUNT_WORD[single] or "TAUNT", ready and "twist" or "wait") end
         drawn.label, drawn.single = ready, single
         t.field.SetGlow(ready)
-        S.Lit(t.field, ready)
+        S.Lit(t.field, ready or state.taunt == "held")
         local up = 0
         for _, r in ipairs(t.reserves) do
             local activeLeft, total
@@ -678,7 +708,8 @@ local function State(m)
     end
     for k in pairs(state.reserves) do state.reserves[k] = nil end
     state.block, state.charges, state.unsure, state.blockShare = nil, nil, nil, nil
-    state.taunt = S.Castable(m.def.taunt) and "ready" or "wait"
+    local canAttack = S.TargetEnemy() ~= false
+    state.taunt = canAttack and S.Castable(m.def.taunt) and not S.Far(m.def.taunt) and "ready" or "wait"
     state.single = m.def.taunt
     -- Lit where ready and readably castable now (rage, stance): as the card names them.
     for _, key in ipairs(m.def.reserves) do state.reserves[key] = S.Castable(key) end
@@ -688,12 +719,20 @@ local function State(m)
     local second = m.def.second
     if second then
         local usable, noPower = S.Usable(second)
-        state.second = S.Knows(second) ~= false and S.Ready(second) == "ready"
+        state.second = canAttack and (TK.BattleStance() or not ns.Arms.StanceLocked()) and S.Knows(second) ~= false and S.Ready(second) == "ready"
             and not S.Far(second) and (usable == true or not TK.BattleStance() and noPower ~= true)
         if state.second and S.Ready(m.def.taunt) == "cooling" then state.single, state.taunt = second, "ready" end
     end
+    state.loose = false
+    if ns.Plates then
+        local status = ns.Plates.TauntSituation()
+        state.loose = status == "loose"
+        if state.taunt ~= "ready" then status = nil end
+        if status == "held" then state.taunt = "held"
+        elseif status == "inactive" then state.taunt = "wait" end
+    end
     if m.def.revenge then
-        state.revenge = Db().warriorRevenge ~= false and S.Knows("revenge") ~= false and S.Castable("revenge")
+        state.revenge = canAttack and Db().warriorRevenge ~= false and S.Knows("revenge") ~= false and S.Castable("revenge")
             and S.InRange("revenge") ~= false
     end
     if m == warrior then
@@ -744,7 +783,7 @@ TK.LayText = LayText
 -- The spell whose picture the card shows.
 local function PictureOf(m)
     local part = m.face and m.face.parts[m.face.core or "none"]
-    return tostring(part and part.field.hpSpell or "-")
+    return tostring(part and rawget(part.field, "hpSpell") or "-")
 end
 
 -- What the tile drew last: the head's word, whether the taunt is lit, Shield Block's corner chip ("?" an unsure charge) and running
@@ -1298,7 +1337,8 @@ function warrior.Check(m, add)
     Display(m, add)
     Fields(m, add)
     -- Mocking Blow wants Battle Stance: in Defensive Stance ready by its cooldown alone (State). The card's picture.
-    add("mockReady=" .. TF(m.stateBuf and m.stateBuf.second) .. " pic=" .. PictureOf(m))
+    add("mockReady=" .. TF(m.stateBuf and m.stateBuf.second) .. " pic=" .. PictureOf(m)
+        .. " flank=" .. tostring(m.face and m.face.drawn and m.face.drawn.flank or "-"))
     -- Revenge: option, known, wanted, usable now and range.
     add("revenge opt=" .. TF(Db().warriorRevenge ~= false) .. " known=" .. TF(S.Knows("revenge"))
         .. " shown=" .. TF(Shown(m).revenge) .. " lit=" .. TF(m.stateBuf and m.stateBuf.revenge)
@@ -1362,8 +1402,7 @@ local function Sample(def, state, show, alphaFn)
             row:SetSize(w, h)
             f:SetSize(w, h)
             if alphaFn then f:SetAlpha(alphaFn()) end
-            -- Beside the block's charges Revenge would take their card: it is lit only in the field of its own.
-            state.revenge = shows.revenge == true and not shows.block
+            state.revenge = shows.revenge == true
             PaintFace(face, state)
         end
         f.Refresh()

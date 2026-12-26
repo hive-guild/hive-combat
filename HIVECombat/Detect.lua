@@ -580,13 +580,10 @@ function D.OnReactiveHolyCast(now)
     state.reactiveHolyUntil = now + 10 + K.HIT_LAG_SURE
 end
 
-function D.OnWrathKnown(known, changed)
-    if changed or known == false then state.echoWrath, state.swingRecord = nil, nil end
-    if known == nil and state.echoWrath then return end
-    ns.unsealedWrath = known
-    if known == true then return end
-    -- Removing the capability invalidates both its old evidence and queued
-    -- cards, even if it is learned again before their fixed deadline.
+-- A main-hand swap or loss of Unsealed Wrath removes stored Echoes. A queued
+-- count from the previous weapon must not turn the new weapon's first hit into a release.
+function D.DropSealCopies()
+    state.swingRecord = nil
     state.sealEpoch = (state.sealEpoch or 0) + 1
     state.copyNotice = nil
     if ns.Ledger then ns.Ledger.Reset() end
@@ -596,6 +593,14 @@ function D.OnWrathKnown(known, changed)
     state.stack, state.release, state.countedFrom = { seal = nil, times = {}, at = 0 }, nil, nil
     -- Invalidating capability/counts cannot create a fresh copy inventory.
     -- Keep prior consumption until a real new release supplies its own proof.
+end
+
+function D.OnWrathKnown(known, changed)
+    if changed or known == false then state.echoWrath, state.swingRecord = nil, nil end
+    if known == nil and state.echoWrath then return end
+    ns.unsealedWrath = known
+    if known == true then return end
+    D.DropSealCopies()
 end
 
 -- The player's own lines around the last main hand swing (the window, at the bottom of the file).

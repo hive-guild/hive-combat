@@ -246,14 +246,7 @@ local function PlayerDead()
     return dead == true
 end
 
-local function TargetEnemy()
-    local okE, exists = pcall(_G.UnitExists, "target")
-    if not (okE and Plain(exists) and exists == true) then return false end
-    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
-    local okD, dead = pcall(_G.UnitIsDead, "target")
-    if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
-    return attack == true and dead ~= true
-end
+local TargetEnemy = S.TargetEnemy
 
 local st = {
     shown = false,
@@ -351,7 +344,10 @@ local function AttachEclipse(t)
         wrap:SetFrameLevel(t.parent:GetFrameLevel() + 10)
         wrap:Show()
         wrap:SetAlpha(0)
-        local gBox = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+        -- Keep the count on the card even when Starfire cannot be started.
+        local hint = CreateFrame("Frame", nil, wrap)
+        hint:SetAllPoints(wrap)
+        local gBox = CreateFrame("AuraContainer", nil, hint, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
         gBox:SetSize(1, 1)
         gBox:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
         if gBox:SetUnit("player") == false then error("gate unit refused") end
@@ -398,13 +394,14 @@ local function AttachEclipse(t)
         })
         if added == false then error("group refused") end
         box:Show()
-        return wrap, box
+        return wrap, box, hint
     end
     -- Both built before either is kept: a client that refused one tries both again.
     local ok, err = pcall(function()
-        local any, box = Gate(1)
-        local more = Gate(2)
+        local any, box, anyHint = Gate(1)
+        local more, _, moreHint = Gate(2)
         t.ecGateWrap, t.ecBox, t.ecCastWrap = any, box, more
+        t.ecGateHint, t.ecCastHint = anyHint, moreHint
     end)
     if not ok then
         t.ecFailed, st.ecWhy = true, tostring(err):sub(1, 32)
@@ -425,6 +422,13 @@ local function ApplyGates(t)
     if sf.phase == "cast" and ns.Now() > sf.at + C.CAST_MAX then sf.phase = nil end
     S.Visible(t.ecGateWrap, st.shown and sf.phase == nil)
     S.Visible(t.ecCastWrap, st.shown and sf.phase ~= nil)
+    if st.shown then
+        st.sfHeld = TargetEnemy() == false and "noEnemy" or S.Far("starfire") and "range"
+            or S.Moving("starfire") and "moving" or nil
+        S.Visible(sf.phase and t.ecCastHint or t.ecGateHint, not st.sfHeld)
+    else
+        st.sfHeld = nil
+    end
 end
 
 -- What an event of the player's says about it; true where the phase changed.
@@ -760,12 +764,19 @@ end
 local driver = CreateFrame("Frame")
 driver:Hide()
 B.driver = driver
-local acc = 0
+local acc, gateAcc = 0, 0
 driver:SetScript("OnUpdate", function(_, elapsed)
     acc = acc + (elapsed or 0)
-    if acc < 1.0 then return end
-    acc = 0
+    gateAcc = gateAcc + (elapsed or 0)
+    if acc < 1.0 and (not st.shown or gateAcc < 0.1) then return end
+    gateAcc = 0
     if not (ns.db and S.Active(m) and S.inCombat) then driver:Hide(); return end
+    if acc < 1.0 then
+        local ok, err = pcall(ApplyGates, tile)
+        if not ok then Fail(err) end
+        return
+    end
+    acc = 0
     local on = TileOn() or MoonkinWarnOn()
     local ok, err = pcall(Update)
     if not ok then Fail(err) end
@@ -884,7 +895,7 @@ function m.Check(_, add)
     -- The game's count of the charges, the highlight inside the STARFIRE gate, the card as painted under it.
     add(("look charges=%s sfGlow=%d glowKey=%s"):format(tile and tile.ecChip and "native" or "none",
         tile and tile.gateGlows and #tile.gateGlows or 0, tostring(tile and tile.gateGlowKey or "none")))
-    add(("starfireCast=%s castGate=%s"):format(tostring(sf.phase or "none"), Seen(tile and tile.ecCastWrap)))
+    add(("starfireCast=%s castGate=%s held=%s"):format(tostring(sf.phase or "none"), Seen(tile and tile.ecCastWrap), st.sfHeld or "-"))
     if tile then
         add(("card word=%s/%s spell=%s"):format(tostring(tile.word or "-"), tostring(tile.kind or "-"), tostring(tile.main.hpSpell or "-")))
     end

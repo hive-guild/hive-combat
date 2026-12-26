@@ -2,9 +2,9 @@
 --
 -- Three things, all hanging on the talent Holy Shield (the profile's mark):
 --   P1 the shield tile: Holy Shield with how long it still stands and its four charges, Holy Strike, a
---      plaque that says which of the two is due (SHIELD, STRIKE, COVERED), two dots for the Holy Strikes
---      since the last Holy Shield, Shieldsworn's spell block window at the head's right, Redoubt and
---      Reckoning drawn by the game itself.
+--      plaque that says which of the two is due (SHIELD, STRIKE, COVERED), marks for the Holy Strikes
+--      since the last Holy Shield, and spell block on Holy Strike's own picture. Redoubt and
+--      Reckoning are optional, drawn by the game itself.
 --   P2 the taunt tile: Judgement, which taunts while Seal of Fury is up, and Swift Judgement beside it;
 --      red for an off-tank; a TAUNT card (Missed, Dodged, Parried) when the player's own Judgement did not land.
 --   P3 reminders: NO RIGHTEOUS FURY as a fight starts and after a death, RIGHTEOUS FURY n MIN before a
@@ -74,7 +74,6 @@ local C = {
     -- The card's measures (Specs.lua, S.CARD); the fields beside it share one black line (GAP).
     H = S.CARD.H, ICON_W = S.CARD.W, FIELD = S.CARD.FIELD, GAP = -1,
     SEAL_W = S.CARD.FIELD,
-    BLOCK_W = 23,            -- its part of the head: the shield, 10 wide, and one figure
     -- Figures on the fields as large as the twist tile's (its seconds, Twist.lua M.TIME_SIZE) and every tile's stacks.
     TIME_SIZE = 16, STACK_SIZE = S.TILE.STACK_SIZE or 16,
     LABEL_H = S.TILE.LABEL_H, LABEL_SIZE = S.TILE.LABEL_SIZE,
@@ -88,8 +87,6 @@ C.TAUNT_W, C.TAUNT_ONE, C.TAUNT_H = 2 * C.TAUNT_F, 48, C.TAUNT_F + S.CARD.H - S.
 -- The tokens (UI.COLOR, UI.SIGNAL), the old values where UI.lua is missing.
 local UI = ns.UI
 local INK = S.INK   -- a notice's ground, obsidian (UI.COLOR.ink; its fallback in Specs.lua)
-local BLUE = UI and UI.SIGNAL and UI.SIGNAL.guard.line or { 0.30, 0.64, 1.00 }       -- spell block: the guard signal
-local SIGN_OFF = { { 0.42, 0.45, 0.52 }, { 0.30, 0.33, 0.39 } }   -- its sign while none runs
 local BLUE_TEXT = UI and UI.SIGNAL and UI.SIGNAL.guard.text or { 0.62, 0.84, 1.00 }  -- the low mana notice
 local CARD_EMBER = (ns.UI and ns.UI.COLOR and ns.UI.COLOR.cardEmber) or { 1.000, 0.420, 0.478 }   -- the one card ember
 
@@ -139,14 +136,16 @@ S.Text({
     SEC_PROT_REMIND = { "Warnings", "Warnungen" },
     PROT_SHIELD = { "Shield Tile", "Schild-Kachel" },
     PROT_SHIELD_TIP = {
-        "Holy Shield with time left and blocks. With Shieldsworn it also tells you when to use Holy Strike.",
-        "Heiliger Schild mit Restzeit und Blocks. Mit Shieldsworn siehst du auch, wann Holy Strike dran ist.",
+        "Keep an eye on Holy Shield's charges and time. With Shieldsworn, a gold STRIKE means Holy Strike still "
+            .. "fits.",
+        "Du siehst Ladungen und Restzeit von Heiliger Schild. Mit Shieldsworn wird STRIKE gold, wenn Holy Strike "
+            .. "noch reinpasst.",
     },
     PROT_STRIKES = { "Holy Strikes per Shield", "Holy Strikes pro Schild" },
     PROT_STRIKES_HINT = { "", "" },
     PROT_STRIKES_TIP = {
-        "Auto fits in two with Shieldsworn, otherwise one.",
-        "Auto nimmt zwei mit Shieldsworn, sonst einen.",
+        "With Auto, SHIELD x2 means you have room for two Holy Strikes if you cast Holy Shield now.",
+        "Bei Auto bedeutet SHIELD x2, dass zwei Holy Strikes reinpassen, wenn du jetzt Heiliger Schild wirkst.",
     },
     PROT_AUTO = { "Auto", "Auto" },
     PROT_CHARGES = { "Block Charges", "Blockladungen" },
@@ -156,21 +155,24 @@ S.Text({
     },
     PROT_AURAS = { "Redoubt & Reckoning", "Redoubt & Reckoning" },
     PROT_AURAS_TIP = {
-        "Stacks next to the shield tile, Reckoning from 2 up.",
-        "Stapel neben der Schild-Kachel, Reckoning ab 2.",
+        "Show Redoubt while it's up and Reckoning from 2 stacks. Both take effect on their own.",
+        "Zeigt Redoubt, solange es läuft, und Reckoning ab 2 Stapeln. Beide wirken von selbst.",
     },
     PROT_BLOCK = { "Spell Block", "Zauberblock" },
     PROT_BLOCK_TIP = {
-        "A bar for the 6 seconds after Holy Strike in which Shieldsworn blocks spells.",
-        "Ein Balken für die 6 Sekunden nach Holy Strike, in denen Shieldsworn Zauber blockt.",
+        "The blue line on Holy Strike tracks the 6 seconds you can block spells with Shieldsworn.",
+        "Die blaue Linie auf Holy Strike zeigt die 6 Sekunden, in denen du mit Shieldsworn Zauber blocken kannst.",
     },
     PROT_TAUNT = { "Taunt Tile", "Spott-Kachel" },
     PROT_TAUNT_TIP = {
-        "TAUNT when Judgement would taunt with Seal of Fury.",
-        "TAUNT, wenn Judgement mit Seal of Fury spotten würde.",
+        "With Seal of Fury, Auto shows TAUNT when your target gets loose. Turn it on to keep the tile in view.",
+        "Mit Seal of Fury zeigt Auto dir TAUNT, wenn dein Ziel ausbricht. Mit An bleibt die Kachel sichtbar.",
     },
     PROT_SWIFT = { "Swift Judgement", "Swift Judgement" },
-    PROT_SWIFT_TIP = { "Your backup taunt, next to Judgement.", "Dein Reserve-Spott, direkt neben Judgement." },
+    PROT_SWIFT_TIP = {
+        "If Judgement can't reach or isn't ready, TAUNT can point to Swift Judgement instead.",
+        "Ist Richturteil außer Reichweite oder noch nicht bereit, kann TAUNT auf Swift Judgement wechseln.",
+    },
     PROT_OFFTANK = { "I'm the Off-Tank", "Ich bin Off-Tank" },
     PROT_OFFTANK_HINT = { "", "" },
     PROT_OFFTANK_TIP = {
@@ -235,7 +237,7 @@ local m = S.Module({
     hints = true,
     events = EVENTS,
     defaults = {
-        protShield = "auto", protStrikes = "auto", protCharges = true, protAuras = true, protBlock = true,
+        protShield = "auto", protStrikes = "auto", protCharges = true, protAuras = false, protBlock = true,
         protTaunt = "auto", protSwift = true, protOffTank = false, protTauntCard = true, protLoose = true,
         protThreatWarn = true, protShieldWarn = true,
         -- LOW MANA off on a new installation until probe 7 is seen in a fight, as MARK.
@@ -394,15 +396,21 @@ for i = 1, 20 do
     SHIELD_SEC[i] = "SHIELD " .. i
     STRIKE_SEC[i] = "STRIKE " .. i
 end
--- What the head says of it, nothing twice: with a field for Holy Strike it speaks of Holy Shield alone, "SHIELD" while that is to be
--- cast. While the shield stands the head is the spell block's (nil), without that part a green SHIELD. Seconds stand in the field they
--- are of, and charges that are not known as "?" where their count does.
+-- Only name a strike when it can be used. The shield owns its own
+-- countdown, with both strikes marked at its foot.
 local function HeadSays(face, word, palette)
     if not face.hasStrike then return word, palette end
-    if word:find("^SHIELD") and word ~= "SHIELD ?" then return "SHIELD", palette end
-    if face.blockPart then return nil, "wait" end
-    return "SHIELD", word == "SHIELD ?" and "wait" or "run"
+    if word == "SHIELD x2" then return word, palette end
+    if word == "STRIKE" and palette == "twist" then return word, palette end
+    if word:find("^SHIELD") then return "SHIELD", palette end
+    return "SHIELD", "run"
 end
+
+-- An invalid target rules out STRIKE even if the spell is usable and has
+-- no range result. An unreadable unit cannot rule out a strike or start an
+-- out-of-combat reminder.
+local HostileTarget = S.TargetEnemy
+P.HostileTarget = HostileTarget
 
 local function ShieldState(now, preHsReady, preHsUsable, preStrikeReady, preStrikeUsable)
     local hs = st.hs
@@ -449,7 +457,8 @@ local function ShieldState(now, preHsReady, preHsUsable, preStrikeReady, preStri
     if ready == nil then ready = S.Ready("holyStrike") end
     local usable = preStrikeUsable
     if usable == nil then usable = (ready == "ready" and S.Usable("holyStrike") == true) end
-    if ready == "ready" and usable then return "STRIKE", "twist", "strike", "STRIKE" end
+    if ready == "ready" and usable and not S.Far("holyStrike") and S.ShieldOn() == true and HostileTarget() ~= false
+        and now + S.CastRemaining(now) < hs.at + C.HS_TIME then return "STRIKE", "twist", "strike", "STRIKE" end
     local readyAt = st.strikeAt and st.strikeAt + StrikeCD()
     if readyAt and readyAt >= hs.at + C.HS_TIME then return "COVERED", "run", nil, "COVERED" end
     if readyAt and readyAt > now then
@@ -515,38 +524,6 @@ local function Glow(field)
     pick("none", "gold")
     return pick
 end
--- The spell block's sign: a shield of 10 by 11, lit from the left. Drawn from whole points, those on its edge as strong as it covers
--- them: the spell's own icon is a blur at that size.
-local function ShieldSign(parent)
-    local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(10, 11)
-    local parts = {}
-    local function Part(left, x, y, w, h, alpha)
-        local p = Kit().Solid(f, "ARTWORK", { 1, 1, 1 })
-        p:SetDrawLayer("ARTWORK", 6)
-        p:SetSize(w, h)
-        p:SetPoint(left and "TOPRIGHT" or "TOPLEFT", f, "TOP", left and -x or x, -y)
-        parts[#parts + 1] = { p, left, alpha }
-    end
-    for _, left in ipairs({ true, false }) do
-        Part(left, 0, 0, 5, 4, 1)
-        for y = 4, 10 do
-            -- Half its width in the middle of this row, straight above and running to a point at the foot.
-            local half = 5 * (1 - ((y - 3.5) / 7) ^ 1.8)
-            local whole = math.floor(half)
-            if whole > 0 then Part(left, 0, y, whole, 1, 1) end
-            if half - whole > 0.05 then Part(left, whole, y, 1, 1, half - whole) end
-        end
-    end
-    function f.Paint(light, dark)
-        for _, part in ipairs(parts) do
-            local c = part[2] and light or dark
-            part[1]:SetVertexColor(c[1], c[2], c[3], part[3])
-        end
-    end
-    return f
-end
-
 -- One field flush beside another at the foot. side: which side of `to` it stands at.
 local function Beside(part, side, to, gap)
     if side == "left" then part:SetPoint("BOTTOMRIGHT", to, "BOTTOMLEFT", -gap, 0)
@@ -554,7 +531,7 @@ local function Beside(part, side, to, gap)
 end
 
 -- The shield tile's face, the card (Specs.lua), as wide on either side: [Reckoning] [seal] [Holy Shield under the head]
--- [Holy Strike] [Redoubt], the outer two gray until they are up, with unlearned fields left transparent. The head is Shieldsworn's spell block while the shield stands.
+-- [Holy Strike] [Redoubt]. The outer two are only there for the procs themselves, when opted in.
 -- Holy Shield's charges are a count in the picture's corner, from 1, its time stands in the middle; the Holy Strikes since the
 -- shield are marks at its foot.
 local ProtVengeanceWant   -- defined below with FlowLayout helpers; reused by ShieldFace:Lay()
@@ -598,82 +575,31 @@ local function ShieldFace(parent, sealParent, isPageSample)
         face.done = done
     end
 
-    -- Shieldsworn's spell block window: the whole head while the shield stands, a part at its right while SHIELD is to be said.
-    -- While the window runs its ground is sky, with the shield, the whole seconds and a line under the whole head that runs
-    -- out; else the shield stands there gray.
-    local part = CreateFrame("Frame", nil, f)
-    part:SetSize(S.CARD.W, S.CARD.HEAD)
-    S.PlacePlaque(part, f)
-    part:SetFrameLevel(f:GetFrameLevel() + 7)   -- over the heads
-    local function Piece(sub, color, w, h, point, x, y)
-        local p = kit.Solid(part, "ARTWORK", color)
-        p:SetDrawLayer("ARTWORK", sub)
-        p:SetSize(w, h)
-        p:SetPoint(point, part, point, x, y)
-        return p
-    end
-    local white, high = { 1, 1, 1 }, S.CARD.HEAD - 2
-    local off, on = Piece(4, white, C.BLOCK_W, high, "TOPRIGHT", -1, -1), Piece(4, white, C.BLOCK_W, high, "TOPRIGHT", -1, -1)
-    kit.Blend(off, kit.TRACK, kit.RAISED)
-    kit.Blend(on, { BLUE[1] * 0.28, BLUE[2] * 0.28, BLUE[3] * 0.34 }, { BLUE[1] * 0.42, BLUE[2] * 0.42, BLUE[3] * 0.50 })
-    local shine = Piece(5, white, C.BLOCK_W, 1, "TOPRIGHT", -1, -1)
-    shine:SetAlpha(kit.LIGHT)
-    local edge = Piece(5, { 0, 0, 0 }, 1, high, "TOPRIGHT", -1 - C.BLOCK_W, -1)
-    local corner = Piece(7, { 0, 0, 0 }, 1, 1, "TOPLEFT", 1, -1)
-    -- The frame round the card runs over this part too; at the corner its cut.
-    part.rim = { Piece(6, white, C.BLOCK_W, 1, "TOPRIGHT", -1, -1), Piece(6, white, 1, high + 1, "TOPRIGHT", -1, -1) }
-    Piece(7, { 0, 0, 0 }, 1, 1, "TOPRIGHT", -1, -1)
-    local icon = ShieldSign(part)
-    Piece(5, { 0, 0, 0 }, S.CARD.W - 4, 2, "BOTTOM", 0, 1):SetAlpha(0.6)
-    local foot = CreateFrame("StatusBar", nil, part)
-    foot:SetPoint("BOTTOMLEFT", 2, 1)
-    foot:SetPoint("BOTTOMRIGHT", -2, 1)
-    foot:SetHeight(2)
-    foot:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-    foot:SetStatusBarColor(BLUE[1], BLUE[2], BLUE[3])
-    foot:SetMinMaxValues(0, C.BLOCK_TIME)
-    local secs = Text(part, S.CARD.SIZE, BLUE_TEXT, "")
-    for _, line in ipairs(part.rim) do line:Hide() end
-    part.on, part.off, part.icon, part.foot, part.secs = on, off, icon, foot, secs
-    face.block = part
-    -- left: the window's seconds, nil where none runs. The figure anew only as a whole second turns.
+    -- Spell block and Holy Strike's cooldown both run for six seconds.
+    -- The blue line means a shield was equipped for this strike. Show the
+    -- time once, on that strike, and keep the full head for the decision.
+    face.block = S.FieldRun(face.strike, "guard")
+    S.FieldTime(face.strike)
     function face.SetBlock(left)
-        local running, whole = left ~= nil, face.headWord == nil
-        if face.blockOn ~= running or face.blockWhole ~= whole then
-            face.blockOn, face.blockWhole = running, whole
-            local w = whole and S.CARD.W - 2 or C.BLOCK_W
-            on:SetWidth(w); off:SetWidth(w); shine:SetWidth(w)
-            edge:SetShown(not whole); corner:SetShown(whole)
-            on:SetShown(running); off:SetShown(not running)
-            foot:SetShown(running)
-            icon.Paint(running and BLUE_TEXT or SIGN_OFF[1], running and BLUE or SIGN_OFF[2])
-            -- Sign and figure, or the sign alone, in the middle of the part, on whole points.
-            local mid = whole and -20 or 0
-            icon:ClearAllPoints()
-            icon:SetPoint("RIGHT", part, "RIGHT", mid + (running and -13 or -8), 1)
-            secs:ClearAllPoints()
-            secs:SetPoint("CENTER", part, "RIGHT", mid - 8 + kit.TEXT_NUDGE, kit.TEXT_DROP)
+        local running = face.hasStrike and Db().protBlock ~= false and left ~= nil and left > 0
+        if face.blockOn ~= running then
+            face.blockOn = running
+            local cd = face.strike.cooldown
+            face.hideCD = false
+            if cd and cd.SetHideCountdownNumbers then
+                local ok, accepted = pcall(cd.SetHideCountdownNumbers, cd, running)
+                face.hideCD = ok and accepted ~= false
+            end
         end
-        if running then foot:SetValue(left) end
-        local n = running and math.max(0, math.ceil(left)) or nil
-        if face.blockSecs ~= n then face.blockSecs = n; secs:SetText(n or "") end
+        face.blockSecs = running and math.ceil(left) or nil
+        S.SetRun(face.strike, running and left / C.BLOCK_TIME or nil, "guard")
+        S.SetTime(face.strike, running and face.hideCD and left or nil)
     end
-    face.SetBlock(nil)
-    -- The head: its word (HeadSays), and the spell block beside it or in its place.
     function face.SetHead(word, palette, left)
         local says, tone = HeadSays(face, word, palette)
         face.headWord = says
-        face.plaque.Show(says or "", tone)
+        face.plaque.Show(says, tone)
         face.SetBlock(left)
-        face.FrameBlock()
-    end
-    -- The frame's colour there: the head's own (gold on SHIELD), none on a head without one.
-    function face.FrameBlock()
-        local rim = face.plaque.activePalette and rawget(face.plaque.plates[face.plaque.activePalette].plate, "hpCardRim")
-        for _, line in ipairs(part.rim) do
-            line:SetShown(rim ~= nil and rim.on == true)
-            if rim and rim.on then line:SetVertexColor(rim.c[1], rim.c[2], rim.c[3]) end
-        end
     end
 
     -- Beside it: the seal, Redoubt and Reckoning. Holders of the addon's
@@ -704,11 +630,12 @@ local function ShieldFace(parent, sealParent, isPageSample)
     face.reck = CreateFrame("Frame", nil, f)
     face.reck:SetSize(C.FIELD, C.FIELD)
     if sealParent then
-        -- Their places, gray until the game draws the buff over them, as Vengeance's beside the twist tile.
+        -- Transparent layout guides. Only the native buttons paint the two passive procs.
         face.places = { redoubt = S.Field(f, C.FIELD), veng = S.Field(f, C.FIELD), reck = S.Field(f, C.FIELD) }
         for _, key in ipairs({ "redoubt", "veng", "reck" }) do
             S.CardShape(face.places[key])
             S.Lit(face.places[key], false)
+            if key ~= "veng" then face.places[key]:SetAlpha(0) end
         end
         local flowHost = CreateFrame("Frame", nil, f, "DisableUntrustedLayoutScriptsTemplate")
         flowHost:SetSize(1, C.FIELD)
@@ -731,8 +658,8 @@ local function ShieldFace(parent, sealParent, isPageSample)
         if not sw then face.strikeGlow("none", "gold") end
         if face.marks then face.marks.On(sw) end
         local db = Db()
-        local aurasOn = face.isPageSample or db.protAuras ~= false
-        local redoubtShow = aurasOn and (face.isPageSample or RedoubtWanted())
+        local aurasOn = db.protAuras == true
+        local redoubtShow = aurasOn and (face.isPageSample or RedoubtWanted()) or (face.isPageSample and not sw and S.Has("vengeance"))
         local reckShow = aurasOn and ((face.isPageSample and sw) or (not face.isPageSample and S.Has("reckoning")))
         local activeList, inactiveList = {}, {}
         if redoubtShow then activeList[#activeList + 1] = face.redoubt else inactiveList[#inactiveList + 1] = face.redoubt end
@@ -753,14 +680,11 @@ local function ShieldFace(parent, sealParent, isPageSample)
         first:ClearAllPoints()
         second:ClearAllPoints()
         if face.auraFlow then face.auraFlow:ClearAllPoints() end
-        -- The spell block's part of the head, and the words in the middle of what it leaves.
-        local blockPart = sw and db.protBlock ~= false
-        face.blockPart = blockPart
-        face.block:SetShown(blockPart)
         for _, head in pairs(face.plaque.plates) do
-            head.text:SetPoint("CENTER", head.plate, "CENTER", kit.TEXT_NUDGE - (blockPart and (C.BLOCK_W + 1) / 2 or 0), kit.TEXT_DROP)
-            head.text.hpRoom = S.CARD.W - 2 - (blockPart and C.BLOCK_W + 1 or 0)
+            head.text:SetPoint("CENTER", head.plate, "CENTER", kit.TEXT_NUDGE, kit.TEXT_DROP)
+            head.text.hpRoom = S.CARD.W - 2
         end
+        if not sw or db.protBlock == false then face.SetBlock(nil) end
         local sealSide = "left"
         if mode == "left" or (mode == "free" and face.aurasAnchor and S.SideDockMode("retShockVeng") == "left") then sealSide = "right" end
         local sealOn = face.isPageSample or face.sealShown ~= false and (P.SealShown == nil or P.SealShown())
@@ -905,7 +829,7 @@ local function TauntFace(parent)
     face.judge, face.swift = S.Field(f, C.TAUNT_F, "judgement"), S.Field(f, C.TAUNT_F, "swiftJudgement")
     S.CardShape(face.judge, nil, C.TAUNT_F)
     S.CardShape(face.swift, nil, C.TAUNT_F)
-    face.glow = Glow(face.judge)
+    face.glow, face.swiftGlow = Glow(face.judge), Glow(face.swift)
     face.label = Heads(f, { "twist", "warn", "wait" })
     -- Out of a fight, or while it is unlocked: which of the two there are.
     function face.Lay()
@@ -1637,7 +1561,7 @@ local function PaintShield(face, now)
     local hsUsable = hsReady == "ready" and S.Usable("holyShield", hsId) == true or false
     local strikeId = S.Rank("holyStrike")
     local strikeReady = S.Ready("holyStrike", nil, strikeId)
-    local strikeUsable = strikeReady == "ready" and S.Usable("holyStrike", strikeId) == true or false
+    local strikeUsable = strikeReady == "ready" and S.Usable("holyStrike", strikeId) == true and S.ShieldOn() == true or false
     local word, palette, lit, kind = ShieldState(now, hsReady, hsUsable, strikeReady, strikeUsable)
     -- A decision only as the plaque's word changes, its seconds left out (they change every second).
     kind = kind or word
@@ -1672,11 +1596,10 @@ local function PaintShield(face, now)
     S.Lit(face.hs, up or hsUsable)   -- bright while the shield stands, as Shield Block with its charges
     if sw then S.Lit(face.strike, strikeUsable and not strikeFar) end
     local block = sw and db.protBlock ~= false and st.strikeAt and st.strikeShield
-        and now - st.strikeAt < C.BLOCK_TIME
+        and now - st.strikeAt < C.BLOCK_TIME and S.ShieldOn() == true
     st.block = block and "on" or (sw and "off" or "no talent")
-    -- Switched on or off: the words move to the middle that is left.
-    -- So does the row as Vengeance comes to it or goes.
-    if (face.blockPart ~= (sw and db.protBlock ~= false) or face.vengLaid ~= (ProtVengeanceWant() == true)) and not S.Locked() then face.Lay() end
+    -- Vengeance can join or leave the row out of combat.
+    if face.vengLaid ~= (ProtVengeanceWant() == true) and not S.Locked() then face.Lay() end
     face.SetHead(word, palette, block and C.BLOCK_TIME - (now - st.strikeAt) or nil)
     -- They hold the game's containers: in a fight only their alpha changes (S.Visible).
     -- face.seal lives directly on the shield anchor and its visibility is driven in Update() so it also shows OOC.
@@ -1706,31 +1629,39 @@ local function PaintShield(face, now)
     end
 end
 
+-- Both judgements release the seal. Swift is a separate, optional
+-- reserve, including while the regular Judgement is still cooling.
+function P.TauntChoice()
+    local swift = Db().protSwift ~= false and S.Has("swiftJudgement")
+    local first = S.Castable("judgement") and S.InRange("judgement") == true
+    local second = swift and S.Castable("swiftJudgement") and S.InRange("swiftJudgement") == true
+    return first and "judgement" or second and "swiftJudgement" or nil, first, second, swift
+end
+
 local function PaintTaunt(face, now)
-    local db = Db()
     local fury = FuryUp(now)
-    local off = db.protOffTank == true
-    -- Gold only where Judgement is ready and castable (the mana); dim while it cools.
-    local jId = S.Rank("judgement")
-    local jReady = S.Ready("judgement", nil, jId)
-    local castable = jReady == "ready" and S.Usable("judgement", jId) == true
-    local ready = castable and "ready" or (jReady == "cooling" and "cooling" or "wait")
+    local off = Db().protOffTank == true
+    local choice, castable, second, swift = P.TauntChoice()
+    local situation = st.tauntSituation
+    local ready = choice and situation ~= "held" and situation ~= "inactive"
+    st.tauntChoice = situation == "held" and "held" or choice
     if fury then
-        face.label.Show(off and "TAUNTS" or "TAUNT", off and "warn" or (ready == "ready" and "twist" or "wait"))
+        face.label.Show(off and "TAUNTS" or "TAUNT", off and "warn" or (ready and "twist" or "wait"))
         st.taunt = off and "TAUNTS" or "TAUNT"
     else
         face.label.Show("TAUNT", "wait")
         st.taunt = "no fury"
     end
-    st.tauntLit = S.inCombat and fury and (off or ready == "ready") or false   -- as it shows: in a fight
-    Glowing(face.glow, st.tauntLit, off and "ember" or nil)
+    st.tauntLit = tiles.tauntShown and ns.ClassDisplaysOn() and fury and (off or ready) or false
+    local useSwift = choice == "swiftJudgement" and not off
+    Glowing(face.glow, st.tauntLit and not useSwift, off and "ember" or nil)
+    Glowing(face.swiftGlow, st.tauntLit and useSwift)
     S.Lit(face.judge, castable)
-    local swift = db.protSwift ~= false and S.Has("swiftJudgement")
     if face.swiftOn ~= swift then
         face.swiftOn = swift
         if not S.Locked() then P.Relay() else face.swift:SetShown(swift) end
     end
-    if swift then S.Lit(face.swift, S.Castable("swiftJudgement")) end
+    if swift then S.Lit(face.swift, second) end
 end
 
 -- The sweeps: the game's duration objects, asked again whenever a cooldown may have changed.
@@ -1804,8 +1735,13 @@ Update = function()
     local sealShow = shieldOn and SealShown() and not unlockedShield
     local sealWarnShow = sealShow and S.inCombat
     local tauntShow = tauntOn and S.inCombat and not unlockedTaunt
+    local db = Db()
+    st.tauntSituation = tauntShow and ns.Plates and ns.Plates.TauntSituation() or "unknown"
+    if tauntShow and TileMode(db.protTaunt) == "auto" then
+        tauntShow = FuryUp(now) and (db.protOffTank == true or st.tauntSituation == "loose")
+    end
     local sAnchorShow = shieldShow or sealShow or unlockedShield or false
-    local tAnchorShow = (tauntOn and S.inCombat) or unlockedTaunt or false
+    local tAnchorShow = tauntShow or unlockedTaunt or false
     tiles.shieldShown, tiles.sealShown, tiles.tauntShown = shieldShow, sealShow, tauntShow
     if not S.inCombat or tiles._vShield ~= shieldShow or tiles._vSeal ~= sealShow
         or tiles._vTaunt ~= tauntShow or tiles._vSAnchor ~= sAnchorShow
@@ -1827,8 +1763,8 @@ Update = function()
         for _, f in ipairs(P.frames) do f:Show() end
     end
     if shieldOn then PaintShield(tiles.shield, now) else st.tile, st.tileLit, st.tileKind = "off", nil, nil end
-    if tauntOn then PaintTaunt(tiles.taunt, now) else st.taunt, st.tauntLit = "off", false end
-    local sVis, tVis = (shieldOn and S.inCombat) == true, (tauntOn and S.inCombat) == true
+    if tauntOn then PaintTaunt(tiles.taunt, now) else st.taunt, st.tauntLit, st.tauntChoice = "off", false, nil end
+    local sVis, tVis = shieldShow == true, tauntShow == true
     if sVis ~= st._lastSVis or tVis ~= st._lastTVis then
         st._lastSVis, st._lastTVis = sVis, tVis
         local shown = (sVis and "shield" or "") .. (tVis and "+taunt" or "")
@@ -1846,12 +1782,10 @@ P.Update = function() Update() end
 PaintShieldSample = function(face)
     face.SetHead("STRIKE 3", "wait", 3)
     Glowing(face.strikeGlow, false)
-    S.SetTime(face.hs, "6")
+    S.SetTime(face.hs, 6)
     S.SetCount(face.hs, 3)
     face.SetDots(2, 1)
-    -- Holy Strike waits: drained, darkened, its time in the middle.
     S.Lit(face.strike, false)
-    S.SetTime(face.strike, "3")
     local icon, time = SealFace(face.seal)
     face.seal.hpCardW = C.FIELD
     icon:SetTexture(Texture(20423))
@@ -1885,14 +1819,14 @@ PaintShieldSample = function(face)
         if sw then
             face.SetDots(2, 1)
             S.Lit(face.strike, false)
-            S.SetTime(face.strike, "3")
         end
-        local sealOn, aurasOn = face.isPageSample or SealShown(), db.protAuras ~= false
+        local sealOn, aurasOn = face.isPageSample or SealShown(), db.protAuras == true
         face.seal:SetShown(sealOn)
-        if face.sealShown ~= sealOn or face.blockPart ~= (sw and db.protBlock ~= false) then face.sealShown = sealOn; face.Lay() end
+        if face.sealShown ~= sealOn then face.sealShown = sealOn; face.Lay() end
         if sw then face.SetHead("STRIKE 3", "wait", 3) else face.SetHead("SHIELD", "run") end
-        face.redoubt:SetShown(face.isPageSample or (aurasOn and RedoubtWanted()))
-        face.reck:SetShown((face.isPageSample and sw) or (not face.isPageSample and aurasOn and S.Has("reckoning")))
+        if sw and not face.blockOn then S.SetTime(face.strike, 3) end
+        face.redoubt:SetShown((face.isPageSample and not sw and S.Has("vengeance")) or (aurasOn and (face.isPageSample or RedoubtWanted())))
+        face.reck:SetShown(aurasOn and (face.isPageSample and sw or not face.isPageSample and S.Has("reckoning")))
         if face.isPageSample and face.redoubtFace then
             local hybrid = not sw and S.Has("vengeance")
             face.redoubtFace.icon:SetTexture(hybrid and S.VENGEANCE_ART or Texture(20128))
@@ -2010,21 +1944,6 @@ end
 -- Righteous Fury: live native AuraContainer via CombatGuard (protNoRF, 25780) whenever available;
 -- OOC aura reads + cast/death tracking drive RIGHTEOUS FURY n MIN, Plates.RFDown() and the fallback.
 -- ---------------------------------------------------------------------------------------------
-local function HostileTarget()
-    local exists, attack, dead = _G.UnitExists, _G.UnitCanAttack, _G.UnitIsDead
-    if type(exists) ~= "function" or type(attack) ~= "function" then return false end
-    local okE, e = pcall(exists, "target")
-    if not (okE and Plain(e) and e == true) then return false end
-    local okA, a = pcall(attack, "player", "target")
-    if not (okA and Plain(a) and a == true) then return false end
-    if type(dead) == "function" then
-        local okD, d = pcall(dead, "target")
-        if not (okD and Plain(d) and d == false) then return false end
-    end
-    return true
-end
-P.HostileTarget = HostileTarget
-
 local function IsDeadOrGhost()
     local f = _G.UnitIsDeadOrGhost
     if type(f) ~= "function" then return nil end
@@ -2044,7 +1963,7 @@ local function SyncNativeRF()
 end
 
 function P.NoRFOOC()
-    return Active() and (st.rfRezPending == true or S.InGroupInstance() or HostileTarget())
+    return Active() and (st.rfRezPending == true or S.InGroupInstance() or HostileTarget() == true)
 end
 
 local function SyncFallbackNoRF(why)
@@ -2635,9 +2554,9 @@ function m.Check(_, add)
     add("judge=" .. tostring(jr) .. (ju == false and (noPower and "/nomana" or "/unusable") or (ju == nil and "/usable?" or ""))
         .. " lit=" .. TF(st.tauntLit))
     add("fury=" .. (FuryUp(now) and "on" or "off") .. " taunt=" .. tostring(st.taunt):gsub(" ", "_")
-        .. " offtank=" .. (db.protOffTank == true and "on" or "off"))
+        .. " offtank=" .. (db.protOffTank == true and "on" or "off") .. " target=" .. (st.tauntSituation or "-"))
     add("swiftField=" .. ((db.protSwift ~= false and S.Has("swiftJudgement")) and "on" or "off")
-        .. " swiftCd=" .. tostring(S.Ready("swiftJudgement") or "?"))
+        .. " swiftCd=" .. tostring(S.Ready("swiftJudgement") or "?") .. " pick=" .. (st.tauntChoice or "-"))
     add("card=" .. (not ns.MissCardsOn(db) and "off(missCards)" or db.protTauntCard == false and "off"
         or (not active and noTal or (S.linesWhy == nil and "on" or ("nolines:" .. tostring(S.linesWhy))))))
     local rf = st.rf == true and "up" or (st.rf == false and "none" or "?")
@@ -2726,12 +2645,17 @@ local function PageSample(parent)
     -- Either side can carry the two aura fields when the player mirrors the dock.
     local function Lay()
         local sw, tw = shield.Lay(), taunt.Lay()
-        -- Reckoning and Redoubt are what reaches out furthest.
-        local wing, gap = C.SEAL_W, S.CardRoom() < 0 and 10 or 24
-        local shieldH = C.H
-        f:SetSize(math.max(sw + 2 * wing, tw), shieldH + gap + C.TAUNT_H)
+        local db = Db()
+        local extra = db.protAuras == true and shield.hasStrike
+        local wing = extra and (C.FIELD + S.CardRoom()) or 0
+        local mode = TileMode(db.protTaunt)
+        local showTaunt = mode == "on" or (mode == "auto" and db.protOffTank == true)
+        local gap = S.CardRoom() < 0 and 10 or 24
+        local below = showTaunt and C.TAUNT_H + gap or 0
+        f:SetSize(math.max(sw + 2 * wing, tw), C.H + below)
+        taunt.frame:SetShown(showTaunt)
         shield.frame:ClearAllPoints()
-        shield.frame:SetPoint("BOTTOM", f, "BOTTOM", 0, C.TAUNT_H + gap)
+        shield.frame:SetPoint("BOTTOM", f, "BOTTOM", 0, below)
         taunt.frame:ClearAllPoints()
         taunt.frame:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
     end

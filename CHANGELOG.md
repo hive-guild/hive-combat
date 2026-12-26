@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.7.0
+
+- **Survival Hunter** · Missed your trap? Once you're back in shooting range, the tile goes back to SHOOT. It checks whether your main hand can swing before the next Auto Shot and remembers if you've queued Raptor Strike.
+- Your shots and TRAP wait until Volley ends, even when you start the pull with it.
+- Ranged Survival hunters with Expose Prey used to get a blank spot. You now see ARCANE or AIMED alongside the time until your next Auto Shot.
+- Raptor Strike, Auto Shot and your trap each have a spot again. The line under Raptor Strike follows your swing. Choose **4 Icons** for a separate swing timer or **Compact** for one icon.
+- **Raptor Strike** gets a damage card when HIVE can match the swing to a hit. With Weave Cards on, the hit appears there when the next Auto Shot comes in time.
+- **Multi-DoT** · Under Layout → Placement, turn on **DoTs on other targets**. A movable list shows which of your DoTs or bleeds ends first on up to four other enemies with visible nameplates. Move it with `/hc unlock`.
+- Attack cues like WRATH and REVENGE go dark when you clear your target. Your stacks and Shield Block timer stay in view.
+- **Protection Paladin** · SHIELD x2 means there's time for two Holy Strikes if you cast Holy Shield now and the charges last. The blue line tracks spell block. In Auto, TAUNT appears when your target gets loose. Redoubt and Reckoning are off on fresh installs. Your settings carry over.
+- **Warrior** · On Arms, Reckless Swings shares a row with Mortal Strike and Rend. The timer turns amber in the last 1.5 seconds of Rend. You can turn it on for Fury and Protection too. Shield Block charges stay visible beside Revenge.
+- **Rogue** · SHANK takes priority over RUSH. Adrenaline Rush and Blade Flurry count down on either side.
+- **Restoration Shaman** · CH +50% checks whether Chain Heal can still land after your current cast. When you need Mana Tide, Riptide keeps ticking on the right.
+- **Mage, warlock and druid** · Procs you can use after your cast stay in view. Arcane Fire keeps Heating Up beside the Arcane tile. WRATH takes your current cast into account, HOLD waits for the last tick of Arcane Missiles, and BRAND shows the last 2.5 seconds when you can refresh it.
+- **Shadow Priest** · While you're moving, a ready Mind Blast no longer hides Shadow Word: Death. The health warning still comes first.
+
+---
+
+- **Survival-Jäger** · Falle verpasst? Sobald du wieder in Schussweite bist, steht auf der Kachel SHOOT. HIVE prüft, ob dein nächster Schlag noch vor dem Auto Shot landet und ob du Raptorstoß schon vorgewählt hast.
+- Wenn du mit Salve pullst, warten die Hinweise für Schüsse und Fallen bis zum letzten Tick.
+- Wenn du Survival auf Distanz spielst, konnte deine Kachel mit Expose Prey ganz fehlen. Jetzt siehst du neben ARCANE oder AIMED die Zeit bis zum nächsten Auto Shot.
+- Raptorstoß, Auto Shot und deine Falle haben wieder feste Plätze. Die Linie unter Raptorstoß zeigt den Schwung deiner Haupthand. Mit **4 Symbolen** bekommt der Schwung eine eigene Uhr. **Kompakt** zeigt nur ein Symbol.
+- **Raptorstoß** bekommt eine Schadenskarte, wenn HIVE den Treffer zuordnen kann. Hast du Weave-Karten an und der nächste Auto Shot kommt rechtzeitig, steht der Treffer dort.
+- **Multi-DoT** · Unter Layout → Platzierung kannst du **DoTs auf weiteren Zielen** einschalten. Die Liste zeigt für bis zu vier weitere Gegner mit sichtbarer Namensplakette, was von deinen DoTs und Blutungen zuerst ausläuft. Mit `/hc unlock` verschiebst du sie.
+- Wenn du dein Ziel abwählst, gehen WRATH und REVENGE aus. Deine Stapel und die Zeit für Schildblock bleiben sichtbar.
+- **Schutzpaladin** · Bei SHIELD x2 passen zwei Holy Strikes ins nächste Schild, wenn du es jetzt aktivierst und die Ladungen reichen. Die blaue Linie zeigt den Zauberblock. Auf Auto erscheint TAUNT, wenn dein Ziel ausbricht. Redoubt und Reckoning sind bei Neuinstallationen aus. Deine Einstellungen bleiben erhalten.
+- **Krieger** · Als Waffenkrieger siehst du links Reckless Swings und rechts Verwunden. Die letzten 1,5 Sekunden der Blutung sind gelb. Für Furor und Schutz kannst du den Timer zuschalten. Neben Rache bleiben die Ladungen von Schildblock sichtbar.
+- **Schurke** · SHANK kommt vor RUSH. Links läuft Adrenalinrausch weiter, rechts Klingenwirbel.
+- **Heilschamane** · CH +50% berücksichtigt, ob Kettenheilung nach deinem laufenden Zauber noch rechtzeitig ankommt. Brauchst du Manaflut, läuft die Zeit für Springflut rechts weiter.
+- **Magier, Hexer und Druiden** · Procs, die du erst nach dem laufenden Zauber nutzen kannst, bleiben im Blick. Bei Arkan und Feuer steht Aufheizen neben der Arkan-Kachel. WRATH rechnet die restliche Zauberzeit mit ein. HOLD bleibt bis zum letzten Tick der Arkangeschosse. Bei BRAND siehst du die letzten 2,5 Sekunden, wenn du das Mal erneuern kannst.
+- **Schattenpriester** · Beim Laufen verdeckt ein bereiter Gedankenschlag den Hinweis auf Schattenwort: Tod nicht mehr. Die Warnung bei wenig Leben hat weiter Vorrang.
+
 ## 1.6.0
 
 - Three proc cards now take up 34 fewer pixels next to a nameplate at the default size. There's more space between the name and the damage.

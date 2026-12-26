@@ -83,10 +83,12 @@ S.Text({
         "What Tactical Mastery saves on a stance swap, usually 10 to 25.",
         "So viel rettet Taktiker beim Haltungswechsel, meist 10 bis 25.",
     },
-    ARMS_REND = { "No Rend", "Kein Verwunden" },
+    ARMS_REND = { "Rend", "Verwunden" },
     ARMS_REND_TIP = {
-        "NO REND in combat, because Bloodthrill needs it. Gone below 20% target health.",
-        "NO REND im Kampf, denn Bloodthrill braucht es. Unter 20 % Zielleben ist Schluss.",
+        "Your Rend timer turns amber in the last 1.5 seconds. NO REND means the bleed is missing, and both "
+            .. "disappear at 20% health.",
+        "Die Restzeit wird in den letzten 1,5 Sekunden gelb. Fehlt deine Blutung, erscheint NO REND, bei 20 % "
+            .. "Zielleben verschwindet beides.",
     },
 })
 
@@ -256,14 +258,7 @@ local function Stance()
 end
 A.Stance = Stance
 
-local function TargetEnemy()
-    local okE, exists = pcall(_G.UnitExists, "target")
-    if not (okE and Plain(exists) and exists == true) then return false end
-    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
-    local okD, dead = pcall(_G.UnitIsDead, "target")
-    if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
-    return attack == true and dead ~= true
-end
+local TargetEnemy = S.TargetEnemy
 
 local st = {
     state = "WAIT",
@@ -275,9 +270,18 @@ local st = {
 }
 A.state = st
 
+-- The three stances share a one-second cooldown. Do not send a player
+-- straight back to Battle Stance on a dodge during that second.
+function A.StanceLocked()
+    if not st.stanceAt then return false end
+    local elapsed = ns.Now() - st.stanceAt
+    return elapsed >= 0 and elapsed < 1
+end
+
 -- One decision table, filled anew every look (ticks ten times a second in a fight: no table per tick).
 local dec = {}
-local function Decide(stance)
+local function Decide(stance, enemy)
+    if enemy == nil then enemy = TargetEnemy() end
     stance = stance or Stance()
     local msKnown = S.Has("mortalStrike")
     local msReady = msKnown and S.Castable("mortalStrike") and S.InRange("mortalStrike") ~= false
@@ -309,7 +313,7 @@ local function Decide(stance)
     -- An Execute spends the rage, the phase goes on: kept for this target until Execute is refused for more than rage.
     if execUsable == true then st.execPhase = true
     elseif execUsable == false and execNoPower ~= true then st.execPhase = nil end
-    local dance = stance == "berserker" and not execReady and not st.execPhase
+    local dance = stance == "berserker" and not A.StanceLocked() and not execReady and not st.execPhase
     local opDance = dance and opStatus == "ready" and not opReady and opNoPower ~= true and opInRange
         and ns.Plates ~= nil and ns.Plates.OverpowerWindow ~= nil and ns.Plates.OverpowerWindow() == true
     local spearDance = dance and spearStatus == "ready" and not spearReady
@@ -322,7 +326,9 @@ local function Decide(stance)
     -- Mortal Strike 20, Execute 21, Spearing Strike 25): in Execute phase (<= 20% HP) Execute comes ahead of
     -- Spearing Strike; right after spending rage on Execute (< 15 rage), free +15-rage Spearing Strike lights up.
     -- (Slam in the Execute phase, PR #1761, is left out like Slam everywhere: a plain cooldown button.)
-    if opReady or opDance then
+    if enemy == false then
+        d.why = "noEnemy"
+    elseif opReady or opDance then
         d.state, d.palette, d.spell, d.why = "OVERPOWER", "twist", "overpower", opReady and "op:ready" or "op:dance"
     elseif msReady then
         d.state, d.palette, d.spell, d.why = "MORTAL", "twist", "mortalStrike", "ms:ready"
@@ -600,6 +606,46 @@ local function BuildTile(parent, isSample)
 end
 A.BuildTile = BuildTile
 
+-- Only a landed Rend starts a bleed. Let the client's target button keep
+-- the time and decide when the picture is there, also after a target swap.
+-- Arms can plan the refresh in the last global. Fury and Protection wait
+-- until the bleed has actually fallen off.
+local clocks, clockRetries = {}, {}
+A.rendClocks = clocks
+local function PrepareRendClock(key)
+    local a = S.anchors[key]
+    local db = Db()
+    if not a or not a.enabled or not a.enabled() or not RendOn() then return end
+    if key == "armsTile" and not db.armsRend or key == "furyTile" and (TileOn() or not db.furyRend)
+        or key == "warriorTankTile" and not db.warriorRend then return end
+    if not S.AurasClosed() and S.EnsureAuraContainer() then
+        local host = S.AnchorFrame(a)
+        if clocks[key] then S.PlaceAuraSide(clocks[key], host); return end
+        local clockOptions = key == "armsTile" and S.AuraClockOptions(1.501) or S.AuraClockOptions()
+        clocks[key] = S.AuraSide(host, "Rend", "rend", "rend", true, clockOptions)
+        if clocks[key] then clockRetries[key] = nil; return end
+    end
+    clockRetries[key] = clockRetries[key] or {}
+    S.RetryAura(clockRetries[key], function() PrepareRendClock(key) end)
+end
+
+local function RendClock(source, active)
+    local key = source == "arms" and "armsTile" or source == "prot" and "warriorTankTile"
+        or (source == "fury" or source == "furyProt") and "furyTile"
+    local clock = active and clocks[key] and S.anchors[key].enabled() and clocks[key] or nil
+    if st.clock ~= clock then
+        if st.clock then st.clock:SetAlpha(0) end
+        st.clock = clock
+        if clock then pcall(clock.box.UpdateAllAuras, clock.box) end
+    end
+    return clock
+end
+
+local function RefreshRend()
+    rendChip.RefreshTarget()
+    if st.clock then pcall(st.clock.box.UpdateAllAuras, st.clock.box) end
+end
+
 -- Native target-HP step curve for NO REND: hidden at <= 20% HP (Execute phase), visible above 20% HP,
 -- completely independent of current Rage (no flicker right after casting Execute).
 local rendHpCurve, rendHpUtil
@@ -622,7 +668,7 @@ local function RendHpCurve()
     return cv
 end
 
-local function ApplyRendHpGate(armed)
+local function ApplyRendHpGate(armed, clock)
     local hpWrap = rendChip and rendChip.hpWrap
     if not hpWrap then return end
     if not armed then
@@ -636,16 +682,19 @@ local function ApplyRendHpGate(armed)
         -- Fallback when native UnitHealthPercent/C_CurveUtil is absent: stay visible unless Execute is usable.
         local exec = S.Usable("execute") == true
         S.Visible(hpWrap, not exec)
+        if clock then S.Visible(clock, not exec) end
         st.rendHpWhy = exec and "exec" or "noApi"
         return
     end
     local ok, val = pcall(get, "target", false, cv)
     if not ok or (Plain(val) and type(val) ~= "number") then
         hpWrap:SetAlpha(1)
+        if clock then clock:SetAlpha(1) end
         st.rendHpWhy = "refused"
         return
     end
     local okSet = pcall(hpWrap.SetAlpha, hpWrap, val)
+    if clock and not pcall(clock.SetAlpha, clock, val) then clock:SetAlpha(0) end
     if not okSet then hpWrap:SetAlpha(1); st.rendHpWhy = "alphaRefused"; return end
     st.rendHpWhy = "hpCurve"
 end
@@ -673,7 +722,7 @@ local function Paint(t, d, enemy)
     if t.btWrap then
         local cooling = d.opCooling
         if cooling == nil then cooling = S.Ready("overpower") == "cooling" end
-        S.Visible(t.btWrap, S.inCombat and not cooling and not S.Far("overpower"))
+        S.Visible(t.btWrap, S.inCombat and enemy ~= false and not cooling and not S.Far("overpower"))
     end
     local glowKind, color = S.GlowKind(), S.GlowColor()
     -- Laid anew only where the highlight's kind changed, and out of a fight: the tile holds the game's containers.
@@ -761,7 +810,7 @@ local function UpdateRend(on, stance, preEnemy)
     local wantNow, src = RendWant(stance)
     if rendAny and st.rendTargetPending then
         st.rendTargetPending = nil
-        rendChip.RefreshTarget()
+        RefreshRend()
     end
     local enemy
     if wantNow and S.inCombat then
@@ -770,7 +819,7 @@ local function UpdateRend(on, stance, preEnemy)
     end
     local liveReady = wantNow and enemy == true and not st.rendImmune
     local showLive, winShown = rendChip.Apply(rendAny, liveReady)
-    ApplyRendHpGate(showLive)
+    ApplyRendHpGate(showLive, RendClock(src, showLive))
     st.rendWhy = rendChip.why
     st.rendSrc = src
     local reason
@@ -822,7 +871,7 @@ Update = function()
         if S.inCombat then Say("tile", st.tileWhy) end
         if show then
             if st.sweepsPending then Sweeps(); st.sweepsPending = nil end
-            local d = Decide(stance)
+            local d = Decide(stance, enemy)
             st.state, st.why = d.state, d.why
             Say("rec", d.state, d.why)
             Paint(t, d, enemy)
@@ -887,6 +936,7 @@ end
 
 function m.WantsEvent(_, event)
     if event == "PLAYER_ENTERING_WORLD" then return true end
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then return ns.ClassDisplaysEnabled() end
     if event == "UNIT_POWER_FREQUENT" then
         return A.TileOn() and Db().armsDance ~= false
     end
@@ -907,7 +957,9 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not (Plain(a1) and a1 == "player" and Num(a3)) then return end
         local id = a3
-        if S.Is("mortalStrike", id) then S.Cast("mortalStrike"); Sweeps()
+        if S.Is("battleStance", id) or S.Is("defensiveStance", id) or S.Is("berserkerStance", id) then
+            st.stanceAt = ns.Now()
+        elseif S.Is("mortalStrike", id) then S.Cast("mortalStrike"); Sweeps()
         elseif S.Is("overpower", id) then S.Cast("overpower"); Sweeps()
         elseif S.Is("rend", id) then A.RendAnswer("cast", ns.Now())
         elseif S.Is("spearingStrike", id) then S.Cast("spearingStrike"); Sweeps()
@@ -925,7 +977,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     elseif event == "PLAYER_TARGET_CHANGED" then
         A.RendAnswer("target")
         st.revision = st.revision + 1
-        if RendOn() then rendChip.RefreshTarget() end
+        if RendOn() then RefreshRend() end
         if S.inCombat then Update() end
     elseif event == "PLAYER_ENTERING_WORLD" then
         Drive(S.inCombat)
@@ -939,7 +991,7 @@ function m.OnCombat(_, entering)
     Drive(entering)
     if entering then
         st.revision = st.revision + 1
-        if RendOn() then rendChip.RefreshTarget() end
+        if RendOn() then RefreshRend() end
         Update()
         return
     end
@@ -951,6 +1003,10 @@ end
 function m.OnProfile()
     if not S.Active(m) then return end
     local t = Tile()
+    if RendOn() then
+        PrepareRendClock(TileOn() and "armsTile" or "furyTile")
+        PrepareRendClock("warriorTankTile")
+    end
     if t then
         if t.btPending then AttachBloodthrill(t) end
         -- A rank learned or a picture the client had not loaded yet.
@@ -980,7 +1036,9 @@ function m.Check(_, add)
     else why = "shown" end
     add(("tile=%s/%s active=%s why=%s stance=%s"):format(tostring(db.armsTile), TileOn() and "on" or "off",
         (why == "shown" or why == "ooc" or why == "unlocked") and "yes" or "no", why, tostring(stance)))
-    add(("state=%s recWhy=%s"):format(tostring(st.state), tostring(st.why or "none")))
+    add("state=" .. tostring(st.state))
+    add("recWhy=" .. tostring(st.why or "none"))
+    add("stanceLock=" .. TF(A.StanceLocked()))
     add(("ms=%s op=%s sp=%s ex=%s"):format(SpellWord("mortalStrike"), SpellWord("overpower"),
         SpellWord("spearingStrike"), SpellWord("execute", true)))
     -- The game's parts: how their building went, and their last decision (the type of a target is never read).
@@ -990,6 +1048,9 @@ function m.Check(_, add)
         rendPart = rendPart .. " " .. rendChip.PosTag("pos")
     end
     add("bt=" .. st.btWhy); add(rendPart); add("rage=" .. st.rageWhy)
+    if RendOn() then
+        add("rendTime=" .. (st.clock and (st.clock.time and "native" or "noText") or "idle"))
+    end
     add("giant=" .. tostring(st.giantWhy or "none"))
     add(("btMask=%s rendChip=%s/%s x2=%s rendKnown=%s"):format(Seen(tile and tile.btWrap), Seen(rendChip.win),
         tostring(st.rendShow or "none"), tostring(st.giantDraw or "none"), TF(S.Knows("rend"))))

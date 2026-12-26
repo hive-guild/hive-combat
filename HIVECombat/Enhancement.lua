@@ -185,14 +185,7 @@ local function Fail(err)
     if ns.NoteError then ns.NoteError("enhancement", err) else S.lastError = "enhancement: " .. tostring(err) end
 end
 
-local function TargetEnemy()
-    local okE, exists = pcall(_G.UnitExists, "target")
-    if not (okE and Plain(exists) and exists == true) then return false end
-    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
-    local okD, dead = pcall(_G.UnitIsDead, "target")
-    if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
-    return attack == true and dead ~= true
-end
+local TargetEnemy = S.TargetEnemy
 
 -- Fire totem presence (matching Reminders.lua's proven AirSlot pattern):
 -- In combat GetTotemInfo(1) returns secret values, whereas GetTotemDuration(1) returns nil when empty or a
@@ -319,14 +312,15 @@ local dec = {}
 local function Decide()
     local db = Db()
     local aoe = db.enhAoe == true
-    local stormReady = S.Knows("stormstrike") == true and S.Castable("stormstrike")
+    local enemy = TargetEnemy() == true
+    local stormReady = enemy and S.Knows("stormstrike") == true and S.Castable("stormstrike")
     local stormInRange = S.InRange("stormstrike") ~= false
     local novaKnown = S.Knows("fireNova") == true
     -- The totem is asked only where Fire Nova is learned (GetTotemDuration each tick otherwise).
     local totemUp = novaKnown and FireTotemUp()
     local novaReady = totemUp and S.Castable("fireNova")
-    local earthOk = S.Knows("earthShock") == true and S.Castable("earthShock") and S.InRange("earthShock") ~= false
-    local flameOk = S.Knows("flameShock") == true and S.Castable("flameShock") and S.InRange("flameShock") ~= false
+    local earthOk = enemy and S.Knows("earthShock") == true and S.Castable("earthShock") and S.InRange("earthShock") ~= false
+    local flameOk = enemy and not st.flameImmune and S.Knows("flameShock") == true and S.Castable("flameShock") and S.InRange("flameShock") ~= false
     local shockReady = earthOk or flameOk
 
     local d = dec
@@ -335,7 +329,7 @@ local function Decide()
     -- With Clearcasting to come (FREE over the word) the card waits for a shock, which that makes free.
     d.spell = S.Knows("stormstrike") ~= false and not S.Has("elementalFocus") and "stormstrike" or "earthShock"
     d.lit = false          -- the picture is the button to press now
-    d.flameOk = flameOk == true
+    d.flameOk, d.enemy = flameOk == true, enemy
     d.why = nil
 
     -- d.why: the reason in a word or two, for /hc check (own casts and the totem slot only).
@@ -350,6 +344,8 @@ local function Decide()
     elseif novaReady then
         -- Single target: Fire Nova closes the rotation (wowsims "Single Target Rotation").
         d.state, d.palette, d.spell, d.lit, d.why = "NOVA", "twist", "fireNova", true, "nova:last"
+    elseif not enemy then
+        d.why = "noEnemy"
     else
         d.why = "storm:" .. (S.Knows("stormstrike") ~= true and "noSpell" or (not stormReady and "cd") or "range")
     end
@@ -840,7 +836,7 @@ local function UpdateFlame(t, d)
     if db.enhFlameShock ~= true then why = "option"
     elseif not d then why = "ooc"
     elseif not t.flameWin then why = t.flamePending and "fight" or (t.flameFailed and "failed" or "unbuilt")
-    elseif TargetEnemy() ~= true then why = "noEnemy"
+    elseif not d.enemy then why = "noEnemy"
     elseif db.pvpHideTargetChips == true and S.InPvP() == true then why = "pvp"
     elseif st.flameImmune then why = "immune"
     elseif not d.flameOk then why = "cd"
@@ -879,8 +875,9 @@ Update = function()
             Paint(t, d)
             -- Only the wrapper's alpha, as the other gates: nothing of the game's is touched in a fight.
             local held = BoltHeld(d, Db().enhAoe == true)
-            st.boltArm = held and ("after:" .. d.state) or "armed"
-            if t.mwBoltWrap then S.Visible(t.mwBoltWrap, not held and not S.Far("lightningBolt")) end
+            st.boltArm = not d.enemy and "noEnemy" or held and ("after:" .. d.state)
+                or S.Far("lightningBolt") and "range" or "armed"
+            if t.mwBoltWrap then S.Visible(t.mwBoltWrap, st.boltArm == "armed") end
             if t.ccWrap then
                 -- FREE says so of a spell: over STORM, which Clearcasting makes no cheaper, it would hide the word. While nothing
                 -- is due it stands.

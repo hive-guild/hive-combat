@@ -226,14 +226,7 @@ local function Fail(err)
     if ns.NoteError then ns.NoteError("elemental", err) else S.lastError = "elemental: " .. tostring(err) end
 end
 
-local function TargetEnemy()
-    local okE, exists = pcall(_G.UnitExists, "target")
-    if not (okE and Plain(exists) and exists == true) then return false end
-    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
-    local okD, dead = pcall(_G.UnitIsDead, "target")
-    if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
-    return attack == true and dead ~= true
-end
+local TargetEnemy = S.TargetEnemy
 
 -- ---------------------------------------------------------------------------------------------
 -- Fire totem tracking (same Forever-safe pattern as Enhancement.lua).
@@ -714,7 +707,7 @@ local function Relay(t)
     SyncCcClGlow(t, S.GlowKind(), S.GlowColor())
 end
 
-local function ApplyManaGates(t, show, lmActive, clReady)
+local function ApplyManaGates(t, show, lmActive, clReady, held)
     local db = Db()
     local mode = ClMode()
     local floor = tonumber(db.eleClMana) or C.CL_MANA
@@ -739,6 +732,11 @@ local function ApplyManaGates(t, show, lmActive, clReady)
             ClearCL()
             if t.ccClWrap then S.Visible(t.ccClWrap, false) end
             st.clManaWhy = "option"
+        elseif held then
+            -- Gate both ways of showing CHAIN. Mastery and Clearcasting keep their own timers.
+            ClearCL()
+            if t.ccClWrap then S.Visible(t.ccClWrap, false) end
+            st.clManaWhy = held
         elseif mode == "clearcast" then
             ClearCL()
             if clReady then
@@ -920,8 +918,10 @@ local function Decide(now)
     dec.lmLeft = lmLeft
     dec.lmActive = lmActive
     dec.clReady = clReady
+    dec.clHeld = clReady and not lmActive and (TargetEnemy() == false and "noEnemy"
+        or S.Far("chainLightning") and "range" or S.Moving("chainLightning") and "moving") or nil
     dec.totemUp = Db().eleFireTotem ~= false and FireTotemUp() or false
-    dec.why = lmActive and "lm:window" or (clReady and "cl:ready" or "cl:cd")
+    dec.why = lmActive and "lm:window" or dec.clHeld or (clReady and "cl:ready" or "cl:cd")
     return dec
 end
 EL.Decide = Decide
@@ -990,7 +990,7 @@ Update = function(now)
             Paint(t, d)
             if t.lmWrap then S.Visible(t.lmWrap, true) end
             if t.ccWrap then S.Visible(t.ccWrap, not d.lmActive) end
-            ApplyManaGates(t, true, d.lmActive, d.clReady)
+            ApplyManaGates(t, true, d.lmActive, d.clReady, d.clHeld)
             if t.fireTotemChip then
                 local knowsFire = S.Knows("searingTotem") ~= false or S.Knows("magmaTotem") ~= false
                 local showTotem = db.eleFireTotem ~= false and knowsFire and not d.totemUp

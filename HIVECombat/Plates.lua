@@ -454,8 +454,7 @@ local function TauntReady()
         local prot = ns.Prot
         local fury = prot and prot.FuryUp and prot.FuryUp() == true or false
         lastFury = fury
-        -- In Judgement's range too: no TAUNT at an enemy it cannot reach.
-        return S.Castable("judgement") and fury and S.InRange("judgement") == true
+        return fury and prot.TauntChoice() ~= nil
     end
     local tk = Tanks()
     return tk ~= nil and tk.TauntReady(class) == true
@@ -1400,6 +1399,27 @@ local function Situation(unit, mob)
     if not Plain(s) then return "secret" end
     if s ~= nil and type(s) ~= "number" then return "secret" end
     return s
+end
+
+-- A ready taunt stays visible as a reserve. Do not frame it as an
+-- immediate action when this opponent is already on one of our tanks.
+function P.TauntSituation()
+    local ok, attack = Call(_G.UnitCanAttack, "player", "target")
+    if ok and Plain(attack) and attack == false then return "inactive" end
+    local read, dead = Call(_G.UnitIsDead, "target")
+    if read and Plain(dead) and dead == true then return "inactive" end
+    local own = Situation("player", "target")
+    if type(own) == "number" and own >= 2 then return "held" end
+    if tanksPending then return "unknown" end
+    local unsure = false
+    for i = 1, #tanks do
+        local other = Situation(tanks[i], "target")
+        if type(other) == "number" and other >= 2 then return "held" end
+        if other == "secret" then unsure = true end
+    end
+    if not unsure and not P.raidBlind and type(own) == "number" and ok and Plain(attack) and attack == true
+        and read and Plain(dead) and dead == false then return "loose" end
+    return "unknown"
 end
 
 -- Exact scaled threat percentage of a DPS unit against "target" (100% = pull threshold, plain on non-bosses).
@@ -2699,3 +2719,550 @@ function m.Check(_, add)
     add("tags=" .. TagsWord())
     if P.error then add("error=" .. P.error) end
 end
+
+-- A separate list, never an extra row on a nameplate. Each unit has one
+-- native aura slot. Blizzard picks the first expiry and owns the timer.
+-- The addon only remembers which enemies we cast on and lays out its own
+-- wrappers. It never asks a button whether an aura is present.
+local function InstallMultiDot()
+    S.Text({
+        DOTS_TITLE = { "Multi-DoT", "Multi-DoT" },
+        DOTS_ON = { "DoTs on other targets", "DoTs auf weiteren Zielen" },
+        DOTS_ON_TIP = {
+            "A separate list shows which of your DoTs or bleeds ends first on up to four other enemies. "
+                .. "They need visible nameplates.",
+            "Deine DoTs und Blutungen auf bis zu vier weiteren Gegnern mit sichtbarer Namensplakette. "
+                .. "Pro Gegner siehst du, was zuerst ausläuft.",
+        },
+        DOTS_SIZE = { "List size", "Größe der Liste" },
+        DOTS_SIZE_TIP = {
+            "Move the list with /hc unlock.", "Mit /hc unlock kannst du die Liste verschieben.",
+        },
+        DOTS_SAMPLE = { "Blackhand Veteran", "Veteran der Schwarzfaust" },
+    })
+    local spells = {
+        DRUID = { "rake", "rip", "moonfire", "insectSwarm", "lacerate" },
+        HUNTER = { "serpentSting" },
+        PRIEST = { "shadowWordPain", "devouringPlague" },
+        ROGUE = { "garrote", "rupture" },
+        SHAMAN = { "flameShock" },
+        WARLOCK = { "immolate", "corruption", "baneOfAgony", "baneOfDoom", "siphonLife" },
+        WARRIOR = { "rend" },
+    }
+    local classes = {}
+    for class in pairs(spells) do classes[class] = true end
+    local mod = S.Module({
+        key = "multiDot", classes = classes,
+        defaults = { multiDot = false, dotScale = 1 },
+        events = { PLAYER_TARGET_CHANGED = true, UNIT_SPELLCAST_SUCCEEDED = true,
+            UNIT_SPELLCAST_SENT = true, UNIT_SPELLCAST_START = true,
+            UNIT_SPELLCAST_INTERRUPTED = true, UNIT_SPELLCAST_FAILED = true,
+            NAME_PLATE_UNIT_ADDED = true, NAME_PLATE_UNIT_REMOVED = true,
+            PLAYER_ENTERING_WORLD = true, PLAYER_LEAVING_WORLD = true },
+    })
+    local W, H, STEP, LIMIT = 244, 26, 29, 4
+    local anchor = S.Anchor("multiDotList", L.DOTS_TITLE, -286, 76, W, STEP * LIMIT - 3)
+    anchor.module, anchor.scaleKey = mod, "dotScale"
+    local D = { module = mod, rows = {}, built = 0, on = false, spells = spells, anchor = anchor }
+    ns.MultiDot = D
+    local driver, elapsed, recent = nil, 0, {}
+    local casts, targetChange = {}, 0
+
+    function D.Supported() return classes[ns.PlayerClass()] == true end
+    local function Wanted()
+        return Db() and Db().multiDot == true and ns.ClassDisplaysOn() and D.Supported()
+    end
+    anchor.enabled = Wanted
+    -- Reserve all four rows even before the first cast. The bar can wrap
+    -- between pulls and the pull light's roster grows down and to the right.
+    local function Fit(scale, y)
+        local sw, sh, db = UIParent:GetWidth(), UIParent:GetHeight(), Db()
+        local top = S.AutoTop(sh)
+        local centre = 164 * ns.GlobalScale()
+        if not (Plain(sw) and type(sw) == "number" and sw >= 480 and top) then
+            return scale, math.floor(-centre/scale - W/2), y
+        end
+        local edge, toolbar = sw/2 - 12, db.largeText and 384 or 360
+        local bar, light = S.anchors.consumables, S.anchors.pullLight
+        local left, right, high
+        if light and db.pullLight ~= "off" then
+            local lx, ly = S.AnchorPlace(light)
+            local lw, lh = light.dockSize()
+            local s = S.AnchorScale(light)
+            left = (lx - math.max(36, lw/2))*s - 8
+            right = (lx + math.max(36, lw/2 + light.captionExtra()))*s + 8
+            high = (ly + lh/2)*s + 8
+        end
+        local size, x, rowY = 0
+        -- Try the normal spot first. Keep the largest fit and leave one
+        -- local pixel for rounding. A roster may fill everything below it.
+        local function Room(l, r, b, t)
+            local s = math.min(scale, (r-l)/(W+1), (t-b)/(anchor.h+1))
+            if s <= size then return end
+            size = s
+            x = math.floor(r/s - W/2)
+            rowY = math.max(math.ceil(b/s + anchor.h/2), math.min(y, math.floor(t/s - anchor.h/2)))
+        end
+        local function ClearLight(l, r, b, t)
+            if not left or r <= left or l >= right or b >= high then
+                Room(l, r, b, t)
+            else
+                Room(l, left, b, t)
+                Room(right, r, b, t)
+                Room(l, r, high, t)
+            end
+        end
+        local bl, br, bt, bb
+        if bar and db.consumables and not ns.WarningsOnly() then
+            local bx, by = S.AnchorPlace(bar)
+            local s = S.AnchorScale(bar)
+            bl, br = (bx-bar.w/2)*s - 8, (bx+bar.w/2)*s + 8
+            bb, bt = (by-bar.h/2)*s - 8, (by+bar.h/2)*s + 8
+        end
+        local function Column(l, r, t)
+            if size == scale or r <= l then return end
+            if not bl or r <= bl or l >= br or bt <= 0 then
+                ClearLight(l, r, 0, t)
+            else
+                ClearLight(l, r, bt, t)
+                ClearLight(l, bl, 0, t)
+                ClearLight(br, r, 0, t)
+            end
+        end
+        -- Above the editor toolbar's lower edge only the two outer
+        -- columns are free. Use the space below the bar as a last resort.
+        Column(-edge, -centre, top)
+        Column(-edge, -math.max(toolbar, centre), sh/2 - 12)
+        Column(centre, edge, top)
+        Column(math.max(toolbar, centre), edge, sh/2 - 12)
+        if size < 0.6 and bb then ClearLight(-edge, -centre, -207, math.min(0, bb)) end
+        if size == 0 then return scale, math.floor(-centre/scale - W/2), y end
+        return size, x, rowY
+    end
+    function anchor.FitScale(scale)
+        return (Fit(scale, ns.DEFAULTS.multiDotListY))
+    end
+    function anchor.AutoPlace(_, y)
+        local _, x, rowY = Fit(ns.ElementScale(anchor.scaleKey), y)
+        return x, rowY
+    end
+    function mod.WantsEvent() return Wanted() end
+
+    -- The label is ours. Only the icon, stack, time and thin line are children
+    -- of the aura button. No method on these children is called during combat.
+    local function Label(wrap)
+        local ui = ns.UI
+        local bg = ui.Fill(wrap, "BACKGROUND", ui.COLOR.ink, 0.88)
+        bg:SetAllPoints(wrap)
+        local name = ui.Text(wrap, 15, ui.COLOR.text)
+        name:SetPoint("LEFT", wrap, "LEFT", 7, 1)
+        name:SetSize(W - 111, H - 2)
+        name:SetJustifyH("LEFT")
+        name:SetWordWrap(false)
+        name:SetMaxLines(1)
+        local health = ui.Text(wrap, 13, ui.COLOR.dim)
+        health:SetPoint("RIGHT", wrap, "RIGHT", -69, 1)
+        health:SetJustifyH("RIGHT")
+        local empty = ui.Text(wrap, 14, ui.COLOR.dim, "–")
+        empty:SetPoint("RIGHT", wrap, "RIGHT", -11, 0)
+        ui.Shadow(name); ui.Shadow(health)
+        local mark = wrap:CreateTexture(nil, "ARTWORK")
+        mark:SetPoint("LEFT", wrap, "LEFT", 5, 0)
+        mark:SetSize(18, 18)
+        mark:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+        mark:Hide()
+        return name, health, mark
+    end
+    local function Face(b)
+        local ui = ns.UI
+        local f = CreateFrame("Frame", nil, b)
+        f:EnableMouse(false)
+        f:SetAllPoints(b)
+        local bg = ui.Fill(f, "BACKGROUND", ui.COLOR.ink)
+        bg:SetPoint("TOPRIGHT", 0, 0)
+        bg:SetSize(36, H)
+        local tile = ui.Signet(f, { size = H, pop = false, time = false, foot = false, tone = "run" })
+        tile:SetPoint("RIGHT", f, "RIGHT", -36, 0)
+        local time = ui.Text(f, 18, ui.COLOR.white)
+        time:SetPoint("RIGHT", f, "RIGHT", -5, 0)
+        time:SetJustifyH("RIGHT")
+        ui.Shadow(time)
+        local line = CreateFrame("StatusBar", nil, f)
+        line:SetPoint("BOTTOMLEFT", tile, "BOTTOMLEFT", 0, 0)
+        line:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+        line:SetFrameLevel(tile:GetFrameLevel() + 3)
+        line:SetHeight(2)
+        line:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+        line:SetStatusBarColor(unpack(ui.SIGNAL.run.line))
+        line:SetMinMaxValues(0, 1)
+        line:SetValue(0)
+        return tile, time, line
+    end
+    local function Build(row, host, ids, opts, method)
+        local wrap = CreateFrame("Frame", nil, host)
+        row.wrap = wrap
+        wrap:EnableMouse(false)
+        wrap:SetSize(W, H)
+        wrap:SetAlpha(0)
+        row.name, row.health, row.mark = Label(wrap)
+        local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+        row.box = box
+        box:SetAllPoints(wrap)
+        box:SetEnabled(false)
+        if box:SetUnit(row.unit) == false then return false end
+        local ready = false
+        local slot = box:AddAuraSlot("FirstExpiry", "HARMFUL|PLAYER", {
+            candidateFilters = { includeSpellIDs = ids }, sortMethod = method,
+            initializeFrame = function(button)
+                button:EnableMouse(false)
+                button:SetAllPoints(box)
+                local tile, time, line = Face(button)
+                if button:SetIcon(tile.icon) == false then return end
+                local ok, res = pcall(button.SetDurationText, button, time, opts)
+                if not (ok and res ~= false) then ok, res = pcall(button.SetDurationText, button, time, {}) end
+                if not ok or res == false then return end
+                local dir = Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime
+                local bound, accepted = pcall(button.SetDurationBar, button, line, dir ~= nil and { direction = dir } or {})
+                if not bound or accepted == false then line:Hide() end
+                if D.class == "DRUID" then S.NativeCount(button, tile, { min = 2, max = 5, up = 0 }) end
+                ready = true
+            end,
+        })
+        if slot == false or not ready then return false end
+        box:Show()
+        return true
+    end
+
+    local function LabelUnit(row)
+        local ok, name = Call(_G.UnitName, row.unit)
+        if not ok or (Plain(name) and (type(name) ~= "string" or name == "")) then return false end
+        return pcall(row.name.SetText, row.name, name)
+    end
+    local function UpdateLabel(row)
+        -- Dungeon packs often have several enemies with the same name.
+        -- Pass the index straight to the native texture, including in combat.
+        local ok, index = Call(_G.GetRaidTargetIndex, row.unit)
+        local marked = false
+        if ok and (not Plain(index) or type(index) == "number") then
+            marked = pcall(row.mark.SetSpriteSheetCell, row.mark, index, 4, 4)
+        end
+        if marked ~= row.marked then
+            row.marked = marked
+            row.mark:SetShown(marked)
+            row.name:ClearAllPoints()
+            row.name:SetPoint("LEFT", row.wrap, "LEFT", marked and 27 or 7, 1)
+            row.name:SetWidth(W - (marked and 131 or 111))
+        end
+        local curve = _G.CurveConstants and _G.CurveConstants.ScaleTo100
+        if not (curve and _G.UnitHealthPercent) then row.health:SetText(""); return end
+        local got, hp = pcall(_G.UnitHealthPercent, row.unit, false, curve)
+        if not got or not pcall(row.health.SetFormattedText, row.health, "%.0f%%", hp) then row.health:SetText("") end
+    end
+    local function Enemy(plate, unit)
+        if not plate or Yes(plate.IsForbidden, plate) or not Yes(_G.UnitCanAttack, "player", unit) then return false end
+        local ok, dead = Call(_G.UnitIsDead, unit)
+        return ok and Plain(dead) and dead == false
+    end
+    local function Forget(n)
+        local row = table.remove(recent, n)
+        row.wrap:SetAlpha(0)
+        row.plate, row.frames, row.place = nil, nil, nil
+    end
+    local function Clear()
+        for i = #recent, 1, -1 do Forget(i) end
+        for i = #casts, 1, -1 do casts[i] = nil end
+        D.pendingCast, elapsed = nil, 0
+        if driver then driver:Hide() end
+    end
+    local function Layout()
+        local target, place = PlateOf("target"), 0
+        for _, row in ipairs(recent) do
+            local current = row.plate == target or Yes(_G.UnitIsUnit, row.unit, "target")
+            if current or place == LIMIT or not S.inCombat then
+                row.place = nil
+                row.wrap:SetAlpha(0)
+            else
+                place = place + 1
+                if row.place ~= place then
+                    row.place = nil
+                    row.wrap:SetAlpha(0)
+                    if Movable(row.wrap) then
+                        row.wrap:ClearAllPoints()
+                        row.wrap:SetPoint("TOPLEFT", anchor.frame, "TOPLEFT", 0, -(place - 1) * STEP)
+                        row.place = place
+                    end
+                end
+                if row.place and not row.frames then row.wrap:SetAlpha(1) end
+            end
+        end
+    end
+    local function Remove(row)
+        for i = #recent, 1, -1 do
+            if recent[i] == row then Forget(i); Layout(); break end
+        end
+    end
+    local function Current(unit)
+        local plate = PlateOf(unit or "target")
+        if not plate or Yes(plate.IsForbidden, plate) then return end
+        local ok, key = pcall(function() return plate.namePlateUnitToken end)
+        local row = ok and D.rows[Index(key)]
+        if not row or PlateOf(row.unit) ~= plate then
+            row = nil
+            for _, r in ipairs(D.rows) do
+                if PlateOf(r.unit) == plate then row = r; break end
+            end
+        end
+        if row and Enemy(plate, row.unit) then return row, plate end
+    end
+    -- Blizzard action buttons choose a hostile mouseover before a
+    -- modified focus cast. The pointer alone never redirects a normal cast.
+    local function CastUnit()
+        local cv = _G.GetCVarBool or _G.C_CVar and _G.C_CVar.GetCVarBool
+        if Yes(cv, "enableMouseoverCast") and Yes(_G.UnitExists, "mouseover")
+            and Yes(_G.UnitCanAttack, "player", "mouseover") then
+            local ok, key = Call(_G.GetModifiedClick, "MOUSEOVERCAST")
+            if ok and Plain(key) and key == "NONE" or Yes(_G.IsModifiedClick, "MOUSEOVERCAST") then return "mouseover" end
+        end
+        if Yes(_G.IsModifiedClick, "FOCUSCAST") and Yes(_G.UnitExists, "focus")
+            and Yes(_G.UnitCanAttack, "player", "focus") then return "focus" end
+        return "target"
+    end
+    local recipients = { "target", "mouseover", "focus" }
+    local function Recipient(name)
+        local unit = CastUnit()
+        if not Plain(name) or type(name) ~= "string" or name == "" then return unit end
+        -- A macro can override the normal choice. A readable, different
+        -- name may disambiguate a live token. Never key the list by name.
+        local match, different
+        for _, u in ipairs(recipients) do
+            local ok, value = Call(_G.UnitName, u)
+            if ok and Plain(value) and type(value) == "string" and value ~= "" then
+                if value == name then
+                    if u == unit then return u end
+                    local plate = PlateOf(u)
+                    if plate then
+                        if match and PlateOf(match) ~= plate then return nil end
+                        match = u
+                    end
+                elseif u == unit then different = true end
+            end
+        end
+        if different or match and not PlateOf(unit) then return match end
+        return unit
+    end
+    local function Remember(row, plate)
+        if not row then row, plate = Current() end
+        if not row then return false end
+        for i = #recent, 1, -1 do
+            if recent[i] == row or recent[i].plate == plate then Forget(i) end
+        end
+        if not LabelUnit(row) then Layout(); return false end
+        local updated, accepted = pcall(row.box.UpdateAllAuras, row.box)
+        if not updated or accepted == false then D.failed = "refresh"; Layout(); return false end
+        if D.failed == "refresh" then D.failed = nil end
+        row.plate, row.frames = plate, 2
+        table.insert(recent, 1, row)
+        if #recent > LIMIT + 1 then Forget(#recent) end
+        D.pendingCast = nil
+        UpdateLabel(row)
+        Layout()
+        driver:Show()
+        return true
+    end
+    local function UpdateRows(self, dt)
+        elapsed = elapsed + dt
+        local check, dirty = elapsed >= 0.25, false
+        if check then elapsed = 0 end
+        if D.pendingCast and check then
+            if ns.Now() > D.pendingCast + 0.6 then D.pendingCast = nil else Remember() end
+        end
+        for i = #recent, 1, -1 do
+            local row = recent[i]
+            if check or row.frames then
+                if PlateOf(row.unit) ~= row.plate or not Enemy(row.plate, row.unit) then
+                    Forget(i); dirty = true
+                elseif row.frames then
+                    row.frames = row.frames - 1
+                    if row.frames == 0 then row.frames = nil; dirty = true end
+                elseif row.place then
+                    UpdateLabel(row)
+                end
+            end
+        end
+        if dirty then Layout() end
+        if not next(recent) and not D.pendingCast then self:Hide() end
+    end
+
+    local function Apply()
+        local want = Wanted()
+        if not want and not D.on and not D.enabled then D.pending = nil; return end
+        if not want then D.on = false; Clear() end
+        if S.AurasClosed() then
+            D.pending = true
+            if not S.Locked() then S.RetryAura(D, Apply) end
+            return
+        end
+        D.pending = nil
+        local class = ns.PlayerClass()
+        if D.enabled and (not want or D.class ~= class) then
+            Clear()
+            for _, row in ipairs(D.rows) do row.box:SetEnabled(false) end
+            D.enabled, D.on = false, false
+        end
+        if not want then return end
+        if D.on or D.auraWait then return end
+        if D.failed == "slot" and (D.auraTries or 0) >= S.AURA_TRIES then return end
+        if not S.EnsureAuraContainer() or not (_G.AuraContainerSortMethod and _G.AuraContainerSortMethod.ExpirationOnly) then
+            D.failed = "api"
+            S.RetryAura(D, Apply)
+            return
+        end
+        if not driver then
+            driver = CreateFrame("Frame", nil, UIParent)
+            driver:Hide()
+            driver:SetScript("OnUpdate", UpdateRows)
+            D.driver = driver
+        end
+        if D.class ~= class then D.rows, D.built = {}, 0 end
+        D.class = class
+        local host, ids, opts = S.AnchorFrame(anchor), {}, S.AuraClockOptions(3)
+        for _, key in ipairs(spells[class]) do
+            for id in pairs(IdsOf(key)) do ids[id] = true end
+        end
+        D.ids = ids
+        for i = D.built + 1, C.MAX do
+            local row = { unit = "nameplate" .. i }
+            local ok, built = pcall(Build, row, host, ids, opts, _G.AuraContainerSortMethod.ExpirationOnly)
+            if not ok or not built then
+                if row.wrap then row.wrap:Hide() end
+                D.failed = "slot"
+                S.RetryAura(D, Apply)
+                return
+            end
+            D.rows[i], D.built = row, i
+        end
+        for _, row in ipairs(D.rows) do row.box:SetEnabled(true) end
+        D.failed, D.enabled, D.on, D.auraTries = nil, true, true, 0
+    end
+
+    -- SENT captures instant casts before a tab, START also works for a
+    -- hard cast if SENT was unavailable. The latter must not replace the
+    -- original token. Only a token and its current plate can own a row.
+    local function Cast(event, guid, id, name)
+        if not (Plain(id) and type(id) == "number" and D.ids[id]) then return end
+        local now, found = ns.Now()
+        guid = Plain(guid) and type(guid) == "string" and guid ~= "" and guid or nil
+        for i = #casts, 1, -1 do
+            local cast = casts[i]
+            if now - cast.at > 10 then
+                table.remove(casts, i)
+            elseif cast.guid == guid and cast.id == id then
+                found = i
+            end
+        end
+        if event == "UNIT_SPELLCAST_SENT" or event == "UNIT_SPELLCAST_START" then
+            if found and event == "UNIT_SPELLCAST_START" then return end
+            if found then table.remove(casts, found) end
+            if #casts == 6 then table.remove(casts, 1) end
+            local unit = Recipient(name)
+            local row, plate
+            if unit then row, plate = Current(unit) end
+            casts[#casts + 1] = { id = id, guid = guid, at = now, change = targetChange,
+                row = row, plate = plate, generation = row and row.generation, other = unit ~= "target" }
+            return
+        end
+        local cast = found and table.remove(casts, found)
+        if event ~= "UNIT_SPELLCAST_SUCCEEDED" then return end
+        D.pendingCast = nil
+        if cast and cast.row then
+            local row = cast.row
+            if row.generation == cast.generation and PlateOf(row.unit) == cast.plate and Enemy(cast.plate, row.unit) then
+                Remember(row, cast.plate)
+            end
+            return
+        end
+        if cast and (cast.other or cast.change ~= targetChange) then return end
+        if not Remember() then D.pendingCast = now; driver:Show() end
+    end
+    function mod.OnEvent(_, event, unit, arg2, arg3, arg4)
+        if not D.on then return end
+        if event == "PLAYER_TARGET_CHANGED" then
+            targetChange = targetChange + 1
+            D.pendingCast = nil
+            Layout()
+        elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_ENTERING_WORLD" then
+            Clear()
+        elseif event == "NAME_PLATE_UNIT_ADDED" or event == "NAME_PLATE_UNIT_REMOVED" then
+            local row = D.rows[Index(unit)]
+            if row then
+                row.generation = (row.generation or 0) + 1
+                if row.plate then Remove(row) end
+            end
+            if event == "NAME_PLATE_UNIT_ADDED" and D.pendingCast and ns.Now() <= D.pendingCast + 0.6 then
+                Remember()
+            end
+        elseif Plain(unit) and unit == "player" then
+            if event == "UNIT_SPELLCAST_SENT" then Cast(event, arg3, arg4, arg2) else Cast(event, arg2, arg3) end
+        end
+    end
+    mod.OnProfile = Apply
+    function mod.OnOptionCombat()
+        if not Wanted() then
+            D.pending = nil
+            if D.on then D.on = false; Clear() end
+        elseif D.enabled then
+            D.on = true
+        else
+            D.pending = true
+        end
+    end
+    function mod.OnCombat(_, entering)
+        if entering then
+            if D.on then Layout() end
+        else
+            Clear(); Apply()
+        end
+    end
+    function mod.OnOOCSync()
+        if D.pending then Apply() end
+    end
+    function mod.State()
+        if not D.Supported() then return false, "class" end
+        if Db().multiDot ~= true then return false, "option:multiDot" end
+        if not ns.ClassDisplaysOn() then return false, "classDisplays" end
+        if not D.on then return false, D.failed or (D.pending and "pending" or "setup") end
+        return true
+    end
+    function mod.Check(_, add)
+        if not Wanted() then return end
+        local placed = 0
+        for _, row in ipairs(recent) do if row.place then placed = placed + 1 end end
+        add(("slots=%d/40 other=%d/4 pending=%s first=expiry"):format(D.built, placed, TF(D.pendingCast ~= nil)))
+        add("filters=own " .. table.concat(spells[ns.PlayerClass()], ","))
+        if D.failed then add("failed=" .. D.failed) end
+    end
+
+    function D.Sample(parent, index, name, pct, spell, seconds, total)
+        local f = CreateFrame("Frame", nil, parent)
+        f:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(index - 1) * STEP)
+        f:SetSize(W, H)
+        local text, health = Label(f)
+        text:SetText(name)
+        health:SetFormattedText("%.0f%%", pct)
+        local tile, time, line = Face(f)
+        S.Picture(tile.icon, spell)
+        time:SetText((tostring(seconds):gsub("%.", L.NUMBER_DOT or ".")))
+        if seconds < 3 then ns.UI.Tint(time, ns.UI.SIGNAL.amber.text) end
+        line:SetValue(seconds / total)
+        return f
+    end
+    function anchor.OnUnlock(on)
+        if on and not D.sample then
+            local keys = spells[ns.PlayerClass()]
+            if keys then D.sample = D.Sample(S.AnchorFrame(anchor), 1, L.DOTS_SAMPLE, 63, keys[1], 6, 12) end
+        end
+        if D.sample then D.sample:SetShown(on) end
+    end
+    S.Want(mod.events)
+end
+InstallMultiDot()

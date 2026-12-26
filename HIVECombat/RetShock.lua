@@ -660,8 +660,12 @@ local function Decide()
         dec.state, dec.palette = "WAIT", "wait"
         dec.why = dfReady and "shock:cd/dfReady" or "shock:cd"
     end
-    -- Out of its range the word stays, dark: nothing to press yet.
-    if hsReady and S.Far("holyShock") then dec.palette, dec.lit, dec.glow, dec.why = "wait", false, false, "shock:range" end
+    -- This is the damage cue. Holy's healing tile has its own rules.
+    if hsReady and S.TargetEnemy() == false then
+        dec.palette, dec.lit, dec.glow, dec.why = "wait", false, false, "noEnemy"
+    elseif hsReady and S.Far("holyShock") then
+        dec.palette, dec.lit, dec.glow, dec.why = "wait", false, false, "shock:range"
+    end
     return dec
 end
 RS.Decide = Decide
@@ -763,7 +767,7 @@ local function Update(preOn, fromTick)
             Say("tile", d.state .. " " .. d.why)
         end
         Paint(t, d)
-        if t.procWrap then S.Visible(t.procWrap, not S.Far("holyShock")) end   -- CRIT asks for the shock: not out of its range
+        if t.procWrap then S.Visible(t.procWrap, d.lit == true) end   -- CRIT needs a castable shock in reach
         S.Visible(t.frame, true)
         return
     end

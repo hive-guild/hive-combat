@@ -4520,6 +4520,8 @@ RebuildBar = function()
         end
         local light = S.anchors.pullLight
         if light and light.frame and ns.LayoutAuto("pullLightX", "pullLightY", light.key) then S.PlaceAnchor(light) end
+        local dots = S.anchors.multiDotList
+        if dots and dots.frame and ns.LayoutAuto("multiDotListX", "multiDotListY", dots.key) then S.PlaceAnchor(dots) end
     end
     bar:ClearAllPoints()
     bar:SetPoint("TOPLEFT", anchor.frame, "TOPLEFT", 0, 0)

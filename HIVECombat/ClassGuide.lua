@@ -56,20 +56,22 @@ ns.Specs.Text({
             .. "Holy Shock kommen stattdessen FAVOR und CRIT.",
     },
     CLASS_GUIDE_PROT = {
-        "Holy Shield with its charges, your spell block above it, Holy Strike in gold when it's time, and TAUNT for "
-            .. "Judgement.",
-        "Heiliger Schild mit Ladungen, darüber dein Zauberblock, Holy Strike in Gold, wenn es Zeit ist, und TAUNT für "
-            .. "Richturteil.",
+        "SHIELD x2 leaves time for two Holy Strikes. Look for STRIKE in gold and the blue spell block timer on "
+            .. "Holy Strike.",
+        "Bei SHIELD x2 ist Zeit für zwei Holy Strikes. STRIKE wird gold, sobald einer passt. Die blaue Linie "
+            .. "auf Holy Strike zeigt deinen Zauberblock.",
     },
     CLASS_GUIDE_HEAL_PAL = {
-        "LIGHT on Infusion of Light. VIGIL in gold: set up Light's Vigil, then SHOCK in its 30 seconds.",
-        "LIGHT bei Lichtinfusion. VIGIL in Gold heißt: Wacht des Lichts wirken, dann SHOCK in ihren 30 Sekunden.",
+        "Use Light's Vigil on VIGIL, then Holy Shock on SHOCK. LIGHT shows your Infusion of Light, with its "
+            .. "time beside the next spell if both are up.",
+        "Bei VIGIL kommt Wacht des Lichts, dann SHOCK für Heiligen Schock. Läuft Lichtinfusion noch, siehst du "
+            .. "die Restzeit daneben.",
     },
     CLASS_GUIDE_ENH = {
-        "Your next button in the middle: STORM, SHOCK, NOVA or BOLT at 5 stacks. Maelstrom stacks on the left, "
-            .. "your Flame Shock's time on the right. FREE on Clearcasting.",
-        "In der Mitte dein nächster Knopf: STORM, SHOCK, NOVA oder BOLT bei 5 Stapeln. Links deine "
-            .. "Mahlstrom-Stapel, rechts die Restzeit von Flammenschock. FREE bei Freizaubern.",
+        "Look for BOLT at 5 Maelstrom stacks and FREE on Clearcasting. Your stacks are on the left and Flame "
+            .. "Shock counts down on the right.",
+        "Bei 5 Mahlstrom-Stapeln siehst du BOLT, bei Freizaubern FREE. Links stehen die Stapel, rechts läuft "
+            .. "die Zeit für Flammenschock.",
     },
     CLASS_GUIDE_ELE = {
         "MASTERY for your 15 seconds of Lightning Mastery, CHAIN for Chain Lightning, FREE on Clearcasting. Plus "
@@ -78,25 +80,27 @@ ns.Specs.Text({
             .. "Warnungen für Flammenschock, Feuertotem und Mana.",
     },
     CLASS_GUIDE_HEAL_SHA = {
-        "CH +50% while Chain Heal on your Riptide target heals more, and MANA TIDE when you're low on mana.",
-        "CH +50%, solange Kettenheilung auf dein Springflut-Ziel stärker heilt, und MANA TIDE bei wenig Mana.",
+        "CH +50% means Chain Heal can still land in time on your Riptide target. MANA TIDE takes the middle at "
+            .. "low mana.",
+        "Bei CH +50% reicht die Zeit für Kettenheilung auf dein Springflut-Ziel. Bei wenig Mana rückt MANA TIDE "
+            .. "in die Mitte.",
     },
     CLASS_GUIDE_WARRIOR_TANKING = {
-        "BLOCK when Shield Block is due, REVENGE when it lights up. Your next free taunt on the left, Challenging "
-            .. "Shout on the right. Nameplates mark loose enemies.",
-        "BLOCK, wenn Schildblock fällig ist, REVENGE, sobald Rache geht. Links dein nächster freier Spott, rechts "
-            .. "Herausforderungsruf. Die Namensplaketten markieren lose Gegner.",
+        "BLOCK when Shield Block is due. During REVENGE you can still see the blocks left, unless you need that "
+            .. "spot for a taunt.",
+        "BLOCK, wenn Schildblock fällig ist. Bei REVENGE siehst du links die übrigen Ladungen. Bricht dein Ziel "
+            .. "aus, hat dort der Spott Vorrang.",
     },
     CLASS_GUIDE_ARMS = {
-        "MORTAL, OP, EXECUTE or SPEAR: always the next hit, with x2 on giants and dragonkin. DUMP RAGE before a "
-            .. "stance swap, NO REND without Rend.",
-        "MORTAL, OP, EXECUTE oder SPEAR: immer der nächste Schlag, mit x2 bei Riesen und Drachkin. DUMP RAGE vor "
-            .. "dem Haltungswechsel, NO REND ohne Verwunden.",
+        "OP means Overpower. Reckless Swings charges sit on the left. On the right, Rend turns amber with 1.5 "
+            .. "seconds left. NO REND means the bleed is missing.",
+        "OP steht für Überwältigen. Links siehst du die Ladungen von Reckless Swings. Rechts wird Verwunden in "
+            .. "den letzten 1,5 Sekunden gelb. Fehlt die Blutung, erscheint NO REND.",
     },
     CLASS_GUIDE_FURY = {
-        "BLOOD, WHIRL, OP, EXECUTE or SPEAR: always the next hit. Reckless Swings on the left, Flurry or Gore "
-            .. "Drinker on the right.",
-        "BLOOD, WHIRL, OP, EXECUTE oder SPEAR: immer der nächste Schlag. Links Reckless Swings, rechts "
+        "For OP, the tile checks your Rage and when you can change stance. Reckless Swings on the left, Flurry "
+            .. "or Gore Drinker on the right.",
+        "Für OP prüft die Kachel deine Wut und die Zeit bis zum Haltungswechsel. Links Reckless Swings, rechts "
             .. "Schlaghagel oder Gore Drinker.",
     },
     CLASS_GUIDE_DRUID_TANKING = {
@@ -106,8 +110,10 @@ ns.Specs.Text({
             .. "Namensplaketten markieren lose Gegner.",
     },
     CLASS_GUIDE_FERAL = {
-        "SHIFT when Shifting Power is worth it, SHRED on Clearcasting. RAKE and RIP when your bleeds are missing.",
-        "SHIFT, wenn sich Shifting Power lohnt, SHRED bei Freizaubern. RAKE und RIP, wenn deine Blutungen fehlen.",
+        "SHIFT when you can trade mana for Energy. If Clearcasting is up, its timer stays beside SHIFT until "
+            .. "you can use SHRED.",
+        "Bei SHIFT kannst du Mana gegen Energie tauschen. Läuft Freizaubern, bleibt die Restzeit neben SHIFT "
+            .. "sichtbar, bis SHRED dran ist.",
     },
     CLASS_GUIDE_BALANCE = {
         "WRATH until Eclipse is up, then STARFIRE with the charges left. FREE on Clearcasting, MF and IS for "
@@ -116,50 +122,49 @@ ns.Specs.Text({
             .. "MF und IS bei fehlenden DoTs, NO MOONKIN ohne deine Gestalt.",
     },
     CLASS_GUIDE_HEAL_DRU = {
-        "FREE on Clearcasting and INNERVATE when you're low on mana. Hidden in Bear and Cat Form.",
-        "FREE bei Freizaubern und INNERVATE bei wenig Mana. In Bären- und Katzengestalt ausgeblendet.",
+        "FREE on Clearcasting. If INNERVATE comes up at low mana, your free heal's timer moves to the side.",
+        "FREE bei Freizaubern. Wird das Mana knapp und Anregen ist bereit, siehst du INNERVATE mit der Restzeit "
+            .. "von Freizaubern daneben.",
     },
     CLASS_GUIDE_ROGUE_ASSA = {
-        "SHANK when you have room for the Energy, VENOM with its seconds while it runs. Warnings for Slice and "
-            .. "Dice, poison and Rupture.",
-        "SHANK, wenn Platz für die Energie ist, VENOM mit seinen Sekunden, solange es läuft. Warnungen für "
-            .. "Zerhäckseln, Gift und Blutung.",
+        "SHANK turns gold when you have room for the Energy. Keep an eye on Venom beside it and NO POISON "
+            .. "before Mutilate.",
+        "SHANK wird gold, wenn du Platz für die Energie hast. Daneben läuft Venom. Achte vor Verstümmeln auf NO "
+            .. "POISON.",
     },
     CLASS_GUIDE_ROGUE_COMBAT = {
-        "SHANK when you have room for the Energy, RUSH for Adrenaline Rush and RIPOSTE after a parry. NO SLICE "
-            .. "without Slice and Dice.",
-        "SHANK, wenn Platz für die Energie ist, RUSH für Adrenalinrausch und RIPOSTE nach dem Parieren. NO SLICE "
-            .. "ohne Zerhäckseln.",
+        "SHANK before RUSH when both are ready. Adrenaline Rush runs on the left, Blade Flurry on the right. "
+            .. "RIPOSTE after a parry.",
+        "Sind beide bereit, kommt SHANK vor RUSH. Links läuft Adrenalinrausch, rechts Klingenwirbel. Nach einer "
+            .. "Parade erscheint RIPOSTE.",
     },
     CLASS_GUIDE_ROGUE_SUB = {
-        "SHANK when you have room for the Energy, MARK with the seconds to the burst, GARROTE after Ghostly "
-            .. "Strike. Plus a card for the Death Mark burst.",
-        "SHANK, wenn Platz für die Energie ist, MARK mit den Sekunden bis zum Platzen, GARROTE nach Geisterhafter "
-            .. "Stoß. Dazu eine Karte für den Schaden von Death Mark.",
+        "Death Mark counts down beside SHANK. After Ghostly Strike, look for GARROTE while you can use it out "
+            .. "of stealth.",
+        "Neben SHANK siehst du die Zeit, bis Death Mark platzt. GARROTE zeigt dir, wann Erdrosseln nach Ghostly "
+            .. "Strike ohne Verstohlenheit geht.",
     },
     CLASS_GUIDE_HUNTER = {
-        "WEAVE, HIT, STAY and BACK time your melee hits between Auto Shots, TRAP when no hit is ready. MARK and "
-            .. "NO STING when something's missing.",
-        "WEAVE, HIT, STAY und BACK für deine Nahkampfschläge zwischen den Auto Shots, TRAP, wenn gerade kein "
-            .. "Schlag geht. MARK und NO STING, wenn etwas fehlt.",
+        "Raptor Strike on the left, Auto Shot in the middle, trap on the right. WEAVE to go in, BACK to get out "
+            .. "for the next shot. If you play at range, you'll see your next shot and the time until Auto Shot.",
+        "Links Raptor Strike, in der Mitte Auto Shot, rechts die Falle. Bei WEAVE läufst du rein, bei BACK für "
+            .. "den nächsten Schuss wieder raus. Im Fernkampf siehst du den nächsten Schuss und die Zeit bis zum Auto Shot.",
     },
     CLASS_GUIDE_HUNTER_BM = {
-        "HAWK when a hawk is missing or about to end, ARCANE when both are fresh, then AIMED. NO STING without "
-            .. "Serpent Sting.",
-        "HAWK, wenn ein Falke fehlt oder bald ausläuft, ARCANE bei zwei frischen, danach AIMED. NO STING ohne "
-            .. "Schlangenbiss.",
+        "HAWK if a hawk is missing or the older one is about to leave. Its timer stays beside ARCANE or AIMED.",
+        "HAWK, wenn ein Falke fehlt oder der ältere bald verschwindet. Seine Restzeit siehst du auch neben "
+            .. "ARCANE und AIMED.",
     },
     CLASS_GUIDE_HUNTER_MM = {
-        "ARCANE, AIMED or SNIPER: always the next shot. In the Sniper window you see its seconds and the shots "
-            .. "left. NO STING without Serpent Sting.",
-        "ARCANE, AIMED oder SNIPER: immer der nächste Schuss. Im Sniper-Fenster siehst du die Sekunden und die "
-            .. "Schüsse, die noch bleiben. NO STING ohne Schlangenbiss.",
+        "After SNIPER, look for the time and shots left at extra range beside ARCANE or AIMED.",
+        "Nach SNIPER siehst du neben ARCANE oder AIMED, wie lange die höhere Reichweite gilt und für wie viele "
+            .. "Schüsse sie noch reicht.",
     },
     CLASS_GUIDE_MAGE_ARCANE = {
-        "Arcane Blast stacks and their 18 seconds. WRATH when Arcane Wrath fits in, TOO LATE when it doesn't, then "
-            .. "FIRE BLAST. CONSERVE on low mana.",
-        "Arkanschlag-Stapel und ihre 18 Sekunden. WRATH, wenn Arkaner Zorn noch reinpasst, sonst TOO LATE, danach "
-            .. "FIRE BLAST. CONSERVE bei wenig Mana.",
+        "WRATH or TOO LATE depends on the time left on your cast and Arcane Wrath's cast time. HOLD during "
+            .. "Arcane Missiles. With Heating Up, look for PYRO at three stacks.",
+        "Für WRATH oder TOO LATE zählt auch, wie lange du noch am aktuellen Zauber wirkst. Während Arkane "
+            .. "Geschosse laufen, steht dort HOLD. Bei drei Stapeln Aufheizen erscheint PYRO.",
     },
     CLASS_GUIDE_MAGE_FIRE = {
         "FIRE BLAST, PYRO 1.5s at 3 Heating Up stacks and MISSILES on Missile Barrage. Heating Up on the left, "
@@ -174,13 +179,16 @@ ns.Specs.Text({
             .. "fehlt.",
     },
     CLASS_GUIDE_WL_AFF = {
-        "WRACK shows how long your channel still runs, BOLT comes on Nightfall. COR, BOA and SL for missing DoTs.",
-        "WRACK zeigt, wie lange dein Kanal noch läuft, BOLT kommt bei Einbruch der Nacht. COR, BOA und SL bei "
-            .. "fehlenden DoTs.",
+        "WRACK counts down your channel. If Nightfall procs, it waits beside WRACK until you can cast your "
+            .. "instant BOLT.",
+        "WRACK zählt deinen Kanal herunter. Löst Einbruch der Nacht aus, siehst du es daneben, bis du mit BOLT "
+            .. "sofort Schattenblitz wirken kannst.",
     },
     CLASS_GUIDE_WL_DEMO = {
-        "BRAND with the charges on your target, SOUL FIRE on Decimation. NO BRAND and NO PET when one is missing.",
-        "BRAND mit den Ladungen am Ziel, SOUL FIRE bei Dezimierung. NO BRAND und NO PET, wenn etwas fehlt.",
+        "BRAND shows charges on your target. Watch for the last 2.5 seconds in amber to refresh with Searing "
+            .. "Pain. SOUL FIRE on Decimation.",
+        "BRAND zeigt die Ladungen am Ziel. Die gelbe Restzeit gibt dir 2,5 Sekunden fürs Erneuern mit Sengender "
+            .. "Schmerz. SOUL FIRE bei Dezimierung.",
     },
     CLASS_GUIDE_WL_DESTRO = {
         "CONFLAG for Conflagrate, BURN for Shadowburn. +SHADOW and +FIRE for Shadow and Flame, NO IMMOLATE "
@@ -195,102 +203,108 @@ ns.Specs.Text({
             .. "würde.",
     },
     CLASS_GUIDE_HEAL_PRI = {
-        "FOCUS when you're low on mana. PI +20% counts down Power Infusion on yourself.",
-        "FOCUS bei wenig Mana. PI +20% zählt Seele der Macht auf dir selbst runter.",
+        "FOCUS when mana is low and Inner Focus is ready. If Power Infusion is on you, its timer stays beside "
+            .. "FOCUS.",
+        "FOCUS bei wenig Mana, wenn Innerer Fokus bereit ist. Läuft Seele der Macht auf dir, bleibt die "
+            .. "Restzeit daneben sichtbar.",
     },
 
     -- The welcome's line for each of Intro.lua's 28 tiles, after "This is your tile." (INTRO_CUE_<specKey>).
     INTRO_CUE_ret = {
-        "TWIST means: switch seals now.",
-        "TWIST heißt: jetzt Siegel wechseln.",
+        "Switch seals when TWIST turns gold.",
+        "Sobald TWIST gold wird, wechselst du das Siegel.",
     },
     INTRO_CUE_retShock = {
-        "FAVOR means: Divine Favor and Holy Shock are ready.",
-        "FAVOR heißt: Göttliche Gunst und Heiliger Schock sind bereit.",
+        "FAVOR lights up when Divine Favor and Holy Shock are both ready.",
+        "Bei FAVOR sind Göttliche Gunst und Heiliger Schock bereit.",
     },
     INTRO_CUE_prot = {
-        "Holy Shield is on top, below it you see when Judgement taunts.",
-        "Oben läuft Heiliger Schild, unten siehst du, wann Richturteil spottet.",
+        "SHIELD shows how long Holy Shield lasts and how many blocks are left.",
+        "SHIELD zeigt die Restzeit und die übrigen Blockladungen.",
     },
     INTRO_CUE_healPaladin = {
-        "SHOCK means: Holy Shock is ready for Light's Vigil.",
-        "SHOCK heißt: Heiliger Schock ist bereit für Wacht des Lichts.",
+        "Use Holy Shock while Light's Vigil is up.",
+        "Wirke Heiligen Schock, solange Wacht des Lichts läuft.",
     },
     INTRO_CUE_enh = {
-        "STORM means: Stormstrike is ready.",
-        "STORM heißt: Sturmschlag ist bereit.",
+        "STORM lights up for Stormstrike, with Maelstrom stacks on the left.",
+        "Bei STORM ist Sturmschlag bereit, links siehst du deine Stapel.",
     },
     INTRO_CUE_elemental = {
         "MASTERY counts down your Lightning Mastery.",
         "MASTERY zählt deine Blitzschlagbeherrschung herunter.",
     },
     INTRO_CUE_healShaman = {
-        "CH +50% means: Chain Heal on your Riptide target heals for more.",
-        "CH +50% heißt: Kettenheilung auf dein Springflut-Ziel heilt mehr.",
+        "MANA TIDE in the middle, your Riptide timer on the right.",
+        "In der Mitte Manaflut, rechts die Restzeit von Springflut.",
     },
     INTRO_CUE_warriorTanking = {
-        "BLOCK in gold means: press Shield Block now.",
-        "BLOCK in Gold heißt: jetzt Schildblock drücken.",
+        "REVENGE is ready, with Shield Block charges on the left.",
+        "Rache ist bereit, links siehst du die Schildblock-Ladungen.",
     },
     INTRO_CUE_arms = {
-        "MORTAL means: Mortal Strike is ready.",
-        "MORTAL heißt: Tödlicher Stoß ist bereit.",
+        "Use Mortal Strike when MORTAL turns gold.",
+        "Bei MORTAL ist Tödlicher Stoß bereit.",
     },
     INTRO_CUE_fury = {
-        "In the middle stands your next hit, beside it Reckless Swings and Flurry.",
-        "In der Mitte steht dein nächster Schlag, daneben Reckless Swings und Schlaghagel.",
+        "Your next hit sits between Reckless Swings and Flurry.",
+        "Dein nächster Schlag steht zwischen Reckless Swings und Schlaghagel.",
     },
     INTRO_CUE_druidTanking = {
-        "TAUNT means: Growl is ready.",
-        "TAUNT heißt: Knurren ist bereit.",
+        "TAUNT shows when you can use Growl.",
+        "TAUNT zeigt dir, wann Knurren bereit ist.",
     },
     INTRO_CUE_feral = {
-        "SHIFT means: low Energy, enough Mana, use Shifting Power.",
-        "SHIFT heißt: wenig Energie, genug Mana, also Shifting Power.",
+        "At low Energy, SHIFT checks if you have the mana for Shifting Power.",
+        "Bei wenig Energie prüft SHIFT, ob dein Mana für Shifting Power reicht.",
     },
     INTRO_CUE_balance = {
-        "STARFIRE means: Eclipse is running, cast Starfire.",
-        "STARFIRE heißt: Finsternis läuft, also Sternenfeuer.",
+        "STARFIRE shows how many Eclipse charges you have left.",
+        "Bei STARFIRE siehst du die übrigen Ladungen von Finsternis.",
     },
     INTRO_CUE_healDruid = {
-        "FREE means: your next heal costs nothing.",
-        "FREE heißt: Deine nächste Heilung kostet nichts.",
+        "Innervate is ready and Clearcasting is still up on the right.",
+        "Anregen ist bereit, rechts siehst du die Restzeit von Freizaubern.",
     },
     INTRO_CUE_rogueAssa = {
-        "VENOM shows how long your Venom lasts.",
-        "VENOM zeigt, wie lange dein Venom noch läuft.",
+        "The timer beside SHANK shows how long your Venom lasts.",
+        "Neben SHANK siehst du, wie lange Venom noch läuft.",
     },
     INTRO_CUE_rogueCombat = {
-        "RUSH counts down Adrenaline Rush.",
-        "RUSH zählt deinen Adrenalinrausch herunter.",
+        "SHANK is ready while Adrenaline Rush and Blade Flurry are up.",
+        "SHANK ist bereit, Adrenalinrausch und Klingenwirbel laufen noch.",
     },
     INTRO_CUE_rogueSub = {
-        "MARK counts down until the mark bursts.",
-        "MARK zählt herunter, bis das Mal platzt.",
+        "The timer beside SHANK counts down until Death Mark bursts.",
+        "Neben SHANK siehst du, wann Death Mark platzt.",
     },
     INTRO_CUE_hunter = {
-        "WEAVE means: time for a melee hit between two Auto Shots.",
-        "WEAVE heißt: Zeit für einen Nahkampfschlag zwischen zwei Auto Shots.",
+        "WEAVE lights up when a melee hit fits between Auto Shots.",
+        "Bei WEAVE passt ein Nahkampfschlag zwischen zwei Auto Shots.",
+    },
+    INTRO_CUE_hunterRanged = {
+        "The timer beside ARCANE or AIMED counts down to your next Auto Shot.",
+        "Neben ARCANE oder AIMED siehst du, wie lange es bis zum nächsten Auto Shot dauert.",
     },
     INTRO_CUE_hunterBM = {
-        "HAWK means: your next hawk is ready.",
-        "HAWK heißt: Dein nächster Falke ist bereit.",
+        "HAWK reminds you to summon another hawk.",
+        "HAWK erinnert dich daran, den nächsten Falken zu rufen.",
     },
     INTRO_CUE_hunterMM = {
-        "It names your next shot and counts the Sniper shots you have left.",
-        "Sie nennt deinen nächsten Schuss und zählt, wie viele Sniper-Schüsse dir bleiben.",
+        "See your next shot and how many Sniper shots you have left.",
+        "Neben dem nächsten Schuss siehst du die übrigen Sniper-Schüsse.",
     },
     INTRO_CUE_mageArcane = {
-        "WRATH means: there's still time for Arcane Wrath.",
-        "WRATH heißt: Für Arkanen Zorn reicht die Zeit noch.",
+        "WRATH lights up if Arcane Wrath can land before your stacks expire.",
+        "Bei WRATH reicht die Zeit für Arkanen Zorn, bevor die Stapel ablaufen.",
     },
     INTRO_CUE_mageFire = {
-        "FIRE BLAST means: press Fire Blast, your Heating Up stacks are on the left.",
-        "FIRE BLAST heißt: Feuerschlag drücken, links stehen deine Stapel Aufheizen.",
+        "Fire Blast gives you the third Heating Up stack.",
+        "Feuerschlag gibt dir hier den dritten Stapel Aufheizen.",
     },
     INTRO_CUE_mageFrost = {
-        "SHATTER means: Frostbolt into your Fingers of Frost, then LANCE.",
-        "SHATTER heißt: Frostblitz auf deine Eisigen Finger, danach LANCE.",
+        "Start Frostbolt on SHATTER, then queue Ice Lance.",
+        "Bei SHATTER wirkst du Frostblitz und direkt danach Eislanze.",
     },
     INTRO_CUE_wlAff = {
         "WRACK shows how long to keep channeling.",
@@ -301,16 +315,16 @@ ns.Specs.Text({
         "BRAND zeigt, wie viele Ladungen Demonic Brand am Ziel noch hat.",
     },
     INTRO_CUE_wlDestro = {
-        "CONFLAG means: Conflagrate is ready.",
-        "CONFLAG heißt: Feuersbrunst ist bereit.",
+        "Use Conflagrate when CONFLAG turns gold.",
+        "Bei CONFLAG ist Feuersbrunst bereit.",
     },
     INTRO_CUE_priestShadow = {
-        "HOLD FLAY means: keep channeling Mind Flay.",
-        "HOLD FLAY heißt: Gedankenschinden weiterlaufen lassen.",
+        "HOLD FLAY stays up until the last tick of Mind Flay.",
+        "HOLD FLAY bleibt bis zum letzten Tick von Gedankenschinden stehen.",
     },
     INTRO_CUE_healPriest = {
-        "FOCUS means: mana is low and Inner Focus is ready.",
-        "FOCUS heißt: wenig Mana, und Innerer Fokus ist bereit.",
+        "Inner Focus is ready, with Power Infusion on the right.",
+        "Innerer Fokus ist bereit, rechts läuft Seele der Macht.",
     },
 })
 
@@ -350,6 +364,12 @@ local function BuildClasses()
     local function HunterTile(parent)
         return ns.Hunter and ns.Hunter.Sample and ns.Hunter.Sample(parent, true)
     end
+    local function HunterCard()
+        if ns.db and ns.db.hunterWeaveCard then
+            return { title = "Weave", sub = "AUTO", text = "+0.3 s", color = GREEN, icon = 2973 }
+        end
+        return { title = "Raptor Strike", text = "486", color = "class", icon = 2973 }
+    end
     local SCENES = {
     ret = { tile = function(parent) return ns.Twist and ns.Twist.Sample and ns.Twist.Sample(parent, "ready") end,
         cards = { "seal" } },
@@ -381,8 +401,7 @@ local function BuildClasses()
     rogueSub = { tile = PageSample("rogueSub"), below = { { "NO SLICE", 64, 5171 }, { "NO HEMO", 62, 16511 } },
         cards = { { title = "Death Mark", text = "412", color = "class", icon = 1316709 } } },
     hunter = { tile = HunterTile, below = { { "MARK", 33, 1130 }, { "NO STING", 78, 1978 } },
-        -- A trip without damage lines, as Hunter.lua draws it: AUTO under the word, the delay as the main text.
-        cards = { { title = "Weave", sub = "AUTO", text = "+0.3 s", color = GREEN, icon = 2973 } },
+        cards = { HunterCard },
         hints = { { "PET OUT", nil, false, 883 } } },
     hunterBM = { tile = PageSample("hunterBM"), below = { { "NO STING", 78, 1978 } } },
     hunterMM = { tile = PageSample("hunterMM"), below = { { "NO STING", 78, 1978 } } },

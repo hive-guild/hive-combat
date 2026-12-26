@@ -334,9 +334,9 @@ function m.Check(_, add)
         or (KnowsAny() ~= true and "noSpell") or nil
     local known = {}
     for _, key in ipairs(ClassKeys()) do known[#known + 1] = key .. "=" .. TF(S.Knows(key)) end
-    add("card=" .. (on and "on" or "off") .. (why and ("(" .. why .. ")") or "")
-        .. " lines=" .. TF(m.lines()) .. (S.linesWhy and ("(log:" .. tostring(S.linesWhy) .. ")") or "")
-        .. " shown=" .. st.shown .. " held=" .. st.held)
+    add("card=" .. (on and "on" or "off") .. (why and ("(" .. why .. ")") or ""))
+    add("lines=" .. TF(m.lines()) .. (S.linesWhy and ("(log:" .. tostring(S.linesWhy) .. ")") or ""))
+    add("shown=" .. st.shown .. " held=" .. st.held)
     add("spells=" .. (#known > 0 and table.concat(known, ",") or "none")
         .. " snd=" .. ((db.sndInterrupt and db.sndInterrupt ~= "none") and "on" or "off")
         .. (st.last and (" last=" .. st.last:sub(1, 36)) or ""))

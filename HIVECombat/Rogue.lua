@@ -1,12 +1,12 @@
 -- Rogue.lua: three-spec Rogue support for WoW Forever (1.60.1.71091 & wowsims/forever).
 --
--- Each tile is one card, its head and its picture the spell to press next, or the window that runs (green, with its time
--- and a foot line). SHANK, RUSH and GARROTE bring their own picture over it:
+-- Each card keeps the spell to press in the middle. Running windows have their own fields, so a native
+-- SHANK, RUSH or GARROTE covering the card never covers their time or their running line.
 --   * Assassination (rogueAssa): Shank anti-overcap (SHANK), the 6 s Venom window (VENOM), native NO SLICE, native
 --     NO POISON on target for Mutilate's +50% poisoned-target bonus, and NO RUPTURE when Blood Splatter is talented.
 --   * Combat (rogueCombat): Shank anti-overcap (auto 60% with Flash of Steel / 80% without) + Adrenaline Rush
---     (15 s window + native <= 50% Energy RUSH gate, falling back to Venom for Combat Venom hybrids or the Blade
---     Flurry 15 s window), reactive off-GCD RIPOSTE proc cue, NO SLICE, optional NO RUPTURE.
+--     (15 s window + native Slice and Dice and <= 50% Energy RUSH gate, falling back to Venom for Combat Venom hybrids),
+--     Blade Flurry (15 s), reactive off-GCD RIPOSTE proc cue, NO SLICE, optional NO RUPTURE.
 --     Also covers leveling Rogues who know Shank without deep spec talents yet.
 --   * Subtlety (rogueSub): Shank anti-overcap (Boot Knife <= 3 CP note) + Death Mark (31-pt capstone: the 6 s
 --     storage window, MARK; falls back to Venom for Hemo Seal Fate hybrids), Ghostly Strike 7 s GARROTE overlay,
@@ -114,18 +114,20 @@ S.Text({
     ROGUE_ALWAYS = { "Always", "Immer" },
     ROGUE_SHOW_ASSA = { "Assassination Tile", "Meucheln-Kachel" },
     ROGUE_SHOW_ASSA_TIP = {
-        "SHANK when you have room for the Energy. After it, VENOM counts down your 6 seconds.",
-        "SHANK, wenn Platz für die Energie ist. Danach zählt VENOM deine 6 Sekunden runter.",
+        "SHANK turns gold when you have room for the Energy. Your Venom timer stays beside it.",
+        "SHANK wird gold, wenn du Platz für die Energie hast. Daneben siehst du, wie lange Venom noch läuft.",
     },
     ROGUE_SHOW_COMBAT = { "Combat Tile", "Kampf-Kachel" },
     ROGUE_SHOW_COMBAT_TIP = {
-        "SHANK when you have room for the Energy. RUSH, FLURRY or VENOM in green count down what's running.",
-        "SHANK, wenn Platz für die Energie ist. RUSH, FLURRY oder VENOM in Grün zählen runter, was gerade läuft.",
+        "Look for SHANK, RUSH or RIPOSTE in the middle. Your Adrenaline Rush and Blade Flurry timers stay on "
+            .. "either side.",
+        "In der Mitte steht SHANK, RUSH oder RIPOSTE. Links läuft Adrenalinrausch, rechts Klingenwirbel.",
     },
     ROGUE_SHOW_SUB = { "Subtlety Tile", "Täuschungs-Kachel" },
     ROGUE_SHOW_SUB_TIP = {
-        "SHANK when you have room for the Energy. MARK counts down until Death Mark bursts, VENOM your 6 seconds.",
-        "SHANK, wenn Platz für die Energie ist. MARK zählt runter, bis Death Mark platzt, VENOM deine 6 Sekunden.",
+        "GARROTE can follow Ghostly Strike. Your Death Mark timer stays in view even when SHANK lights up.",
+        "Nach Geisterhafter Stoß kannst du Erdrosseln einsetzen. Den Countdown von Death Mark siehst du auch "
+            .. "dann, wenn SHANK aufleuchtet.",
     },
     ROGUE_SHANK_AT = { "Shank below Energy", "Shank unter Energie" },
     ROGUE_SHANK_AT_TIP = {
@@ -150,8 +152,9 @@ S.Text({
     },
     ROGUE_AR_GATE = { "Adrenaline Rush", "Adrenalinrausch" },
     ROGUE_AR_GATE_TIP = {
-        "RUSH in gold when it's ready and you're at 50% Energy or below.",
-        "RUSH in Gold, wenn er bereit ist und du höchstens 50 % Energie hast.",
+        "RUSH lights up during Slice and Dice at 50% Energy or less. If Shank is ready too, use it first.",
+        "RUSH leuchtet bei höchstens 50 % Energie, solange Zerhäckseln läuft. Ist Shank auch bereit, kommt es "
+            .. "zuerst.",
     },
     ROGUE_RIPOSTE = { "Riposte", "Riposte" },
     ROGUE_RIPOSTE_TIP = { "RIPOSTE after a parry.", "RIPOSTE nach dem Parieren." },
@@ -403,14 +406,7 @@ end
 
 local function Bleed(id) return S.Which(id, BLEED_KEYS) end
 
-local function TargetEnemy()
-    local okE, exists = pcall(_G.UnitExists, "target")
-    if not (okE and Plain(exists) and exists == true) then return false end
-    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
-    local okD, dead = pcall(_G.UnitIsDead, "target")
-    if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
-    return attack == true and dead ~= true
-end
+local TargetEnemy = S.TargetEnemy
 
 local function Decision(what, why, n)
     st.last = what .. (why and ("(" .. why .. ")") or "") .. (n and (" " .. n) or "")
@@ -520,13 +516,18 @@ local function ApplyShankGate(t, suppress, ready)
     st.shankWhy = OpenAt(t, "shank", (EffectiveShankCap()))
 end
 
-local function ApplyRushGate(t, now, suppress, castable)
+local function ApplyRushGate(t, now, riposte, shank, enemy)
     local why
     if t.window ~= "ar" then why = "mode:" .. t.window
     elseif (st.arUntil or 0) > now then why = "active"
-    elseif suppress then why = "suppressed"
+    elseif riposte then why = "riposte"
     elseif Db().rogueAdrenalineGate == false then why = "option"
-    elseif not castable then why = "cd" end
+    elseif not t.rushBuilt then why = "noGate"
+    elseif enemy ~= true then why = "noEnemy"
+    elseif S.Far("shank") then why = "range"
+    -- Every Shank setting covers the whole Rush range. Spend the instant refill first.
+    elseif shank and EffectiveShankCap() >= C.AR_CAP then why = "shank"
+    elseif not S.Castable("adrenalineRush") then why = "cd" end
     if why then Shut(t, "rush") else why = OpenAt(t, "rush", C.AR_CAP) end
     st.arWhy = why
 end
@@ -534,27 +535,35 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Native AuraContainers (built OOC only; in combat only alpha changes).
 -- ---------------------------------------------------------------------------------------------
-local function AttachGhostly(t)
-    if t.ghostBuilt or t.ghostFailed then return end
-    if S.Locked() then t.ghostPending = true; return end
-    t.ghostPending = false
+-- The game draws RUSH only during Slice and Dice, GARROTE only after Ghostly Strike.
+-- The corresponding wrapper gates the recommendation without reading either aura.
+local function AttachHead(t)
+    local rush = t.spec == "combat"
+    if rush and t.window ~= "ar" or not rush and t.spec ~= "sub" then return end
+    local key = rush and "rush" or "ghost"
+    if t[key .. "Built"] or t[key .. "Failed"] then return end
+    if S.Locked() then t[key .. "Pending"] = true; return end
+    t[key .. "Pending"] = false
     local okA, whyA = S.EnsureAuraContainer()
-    if not okA then t.ghostFailed, st.ghostWhy = true, whyA; return end
+    if not okA then t[key .. "Failed"], st[key .. "Why"] = true, whyA; return end
     local K = S.Kit()
     local ids = {}
-    for _, id in ipairs(S.RANKS.ghostlyStrikeBuff or { 1329326 }) do ids[id] = true end
+    for _, id in ipairs(S.RANKS[rush and "sliceAndDice" or "ghostlyStrikeBuff"]) do ids[id] = true end
     local ok, err = pcall(function()
-        local wrap = CreateFrame("Frame", nil, t.parent)
-        wrap:SetSize(S.CARD.W, S.CARD.HEAD)
-        S.PlacePlaque(wrap, t.parent)
-        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 16)
-        wrap:Show()
-        wrap:SetAlpha(0)
+        local wrap = t.rushEnergyWrap
+        if not rush then
+            wrap = CreateFrame("Frame", nil, t.parent)
+            wrap:SetSize(S.CARD.W, S.CARD.HEAD)
+            S.PlacePlaque(wrap, t.parent)
+            wrap:SetFrameLevel(t.parent:GetFrameLevel() + 16)
+            wrap:Show()
+            wrap:SetAlpha(0)
+        end
         local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
         box:SetSize(1, 1)
         box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
         if box:SetUnit("player") == false then error("unit refused") end
-        local added = box:AddAuraGroup("GhostlyStrike", "HELPFUL|PLAYER", {
+        local added = box:AddAuraGroup(rush and "SliceRush" or "GhostlyStrike", "HELPFUL|PLAYER", {
             maxFrameCount = 1,
             candidateFilters = { includeSpellIDs = ids },
             layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
@@ -564,20 +573,27 @@ local function AttachGhostly(t)
                 local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
                 face:SetAllPoints(wrap)
                 face:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                S.HeadFill(face, K.PLAQUES.twist, "GARROTE", "picture")
-                S.HeadPicture(face, "garrote")
+                S.HeadFill(face, K.PLAQUES.twist, rush and "RUSH" or "GARROTE", "picture")
+                S.HeadPicture(face, rush and "adrenalineRush" or "garrote")
+                local host = CreateFrame("Frame", nil, face, "DisableUntrustedLayoutScriptsTemplate")
+                host:SetAllPoints(t.main)
+                host:SetFrameLevel(face:GetFrameLevel() + 1)
+                local _, pick = S.CardGlow(host, b.AddAuraShownAnimation and b or nil, t.main)
+                pick(S.GlowKind(), S.GlowColor())
+                t.auraGlow = pick
             end,
         })
         if added == false then error("group refused") end
         box:Show()
-        t.ghostWrap, t.ghostBox = wrap, box
+        if not rush then t.ghostWrap = wrap end
+        t[key .. "Box"] = box
     end)
     if not ok then
-        t.ghostFailed, st.ghostWhy = true, tostring(err):sub(1, 32)
-        S.RetryField(t, "ghost", function() AttachGhostly(t) end)
+        t[key .. "Failed"], st[key .. "Why"] = true, tostring(err):sub(1, 32)
+        S.RetryField(t, key, function() AttachHead(t) end)
         return
     end
-    t.ghostBuilt, st.ghostWhy = true, "built"
+    t[key .. "Built"], st[key .. "Why"] = true, "built"
 end
 
 -- Independent movable missing-aura chips (NO SLICE, NO POISON, NO RUPTURE, NO HEMO; Specs.lua S.ChipAnchor).
@@ -683,6 +699,8 @@ local function CurveHead(t, key, level, word, spell)
     local energy = CreateFrame("Frame", nil, ready)
     energy:SetAllPoints(ready)
     energy:Show(); energy:SetAlpha(0)
+    t[key .. "ReadyWrap"], t[key .. "EnergyWrap"] = ready, energy
+    if key == "rush" then return end
     local plate = S.Head(energy, S.Kit().PLAQUES.twist, word, "picture")
     plate:SetAllPoints(energy)
     plate:Show()
@@ -691,42 +709,13 @@ local function CurveHead(t, key, level, word, spell)
     host:SetAllPoints(t.main)
     host:SetFrameLevel(plate:GetFrameLevel() + 1)
     local _, pick = S.CardGlow(host, nil, t.main)
-    t.curveGlows[#t.curveGlows + 1] = pick
-    t[key .. "ReadyWrap"], t[key .. "EnergyWrap"] = ready, energy
+    t.shankGlow = pick
 end
-
-local function BuildTile(parent, spec, isSample, anchor)
-    local K = S.Kit()
-    if not K then return nil end
-    local t = { parent = parent, spec = spec, isSample = isSample, anchor = anchor, window = WindowMode(spec), curveGlows = {} }
-    S.CardOnly(t)
-    -- The window's time in the picture and what is left of it as the line at its foot.
-    t.run = S.FieldRun(t.main, "run")
-    t.seconds = S.FieldTime(t.main)
-
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "twist", "swing" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
-    function t.Lay() return (S.CardLay(t)) end
-
-    if not isSample then
-        -- SHANK, over it RUSH (the 5 min cooldown wins at <= 50% Energy), over both Ghostly Strike's GARROTE.
-        CurveHead(t, "shank", 8, "SHANK", "shank")
-        if spec == "combat" then CurveHead(t, "rush", 12, "RUSH", "adrenalineRush") end
-        if spec == "sub" then AttachGhostly(t) end
-    end
-    return t
-end
-R.BuildTile = BuildTile
 
 local function MarkLeft(now)
     local best = 0
     for _, mark in ipairs(marks) do
-        local left = mark.due - now
+        local left = not mark.lostTarget and mark.due - now or 0
         if left > best then best = left end
     end
     return best
@@ -744,13 +733,80 @@ local function RiposteReady()
 end
 
 local PLAQUE_SAY_KEY = { assa = "plaque:assa", combat = "plaque:combat", sub = "plaque:sub" }
--- A window: its word, its picture's spell, how long it lasts, what is left of it, a preview's rest.
+-- A window: its picture's spell, how long it lasts, what is left of it, a preview's rest.
 local WINDOWS = {
-    venom = { word = "VENOM", spell = "venomBuff", dur = C.VENOM_DUR, Left = VenomLeft, sample = 4.2 },
-    ar = { word = "ADRENALINE", spell = "adrenalineRush", dur = C.AR_DUR, Left = ArLeft, sample = 11.4 },
-    flurry = { word = "FLURRY", spell = "bladeFlurry", dur = C.BF_DUR, Left = BfLeft, sample = 11.4 },
-    mark = { word = "DEATH MARK", spell = "deathMark", dur = DURATION, Left = MarkLeft, sample = 3.8 },
+    venom = { spell = "venomBuff", dur = C.VENOM_DUR, Left = VenomLeft, sample = 4.2 },
+    ar = { spell = "adrenalineRush", dur = C.AR_DUR, Left = ArLeft, sample = 11.4 },
+    flurry = { spell = "bladeFlurry", dur = C.BF_DUR, Left = BfLeft, sample = 8.6 },
+    mark = { spell = "deathMark", dur = DURATION, Left = MarkLeft, sample = 3.8 },
 }
+
+-- Blade Flurry stays at the right. The other window stays at the left.
+local function WindowField(parent)
+    local f = S.Field(parent, S.CARD.FIELD)
+    S.CardShape(f)
+    S.FieldRun(f, "run")
+    S.FieldTime(f)
+    f:SetAlpha(0)
+    return f
+end
+
+local function SetWindow(f, mode)
+    local win = WINDOWS[mode]
+    f:SetShown(win ~= nil)
+    f.window = win or false
+    if not win then return end
+    S.CardSpell(f, win.spell)
+end
+
+local function PaintWindow(f, now, preview)
+    local win = f.window
+    if not win then return end
+    local left = preview and win.sample or win.Left(now)
+    local active = left > 0
+    if active ~= f._lit then
+        S.Lit(f, active)
+        f:SetAlpha(active and 1 or 0)
+    end
+    S.SetTime(f, active and left or nil)
+    S.SetRun(f, active and left / win.dur or nil, "run")
+end
+
+local function BuildTile(parent, spec, isSample, anchor)
+    local K = S.Kit()
+    if not K then return nil end
+    local t = { parent = parent, spec = spec, isSample = isSample, anchor = anchor }
+    S.CardOnly(t)
+    t.left, t.right = WindowField(parent), WindowField(parent)
+
+    t.plates = {}
+    for _, kind in ipairs({ "wait", "twist" }) do
+        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
+        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
+        plate:Hide()
+        t.plates[kind] = { plate = plate, text = text }
+    end
+    function t.Lay()
+        S.CardLay(t)
+        t.window = isSample and SPEC_META[spec].sample or WindowMode(spec)
+        t.flurry = spec == "combat" and (isSample or S.Has("bladeFlurry"))
+        SetWindow(t.left, t.window ~= "flurry" and t.window or nil)
+        SetWindow(t.right, t.flurry and "flurry" or nil)
+        t.width = S.CardRow(parent, t.card, { t.left.window and t.left or nil }, { t.right.window and t.right or nil })
+        for _, blank in ipairs(parent.hpBlanks) do blank:SetAlpha(0) end
+        return t.width
+    end
+    t.Lay()
+
+    if not isSample then
+        -- The instant refill takes precedence over Rush at low Energy.
+        CurveHead(t, "shank", 12, "SHANK", "shank")
+        if spec == "combat" then CurveHead(t, "rush", 8) end
+        AttachHead(t)
+    end
+    return t
+end
+R.BuildTile = BuildTile
 
 local function Relay(t)
     if t.layKind ~= S.GlowKind() and not S.Locked() then
@@ -759,20 +815,19 @@ local function Relay(t)
     end
 end
 
-local function Paint(t, now, isPreview, shankReady, riposteReady)
+local function Paint(t, now, isPreview, shankReady, riposteReady, enemy)
     local K = S.Kit()
-    local win = WINDOWS[t.window]
-    local left = win and (isPreview and win.sample or win.Left(now)) or 0
+    Relay(t)
+    PaintWindow(t.left, now, isPreview)
+    PaintWindow(t.right, now, isPreview)
 
-    -- A window that runs is green, not lit; gold is for pressing now (RIPOSTE, SHANK, RUSH).
     local word, kind, spell, lit, why = "WAIT", "wait", "shank", false, nil
     if riposteReady then
         word, kind, spell, lit, why = "RIPOSTE", "twist", "riposte", true, "riposte"
-    elseif left > 0 then
-        word, kind, spell, lit, why = win.word, "swing", win.spell, true, "window:" .. t.window
     elseif isPreview or shankReady then
         -- Ready, but there is still Energy to spend: gray, until the game's own SHANK in gold covers it.
         word, lit, why = "SHANK", isPreview == true, "shank:ready"
+        if isPreview then kind = "twist" end
     end
 
     if t.kind ~= kind then
@@ -786,20 +841,14 @@ local function Paint(t, now, isPreview, shankReady, riposteReady)
         if K and K.FitPlaque then K.FitPlaque(text) end
         t.word, t.wordSpell = word, spell
     end
-    -- Shank with its cooldown while it is waited for; the others have none or a time of their own.
-    S.CardSpell(t.main, spell, spell == "shank" and not isPreview)
+    S.CardSpell(t.main, spell)
     S.Lit(t.main, lit)
-    local running = spell ~= "shank" and spell ~= "riposte"
-    S.SetTime(t.main, running and left or nil)
-    S.SetRun(t.main, running and left / win.dur or nil, "run")
-    Relay(t)
-
-    local glow = riposteReady == true
+    local glow = lit
     local gk, gc = S.GlowKind(), S.GlowColor()
     if t.glowOn ~= glow or t.glowKind ~= gk or t.glowColor ~= gc then
         t.glow = glow and gk or "none"
         t.main.glow(t.glow, gc)
-        for _, pick in ipairs(t.curveGlows) do pick(gk, gc) end
+        if t.shankGlow then t.shankGlow(gk, gc) end
         t.glowOn, t.glowKind, t.glowColor = glow, gk, gc
     end
 
@@ -817,7 +866,15 @@ local function Paint(t, now, isPreview, shankReady, riposteReady)
     end
 
     if t.ghostWrap then
-        S.Visible(t.ghostWrap, not isPreview and S.inCombat and Db().rogueGhostly ~= false and S.Has("ghostlyStrike"))
+        local _, noPower = S.Usable("garrote")
+        local gate
+        if isPreview or not S.inCombat then gate = "idle"
+        elseif Db().rogueGhostly == false or not S.Has("ghostlyStrike") then gate = "off"
+        elseif enemy == false then gate = "noEnemy"
+        elseif noPower then gate = "energy"
+        elseif S.Far("garrote") then gate = "range" end
+        st.ghostArm = gate or "armed"
+        S.Visible(t.ghostWrap, not gate)
     end
 end
 R.Paint = Paint
@@ -885,11 +942,12 @@ local function UpdateSpec(spec, now, on)
     local show = on and S.inCombat
     t.tileShown = show
     if show then
-        local shankReady = S.Knows("shank") == true and S.Castable("shank") and S.InRange("shank") ~= false
-        local riposte = spec == "combat" and RiposteReady() or false
-        Paint(t, now, false, shankReady, riposte)
+        local enemy = TargetEnemy()
+        local shankReady = enemy ~= false and S.Knows("shank") == true and S.Castable("shank") and S.InRange("shank") ~= false
+        local riposte = spec == "combat" and enemy ~= false and RiposteReady() or false
+        Paint(t, now, false, shankReady, riposte, enemy)
         ApplyShankGate(t, riposte, shankReady)
-        if spec == "combat" then ApplyRushGate(t, now, riposte, t.window == "ar" and S.Castable("adrenalineRush")) end
+        if spec == "combat" then ApplyRushGate(t, now, riposte, shankReady, enemy) end
         S.Visible(t.frame, true)
     elseif unlocked[spec] and on then
         Paint(t, now, true)
@@ -906,6 +964,10 @@ local function UpdateSpec(spec, now, on)
         -- The parent mutes the tile. The native overlays follow its saved spec
         -- so a pre-pull pause need not change their hierarchy in combat.
         local configured = on or (not ns.ClassDisplaysEnabled() and R.SpecOn(spec))
+        if t.auraGlow and (t.auraKind ~= S.GlowKind() or t.auraColor ~= S.GlowColor()) then
+            t.auraKind, t.auraColor = S.GlowKind(), S.GlowColor()
+            t.auraGlow(t.auraKind, t.auraColor)
+        end
         if t.ghostWrap then t.ghostWrap:SetShown(configured and Db().rogueGhostly ~= false and S.Has("ghostlyStrike")) end
         Relay(t)
     end
@@ -1037,7 +1099,10 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         return
     end
     if event == "PLAYER_TARGET_CHANGED" then
-        for _, mark in ipairs(marks) do mark.why = mark.why or "target changed" end
+        for _, mark in ipairs(marks) do
+            mark.lostTarget = true
+            mark.why = mark.why or "target changed"
+        end
         RefreshTargetContainers()
         if S.inCombat then Update(now) end
         return
@@ -1135,7 +1200,8 @@ function m.OnCombat(_, entering)
         return
     end
     ReadEnchants()
-    if tiles.sub then AttachGhostly(tiles.sub) end
+    if tiles.sub then AttachHead(tiles.sub) end
+    if tiles.combat then AttachHead(tiles.combat) end
     Update(ns.Now())
 end
 
@@ -1147,8 +1213,10 @@ function m.OnProfile()
         if SpecOn(spec) then EnsureTile(spec) end
         local t = tiles[spec]
         if t then
-            t.window = WindowMode(spec)
-            if spec == "sub" then AttachGhostly(t) end
+            if not S.Locked() and (t.window ~= WindowMode(spec) or (spec == "combat" and t.flurry ~= S.Has("bladeFlurry"))) then
+                t.anchor.w = t.Lay()
+            end
+            AttachHead(t)
             -- The ranks may have changed, and a picture can come a moment after the login.
             local spell = rawget(t.main, "hpSpell")
             if spell then S.SetIcon(t.main, spell) end
@@ -1261,10 +1329,16 @@ function m.Check(_, add)
                 add(("%s:vis=%s plaque=%s/%s pic=%s glow=%s"):format(spec, Vis(t.frame), tostring(t.word or "-"),
                     tostring(t.kind or "-"), tostring(rawget(t.main, "hpSpell") or "-"), tostring(t.glow or "none")))
                 add(("%s:pos=%s,%s w=%s"):format(spec, Coord(db[a.key .. "X"]), Coord(db[a.key .. "Y"]), Coord(t.width)))
+                local function Timer(field)
+                    local win = field.window
+                    return win and (win.spell .. "/" .. TF(field._lit)) or "-"
+                end
+                add(spec .. ":left=" .. Timer(t.left) .. " right=" .. Timer(t.right))
                 if spec == "combat" then
                     add("combatGate:ar=" .. st.arWhy .. " rip=" .. st.riposteWhy)
+                    if mode == "ar" then add("rushSlice=" .. Box(t, "rush", st.rushWhy)) end
                 elseif spec == "sub" then
-                    add("subBox:g=" .. Box(t, "ghost", st.ghostWhy))
+                    add("subBox:g=" .. Box(t, "ghost", st.ghostWhy) .. " arm=" .. (st.ghostArm or "-"))
                 end
             end
         end
@@ -1297,7 +1371,6 @@ local function SpecSample(spec)
         holder:SetPoint("LEFT", f, "LEFT", 0, 0)
         local t = BuildTile(holder, spec, true)
         if not t then return nil end
-        t.window = SPEC_META[spec].sample
         local function Refresh()
             t.glowKind, t.layKind = nil, nil
             Paint(t, ns.Now(), true)

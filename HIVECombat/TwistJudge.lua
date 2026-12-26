@@ -64,7 +64,7 @@ S.Watch("judgement", C.CD).offGCD = true
 
 local EVENTS = {
     PLAYER_ENTERING_WORLD = true,
-    PLAYER_SWING = true,
+    PLAYER_SWING = true, PLAYER_EQUIPMENT_CHANGED = true,
     UNIT_SPELLCAST_SUCCEEDED = true,
     SPELL_UPDATE_COOLDOWN = true,
 }
@@ -483,6 +483,13 @@ local function ReadSeal()
     st.sealEnds = key and (ends or ns.Now() + C.SEAL_TIME) or nil
 end
 
+-- Equipping a different main hand removes all Echoes. Bag updates, another slot and
+-- equipping the same weapon again leave them alone. Never infer a swap from an unread ID.
+local function Hand()
+    local ok, id = pcall(_G.GetInventoryItemID, "player", 16)
+    if ok and Num(id) then return id end
+end
+
 function m.OnEvent(_, event, a1, a2, a3, a4)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not (Plain(a1) and a1 == "player") then return end
@@ -507,6 +514,18 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             return
         end
         Update()
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+        if not Num(a1) or a1 ~= 16 then return end
+        local hand = Plain(a2) and a2 == false and 0 or Hand()
+        if not hand or hand == st.hand then return end
+        local previous = st.hand
+        st.hand = hand
+        if not previous or not (ns.unsealedWrath == true or ns.wrathKnown == true) then return end
+        if ns.Detect and ns.Detect.DropSealCopies then ns.Detect.DropSealCopies() end
+        T.copies, st.stored, st.counted, st.lastSwing, st.swingEnd = nil, 0, false, nil, nil
+        st.linger, st.swaps = false, (st.swaps or 0) + 1
+        Drive()
+        Update()
     elseif event == "PLAYER_SWING" then
         if Num(a1) and a1 > 0 and Num(a2) and a2 == C.MAIN_HAND then
             local now = ns.Now()
@@ -529,6 +548,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             Update()
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
+        st.hand = Hand()
         ReadSeal()
         SyncCooldown()
         SyncLock()
@@ -557,6 +577,7 @@ function m.OnOptionCombat()
 end
 
 function m.OnProfile()
+    if not st.hand then st.hand = Hand() end
     -- The row's gaps go with what stands on it. As the addon loads the tile is not built yet, and is
     -- applied once by those who build it.
     local whole = tostring(T.Whole()) .. tostring(On())
@@ -587,6 +608,7 @@ function m.Check(_, add)
         .. " t1=" .. tostring(st.pieces or 0))
     add("usable=" .. tostring(u) .. (noPower and "(oom)" or ""))
     -- Only where a seal's macro has told it something.
+    if st.swaps then add("weaponSwaps=" .. st.swaps) end
     if lock.owner and lock.owner:GetAttribute("told") == true then
         add("lock=" .. lock.why .. " locked=" .. (lock.owner:GetAttribute("locked") == true and "yes" or "no")
             .. " apart=" .. (lock.apart or 0) .. (lock.pending and " pending" or ""))

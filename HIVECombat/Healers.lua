@@ -4,15 +4,14 @@
 --   * Holy Paladin (healPaladin): Light's Vigil (1310911..1311595), a 30-second window (cleared when Holy Shock refunds
 --     its cooldown): SHOCK in gold while Holy Shock can be cast, a calm VIGIL while it cools, the window's time in the
 --     picture either way. No window: VIGIL in gold with both ready (Holy Shock then takes no cooldown), a calm SHOCK with
---     Holy Shock alone, else WAIT. Over it Infusion of Light (437063), native
+--     Holy Shock alone, else WAIT. Beside it Infusion of Light (437063), native
 --     HELPFUL|PLAYER: LIGHT with Holy Light's picture.
---   * Resto Shaman (healShaman): Riptide's window (408521..1239243, 15 s, Chain Heal +50%, 8 s CD): CH +50% with Chain
---     Heal's picture. Over it MANA TIDE (16190..1325256), gated natively via UnitPowerPercent (<= 50% mana).
---   * Resto Druid (healDruid): over a calm WAIT the native Clearcasting (16870) FREE, under it INNERVATE (29166), gated
+--   * Resto Shaman (healShaman): the last Riptide's 15 s (408521..1239243, 8 s CD). Chain Heal gains +50% on a
+--     primary target with Riptide and leaves the HoT up. Beside it MANA TIDE (16190..1325256, <= 50% mana).
+--   * Resto Druid (healDruid): native Clearcasting (16870) FREE, beside it INNERVATE (29166), gated
 --     natively via UnitPowerPercent (<= 45% mana). Hidden in Bear, Dire Bear, and Cat Form.
---   * Holy & Disc Priest (healPriest): over a calm WAIT the native PI +20% (Power Infusion on yourself, 10060, 15 s),
---     under it FOCUS (Inner Focus, 14751), gated natively via UnitPowerPercent (<= 65% mana).
--- Where two of them stand at once, the short proc lies over the mana cue.
+--   * Holy & Disc Priest (healPriest): native PI +20% (Power Infusion on yourself, 10060, 15 s),
+--     beside it FOCUS (Inner Focus, 14751), gated natively via UnitPowerPercent (<= 65% mana).
 local _, ns = ...
 if ns.legacyPresent then return end
 local S = ns.Specs
@@ -63,18 +62,20 @@ S.Text({
     HEAL_PAL_NAME = { "Holy Tile", "Heilig-Kachel" },
     HEAL_PAL_OPT = { "Holy Tile", "Heilig-Kachel" },
     HEAL_PAL_TIP = {
-        "LIGHT on Infusion of Light. A gold VIGIL asks for Light's Vigil, then a gold SHOCK for the Holy Shock on it.",
-        "LIGHT bei Lichtinfusion. VIGIL in Gold will Wacht des Lichts, danach SHOCK in Gold den Heiligen Schock darauf.",
+        "Cast Light's Vigil on VIGIL, then Holy Shock on SHOCK. If Infusion of Light is up, its timer stays "
+            .. "beside them.",
+        "Bei VIGIL kommt Wacht des Lichts, bei SHOCK der Heilige Schock. Läuft Lichtinfusion noch, siehst du die "
+            .. "Restzeit daneben.",
     },
     HEAL_SHA_PAGE = { "Restoration", "Wiederherstellung" },
     HEAL_SHA_SEC = { "Riptide & Mana Tide", "Springflut & Manaflut" },
     HEAL_SHA_NAME = { "Restoration Tile", "Wiederherstellungs-Kachel" },
     HEAL_SHA_OPT = { "Restoration Tile", "Wiederherstellungs-Kachel" },
     HEAL_SHA_TIP = {
-        "CH +50% for the 15 seconds in which Chain Heal on your Riptide target heals more. MANA TIDE when you're "
-            .. "low.",
-        "CH +50% für die 15 Sekunden, in denen Kettenheilung auf dein Springflut-Ziel stärker heilt. MANA TIDE bei "
-            .. "wenig Mana.",
+        "CH +50% means Chain Heal can still land in time on your Riptide target. At low mana, MANA TIDE takes the "
+            .. "middle and Riptide moves to the side.",
+        "Bei CH +50% kommt Kettenheilung auf deinem Springflut-Ziel noch rechtzeitig an. Bei wenig Mana rückt "
+            .. "MANA TIDE in die Mitte und Springflut zur Seite.",
     },
     HEAL_SHA_MANA = { "Mana Tide below", "Manaflut unter" },
     HEAL_SHA_MANA_TIP = { "", "" },
@@ -83,8 +84,8 @@ S.Text({
     HEAL_DRU_NAME = { "Restoration Tile", "Wiederherstellungs-Kachel" },
     HEAL_DRU_OPT = { "Restoration Tile", "Wiederherstellungs-Kachel" },
     HEAL_DRU_TIP = {
-        "FREE on Clearcasting, INNERVATE when you're low on mana. Hidden in Bear and Cat Form.",
-        "FREE bei Freizaubern, INNERVATE bei wenig Mana. In Bären- und Katzengestalt ausgeblendet.",
+        "FREE means your next heal is free. If INNERVATE comes up, you can still see how long Clearcasting lasts.",
+        "Bei FREE kostet deine nächste Heilung kein Mana. Erscheint INNERVATE, läuft Freizaubern daneben weiter.",
     },
     HEAL_DRU_MANA = { "Innervate below", "Anregen unter" },
     HEAL_DRU_MANA_TIP = { "", "" },
@@ -93,14 +94,16 @@ S.Text({
     HEAL_PRI_NAME = { "Healing Tile", "Heil-Kachel" },
     HEAL_PRI_OPT = { "Healing Tile", "Heil-Kachel" },
     HEAL_PRI_TIP = {
-        "FOCUS when you're low on mana. PI +20% counts down Power Infusion on yourself.",
-        "FOCUS bei wenig Mana. PI +20% zählt Seele der Macht auf dir selbst runter.",
+        "FOCUS comes up when mana runs low and Inner Focus is ready. You can still see how long Power Infusion "
+            .. "lasts on you.",
+        "FOCUS erscheint bei wenig Mana, wenn Innerer Fokus bereit ist. Daneben siehst du, wie lange Seele der "
+            .. "Macht noch auf dir läuft.",
     },
     HEAL_PRI_MANA = { "Inner Focus below", "Innerer Fokus unter" },
     HEAL_PRI_MANA_TIP = { "", "" },
 })
 
-S.WatchKnown("holyShock", "lightsVigil", "riptide", "manaTideTotem", "wildGrowth", "swiftmend", "innervate",
+S.WatchKnown("holyShock", "lightsVigil", "riptide", "chainHeal", "manaTideTotem", "wildGrowth", "swiftmend", "innervate",
     "prayerOfMending", "penance", "innerFocus", "powerInfusion")
 S.Watch("holyShock", C.SHOCK_CD)
 S.Watch("lightsVigil")   -- its cooldown is the client's to tell
@@ -277,19 +280,20 @@ H.state = st
 -- Native UnitPowerPercent cap curve (Mana <= threshold -> 1, else 0).
 -- ---------------------------------------------------------------------------------------------
 local manaCurves = {}
-local function CapCurve(cap)
+local function CapCurve(cap, invert)
     local util = _G.C_CurveUtil
     local step = _G.Enum and _G.Enum.LuaCurveType and _G.Enum.LuaCurveType.Step
     if not (util and type(util.CreateCurve) == "function" and step) then return nil, "no C_CurveUtil" end
-    local key = math.floor(cap * 1000 + 0.5)
+    local key = math.floor(cap * 1000 + 0.5) + (invert and 2000 or 0)
     if manaCurves[key] then return manaCurves[key] end
     local ok, cv = pcall(function()
         local c = util.CreateCurve()
         c:SetType(step)
-        c:AddPoint(0, 1)
-        c:AddPoint(cap, 1)
-        c:AddPoint(math.min(1, cap + 0.001), 0)
-        c:AddPoint(1, 0)
+        local low, high = invert and 0 or 1, invert and 1 or 0
+        c:AddPoint(0, low)
+        c:AddPoint(cap, low)
+        c:AddPoint(math.min(1, cap + 0.001), high)
+        c:AddPoint(1, high)
         return c
     end)
     if not ok then return nil, "curve refused" end
@@ -305,16 +309,22 @@ local function ApplyManaGate(t, show, castable, cap)
     elseif type(_G.UnitPowerPercent) ~= "function" then
         why = "no UnitPowerPercent"
     else
+        -- One central face at a time. Both curves go straight to the addon's own
+        -- parents. No branch reads mana, a resulting alpha or an aura button.
         local cv, refused = CapCurve(cap)
-        if refused then
-            why = refused
+        local inverse = CapCurve(cap, true)
+        if not (cv and inverse) then
+            why = refused or "curve refused"
         else
             local pMana = _G.Enum and _G.Enum.PowerType and _G.Enum.PowerType.Mana or 0
             local ok, val = pcall(_G.UnitPowerPercent, "player", pMana, false, cv)
-            if not ok then why = "power refused"
-            elseif not pcall(t.manaCurveWrap.SetAlpha, t.manaCurveWrap, val) then why = "alphaRefused" end
+            local read, other = pcall(_G.UnitPowerPercent, "player", pMana, false, inverse)
+            if not (ok and read) then why = "power refused"
+            elseif not pcall(t.manaCurveWrap.SetAlpha, t.manaCurveWrap, val)
+                or not pcall(t.normal.SetAlpha, t.normal, other) then why = "alphaRefused" end
         end
     end
+    if why then t.normal:SetAlpha(1) end
     S.Visible(t.manaReadyWrap, why == nil)
     st.manaWhy = why or "armed"
 end
@@ -322,13 +332,13 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Native HELPFUL|PLAYER proc/self-buff overlay (Infusion of Light 437063 / Clearcasting 16870 / Power Infusion 10060).
 -- ---------------------------------------------------------------------------------------------
--- The highlight round the card in the frame of a head the game or the mana curve shows, so that it comes and goes with
--- the word; its kind picked anew out of a fight only (SyncGateGlows).
+-- Each native signal owns the highlight of its own picture.
 local function GateGlow(t, owner, b, field)
     local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
     host:SetAllPoints(field)
-    host:SetFrameLevel(field:GetFrameLevel() + 3)
-    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, field)
+    host:SetFrameLevel(math.max(field:GetFrameLevel(), owner:GetFrameLevel()) + 3)
+    local button = b and b.AddAuraShownAnimation and b or nil
+    local _, pick = S.CardGlow(host, button, field)
     local kind, color = S.GlowKind(), S.GlowColor()
     pick(kind, color)
     t.gateGlows = t.gateGlows or {}
@@ -343,6 +353,26 @@ local function SyncGateGlows(t)
     if t.gateGlowKind == kind and t.gateGlowColor == color then return end   -- no string per tick
     for _, pick in ipairs(t.gateGlows) do pcall(pick, kind, color) end
     t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
+end
+
+-- Every second timer is a normal square attached flush to the main picture. The
+-- active spell alone gets the word and highlight. Both views are built before combat.
+local function Side(t, parent, spell)
+    local f = S.Field(parent, S.CARD.FIELD)
+    S.CardShape(f)
+    f:SetPoint("BOTTOM", t.cue, "BOTTOM", 0, 0)
+    S.Kit().Join(f.hpCell, f, S.CardRoom() < 0 and "left" or nil)
+    S.Picture(f.icon, spell, nil, parent ~= t.manaCurveWrap and parent ~= t.cue)
+    S.FieldRun(f, "run")
+    S.FieldTime(f)
+    t.sides[#t.sides + 1] = f
+    return f
+end
+
+local function BindSide(t, button, spell)
+    local f = Side(t, button, spell)
+    t.buffSide = f
+    st.sideTime, st.sideBar = S.BindFieldTimer(button, f)
 end
 
 local procRetry = false
@@ -371,33 +401,38 @@ local function AttachProc(t, cfg)
     if not okA then t.procFailed, st.procWhy = true, whyA; return end
     local ids = {}
     for _, id in ipairs(S.RANKS[cfg.procRank]) do ids[id] = true end
-    local ok, err = pcall(function()
-        local wrap = CreateFrame("Frame", nil, t.parent)
-        S.PlacePlaque(wrap, t.parent)
+    local function Bind(parent, side)
+        local wrap = CreateFrame("Frame", nil, parent)
         wrap:SetSize(S.CARD.W, S.CARD.HEAD)
+        S.PlacePlaque(wrap, t.primary)
         wrap:SetFrameLevel(t.parent:GetFrameLevel() + 12)
-        wrap:Show()
         wrap:SetAlpha(0)
         local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
         box:SetSize(1, 1)
         box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
         if box:SetUnit("player") == false then error("unit refused") end
-        local added = box:AddAuraGroup(cfg.procGroup, "HELPFUL|PLAYER", {
+        local added = box:AddAuraGroup(cfg.procGroup .. (side and "Side" or ""), "HELPFUL|PLAYER", {
             maxFrameCount = 1,
             candidateFilters = { includeSpellIDs = ids },
             layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
             initializeFrame = function(b)
                 b:SetSize(1, 1)
                 b:EnableMouse(false)
+                local spell = cfg.procPicture or cfg.procRank
+                if side then BindSide(t, b, spell); return end
                 local face, okTime, okBar = S.BindTimedPlaque(b, wrap, cfg.procWord, "swing",
-                    { over = "picture", picture = cfg.procPicture or cfg.procRank })
+                    { over = "picture", picture = spell })
                 st.procTime, st.procBar = okTime, okBar
                 GateGlow(t, face, b, t.main)
             end,
         })
         if added == false then error("group refused") end
         box:Show()
-        t.procWrap, t.procBox = wrap, box
+        return wrap, box
+    end
+    local ok, err = pcall(function()
+        if not t.procBox then t.procWrap, t.procBox = Bind(t.normal, false) end
+        if not t.sideBox then t.procSide, t.sideBox = Bind(t.manaCurveWrap or t.parent, true) end
     end)
     if not ok then
         t.procFailed, st.procWhy = true, tostring(err):sub(1, 32)
@@ -408,7 +443,7 @@ local function AttachProc(t, cfg)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Shared lean tile construction (S.TILE Row geometry).
+-- One anchor for the card and the independent cue.
 -- ---------------------------------------------------------------------------------------------
 local SPEC_CFG = {
     healPaladin = { timed = true, procGroup = "HealInfusion", procRank = "infusionOfLightBuff", procWord = "HOLY LIGHT", procPicture = C.HOLY_LIGHT },
@@ -423,12 +458,40 @@ local SPEC_CFG = {
     },
 }
 
-local function BuildTile(parent, key, isSample)
+local function ManaCard(t, cfg)
+    local ready = CreateFrame("Frame", nil, t.parent)
+    ready:SetAllPoints(t.parent)
+    ready:SetAlpha(0)
+    local curve = CreateFrame("Frame", nil, ready)
+    curve:SetSize(C.W, C.H)
+    curve:SetPoint("CENTER", t.parent)
+    curve:SetAlpha(0)
+    local card = { parent = curve }
+    S.CardOnly(card)
+    S.CardSpell(card.main, cfg.manaSpell)
+    S.Lit(card.main, true)
+    local plate = S.Head(curve, S.Kit().PLAQUES.twist, cfg.manaWord)
+    plate:SetFrameLevel(curve:GetFrameLevel() + 6)
+    card.plate = plate
+    card.main.glow(S.GlowKind(), S.GlowColor())
+    t.manaReadyWrap, t.manaCurveWrap, t.manaCard = ready, curve, card
+    if cfg.timed then t.hot = Side(t, curve, "riptide") end
+end
+
+local function BuildTile(root, key, isSample)
     local K = S.Kit()
     if not K then return nil end
     local cfg = SPEC_CFG[key]
-    local t = { parent = parent, specKey = key, isSample = isSample }
-    S.CardOnly(t)
+    local normal = CreateFrame("Frame", nil, root)
+    normal:SetAllPoints(root)
+    local parent = CreateFrame("Frame", nil, normal)
+    parent:SetPoint("CENTER", root)
+    local card = { parent = parent }
+    S.CardOnly(card)
+    local t = { parent = root, primary = parent, main = card.main, card = card.card, specKey = key, isSample = isSample,
+        normal = normal, sides = {} }
+    t.cue = CreateFrame("Frame", nil, root)
+    t.cue:SetSize(S.CARD.FIELD, S.CARD.FIELD)
     if cfg.timed then S.FieldRun(t.main); S.FieldTime(t.main) end
 
     t.plates = {}
@@ -439,22 +502,20 @@ local function BuildTile(parent, key, isSample)
         t.plates[kind] = { plate = plate, text = text }
     end
 
-    if (not isSample) and cfg.manaWord then
-        local ready = CreateFrame("Frame", nil, parent)
-        S.PlacePlaque(ready, parent)
-        ready:SetSize(S.CARD.W, S.CARD.HEAD)
-        ready:SetFrameLevel(parent:GetFrameLevel() + 10)
-        ready:SetAlpha(0)
-        local curve = CreateFrame("Frame", nil, ready)
-        curve:SetAllPoints(ready)
-        curve:SetAlpha(0)
-        S.HeadFill(curve, K.PLAQUES.twist, cfg.manaWord, "picture")
-        S.HeadPicture(curve, cfg.manaSpell)
-        GateGlow(t, curve, nil, t.main)
-        t.manaReadyWrap, t.manaCurveWrap = ready, curve
-    end
+    if cfg.manaWord then ManaCard(t, cfg) end
 
-    function t.Lay() return (S.CardLay(t)) end
+    function t.Lay()
+        S.CardLay(card)
+        t.layKind = card.layKind
+        local gap = S.CardRoom()
+        t.width = C.W + 2 * (S.CARD.FIELD + gap)
+        root:SetSize(t.width, C.H)
+        t.cue:ClearAllPoints()
+        t.cue:SetPoint("BOTTOMLEFT", t.card, "BOTTOMRIGHT", gap, 0)
+        for _, f in ipairs(t.sides) do K.Join(f.hpCell, f, gap < 0 and "left" or nil) end
+        return t.width
+    end
+    t.Lay()
 
     if (not isSample) and cfg.procGroup then
         AttachProc(t, cfg)
@@ -504,12 +565,29 @@ local function Paint(t, d)
     local window = (d.timer or 0) > 0
     S.CardSpell(t.main, d.spell, not window and not t.isSample and not d.sample)
     S.Lit(t.main, d.lit == true)
+    -- Idle mana spells must not duplicate the cue, and no dark field should sit behind an absent proc.
+    S.Visible(t.primary, d.state ~= "WAIT")
+    if t.hot then
+        local hot = window and not d.sample
+        S.Visible(t.hot, hot)
+        S.SetTime(t.hot, hot and d.timer or nil)
+        S.SetRun(t.hot, hot and d.timer / d.dur or nil, "run")
+    end
+    if d.sample and not t.preview and not S.Locked() then
+        local cfg = SPEC_CFG[t.specKey]
+        local side = Side(t, t.cue, cfg.procPicture or cfg.procRank or "riptide")
+        S.SetTime(side, d.sideTime)
+        S.SetRun(side, d.sideTime / 15, "run")
+        t.preview = side
+    end
+    if t.preview then S.Visible(t.preview, d.sample == true) end
     Relay(t)
     SyncGateGlows(t)
     local glowKind, color = S.GlowKind(), S.GlowColor()
     if t.glowPrev ~= d.glow or t.glowPrevK ~= glowKind or t.glowPrevC ~= color then
         t.glow = d.glow and glowKind or "none"
         t.main.glow(t.glow, color)
+        if t.manaCard then t.manaCard.main.glow(glowKind, color) end
         t.glowPrev, t.glowPrevK, t.glowPrevC = d.glow, glowKind, color
     end
     SetTimer(t, d.timer, d.dur, d.tone)
@@ -612,7 +690,17 @@ local function DecideShaman(now)
     local left = st.riptideUntil and math.max(0, st.riptideUntil - now) or 0
     if left <= 0 then st.riptideUntil = nil end
     if left > 0 then
-        Set("CH +50%", "swing", "chainHeal", true, true, "riptide:hot")
+        -- The bonus is checked on the primary target when Chain Heal lands.
+        -- Budget the time of the spell already being cast as well as a new heal.
+        local duration = S.CastSeconds("chainHeal")
+        local why
+        if S.Knows("chainHeal") ~= true then why = "unlearned"
+        elseif S.Usable("chainHeal") ~= true then why = "unusable"
+        elseif not duration then why = "unknown"
+        elseif duration > 0 and S.Moving() then why = "moving"
+        elseif left <= S.CastRemaining(now) + duration then why = "late" end
+        if why then Set("RIPTIDE", "wait", "riptide", true, false, "riptide:" .. why)
+        else Set("CH +50%", "swing", "chainHeal", true, true, "riptide:hot") end
         dec.timer, dec.dur, dec.tone = left, C.RIPTIDE_DUR, "run"
     else
         Set("WAIT", "wait", S.Knows("riptide") == false and "manaTideTotem" or "riptide", false, false, "wait")
@@ -647,17 +735,11 @@ end
 local SAMPLES = {
     healPaladin = {
         state = "SHOCK", palette = "twist", spell = "holyShock", lit = true, glow = true,
-        timer = 22.4, dur = C.VIGIL_DUR, tone = "now",
+        timer = 22.4, dur = C.VIGIL_DUR, tone = "now", sideTime = 8,
     },
-    healShaman = {
-        state = "CH +50%", palette = "swing", spell = "chainHeal", lit = true, glow = true,
-        timer = 11.4, dur = C.RIPTIDE_DUR, tone = "run",
-    },
-    healDruid = {
-        state = "FREE HEAL", palette = "swing", spell = "clearcastingBuff", lit = true, glow = true,
-        timer = 12.4, dur = 15, tone = "run",
-    },
-    healPriest = { state = "INNER FOCUS", palette = "twist", spell = "innerFocus", lit = true, glow = true },
+    healShaman = { state = "MANA TIDE", palette = "twist", spell = "manaTideTotem", lit = true, glow = true, sideTime = 11 },
+    healDruid = { state = "INNERVATE", palette = "twist", spell = "innervate", lit = true, glow = true, sideTime = 12 },
+    healPriest = { state = "INNER FOCUS", palette = "twist", spell = "innerFocus", lit = true, glow = true, sideTime = 9 },
 }
 for _, d in pairs(SAMPLES) do d.sample = true end
 
@@ -696,13 +778,19 @@ local function Update(now, preOn)
             Say("tile", key .. ":" .. d.state .. " " .. d.why)
         end
         Paint(t, d)
-        if t.procWrap then S.Visible(t.procWrap, true) end
+        if t.procWrap then
+            -- With Vigil or Shock up, Infusion docks beside it. The other
+            -- healers' complementary mana curves select the two parent frames.
+            local beside = key == "healPaladin" and d.state ~= "WAIT"
+            S.Visible(t.procWrap, not beside)
+            S.Visible(t.procSide, key ~= "healPaladin" or beside)
+        end
         ApplyManaGate(t, true, d.manaCastable == true, d.manaCap or 0.50)
         S.Visible(t.frame, true)
         SyncDruidOoc(t, key, on, feral)
         return
     end
-    if t.procWrap then S.Visible(t.procWrap, false) end
+    if t.procWrap then S.Visible(t.procWrap, false); S.Visible(t.procSide, false) end
     ApplyManaGate(t, false, false, 0.50)
     if unlocked[key] and on then
         Paint(t, SAMPLES[key])
@@ -1014,8 +1102,10 @@ function m.Check(_, add)
         add(("look spell=%s lit=%s time=%s run=%s glow=%s"):format(tostring(t.main.hpSpell or "-"), TF(t.main._lit),
             t.timerKey and shown and (rawget(shown, "text") or shown:GetText()) or "-", tostring(t.timerTone or "-"),
             tostring(t.glow or "none")))
-        add(("overlays proc=%s mana=%s gateGlow=%d"):format(Box(t, st.procWhy), t.manaReadyWrap and "built" or "none",
+        add(("cue=%s proc=%s mana=%s gateGlow=%d"):format(key == "healPaladin" and "light" or "mana",
+            Box(t, st.procWhy), t.manaReadyWrap and "built" or "none",
             t.gateGlows and #t.gateGlows or 0))
+        if t.procBuilt then add("sideTimer=" .. TF(st.sideTime) .. " sideBar=" .. TF(st.sideBar)) end
         add(("anchor=%s,%s w=%s"):format(Coord(db[a.key .. "X"]), Coord(db[a.key .. "Y"]), Coord(t.width))
             .. (a.pending and " pending" or ""))
     end

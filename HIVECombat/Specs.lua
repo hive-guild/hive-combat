@@ -541,6 +541,23 @@ function S.Usable(key, rankId)
     return UsableById(rankId or S.Rank(key))
 end
 
+-- A missing range answer alone says nothing about the target. An absent,
+-- friendly or dead target rules out an attack. An unreadable reaction or
+-- life state is not a confirmed rejection.
+function S.TargetEnemy()
+    local okE, exists = pcall(_G.UnitExists, "target")
+    if not (okE and Plain(exists) and type(exists) == "boolean") then return nil end
+    if not exists then return false end
+    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
+    local knownAttack = okA and Plain(attack) and type(attack) == "boolean"
+    if knownAttack and not attack then return false end
+    local okD, dead = pcall(_G.UnitIsDead, "target")
+    if not (okD and Plain(dead) and type(dead) == "boolean") then return nil end
+    if dead then return false end
+    if knownAttack then return true end
+    return nil
+end
+
 -- Whether the target is in the spell's range, as C_Spell.IsSpellInRange answers it (Hammer.lua: plain in a fight):
 -- true, false, or nil where unread or no answer. A recommendation at a target asks for true.
 function S.InRange(key)
@@ -569,6 +586,45 @@ end
 
 -- The target stands out of the spell's own range, told in so many words: unread or without a target it does not.
 function S.Far(key) return S.InRange(key) == false end
+
+-- Zero is an instant (including a proc). An unread duration is not.
+function S.CastSeconds(key)
+    local get = key and C_Spell and C_Spell.GetSpellInfo
+    if type(get) == "function" then
+        local id = S.Rank(key)
+        if id then
+            local read, info = pcall(get, id)
+            if read and Plain(info) and type(info) == "table" then
+                local ms = info.castTime
+                if Plain(ms) and type(ms) == "number" and ms >= 0 then return ms / 1000 end
+            end
+        end
+    end
+end
+
+-- A follow-up cannot finish before both the current cast and the next spell
+-- have completed. Read the player's own times only, including any pushback.
+do
+    local function Remaining(get, now)
+        if type(get) ~= "function" then return end
+        local ok, _, _, _, start, finish = pcall(get, "player")
+        if not (ok and Plain(start) and Plain(finish) and type(start) == "number" and type(finish) == "number") then return end
+        if start <= now * 1000 and finish > now * 1000 then return finish / 1000 - now end
+    end
+    function S.CastRemaining(now)
+        now = now or ns.Now()
+        return Remaining(_G.UnitCastingInfo, now) or Remaining(_G.UnitChannelInfo, now) or 0
+    end
+end
+
+-- Only a confirmed run takes a cast out of the way. Channels that need the
+-- player to stand still ask without a key (their cast time is zero).
+function S.Moving(key)
+    local moving = _G.IsPlayerMoving
+    if type(moving) ~= "function" then return false end
+    local ok, value = pcall(moving)
+    return ok and Plain(value) and value == true and (not key or S.CastSeconds(key) ~= 0)
+end
 
 -- The game leaves out the figure of a single stack; this formatter keeps it.
 local keepOne
@@ -881,7 +937,7 @@ local SPELL_CLASS = {
     -- SHAMAN
     stormstrike = "SHAMAN", fireNova = "SHAMAN", flameShock = "SHAMAN", earthShock = "SHAMAN", frostShock = "SHAMAN",
     lightningBolt = "SHAMAN", chainLightning = "SHAMAN", lightningMastery = "SHAMAN",
-    waterShield = "SHAMAN", lightningShield = "SHAMAN", manaTideTotem = "SHAMAN", riptide = "SHAMAN",
+    waterShield = "SHAMAN", lightningShield = "SHAMAN", manaTideTotem = "SHAMAN", riptide = "SHAMAN", chainHeal = "SHAMAN",
     searingTotem = "SHAMAN", magmaTotem = "SHAMAN",
     -- MAGE
     arcaneBlast = "MAGE", arcaneWrath = "MAGE", arcaneMissiles = "MAGE", arcaneExplosion = "MAGE",
@@ -1312,7 +1368,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 local frame = CreateFrame("Frame", "HIVECombatSpecs")
 local wanted = {}
-local UNIT_EVENTS = { UNIT_SPELLCAST_SUCCEEDED = "player", UNIT_SPELLCAST_START = "player",
+local UNIT_EVENTS = { UNIT_SPELLCAST_SUCCEEDED = "player", UNIT_SPELLCAST_START = "player", UNIT_SPELLCAST_SENT = "player",
     UNIT_SPELLCAST_STOP = "player", UNIT_SPELLCAST_INTERRUPTED = "player", UNIT_SPELLCAST_FAILED = "player",
     UNIT_SPELLCAST_CHANNEL_START = "player", UNIT_SPELLCAST_CHANNEL_STOP = "player",
     UNIT_SPELLCAST_CHANNEL_UPDATE = "player", UNIT_HEALTH = "player",
@@ -2319,7 +2375,8 @@ function S.PlaceMains(class)
     if not ok then Fail({ key = "anchor" }, err) end
 end
 
-local viewportAnchors = { combatTimer = true, realLoot = true, pullLight = true, pullOpener = true, specHint = true, raidMana = true }
+local viewportAnchors = { combatTimer = true, realLoot = true, pullLight = true, pullOpener = true,
+    specHint = true, raidMana = true, multiDotList = true }
 local function ReflowViewport()
     if not (ns.db and ns.db.layoutV3) then return end
     for key in pairs(viewportAnchors) do
@@ -2517,6 +2574,7 @@ function S.AnchorScale(a)
     if a and a.scaleKey and ns.ElementScale then
         local scale = a.scaleKey == "warningScale" and ns.WarningScale() or ns.ElementScale(a.scaleKey)
         if centreFrames[a.key] then scale = FitCentre(a, scale)
+        elseif a.FitScale and ns.LayoutAuto(a.key .. "X", a.key .. "Y", a.key) then scale = a.FitScale(scale)
         elseif a.key == "specHint" or a.key == "raidMana" then scale = FitWarning(a, scale) end
         return a.scaleCap and math.min(scale, a.scaleCap) or scale
     end
@@ -5430,15 +5488,15 @@ do
         S.CardLay(t)
         return t.main
     end
-    -- The picture's spell. A card shows no cooldown, the action bar does; taunt: a tank's taunts and block alone run theirs
+    -- The picture's spell. A card shows no cooldown, the action bar does; allowCooldown: tanks and the fixed weave fields run theirs
     -- (sweep false: not now). Anew only where it changed; S.CardSpell(f) after a cast or SPELL_UPDATE_COOLDOWN sets the
     -- sweep of the same spell again.
-    function S.CardSpell(f, key, sweep, taunt)
+    function S.CardSpell(f, key, sweep, allowCooldown)
         if key == nil then
             if f.hpSpell and f.hpSweep and f.cooldown then S.Sweep(f.cooldown, f.hpSpell) end
             return
         end
-        sweep = taunt == true and sweep ~= false
+        sweep = allowCooldown == true and sweep ~= false
         if f.hpSpell == key and f.hpSweep == sweep then return end
         if f.hpSpell ~= key then S.SetIcon(f, key) end
         f.hpSpell, f.hpSweep = key, sweep
@@ -5522,7 +5580,7 @@ do
         local m = ns.UI.Marks(f, n, { max = most })
         -- However many, they fill the foot as far as a line does, 2 apart, on whole points: where that leaves one over it goes to
         -- the outer ones.
-        local lay, all = m.LayMarks, D.W - 2 * D.IN
+        local lay, all = m.LayMarks, (rawget(f, "hpCardW") or D.W) - 2 * D.IN
         function m:LayMarks(count)
             lay(self, count)
             local function Edge(i)
@@ -5608,6 +5666,7 @@ do
     -- t.sealed: the seal's display stands at the left (Holy Shock): t.side goes to the right, and the tile is the card alone as the
     -- twist tile's is, what is beside it hangs on it.
     function S.CardLay(t)
+        if t.heldProc then S.PlaceAuraSide(t.heldProc, t.parent) end
         local gap = S.CardRoom()
         local w = D.W + ((t.sealed or not t.side) and 0 or 2 * (D.FIELD + gap))
         t.parent:SetSize(w, D.H)
@@ -5632,6 +5691,111 @@ do
     end
 end
 
+-- Only the game knows which aura is up. Prepare a square beside the main
+-- picture before combat. While it runs the caller changes only its own wrapper.
+function S.PlaceAuraSide(wrap, host)
+    if not wrap or S.Locked() then return end
+    local gap = S.CardRoom()
+    if wrap.gap == gap then return end
+    wrap:ClearAllPoints()
+    wrap:SetPoint("BOTTOMLEFT", host, "BOTTOMRIGHT", gap, 0)
+    wrap.gap = gap
+    local field = rawget(wrap, "field")
+    if field and not S.AurasClosed() then S.Kit().Join(field.hpCell, field, gap < 0 and "left" or nil) end
+end
+
+function S.NumberRules(rules)
+    local make = _G.C_StringUtil and _G.C_StringUtil.CreateNumericRuleFormatter
+    if type(make) ~= "function" then return end
+    local ok, fmt = pcall(make)
+    if not ok or not fmt then return end
+    local bound, accepted = pcall(fmt.SetBreakpoints, fmt, rules)
+    if bound and accepted ~= false then return fmt end
+end
+
+function S.AuraClockOptions(amberAt)
+    local opts = { textFormatter = S.NumberRules({
+        { threshold = 0, step = 0.1, min = 0.1, format = "%.1f" },
+        { threshold = 3, step = 1, format = "%d" },
+    }) }
+    if amberAt then
+        local ok, color = pcall(function()
+            local curve, warm, white = _G.C_CurveUtil.CreateColorCurve(), ns.UI.SIGNAL.amber.text, ns.UI.COLOR.white
+            curve:SetType(Enum.LuaCurveType.Step)
+            curve:AddPoint(0, CreateColor(warm[1], warm[2], warm[3], 1))
+            curve:AddPoint(amberAt, CreateColor(white[1], white[2], white[3], 1))
+            return { curve = curve, property = Enum.DurationTextBindingProperty.RemainingDuration }
+        end)
+        if ok then opts.textColor = color end
+    end
+    return opts
+end
+
+function S.BindFieldTimer(b, f, opts)
+    local fmt = S.WholeSecFormatter()
+    local basic = fmt and { textFormatter = fmt } or {}
+    local ok, took = pcall(b.SetDurationText, b, f.hpTime, opts or basic)
+    if opts and (not ok or took == false) then ok, took = pcall(b.SetDurationText, b, f.hpTime, basic) end
+    if not ok or took == false then ok, took = pcall(b.SetDurationText, b, f.hpTime, {}) end
+    if not ok or took == false then f.hpTime:Hide() end
+    local dir = Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime
+    local bar = S.SetRun(f, 1, "run")
+    local bound, accepted = pcall(b.SetDurationBar, b, bar, dir ~= nil and { direction = dir } or {})
+    if not bound or accepted == false then S.SetRun(f, nil) end
+    return ok and took ~= false, bound and accepted ~= false
+end
+
+function S.AuraSide(host, group, rankKey, spell, target, opts)
+    if S.AurasClosed() then return end
+    local size = S.CARD.FIELD
+    local wrap = CreateFrame("Frame", nil, host)
+    wrap:SetSize(size, size)
+    wrap:SetAlpha(0)
+    S.PlaceAuraSide(wrap, host)
+    local ok = pcall(function()
+        local ids = {}
+        for _, id in ipairs(S.RANKS[rankKey]) do ids[id] = true end
+        local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+        box:SetAllPoints(wrap)
+        if box:SetUnit(target and "target" or "player") == false then error("unit refused") end
+        local spec = {
+            candidateFilters = { includeSpellIDs = ids },
+            initializeFrame = function(b)
+                b:SetSize(size, size)
+                if target then b:SetPoint("TOPLEFT", box, "TOPLEFT") end
+                b:EnableMouse(false)
+                local f = S.Field(b, size)
+                S.CardShape(f)
+                f:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+                S.Kit().Join(f.hpCell, f, rawget(wrap, "gap") < 0 and "left" or nil)
+                if target then
+                    if b:SetIcon(f.icon) == false then error("icon refused") end
+                else
+                    S.Picture(f.icon, spell, nil, true)
+                end
+                S.FieldRun(f, "run")
+                S.FieldTime(f)
+                wrap.time, wrap.bar = S.BindFieldTimer(b, f, opts)
+                wrap.field = f
+            end,
+        }
+        local added
+        if target then
+            added = box:AddAuraSlot(group .. "Side", "HARMFUL|PLAYER", spec)
+        else
+            spec.maxFrameCount = 1
+            spec.layout = { elementWidth = size, elementHeight = size, elementSpacing = 0 }
+            added = box:AddAuraGroup(group .. "Side", "HELPFUL|PLAYER", spec)
+        end
+        if added == false then error("group refused") end
+        box:Show()
+        wrap.box = box
+    end)
+    if ok then return wrap end
+    wrap:Hide()
+end
+
+
 -- Native timed plaque face inside an AuraContainer button (e.g. Clearcasting FREE CAST on Enhancement/Elemental):
 -- stays inside the plaque bounds shared with higher-priority BOLT/MASTERY overlays, adds
 -- a 2 px native SetDurationBar foot line over a dark contrast track and native whole-second SetDurationText on the
@@ -5650,6 +5814,8 @@ do
         end
         return wholeSecFmt or nil
     end
+
+    S.WholeSecFormatter = WholeSecFormatter
 
     function S.BindTimedPlaque(button, wrap, wordText, paletteKey, opts)
         local K = S.Kit()

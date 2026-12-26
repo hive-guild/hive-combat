@@ -154,6 +154,7 @@ local function ActiveSpecKey()
     elseif cls == "PRIEST" then
         if S.Has("shadowform") or S.Has("improvedMindFlay") or S.Knows("mindFlay") then return "priestShadow" end
     elseif cls == "MAGE" then
+        if S.Has("arcanePower") and not S.Has("fingersOfFrost") then return "mageArcane" end
         if S.Has("heatingUp") then return "mageFire" end
         if S.Has("fingersOfFrost") or S.Has("iceBarrier") then return "mageFrost" end
         if S.Has("arcanePower") or S.Has("missileBarrage") then return "mageArcane" end
@@ -379,7 +380,8 @@ local function BuildStage(f, px)
         sample:SetAlpha(on and 1 or 0.4)
         sample:Show()
         if not self.tile then return on and L.INTRO_CARD or L.INTRO_CARD_OFF end
-        return on and (L.INTRO_TILE .. " " .. L["INTRO_CUE_" .. key]) or L.INTRO_TILE_OFF
+        local cue = key == "hunter" and ns.Hunter and ns.Hunter.TurretOn() and "hunterRanged" or key
+        return on and (L.INTRO_TILE .. " " .. L["INTRO_CUE_" .. cue]) or L.INTRO_TILE_OFF
     end
     return stage
 end

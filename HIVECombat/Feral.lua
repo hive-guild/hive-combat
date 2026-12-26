@@ -236,14 +236,7 @@ local function FormWord()
     return "?"
 end
 
-local function TargetEnemy()
-    local okE, exists = pcall(_G.UnitExists, "target")
-    if not (okE and Plain(exists) and exists == true) then return false end
-    local okA, attack = pcall(_G.UnitCanAttack, "player", "target")
-    local okD, dead = pcall(_G.UnitIsDead, "target")
-    if not (okA and Plain(attack) and okD and Plain(dead)) then return nil end
-    return attack == true and dead ~= true
-end
+local TargetEnemy = S.TargetEnemy
 
 local st = {
     shown = false,
@@ -406,6 +399,8 @@ local function AttachClearcasting(t)
         return
     end
     t.oomBuilt, st.oomWhy = true, "built"
+    t.oomSide = S.AuraSide(t.parent, "FeralClearcasting", "clearcastingBuff", "shred")
+    t.heldProc = t.oomSide
 end
 
 -- In the order the chips stand. Faerie Fire is a shared armor debuff on the target (any Druid's counts), while
@@ -648,6 +643,11 @@ Update = function()
         st.tileWhy = not ns.ClassDisplaysEnabled() and "classDisplays" or not on and (Db().feralTile == "off" and "option" or "noTalent")
             or (not S.inCombat and (unlocked and "unlocked" or "ooc")) or (not cat and "form") or "shown"
         if S.inCombat then Say("tile", st.tileWhy) end
+        -- A free cast can outlast the run to the next mob. Keep the proc line, with no SHRED call until in reach.
+        local shred = show and S.Knows("shred") ~= false and TargetEnemy() == true and not S.Far("shred")
+        if t.oomWrap then S.Visible(t.oomWrap, shred) end
+        if t.oomSide then S.Visible(t.oomSide, show and not shred) end
+        st.shred = shred
         if show then
             local ready = S.Knows("shiftingPower") == true and S.Castable("shiftingPower")
             st.lastReady = ready
@@ -825,7 +825,8 @@ function m.Check(_, add)
         -- The card as painted, and the highlights in the heads the curves and the game show.
         add(("word=%s/%s spell=%s lit=%s gateGlow=%d"):format(tostring(tile.word or "-"), tostring(tile.kind or "-"),
             tostring(tile.main.hpSpell or "-"), TF(tile.main._lit), tile.gateGlows and #tile.gateGlows or 0))
-        add(("ccTimer=%s%s oocCc=%s/%s"):format(TF(st.oomTime), TF(st.oomBar), oocCc.Status(), tostring(oocCc.arm or "idle")))
+        add(("ccTimer=%s%s oocCc=%s/%s shred=%s side=%s"):format(TF(st.oomTime), TF(st.oomBar),
+            oocCc.Status(), tostring(oocCc.arm or "idle"), TF(st.shred), TF(tile.oomSide ~= nil)))
     else
         add("frame=none")
     end
