@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.1
+
+**Missing class tiles** · Since 1.5.2, you could see a black box or lose your tile entirely when you entered combat. I fixed the way HIVE puts the spell icon on the tile for Rogues, Shadow Priests, Fury Warriors, Feral Druids and Elemental Shamans. The fix covers both Card and Row.
+
+Your settings can stay as they are. If you're updating from before 1.8.0, please restart WoW completely. If your tile still disappears, please send me the text from `/hc check` during that fight.
+
+---
+
+**Fehlende Klassenkacheln** · Seit 1.5.2 konnte beim Pull ein schwarzes Feld stehen bleiben oder die Kachel ganz fehlen. Ich habe den Fehler beim Einsetzen des Zaubersymbols für Schurken, Schattenpriester, Furor-Krieger, Wildheitsdruiden und Elementar-Schamanen behoben. Der Fix gilt für Karte und Zeile.
+
+Deine Einstellungen kannst du so lassen. Kommst du von einer Version vor 1.8.0, starte WoW bitte einmal komplett neu. Fehlt deine Kachel weiterhin, schick mir bitte den Text von `/hc check` direkt aus dem Kampf.
+
 ## 1.8.0
 
 Please restart WoW completely after this update. A `/reload` isn't enough this time.

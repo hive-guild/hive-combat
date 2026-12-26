@@ -5715,7 +5715,9 @@ do
     -- strip: closed off at the foot for a line of its own. Returns the frame that measures it (nothing is drawn on it).
     function S.HeadPicture(face, spell, strip)
         local K = S.Kit()
-        local at = CreateFrame("Frame", nil, face, "DisableUntrustedLayoutScriptsTemplate")
+        -- The measuring frames and the textures anchored to them must inherit the same
+        -- layout restrictions from face, whether it belongs to an aura button or a plain tile.
+        local at = CreateFrame("Frame", nil, face)
         local function Draw(place, key, foot)
             local ground = K.Solid(face, "BACKGROUND", { 0, 0, 0 })
             ground:SetPoint("TOPLEFT", place, "TOPLEFT", D.ROW and 0 or 1, 0)
@@ -5740,7 +5742,7 @@ do
             -- The other end as it waits, over the brackets that may stand there.
             local rest = card and card.hpMate and (away and card.hpPair.keep or not away and card.hpPair.mate)
             if rest then
-                local other = CreateFrame("Frame", nil, face, "DisableUntrustedLayoutScriptsTemplate")
+                local other = CreateFrame("Frame", nil, face)
                 other:SetSize(D.PIC, D.H)
                 other:SetPoint("CENTER", face, "CENTER", -x, 0)
                 Draw(other, rest)
