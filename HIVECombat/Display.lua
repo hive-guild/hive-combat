@@ -23,44 +23,42 @@ do
         SLOTS = 3,
         MESSAGE_STRATA = "DIALOG",
         COMPACT_STRATA = "HIGH",
-        ICON_SIZE = 38,
-        SLOT_H = 80,
-        FRAME_W = 232,
-        -- The mini-card docks at its plate: 26 high, its ground 1 off the plate, the proc's
-        -- colour as a line down the end that faces it.
-        COMPACT_ICON = 20,
+        ICON_SIZE = 34,
+        SLOT_H = 66,
+        FRAME_W = 200,
+        -- Off-target amounts sit on the side facing their plate, a pixel away.
+        COMPACT_ICON = 18,
         COMPACT_DAMAGE = 20,
-        COMPACT_GAP = 6,
-        COMPACT_LEAD = 5,      -- the colour's line (EDGE_W) and 3 of ground before the icon
+        COMPACT_GAP = 5,
+        COMPACT_LEAD = 5,
         COMPACT_PAD = 3,
-        COMPACT_SOLID = 88,    -- solid behind a four-figure amount, not only a three-figure one
-        COMPACT_W = 116,
-        COMPACT_SIDE_GAP = 6,  -- COMPACT_LEAD + 1
-        COMPACT_DOCK_PAD = 8,  -- COMPACT_LEAD + 3
+        COMPACT_SOLID = 65,
+        COMPACT_W = 87,
+        COMPACT_SIDE_GAP = 6,
+        COMPACT_DOCK_PAD = 8,
         COMPACT_TOP_GAP = 16,
-        COMPACT_SLOT_H = 30,
-        MAIN_SIZE = 31,
+        COMPACT_SLOT_H = 28,
+        MAIN_SIZE = 29,
         WF_SIZE = 24,
         NOTE_WAIT = 0.15,
         HEAD_SIZE = 14,
-        PLAIN_SIZE = 31,
-        DAMAGE_SIZE = 31,
+        PLAIN_SIZE = 29,
+        DAMAGE_SIZE = 29,
         CRIT_SCALE = 1.15,
-        CRIT_COLOR = { 1, 1, 1 },
         HEADLINE_MAX = 4,
-        TEXT_GAP = 12,
-        HEAD_RAISE = 5,
-        AMOUNT_FOOT = -6,
-        CARD_W = 276,
-        CARD_SOLID = 166,
+        TEXT_GAP = 10,
+        HEAD_RAISE = 6,
+        AMOUNT_FOOT = -8,
+        CARD_W = 190,
+        CARD_SOLID = 136,
         CARD_SOLID_PAIR = 216,
-        CARD_LEAD = 12,
-        CARD_PAD = 13,
-        CARD_DOCK_PAD = 15,    -- CARD_LEAD + 3
+        CARD_LEAD = 8,
+        CARD_PAD = 12,
+        CARD_DOCK_PAD = 11,    -- 3 clear of a signet
         EDGE_W = 2,
-        EDGE_INSET = 4,
+        EDGE_INSET = 2,
         CARD_INK = TOKENS.ink or { 0.055, 0.067, 0.086 },
-        CARD_ALPHA = ns.UI and ns.UI.INK_ALPHA and ns.UI.INK_ALPHA.card or 0.84,
+        CARD_ALPHA = ns.UI and ns.UI.INK_ALPHA and ns.UI.INK_ALPHA.card or 0.88,
         CARD_RULE_ALPHA = 0.5,
         CARD_SHEEN_ALPHA = 0.32,
         CARD_RULE = TOKENS.rule or { 0.153, 0.180, 0.224 },
@@ -69,30 +67,30 @@ do
         MOVER_HOVER = TOKENS.raised or { 0.098, 0.118, 0.153 },
         LINE_ALIGN = 10,
         SHADE = 2,
-        PLUS_DIM = 0.62,
-        SIDE_GAP = 44,
+        PLUS_SIZE = 17,
+        PLUS_COLOR = TOKENS.neutral or { 0.70, 0.72, 0.76 },
+        SIDE_GAP = 40,
         TOP_GAP = 38,
         HOLD = 1.6,
         FADE = 0.45,
-        -- Even with a new crit above a fading card, keep clear of the
-        -- next slot (64 * 1.08 + 6 < 80). The icon stays on its side.
-        RISE = 6,
+        -- Keep four clear pixels between a rising card and a new crit.
+        RISE = 2,
         POP = 0.14,
-        POP_FROM = 1.04,
-        POP_STRONG = 1.08,
+        POP_FROM = 1.015,
+        POP_STRONG = 1.025,
         POP_NONE = 1.00,
         FLASH = 0.32,
         SHOWN_AMOUNTS = 4,
         LINE_MAX = 4,
         PLUS_PAD = 6,
-        PLUS_RAISE = 0,
+        PLUS_RAISE = 5,
         LINE_PAD = 2,
         LINE_END = 3,
         LINE_INK = 2,
         ICON_WINDFURY = "Interface\\Icons\\Spell_Nature_Windfury",
         ICON_WF_WEAPON = "Interface\\Icons\\Spell_Nature_Cyclone",
         ICON_SEAL = "Interface\\Icons\\Ability_Warrior_InnerRage",
-        BADGE_SIZE = 18,
+        BADGE_SIZE = 14,
         BADGE_IN = 4,
         WRATH_SPELL = 1310735,
         ICON_WRATH_FALLBACK = "Interface\\Icons\\Spell_Holy_SealOfWrath",
@@ -105,7 +103,6 @@ do
             { 1.00, 0.66, 0.22 },
             { 1.00, 0.46, 0.24 },
         },
-        CRIT_AMOUNT = "|cffffffff%s|r",
         COMMAND_COLORS = {
             { 1.00, 0.84, 0.38 },
             { 1.00, 0.66, 0.22 },
@@ -114,8 +111,9 @@ do
         MUTED_COLOR = { 0.60, 0.62, 0.68 },
         PLAIN_EDGE = { 0.69, 0.70, 0.74 },
         REST_COLOR = "|cffb0b3bc",
+        REST_TINT = { 176 / 255, 179 / 255, 188 / 255 },
         REST_ICON = "|T%s:12:12:0:0:64:64:5:59:5:59|t ",
-        SEPARATOR = "  |cff7a7f8a\194\183|r  ",
+        SEPARATOR = "  |cff626a76|||r  ",
         DE_SEAL_SHORT = {
             ["Siegel der Rechtschaffenheit"] = "RECHTSCHAFFENHEIT",
             ["Siegel des Befehls"]           = "BEFEHL",
@@ -131,6 +129,23 @@ do
         },
         CASTER_PREVIEW_COLOR = TOKENS.cardEmber or { 1.000, 0.420, 0.478 },
     }
+end
+
+local function HitSize(size, crit)
+    if not crit then return size end
+    return math.ceil(size * (ns.db.critScale or D_LAY.CRIT_SCALE))
+end
+
+-- Reserve the same two margins across a stack, even on a hit that does not
+-- crit. Above the default 115% the larger digits need a little more room.
+local function ExtraPad(compact)
+    local size = compact and D_LAY.COMPACT_DAMAGE or D_LAY.DAMAGE_SIZE
+    local extra = HitSize(size, true) - math.ceil(size * D_LAY.CRIT_SCALE)
+    return math.max(0, math.ceil(extra * 0.4))
+end
+
+local function SlotHeight(compact)
+    return (compact and D_LAY.COMPACT_SLOT_H or D_LAY.SLOT_H) + 2 * ExtraPad(compact)
 end
 
 local wrathIcon
@@ -211,7 +226,7 @@ local function SetFont(fs, size, flags, path, keepStatus)
     if (path or not ns.font) and not keepStatus then ns.font = actual or "Standard" end
 end
 -- Large damage figures on cards: HIVE Highway (Blue Highway Bold) is a
--- condensed street-sign typeface whose tall narrow digits look vertically stretched at 31-36 px, whereas
+-- condensed street-sign typeface whose tall narrow digits look vertically stretched at large sizes, whereas
 -- combat-log lines (SetLine / HIVEAmount) already use Overpass Bold. When the house font is selected,
 -- render direct hit figures and "+" separators in Overpass Bold too so live lines, direct hits and
 -- previews match.
@@ -281,8 +296,7 @@ end
 --   field   a frame that clips the amount text: from where the blank text ends, so that the
 --           markers lie outside it, to where the amount text ends. No width is set or asked
 --           for anywhere, so nothing can cut into the amount.
--- The amount stands as the game coloured it in its line, white for the player's own lines, with
--- the outline and shadow every figure here has. Returns the amount text; the others hang on it.
+-- The amount takes the card's colour, outline and shadow. Returns the amount text; the others hang on it.
 -- The push mode (Media.lua): a message's only amount from a line may have figures in
 -- parentheses behind it, what was blocked, absorbed or overkill. The line is set in the push font,
 -- whose "(" puts all behind it far to the right: the amount text then ends far behind the amount,
@@ -295,9 +309,8 @@ local function NewLine(f)
     field:SetClipsChildren(true)
     field:Hide()
     local fs = field:CreateFontString(nil, "OVERLAY")
-    -- Black for what the game did not colour: no figure of that kind is in a line that is set
-    -- here, and one that were would not pass for part of the white amount.
-    fs:SetTextColor(0, 0, 0, 1)
+    -- Override the log's inline colours only on the visible amount. The line itself stays opaque.
+    fs:SetFixedColor(true)
     fs:SetShadowColor(0, 0, 0, 1)
     fs:SetShadowOffset(1, -1)
     fs:SetWordWrap(false)
@@ -559,7 +572,7 @@ local function NewMessage(parent)
     f.sub = NewText(f, D_LAY.HEAD_SIZE)
     f.sub:SetAlpha(0)
     -- What the head is made of (Kind, Sub, SubFormatted): a table of the addon's own, not keys on the frame.
-    f.cap = {}
+    f.cap = { crits = {}, pieces = {}, shown = 0 }
 
     -- The headline of a release: one text per hit, so that a critical one can stand larger.
     -- Each hangs on the one before it; no width is ever asked for.
@@ -568,12 +581,10 @@ local function NewMessage(parent)
         f.amounts[i] = NewText(f, D_LAY.DAMAGE_SIZE)
         f.amounts[i]:Hide()
     end
-    -- The "+" between two figures, a text of its own at the figures' plain size, PLUS_PAD from either
-    -- (as part of a crit's text it took the crit's size and its room only
-    -- behind it, and the crit stood apart from the figure before).
+    -- A small neutral separator stays independent of either hit.
     f.figPluses = {}
     for i = 2, D_LAY.HEADLINE_MAX do
-        f.figPluses[i] = NewText(f, D_LAY.DAMAGE_SIZE)
+        f.figPluses[i] = NewText(f, D_LAY.PLUS_SIZE)
         f.figPluses[i]:Hide()
     end
 
@@ -585,7 +596,7 @@ local function NewMessage(parent)
     -- Command's figures). Plain text of the addon's own; nothing of the line is read.
     f.pluses = {}
     for i = 1, D_LAY.LINE_MAX do
-        f.pluses[i] = NewText(f, D_LAY.DAMAGE_SIZE)
+        f.pluses[i] = NewText(f, D_LAY.PLUS_SIZE)
         f.pluses[i]:Hide()
     end
 
@@ -852,7 +863,7 @@ end
 -- Another frame of the addon's at the spot for messages without a nameplate, slot by slot (PullLight.lua's card).
 function ns.AnchorStandIn(f, slot)
     f:ClearAllPoints()
-    f:SetPoint("BOTTOM", StandIn(), "BOTTOM", 0, ((slot or 1) - 1) * D_LAY.SLOT_H)
+    f:SetPoint("BOTTOM", StandIn(), "BOTTOM", 0, ((slot or 1) - 1) * SlotHeight(false))
 end
 
 local function UnitPlate(unit)
@@ -937,14 +948,21 @@ local SHEEN_OFF = CreateColor(1, 1, 1, 0)
 local function PlaceCard(f, mirrored, edge, figures, lines, compact, under)
     mirrored = mirrored == true
     compact = compact == true
+    local extra = ExtraPad(compact)
     local tail, tailIsLine
+    local captionEnd = not mirrored and f.cap.pieces[f.cap.shown] or f.head
+    local after = D_LAY.TEXT_GAP
     local pairSolid = false
-    if not compact and figures + lines >= 2 then
+    if compact then
+        -- Let the native anchor follow a wide hit on either side of the plate.
+        if figures > 0 then tail = f.amounts[figures] end
+    elseif figures + lines >= 2 then
         -- Keep the backing under wide pairs and crits. Both ends use the row's existing
         -- anchors so a protected amount never has to be read or measured.
         -- A pushed last line uses a fixed wide clipping field (PUSH_FIELD); do not stretch the card to it.
         if lines > 0 and rawget(f.lines[lines], "push") == true then
             if figures + lines >= 3 then
+                after = 110  -- space for the final separator and the pushed amount
                 if lines > 1 then tail, tailIsLine = f.lines[lines - 1].field, true
                 elseif figures > 0 then tail, tailIsLine = f.amounts[figures], false end
             end
@@ -953,30 +971,47 @@ local function PlaceCard(f, mirrored, edge, figures, lines, compact, under)
         else
             tail, tailIsLine = f.amounts[figures], false
         end
-        if not tail and figures + lines == 2 then pairSolid = true end
+        if figures + lines == 2 then
+            pairSolid = not tail
+            -- Two short hits can be narrower than the seal contribution or
+            -- Windfury source above. Allow that caption room before the fade.
+            if f.hasSub then after = 38 end
+        end
+    elseif f.hasSub or (f.hasKind and #f.cap.kind > 10) then
+        -- A long name, the Windfury source or a second seal's small amount
+        -- can extend well beyond a single hit. Follow the caption itself.
+        tail = captionEnd
     end
-    if f._cardMirrored ~= mirrored or f._cardCompact ~= compact or f._cardTail ~= tail or f._cardPair ~= pairSolid then
+    local lift = tail == captionEnd and tail ~= f.head and tail.captionLift or 0
+    under = under == true
+    local changed = f._cardMirrored ~= mirrored or f._cardCompact ~= compact or f._cardPad ~= extra or f._edgeUnder ~= under
+    if changed or rawget(f, "_cardTail") ~= tail or f._cardPair ~= pairSolid or f._cardAfter ~= after or f._cardLift ~= lift then
         local near, far, dir = "LEFT", "RIGHT", 1
         if mirrored then near, far, dir = "RIGHT", "LEFT", -1 end
         local iconH = compact and D_LAY.COMPACT_ICON or D_LAY.ICON_SIZE
-        local pad = compact and D_LAY.COMPACT_PAD or D_LAY.CARD_PAD
+        local pad = (compact and D_LAY.COMPACT_PAD or D_LAY.CARD_PAD) + extra
         local lead = compact and D_LAY.COMPACT_LEAD or D_LAY.CARD_LEAD
         local solid = compact and D_LAY.COMPACT_SOLID or D_LAY.CARD_SOLID
         local cardW = compact and D_LAY.COMPACT_W or D_LAY.CARD_W
         local h = iconH + 2 * pad
         f.card:ClearAllPoints()
         f.card:SetSize(pairSolid and D_LAY.CARD_SOLID_PAIR or solid, h)
-        if compact or rawget(f, "wasCompact") then
+        if changed then
             f.cardFade:SetSize(cardW - solid, h)
             f.cardRule:SetSize(cardW, 1)
             f.wasCompact = compact or nil
         end
         f.card:SetPoint("TOP" .. near, f.icon, "TOP" .. near, -dir * lead, pad)
-        if tail then
-            local bottom = -pad - D_LAY.AMOUNT_FOOT + (tailIsLine and D_LAY.LINE_PAD or 0)
-            f.card:SetPoint("BOTTOM" .. far, tail, "BOTTOM" .. far, dir * D_LAY.TEXT_GAP, bottom)
+        if compact and tail then
+            f.card:SetPoint(far, tail, far, dir * D_LAY.COMPACT_GAP, 0)
+        elseif tail == captionEnd then
+            f.card:SetPoint("TOP" .. far, tail, "TOP" .. far, dir * D_LAY.TEXT_GAP, D_LAY.CARD_PAD - D_LAY.HEAD_RAISE - lift)
+        elseif tail then
+            local bottom = -D_LAY.CARD_PAD - D_LAY.AMOUNT_FOOT + (tailIsLine and D_LAY.LINE_PAD or 0)
+            f.card:SetPoint("BOTTOM" .. far, tail, "BOTTOM" .. far, dir * after, bottom)
         end
-        if f._cardMirrored ~= mirrored or f._cardCompact ~= compact then
+        if changed then
+            f._cardPad = extra
             f.cardFade:ClearAllPoints()
             f.cardFade:SetPoint("TOP" .. near, f.card, "TOP" .. far, 0, 0)
             local cardSheen = rawget(f, "cardSheen")
@@ -989,7 +1024,15 @@ local function PlaceCard(f, mirrored, edge, figures, lines, compact, under)
             f.cardRule:SetPoint("TOP" .. near, f.card, "TOP" .. near, 0, 0)
             f.cardRule:SetPoint("TOP" .. far, f.cardFade, "TOP" .. far, 0, 0)
             f.cardEdge:ClearAllPoints()
-            f.cardEdge:SetPoint("TOP" .. near, f.card, "TOP" .. near, compact and 0 or dir * D_LAY.EDGE_INSET, compact and 0 or -pad)
+            f._edgeUnder = under
+            if under then
+                f.cardEdge:SetPoint("BOTTOMLEFT", f.card, "BOTTOMLEFT", 0, 0)
+                f.cardEdge:SetPoint("BOTTOMRIGHT", f.card, "BOTTOMRIGHT", 0, 0)
+                f.cardEdge:SetSize(D_LAY.COMPACT_SOLID, D_LAY.EDGE_W)
+            else
+                f.cardEdge:SetPoint("TOP" .. near, f.card, "TOP" .. near, compact and 0 or dir * D_LAY.EDGE_INSET, compact and 0 or -pad)
+                f.cardEdge:SetSize(D_LAY.EDGE_W, compact and h or iconH)
+            end
             -- A gradient runs from left to right: the dark end is the near one.
             if f.smoothCard then
                 local left, right = mirrored and 1 or 0, mirrored and 0 or 1
@@ -1006,21 +1049,9 @@ local function PlaceCard(f, mirrored, edge, figures, lines, compact, under)
                 if cardSheen then cardSheen:SetGradient("HORIZONTAL", SHEEN_ON, SHEEN_OFF) end
             end
         end
-        f._cardMirrored, f._cardCompact, f._cardTail, f._cardPair = mirrored, compact, tail, pairSolid
+        f._cardMirrored, f._cardCompact = mirrored, compact
+        f._cardTail, f._cardPair, f._cardAfter, f._cardLift = tail, pairSolid, after, lift
     end
-    -- A mini-card over its plate has the plate below: the colour's line lies along its foot.
-    under = under == true
-    if (f._edgeUnder == true) ~= under then
-        f._edgeUnder = under
-        f.cardEdge:ClearAllPoints()
-        if under then
-            f.cardEdge:SetPoint("BOTTOMLEFT", f.card, "BOTTOMLEFT", 0, 0)
-        else
-            f._cardCompact = nil   -- its place at the end is set anew
-            return PlaceCard(f, mirrored, edge, figures, lines, compact, false)
-        end
-    end
-    if under then f.cardEdge:SetSize(D_LAY.COMPACT_SOLID, D_LAY.EDGE_W) end
     if f.edgeColor ~= edge then
         f.cardEdge:SetVertexColor(edge[1], edge[2], edge[3], 1)
         f.edgeColor = edge
@@ -1035,14 +1066,17 @@ local function Layout(f, mirrored, figures, lines, compact)
     lines = lines or 0
     mirrored = mirrored == true
     compact = compact == true
+    local extra = ExtraPad(compact)
     local hasKind = f.hasKind == true
     local hasSub = f.hasSub == true
-    if lines == 0 and f._layLines == 0 and f._layMirrored == mirrored and f._layFigures == figures
-        and f._layCompact == compact and f._layHasKind == hasKind and f._layHasSub == hasSub then
+    if f.cap.shown == 0 and f._layCaption == 0 and lines == 0 and f._layLines == 0
+        and f._layMirrored == mirrored and f._layFigures == figures
+        and f._layCompact == compact and f._layPad == extra and f._layHasKind == hasKind and f._layHasSub == hasSub then
         return
     end
+    f._layCaption = f.cap.shown
     f._layMirrored, f._layFigures, f._layLines, f._layCompact = mirrored, figures, lines, compact
-    f._layHasKind, f._layHasSub = hasKind, hasSub
+    f._layHasKind, f._layHasSub, f._layPad = hasKind, hasSub, extra
     local textGap = compact and D_LAY.COMPACT_GAP or D_LAY.TEXT_GAP
     local near, far, dir = "LEFT", "RIGHT", 1
     if mirrored then near, far, dir = "RIGHT", "LEFT", -1 end
@@ -1050,7 +1084,6 @@ local function Layout(f, mirrored, figures, lines, compact)
     f.icon:ClearAllPoints()
     f.icon:SetPoint(near, f, near, 0, 0)
     f.main:ClearAllPoints()
-    f.head:ClearAllPoints()
     f.main:SetJustifyH(near)
     f.head:SetJustifyH(near)
     f.main:SetShown(figures == 0 and lines == 0)
@@ -1059,7 +1092,17 @@ local function Layout(f, mirrored, figures, lines, compact)
     f.kindText:SetShown(not compact and hasKind)
     f.sub:SetShown(not compact and hasSub)
     f.head:SetShown(not compact and (hasKind or hasSub))
-    f.head:SetPoint("TOP" .. near, f.icon, "TOP" .. far, dir * textGap, D_LAY.HEAD_RAISE)
+    -- Keep name, count and seal icon together. Only an independently sized
+    -- contribution needs extra anchors. Start at the icon on either side.
+    local previous, rise = f.icon, -D_LAY.HEAD_RAISE - extra
+    for i = 0, f.cap.shown do
+        local index = mirrored and f.cap.shown - i or i
+        local fs = index == 0 and f.head or f.cap.pieces[index]
+        local lift = index == 0 and 0 or fs.captionLift
+        fs:ClearAllPoints()
+        fs:SetPoint("TOP" .. near, previous, "TOP" .. far, dir * (i == 0 and textGap or 4), lift - rise)
+        previous, rise = fs, lift
+    end
     -- The damage stands on one line by its feet, a little under the icon's (compact: vertically centered on the icon).
     for i = 1, D_LAY.HEADLINE_MAX do
         local fs = f.amounts[i]
@@ -1071,7 +1114,7 @@ local function Layout(f, mirrored, figures, lines, compact)
                 if compact then
                     fs:SetPoint(near, f.icon, far, dir * textGap, 0)
                 else
-                    fs:SetPoint("BOTTOM" .. near, f.icon, "BOTTOM" .. far, dir * textGap, D_LAY.AMOUNT_FOOT)
+                    fs:SetPoint("BOTTOM" .. near, f.icon, "BOTTOM" .. far, dir * textGap, D_LAY.AMOUNT_FOOT - extra)
                 end
             else
                 local plus = f.figPluses[i]
@@ -1080,15 +1123,15 @@ local function Layout(f, mirrored, figures, lines, compact)
                     plus:SetPoint(near, f.amounts[i - 1], far, dir * D_LAY.PLUS_PAD, 0)
                     fs:SetPoint(near, plus, far, dir * D_LAY.PLUS_PAD, 0)
                 else
-                    plus:SetPoint("BOTTOM" .. near, f.amounts[i - 1], "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, 0)
-                    fs:SetPoint("BOTTOM" .. near, plus, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, 0)
+                    plus:SetPoint("BOTTOM" .. near, f.amounts[i - 1], "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, D_LAY.PLUS_RAISE)
+                    fs:SetPoint("BOTTOM" .. near, plus, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE)
                 end
             end
         end
         if i > 1 then f.figPluses[i]:SetShown(i <= figures) end
     end
     -- The fields of line amounts go on where the figures end, or stand in their place. Each that
-    -- follows an amount has a "+" before it, in the message's colour made darker (PLUS_DIM), at
+    -- follows an amount has a neutral "+" before it, at
     -- PLUS_PAD from the ink on either side; the field then begins behind the "+".
     local pc = f.plusColor or D_LAY.WINDFURY_COLOR
     local baseFont, plusFont, keepPlusStatus
@@ -1103,12 +1146,13 @@ local function Layout(f, mirrored, figures, lines, compact)
         local hasPlus = i <= lines and (i > 1 or figures > 0)
         plus:SetShown(hasPlus)
         if hasPlus then
-            SetFont(plus, D_LAY.DAMAGE_SIZE, nil, plusFont, keepPlusStatus)
-            plus:SetTextColor(pc[1] * D_LAY.PLUS_DIM, pc[2] * D_LAY.PLUS_DIM, pc[3] * D_LAY.PLUS_DIM)
+            SetFont(plus, D_LAY.PLUS_SIZE, nil, plusFont, keepPlusStatus)
+            plus:SetTextColor(unpack(D_LAY.PLUS_COLOR))
             plus:SetText("+")
             plus:ClearAllPoints()
         end
         if i <= lines then
+            fs:SetTextColor(pc[1], pc[2], pc[3])
             local before = f.lines[i - 1]
             if before then
                 -- Behind the amount before it: its last figure ends its reach past the end of its
@@ -1125,16 +1169,16 @@ local function Layout(f, mirrored, figures, lines, compact)
             elseif figures > 0 then
                 -- PLUS_PAD from the figure too, as between two figures (a figure
                 -- leaves next to no room behind it, so the "+" stood against it).
-                plus:SetPoint("BOTTOM" .. near, f.amounts[figures], "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, 0)
-                PlaceLine(fs, mirrored, plus, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, 0)
+                plus:SetPoint("BOTTOM" .. near, f.amounts[figures], "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, D_LAY.PLUS_RAISE)
+                PlaceLine(fs, mirrored, plus, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE)
             else
                 local gap = textGap + (mirrored and 0 or D_LAY.LINE_ALIGN)
-                PlaceLine(fs, mirrored, f.icon, "BOTTOM" .. far, dir * gap, D_LAY.AMOUNT_FOOT)
+                PlaceLine(fs, mirrored, f.icon, "BOTTOM" .. far, dir * gap, D_LAY.AMOUNT_FOOT - extra)
             end
         end
     end
     -- A count as the headline stands on the figures' foot, as they would.
-    f.main:SetPoint("BOTTOM" .. near, f.icon, "BOTTOM" .. far, dir * textGap, D_LAY.AMOUNT_FOOT)
+    f.main:SetPoint("BOTTOM" .. near, f.icon, "BOTTOM" .. far, dir * textGap, D_LAY.AMOUNT_FOOT - extra)
     f.pop:SetOrigin(near, 0, 0)
 end
 
@@ -1150,14 +1194,14 @@ end
 local function AnchorSpec(slot, compact, dockOff)
     local db = ns.db
     if compact then
-        local up = (slot - 1) * D_LAY.COMPACT_SLOT_H
+        local up = (slot - 1) * SlotHeight(true)
         local side = CompactSide()
         if side == "top" then return "BOTTOM", "TOP", 0, D_LAY.COMPACT_TOP_GAP + up end
         local gap = (dockOff and dockOff > 0) and (dockOff + D_LAY.COMPACT_DOCK_PAD) or D_LAY.COMPACT_SIDE_GAP
         if side == "left" then return "RIGHT", "LEFT", -gap, up end
         return "LEFT", "RIGHT", gap, up
     end
-    local up = (slot - 1) * D_LAY.SLOT_H + (db.oy or 0)
+    local up = (slot - 1) * SlotHeight(false) + (db.oy or 0)
     local ox = db.ox or 0
     if db.pos == "top" then return "BOTTOM", "TOP", ox, D_LAY.TOP_GAP + up end
     -- Signets set to the cards' own side (Layout > Position) need more room than the cards' gap has.
@@ -1206,7 +1250,8 @@ function ns.MessageBox(f)
     local dir = mirrored and -1 or 1
     local iconSize = compact and D_LAY.COMPACT_ICON or D_LAY.ICON_SIZE
     local cardW = compact and D_LAY.COMPACT_W or D_LAY.CARD_W
-    local pad = compact and D_LAY.COMPACT_PAD or D_LAY.CARD_PAD
+    local extra = ExtraPad(compact)
+    local pad = (compact and D_LAY.COMPACT_PAD or D_LAY.CARD_PAD) + extra
     local iconNear = mirrored and (compact and D_LAY.COMPACT_W or D_LAY.FRAME_W) or 0
     local iconFar = iconNear + dir * iconSize
     local cardNear = iconNear - dir * (compact and D_LAY.COMPACT_LEAD or D_LAY.CARD_LEAD)
@@ -1233,20 +1278,45 @@ function ns.MessageBox(f)
     row, tallest = math.max(row, mw), math.max(tallest, msize)
     -- The caption: one line, the kind and what follows it.
     local caption = Width(f.head)
-    -- Options lays out plain sample cards here. Include the fade behind a pair
-    -- or longer row when fitting the sample to the preview stage.
-    if f.amounts[2]:IsShown() then row = row + D_LAY.TEXT_GAP + D_LAY.CARD_W - D_LAY.CARD_SOLID end
+    -- Only the settings' plain samples are measured here.
+    for i = 1, f.cap.shown do caption = caption + 4 + Width(f.cap.pieces[i]) end
+    local tail = rawget(f, "_cardTail")
+    if tail == f.head or (tail and tail == f.cap.pieces[f.cap.shown]) then
+        caption = caption + D_LAY.TEXT_GAP + D_LAY.CARD_W - D_LAY.CARD_SOLID
+    elseif tail then
+        row = row + (compact and D_LAY.COMPACT_GAP + D_LAY.COMPACT_W - D_LAY.COMPACT_SOLID
+            or f._cardAfter + D_LAY.CARD_W - D_LAY.CARD_SOLID)
+    end
     local reach = (compact and D_LAY.COMPACT_GAP or D_LAY.TEXT_GAP) + math.max(row, caption)
     local textEnd = iconFar + dir * reach
     x0, x1 = math.min(x0, textEnd), math.max(x1, textEnd)
     -- A mini-card has no caption, and its amount stands centred on the icon.
     if compact then return x0, y0, x1, y1 end
-    y1 = math.max(y1, D_LAY.ICON_SIZE + D_LAY.HEAD_RAISE + (caption > 0 and D_LAY.HEAD_SIZE or 0), D_LAY.AMOUNT_FOOT + tallest)
-    y0 = math.min(y0, D_LAY.AMOUNT_FOOT)
+    y1 = math.max(y1, D_LAY.ICON_SIZE + D_LAY.HEAD_RAISE + extra, D_LAY.AMOUNT_FOOT - extra + tallest)
+    y0 = math.min(y0, D_LAY.AMOUNT_FOOT - extra)
     return x0, y0, x1, y1
 end
 ns.MESSAGE_SIZE = { D_LAY.FRAME_W, D_LAY.ICON_SIZE }
 ns.COMPACT_SIZE = { D_LAY.COMPACT_W, D_LAY.COMPACT_ICON }
+
+-- Bring the combat card into a fixed menu row. Only plain demonstration
+-- hits reach this path. All spacing and fonts are the ones used in combat.
+function ns.FitMessageSample(f, fade)
+    local pad = D_LAY.CARD_PAD + ExtraPad(false)
+    local height = D_LAY.ICON_SIZE + 2 * pad
+    local corner = f.hpMirrored and "TOPRIGHT" or "TOPLEFT"
+    f.icon:ClearAllPoints()
+    f.icon:SetPoint(corner, f, corner, f.hpMirrored and -D_LAY.CARD_LEAD or D_LAY.CARD_LEAD, -pad)
+    local x0, _, x1 = ns.MessageBox(f)
+    local solid = math.ceil(x1 - x0) - (D_LAY.CARD_W - D_LAY.CARD_SOLID)
+    solid = math.max(solid, D_LAY.CARD_LEAD + D_LAY.ICON_SIZE + 2 * D_LAY.TEXT_GAP + math.ceil(ns.UI.TextWidth(f.head)))
+    f.card:ClearAllPoints()
+    f.card:SetPoint(corner, f, corner, 0, 0)
+    f.card:SetSize(solid, height)
+    f.cardFade:SetSize(fade, height)
+    f:SetSize(solid + fade, height)
+    return solid + fade, height
+end
 
 -- A target change does not remove its plate. A delayed message keeps the
 -- captured original until its actual removal, never borrowing the next target.
@@ -1275,8 +1345,9 @@ end
 
 -- Appends the amounts of hits first..last to a format and its arguments, joined by " + ". An amount
 -- is secret in combat: the engine formats it, and it is never read here.
-local amtList = {}
-local function Amounts(payload, first, last, parts, args, highlightCrits)
+local amountFormats = { "%s" }
+for n = 2, D_LAY.SHOWN_AMOUNTS do amountFormats[n] = amountFormats[n - 1] .. " + %s" end
+local function Amounts(payload, first, last, parts, args, cap)
     local hits = payload.renderHits or payload.hits
     if not hits then return false end
     local count = 0
@@ -1286,13 +1357,14 @@ local function Amounts(payload, first, last, parts, args, highlightCrits)
             local okFmt, formatted = pcall(BreakUpLargeNumbers, hit.amount)
             if okFmt and formatted ~= nil then
                 count = count + 1
-                amtList[count] = (highlightCrits and hit.crit) and D_LAY.CRIT_AMOUNT or "%s"
                 args[#args + 1] = formatted
+                cap.crits[count] = hit.crit == true
+                if cap.crits[count] then cap.hasCrit = true end
             end
         end
     end
     if count == 0 then return false end
-    parts[#parts + 1] = count == 1 and amtList[1] or table.concat(amtList, " + ", 1, count)
+    parts[#parts + 1] = amountFormats[count]
     return true
 end
 
@@ -1313,7 +1385,7 @@ end
 local fallbackHits = {}
 local fallbackPayload = { hits = fallbackHits }
 
--- Writes hits first..last as the headline: one figure each, a critical one larger and white.
+-- Each hit keeps the damage colour. Only the critical figure grows, never its neighbours.
 -- Skips individual hits that the engine refuses to format instead of discarding valid siblings.
 local function Headline(f, payload, first, last, size, color, font)
     local hits = payload.renderHits or payload.hits
@@ -1322,7 +1394,7 @@ local function Headline(f, payload, first, last, size, color, font)
     local keepStatus = figFont ~= font
     local figures = math.min(last - first + 1, D_LAY.HEADLINE_MAX)
     local more = (last - first + 1) - figures
-    local dimR, dimG, dimB = color[1] * D_LAY.PLUS_DIM, color[2] * D_LAY.PLUS_DIM, color[3] * D_LAY.PLUS_DIM
+    local neutral = D_LAY.PLUS_COLOR
     local shown = 0
     local lastFs, lastFmt
     for i = 1, figures do
@@ -1332,16 +1404,15 @@ local function Headline(f, payload, first, last, size, color, font)
             if okFmt and formatted ~= nil then
                 local idx = shown + 1
                 local fs = f.amounts[idx]
-                -- The "+" before it stands on its own at the plain size (Layout places it).
+                -- The separator stays small even between two critical hits.
                 local plus = f.figPluses[idx]
                 if plus then
-                    SetFont(plus, size, nil, figFont, keepStatus)
-                    plus:SetTextColor(dimR, dimG, dimB)
+                    SetFont(plus, D_LAY.PLUS_SIZE, nil, figFont, keepStatus)
+                    plus:SetTextColor(unpack(neutral))
                     plus:SetText("+")
                 end
-                SetFont(fs, hit.crit and math.floor(size * (ns.db.critScale or D_LAY.CRIT_SCALE) + 0.5) or size, nil, figFont, keepStatus)
-                local c = hit.crit and D_LAY.CRIT_COLOR or color
-                fs:SetTextColor(c[1], c[2], c[3])
+                SetFont(fs, HitSize(size, hit.crit), nil, figFont, keepStatus)
+                fs:SetTextColor(color[1], color[2], color[3])
                 if pcall(fs.SetFormattedText, fs, "%s", formatted) then
                     shown = idx
                     lastFs, lastFmt = fs, formatted
@@ -1350,9 +1421,20 @@ local function Headline(f, payload, first, last, size, color, font)
         end
     end
     if lastFs and more > 0 then
-        pcall(lastFs.SetFormattedText, lastFs, "%s" .. HexRGB(dimR, dimG, dimB) .. " +" .. more .. "|r", lastFmt)
+        pcall(lastFs.SetFormattedText, lastFs, "%s" .. Hex(neutral) .. " +" .. more .. "|r", lastFmt)
     end
     return shown
+end
+
+-- Only an independently paired hit can identify a crit. Never inspect a log line for it.
+-- If the larger size fails the client's font checks, still try the ordinary size.
+local function HitLine(fs, payload, index, size, alone, lastPush)
+    local list = payload.lines
+    local crit = (payload.lineCrits and payload.lineCrits[index])
+        or (#list == 1 and payload.fallbackHit and payload.fallbackHit.crit)
+    local scaled = HitSize(size, crit)
+    if scaled ~= size and SetLine(fs, list[index], scaled, alone, lastPush) then return true end
+    return SetLine(fs, list[index], size, alone, lastPush)
 end
 
 -- Fills the line fields with the first count of a payload's lines (texts of the player's own
@@ -1360,23 +1442,23 @@ end
 -- Two-pass rescue: Pass 1 places clean lines with tight glyph bounds (no push); Pass 2 rescues
 -- one deferred line (e.g. Overkill/Blocked/Absorbed) into the outermost field via push mode
 -- (on either side, mirrored or not), or as a single line when all lines failed Pass 1.
-local function Lines(f, list, count, size, skip, alone)
+local function Lines(f, payload, count, size, skip, alone)
     local shown, from = 0, skip or 0
     local limit = math.min(count, D_LAY.LINE_MAX)
-    local lastIdx = math.min(from + count, from + D_LAY.LINE_MAX, #list)
+    local lastIdx = math.min(from + count, from + D_LAY.LINE_MAX, #payload.lines)
     local deferred
     for i = from + 1, lastIdx do
-        if SetLine(f.lines[shown + 1], list[i], size, alone, false) then
+        if HitLine(f.lines[shown + 1], payload, i, size, alone, false) then
             shown = shown + 1
         elseif not alone then
             if not deferred then deferred = {} end
-            deferred[#deferred + 1] = list[i]
+            deferred[#deferred + 1] = i
         end
     end
     if deferred and shown < limit then
         local rescueAlone = (shown == 0)
         for i = 1, #deferred do
-            if SetLine(f.lines[shown + 1], deferred[i], size, rescueAlone, not rescueAlone) then
+            if HitLine(f.lines[shown + 1], payload, deferred[i], size, rescueAlone, not rescueAlone) then
                 shown = shown + 1
                 break
             end
@@ -1455,11 +1537,53 @@ local function SubFormatted(f, plain, format, ...)
     return false
 end
 
+-- A FontString has one size. When the caption itself contains a crit, keep
+-- its public name, count and icon together, with one native field per hit.
+-- If any field is refused, fall back to the single, normally sized caption.
+local function CaptionHits(f, color, font)
+    local cap = f.cap
+    local n = cap.n * 2 - 1
+    local tint = cap.icon and D_LAY.REST_TINT or color
+    for i = 1, n do
+        local fs = cap.pieces[i]
+        if not fs then
+            fs = NewText(f, D_LAY.HEAD_SIZE)
+            fs:SetWordWrap(false)
+            cap.pieces[i] = fs
+        end
+        local index = (i + 1) / 2
+        local number = i % 2 == 1
+        local size = HitSize(D_LAY.HEAD_SIZE, number and cap.crits[index])
+        SetFont(fs, size, nil, font)
+        fs.captionLift = math.ceil((size - D_LAY.HEAD_SIZE) / 2)
+        fs:SetTextColor(tint[1], tint[2], tint[3])
+        if number then
+            if not pcall(fs.SetFormattedText, fs, "%s", cap.args[index]) then
+                for j = 1, i do cap.pieces[j]:Hide() end
+                return false
+            end
+        else
+            fs:SetText("+")
+        end
+        fs:Show()
+    end
+    cap.shown = n
+    local prefix = cap.kind or ""
+    if cap.plain then prefix = prefix .. HEAD_SPACE .. cap.plain end
+    if cap.icon ~= nil and cap.icon ~= "" then
+        prefix = prefix .. (cap.plain and D_LAY.SEPARATOR or HEAD_SPACE) .. cap.icon:sub(1, -2)
+    elseif cap.plain and cap.icon then
+        prefix = prefix .. D_LAY.SEPARATOR
+    end
+    f.head:SetText(prefix)
+    return true
+end
+
 -- The caption as one line: the kind in its colour, then what follows it, in one SetFormattedText, so
 -- that nothing in it is laid out by the width of another text. Where the client refuses it (an amount it will not
 -- format), the kind and its count stand all the same: "COMMAND  2/3", never the one run into the other.
 local headArgs = {}
-local function Head(f)
+local function Head(f, font)
     local head, cap = f.head, f.cap
     local c = HeadColor(cap.color or D_LAY.AMOUNT_COLOR)
     head:SetTextColor(c[1], c[2], c[3])
@@ -1468,6 +1592,8 @@ local function Head(f)
         head:SetText(kind or "")
         return
     end
+    if cap.hasCrit and cap.n > 0 and HitSize(D_LAY.HEAD_SIZE, true) > D_LAY.HEAD_SIZE
+        and CaptionHits(f, c, font) then return end
     local format, args, n
     if cap.format then
         format, args, n = cap.format, cap.args, cap.n
@@ -1499,8 +1625,7 @@ end
 --   off: "0/3", muted, as the headline. The amounts cannot be added up: they are secret.
 --   Copies of a seal that always hits going off: their damage in one line, the seal's name over it.
 --   No Command in it: the hits counted together, as before.
--- Between the count and the active seal's own hit: a quiet grey middle dot (both fonts have it; the
--- earlier stroke stood taller than the figures beside it).
+-- The escaped vertical bar separates the active seal's contribution from the stored copies.
 local function ShortSealName(name)
     if type(name) ~= "string" or name == "" then return nil end
     local de = D_LAY.DE_SEAL_SHORT[name]
@@ -1559,8 +1684,9 @@ local function SetSeal(f, payload, color, font)
         Kind(f, short or (payload.single and L.CARD_SEALS) or nil, D_LAY.PLAIN_EDGE)
         if own > 0 then
             ClearList(sealParts); ClearList(sealArgs)
-            if Amounts(payload, o1, o1 + own - 1, sealParts, sealArgs, false) then
+            if Amounts(payload, o1, o1 + own - 1, sealParts, sealArgs, f.cap) then
                 local icon = payload.rest and D_LAY.REST_ICON:format(tostring(payload.rest)) or ""
+                f.cap.icon = icon
                 if SubFormatted(f, nil, icon .. D_LAY.REST_COLOR .. sealParts[1] .. "|r", unpack(sealArgs, 1, #sealArgs)) then
                     ClearList(sealParts); ClearList(sealArgs)
                     return figures, 0
@@ -1586,7 +1712,7 @@ local function SetSeal(f, payload, color, font)
         -- one up: its name on another seal's copies would be wrong.
         Kind(f, SealCaption(payload.sourceSeal), TitleColor(color, D_LAY.SEAL_COLORS))
         f.main:SetText("×" .. payload.count)
-        if c2 >= c1 then Amounts(payload, c1, c2, sealParts, sealArgs, true) end
+        if c2 >= c1 then Amounts(payload, c1, c2, sealParts, sealArgs, f.cap) end
     else
         Kind(f, L.CARD_COMMAND, TitleColor(color, D_LAY.COMMAND_COLORS))
         local count = payload.stacks and (payload.command .. "/" .. payload.stacks) or ("×" .. payload.command)
@@ -1599,11 +1725,12 @@ local function SetSeal(f, payload, color, font)
             local missing = math.min(#payload.lines, (payload.command or 0) - math.max(0, c2 - c1 + 1))
             -- The active seal's own hit that came only as a line is the first line: not a copy's.
             local skip = payload.restFirst and math.max(0, (payload.restN or 0) - (r2 - r1 + 1)) or 0
-            if missing > 0 then lines = Lines(f, payload.lines, missing, D_LAY.DAMAGE_SIZE, skip, missing == 1 and figures == 0) end
+            if missing > 0 then lines = Lines(f, payload, missing, D_LAY.DAMAGE_SIZE, skip, missing == 1 and figures == 0) end
         end
         if figures > 0 or lines > 0 then
             if count ~= "" then
-                counted = Hex(color) .. count .. "|r"
+                counted = payload.stacks and (Hex(color) .. payload.command .. "|r" .. D_LAY.REST_COLOR .. "/" .. payload.stacks .. "|r")
+                    or (Hex(color) .. count .. "|r")
                 sealParts[#sealParts + 1] = counted
             end
         else
@@ -1612,8 +1739,9 @@ local function SetSeal(f, payload, color, font)
     end
     if r2 >= r1 then
         ClearList(sealOwn)
-        if Amounts(payload, r1, r2, sealOwn, sealArgs, false) then
+        if Amounts(payload, r1, r2, sealOwn, sealArgs, f.cap) then
             local icon = payload.rest and D_LAY.REST_ICON:format(tostring(payload.rest)) or ""
+            f.cap.icon = icon
             sealParts[#sealParts + 1] = icon .. D_LAY.REST_COLOR .. sealOwn[1] .. "|r"
         end
         ClearList(sealOwn)
@@ -1643,7 +1771,7 @@ local function FillSpec(f, payload, font)
     local dmgSize = compact and D_LAY.COMPACT_DAMAGE or D_LAY.DAMAGE_SIZE
     local lines, figures, strong, triedHeadline = 0, 0, false, false
     if payload.lines and #payload.lines > 0 then
-        lines = Lines(f, payload.lines, #payload.lines, dmgSize, nil, #payload.lines == 1)
+        lines = Lines(f, payload, #payload.lines, dmgSize, nil, #payload.lines == 1)
     elseif payload.hits and #payload.hits > 0 then
         triedHeadline = true
         figures = Headline(f, payload, 1, #payload.hits, dmgSize, color, font)
@@ -1682,14 +1810,14 @@ local function FillWindfury(f, payload, font)
     local hits, lines, figures, note = payload.hits, 0, 0, false
     local fromLines = payload.lines and #payload.lines > 0
     if fromLines then
-        lines = Lines(f, payload.lines, #payload.lines, D_LAY.DAMAGE_SIZE, nil, #payload.lines == 1)
+        lines = Lines(f, payload, #payload.lines, D_LAY.DAMAGE_SIZE, nil, #payload.lines == 1)
     end
     if lines == 0 and not fromLines and hits and #hits > 0 then
-        figures = Headline(f, payload, 1, #hits, D_LAY.DAMAGE_SIZE, D_LAY.CRIT_COLOR, font)
+        figures = Headline(f, payload, 1, #hits, D_LAY.DAMAGE_SIZE, own, font)
     end
     if lines == 0 and figures == 0 and payload.fallbackHit then
         fallbackHits[1] = payload.fallbackHit
-        figures = Headline(f, fallbackPayload, 1, 1, D_LAY.DAMAGE_SIZE, D_LAY.CRIT_COLOR, font)
+        figures = Headline(f, fallbackPayload, 1, 1, D_LAY.DAMAGE_SIZE, own, font)
         fallbackHits[1] = nil
     end
     if figures > 0 or lines > 0 then
@@ -1745,6 +1873,9 @@ local function Fill(f, kind, payload)
     local compact = payload.compact == true
     local mirrored = compact and (CompactSide() == "left") or (not compact and ns.db.pos == "left")
     local font = ns.FontPath(ns.db.font)
+    local cap = f.cap
+    for i = 1, cap.shown do cap.pieces[i]:Hide() end
+    cap.shown, cap.hasCrit, cap.icon = 0, false, nil
     SetFont(f.head, D_LAY.HEAD_SIZE, nil, font)
     SetFont(f.sub, D_LAY.HEAD_SIZE, nil, font)
     SetFont(f.kindText, D_LAY.HEAD_SIZE, nil, font)
@@ -1792,12 +1923,11 @@ local function Fill(f, kind, payload)
     local iconVignette = rawget(f, "iconVignette")
     if iconVignette then iconVignette:SetShown(hasIcon) end
     f.icon:SetSize(hasIcon and iconSize or 0.001, iconSize)
-    f.cardEdge:SetSize(D_LAY.EDGE_W, compact and iconSize + 2 * D_LAY.COMPACT_PAD or iconSize)
     -- A window's still sample of a miss is known by the ember only a miss has.
     local ember = ns.UI and ns.UI.COLOR and ns.UI.COLOR.cardEmber
     f.cardEdge:SetShown(compact or payload.missCard == true or (payload.still == true and ember ~= nil and payload.color == ember))
     f.plusColor = color
-    Head(f)
+    Head(f, font)
     Layout(f, mirrored, figures, lines, compact)
     PlaceCard(f, mirrored, edge, figures, lines, compact, compact and CompactSide() == "top")
     f.main:SetTextColor(color[1], color[2], color[3])
@@ -1808,7 +1938,7 @@ local function Fill(f, kind, payload)
     local from = (quiet or still) and D_LAY.POP_NONE or (strong and D_LAY.POP_STRONG or D_LAY.POP_FROM)
     f.pop:SetScaleFrom(from, from)
     f.pop:SetScaleTo(1, 1)
-    f.rise:SetOffset(0, still and 0 or D_LAY.RISE)
+    f.rise:SetOffset(0, still and 0 or (compact and 1 or D_LAY.RISE))
     -- Retain the short flash for missed interrupts and taunts even when ordinary cards stay still.
     local noFlash = quiet or (windfury and figures == 0 and lines == 0) or (ns.db.softMotion == false and not payload.missCard)
     f.flashAnim:SetFromAlpha(noFlash and 0 or (payload.missCard and 0.8 or 0.4))
@@ -1866,8 +1996,8 @@ local function PreviewStandInPos(ms, slots)
     local hh = (Plain(sh) and type(sh) == "number" and sh >= 320) and (sh / 2 - 8) or 352
     local leftOff = (D_LAY.FRAME_W / 2 + D_LAY.CARD_LEAD) * ms
     local rightOff = (D_LAY.CARD_W - D_LAY.FRAME_W / 2 - D_LAY.CARD_LEAD) * ms
-    local botOff = D_LAY.CARD_PAD * ms
-    local topOff = (((slots or 1) - 1) * D_LAY.SLOT_H + D_LAY.ICON_SIZE + D_LAY.CARD_PAD) * ms
+    local botOff = (D_LAY.CARD_PAD + ExtraPad(false)) * ms
+    local topOff = (((slots or 1) - 1) * SlotHeight(false) + D_LAY.ICON_SIZE + D_LAY.CARD_PAD + ExtraPad(false)) * ms
     local pad = 12
 
     local function boxOf(cx, by)
@@ -2044,12 +2174,12 @@ local function Show(kind, payload)
             if ms <= 0 then ms = 1 end
             local cx, by, moved = PreviewStandInPos(ms, payload.previewSlots or 1)
             if moved then
-                f:SetPoint("BOTTOM", UIParent, "CENTER", cx / ms, by / ms + (slot - 1) * D_LAY.SLOT_H)
+                f:SetPoint("BOTTOM", UIParent, "CENTER", cx / ms, by / ms + (slot - 1) * SlotHeight(false))
             else
-                f:SetPoint("BOTTOM", StandIn(), "BOTTOM", 0, (slot - 1) * D_LAY.SLOT_H)
+                f:SetPoint("BOTTOM", StandIn(), "BOTTOM", 0, (slot - 1) * SlotHeight(false))
             end
         else
-            f:SetPoint("BOTTOM", StandIn(), "BOTTOM", 0, (slot - 1) * D_LAY.SLOT_H)
+            f:SetPoint("BOTTOM", StandIn(), "BOTTOM", 0, (slot - 1) * SlotHeight(false))
         end
     end
     if ns.DEV then ns.count.shown = ns.count.shown + 1 end
@@ -2112,7 +2242,7 @@ local function DetachPlate(plate, unit)
                 else
                     local s, b = FreeSlot(STANDIN_KEY)
                     b[s], f.slot, f.slotAnchor = f, s, STANDIN_KEY
-                    f:SetPoint("BOTTOM", StandIn(), "BOTTOM", 0, (s - 1) * D_LAY.SLOT_H)
+                    f:SetPoint("BOTTOM", StandIn(), "BOTTOM", 0, (s - 1) * SlotHeight(false))
                 end
             end
         end

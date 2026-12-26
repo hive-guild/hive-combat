@@ -57,148 +57,6 @@ local SAMPLE_DEFS = {
     { icon = "Interface\\Icons\\INV_Misc_Rune_04", state = "zero", time = "",   count = 0,  foot = 0 },
 }
 
-local function BuildSampleSlot(parent)
-    local COL, SIG = UI.COLOR, UI.SIGNAL
-    local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(36, 36)
-    f.keyBg = UI.Fill(f, "BACKGROUND", COL.key, 1, 0)
-    f.keyBg:SetAllPoints()
-    f.inner = CreateFrame("Frame", nil, f)
-    f.inner:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
-    f.inner:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
-    f.icon = f.inner:CreateTexture(nil, "ARTWORK")
-    f.icon:SetAllPoints()
-    f.icon:SetTexCoord(0.12, 0.88, 0.12, 0.88)
-    UI.Unsnap(f.icon)
-    if UI.IconVignette then UI.IconVignette(f.inner, f.icon) end
-
-    f.rim = UI.Border(f.inner, SIG.miss.line, 1, "OVERLAY", 1)
-    f.wash = UI.Fill(f.inner, "OVERLAY", SIG.miss.line, 0.16, 0)
-    f.wash:SetAllPoints()
-    f.missTag = CreateFrame("Frame", nil, f.inner)
-    f.missTag:SetSize(12, 12)
-    f.missTag:SetPoint("TOPLEFT", f.inner, "TOPLEFT", 1, -1)
-    f.missTag.bg = UI.Fill(f.missTag, "BACKGROUND", SIG.miss.line, 1)
-    f.missTag.bg:SetAllPoints()
-    UI.Border(f.missTag, COL.key, 1, "BORDER", 1)
-    f.missTag.tx = UI.Text(f.missTag, UI.TYPE.MICRO, COL.white, "!")
-    f.missTag.tx:SetPoint("CENTER", f.missTag, "CENTER", 0, 0)
-
-    f.footTrack = CreateFrame("Frame", nil, f.inner)
-    f.footTrack:SetPoint("BOTTOMLEFT", f.inner, "BOTTOMLEFT", 0, 0)
-    f.footTrack:SetPoint("BOTTOMRIGHT", f.inner, "BOTTOMRIGHT", 0, 0)
-    f.footTrack:SetHeight(3)
-    f.footTrack.bg = UI.Fill(f.footTrack, "BACKGROUND", COL.key, 1)
-    f.footTrack.bg:SetAllPoints()
-    f.foot = UI.Fill(f.footTrack, "ARTWORK", SIG.run.line, 1)
-    f.foot:SetPoint("BOTTOMLEFT", f.footTrack, "BOTTOMLEFT", 0, 0)
-    f.foot:SetHeight(2)
-
-    f.timeFs = UI.Text(f.inner, UI.TYPE.MICRO, COL.white, "", "OUTLINE")
-    f.timeFs:SetPoint("TOP", f.inner, "TOP", 0, -2)
-
-    f.chip = CreateFrame("Frame", nil, f.inner)
-    f.chip:SetSize(16, 16)
-    f.chip:SetPoint("BOTTOMRIGHT", f.inner, "BOTTOMRIGHT", 0, 0)
-    f.chip.bg = UI.Fill(f.chip, "BACKGROUND", COL.ink, 0.96)
-    f.chip.bg:SetAllPoints()
-    f.chip.rim = UI.Border(f.chip, COL.key, 1, "BORDER", 1)
-    f.chip.tx = UI.Text(f.chip, UI.TYPE.MICRO, COL.text, "0")
-    f.chip.tx:SetPoint("CENTER", f.chip, "CENTER", 0, UI.FigureDrop(UI.TYPE.MICRO))
-
-    f.under = CreateFrame("Frame", nil, f)
-    f.under:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, 0)
-    f.under:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", 0, 0)
-    f.under:SetHeight(16)
-    f.under.bg = UI.Fill(f.under, "BACKGROUND", COL.ink, 0.95)
-    f.under.bg:SetAllPoints()
-    UI.Border(f.under, COL.key, 1, "BORDER", 1)
-    f.under.line = UI.Fill(f.under, "ARTWORK", SIG.run.line, 1)
-    f.under.line:SetPoint("BOTTOMLEFT", f.under, "BOTTOMLEFT", 1, 1)
-    f.under.line:SetPoint("BOTTOMRIGHT", f.under, "BOTTOMRIGHT", -1, 1)
-    f.under.line:SetHeight(2)
-    f.under.tx = UI.Text(f.under, UI.TYPE.MICRO, COL.dim, "")
-    f.under.tx:SetPoint("CENTER", f.under, "CENTER", 0, UI.FigureDrop(UI.TYPE.MICRO))
-    return f
-end
-
-local function ApplySampleSlot(f, def, sz, style)
-    local COL, SIG = UI.COLOR, UI.SIGNAL
-    f:SetSize(sz, sz)
-    f.icon:SetTexture(def.icon)
-    local isZero = def.state == "zero"
-    f.icon:SetDesaturated(isZero)
-    if isZero then
-        f.icon:SetVertexColor(COL.muted[1], COL.muted[2], COL.muted[3], 1)
-    else
-        f.icon:SetVertexColor(COL.white[1], COL.white[2], COL.white[3], 1)
-    end
-
-    local showRim = (def.state == "miss" or def.state == "amber")
-    local rimCol = def.state == "amber" and SIG.amber.line or SIG.miss.line
-    for _, e in ipairs(f.rim) do
-        e:SetShown(showRim)
-        if showRim then UI.Paint(e, rimCol, 1) end
-    end
-    f.wash:SetShown(def.state == "miss")
-    f.missTag:SetShown(def.state == "miss")
-
-    local chipH, chipY = 16, 3
-    if CS.CompactChipMetrics then chipH, chipY = CS.CompactChipMetrics(sz) end
-    local cntTxt = tostring(def.count)
-    f.chip.tx:SetText(cntTxt)
-    f.chip:SetSize(#cntTxt >= 2 and 20 or 16, style == "compact" and chipH or 16)
-    UI.Paint(f.chip.bg, COL.ink, 0.96)
-    if isZero then
-        UI.PaintBorder(f.chip.rim, SIG.miss.line, 1)
-        UI.Tint(f.chip.tx, SIG.miss.text)
-    else
-        UI.PaintBorder(f.chip.rim, COL.key, 1)
-        UI.Tint(f.chip.tx, COL.text)
-    end
-
-    local hasRun = (def.state == "run" or def.state == "amber")
-    if style == "compact" then
-        f.under:Hide()
-        f.footTrack:SetShown(hasRun)
-        if hasRun then
-            UI.Paint(f.foot, def.state == "amber" and SIG.amber.line or SIG.run.line, 1)
-            f.foot:SetWidth(math.max(4, math.floor((sz - 2) * (def.foot or 0.7))))
-        end
-        f.timeFs:ClearAllPoints()
-        f.timeFs:SetPoint("TOP", f.inner, "TOP", 0, sz <= 28 and -1 or -2)
-        f.chip:ClearAllPoints()
-        f.chip:SetPoint("BOTTOMRIGHT", f.inner, "BOTTOMRIGHT", 0, chipY)
-        if hasRun then
-            f.timeFs:SetText(def.time)
-            UI.Tint(f.timeFs, def.state == "amber" and SIG.amber.text or COL.white)
-            f.timeFs:Show()
-        else
-            f.timeFs:Hide()
-        end
-    else
-        f.footTrack:Hide()
-        f.timeFs:Hide()
-        f.chip:ClearAllPoints()
-        f.chip:SetPoint("BOTTOMRIGHT", f.inner, "BOTTOMRIGHT", 0, 0)
-        f.under:Show()
-        if def.state == "miss" then
-            f.under.tx:SetText(L.CONS_WORD_MISS)
-            UI.Tint(f.under.tx, SIG.miss.text)
-            UI.Paint(f.under.line, SIG.miss.line, 1)
-            f.under.line:Show()
-        elseif hasRun then
-            f.under.tx:SetText(def.time)
-            UI.Tint(f.under.tx, def.state == "amber" and SIG.amber.text or SIG.run.text)
-            UI.Paint(f.under.line, def.state == "amber" and SIG.amber.line or SIG.run.line, 1)
-            f.under.line:Show()
-        else
-            f.under.tx:SetText("")
-            f.under.line:Hide()
-        end
-    end
-end
-
 function CS.Sample(parent)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(360, 62)
@@ -207,9 +65,12 @@ function CS.Sample(parent)
     local band = CS.BuildSteppedBand and CS.BuildSteppedBand(bar) or nil
     if not band then UI.Slab(bar, { alpha = UI.INK_ALPHA.band, rule = true }) end
 
-    local slots = {}
+    local slots, timers = {}, {}
     for i = 1, #SAMPLE_DEFS do
-        slots[i] = BuildSampleSlot(bar)
+        timers[i] = SAMPLE_DEFS[i].state ~= "zero"
+        slots[i] = CreateFrame("Frame", nil, bar)
+        CS.BuildFace(slots[i])
+        slots[i].icon:SetTexture(SAMPLE_DEFS[i].icon)
     end
 
     local p1 = UI.Notice(f, { pop = false })
@@ -224,7 +85,7 @@ function CS.Sample(parent)
         local style = CS.BarStyle()
         local layout = CS.BarLayout()
         local align = CS.RowAlign and CS.RowAlign() or "left"
-        local cellH = style == "bar" and (sz + 16) or sz
+        local timed = style == "bar" and timers or nil
         local buckets
         if layout == "col" then
             -- Three positions fit vertically on the sample stage. Fill the
@@ -250,7 +111,8 @@ function CS.Sample(parent)
         local pad, gap = 4, 4
         local innerW = cols * sz + (cols - 1) * gap
         local bw = pad * 2 + innerW
-        local bh = pad * 2 + rows * cellH + (rows - 1) * gap
+        local tops = CS.RowTops(rows, sz, timed, false, cols, buckets)
+        local bh = tops[rows + 1]
         bar:SetSize(bw, bh)
         local rowRects = {}
         for r = 1, rows do
@@ -262,20 +124,22 @@ function CS.Sample(parent)
             elseif layout ~= "col" and align == "right" then
                 x0 = pad + (innerW - rowW)
             end
-            local yTop = pad + (r - 1) * (cellH + gap)
+            local yTop = tops[r]
             local y = -yTop
-            rowRects[r] = { xLeft = x0, xRight = x0 + rowW, yTop = yTop, yBot = yTop + cellH }
+            rowRects[r] = { xLeft = x0, xRight = x0 + rowW, yTop = yTop, yBot = tops[r + 1] - gap }
             for c = 1, #b do
                 local s = slots[b[c]]
                 s:ClearAllPoints()
                 s:SetPoint("TOPLEFT", bar, "TOPLEFT", x0 + (c - 1) * (sz + gap), y)
-                ApplySampleSlot(s, SAMPLE_DEFS[b[c]], sz, style)
+                local def = SAMPLE_DEFS[b[c]]
+                CS.LayoutFace(s, style, sz, sz, timed and ("F" .. b[c]) or nil, timers[b[c]])
+                CS.PaintFace(s, def.state, def.time, def.foot, def.count, style)
             end
         end
         if band and band.Layout then
             local bgRects = rowRects
             if layout == "col" then
-                bgRects = CS.FlowBands(true, #slots, 3, sz, cellH)
+                bgRects = CS.FlowBands(true, #slots, 3, sz, tops)
             end
             band:Layout(bgRects, not CS.BarBg or CS.BarBg(), pad)
         end

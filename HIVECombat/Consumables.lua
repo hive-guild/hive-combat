@@ -7,13 +7,11 @@
 --     fire regardless of ActionButtonUseKeyDown; type="item", or macro /use item + /use 16|17
 --     for weapon enchants).
 --   * Two styles:
---       - "compact" (default): slim dark slab, time in upper icon, bag count in a chip bottom right,
---         2px emerald/amber duration foot bar.
---       - "bar": icon + count chip with a 16px timer strip below (12px MICRO type).
---   * Layouts: single row ("row"), two rows ("grid2"), or vertical column ("col"); unlockable and
+--       - "bar" (default): bindings on the icons; a fixed timer line below rows with buffs or oils.
+--       - "compact": time on the icons; bindings below.
+--   * Layouts: single row ("row"), two or three rows ("grid2", "grid3"), or vertical column ("col"); unlockable and
 --     movable via /hc unlock (anchor "consumables", above player frame).
---   * Zero supply (bag count == 0): the slot stays, desaturated, with a red "0" in the count chip;
---     no buy warning, pill or sound.
+--   * An empty slot keeps its count and any running timer without a buy warning, pill or sound.
 --   * Instance rules: global scope (Raid only / Raid & 5-man / 5-man only / Off) plus per-slot mode
 --     ("req" required buff vs "track" count/timer/CD only), per-slot scope override and weapon hand
 --     selector (MH / OH / MH+OH).
@@ -37,7 +35,6 @@ local C = {
     GAP = 4,
     PAD = 4,
     UNDER_H = 16,
-    UNDER_GAP = 0,
     CHIP_H = 16,
     DEFAULT_SIZE = 36,
     MIN_SIZE = 28,
@@ -100,13 +97,13 @@ S.Text({
     CONS_WARN_MIN = { "Warn below", "Warnen unter" },
     CONS_WARN_MIN_TIP = { "Minutes left on a required buff.", "Restminuten eines Pflichtbuffs." },
     CONS_SEC_LOOK = { "Look", "Aussehen" },
-    CONS_STYLE = { "Style", "Stil" },
+    CONS_STYLE = { "Buff Timer", "Buff-Timer" },
     CONS_STYLE_TIP = {
-        "Compact puts the time on the icon, Timer Row below it.",
-        "Kompakt zeigt die Zeit auf dem Symbol, Timer-Zeile darunter.",
+        "With the timer below, your key moves to the top left of the icon. Rows without timers stay short.",
+        "Steht die Zeit unten, siehst du die Taste oben links im Symbol. Reihen ohne Timer brauchen keine zusätzliche Zeile.",
     },
-    CONS_STYLE_COMPACT = { "Compact", "Kompakt" },
-    CONS_STYLE_BAR = { "Timer Row", "Timer-Zeile" },
+    CONS_STYLE_COMPACT = { "On the Icon", "Im Symbol" },
+    CONS_STYLE_BAR = { "Below", "Darunter" },
     CONS_LAYOUT = { "Rows", "Reihen" },
     CONS_LAYOUT_TIP = {
         "Shift-drag moves an item to another row, right on the bar.",
@@ -266,7 +263,7 @@ local m = S.Module({
     hints = true,
     defaults = {
         consumables = false,
-        consumableStyle = "compact",
+        consumableStyle = "bar",
         consumableLayout = "row",
         consumablesWrap = "", -- orientation already wrapped when this position was saved
         consumableRowAlign = "left",
@@ -2347,12 +2344,12 @@ end
 local COUNT_STR = {}
 for i = 0, 99 do COUNT_STR[i] = tostring(i) end
 
-local function SetCountStyle(chip, count)
+local function SetCountStyle(chip, count, empty)
     if not chip then return end
     local h = rawget(chip, "_h") or C.CHIP_H
     local countKey = count == nil and -1 or count
-    if chip._visCount == countKey and chip._visH == h then return end
-    chip._visCount, chip._visH = countKey, h
+    if chip._visCount == countKey and chip._visH == h and chip._empty == empty then return end
+    chip._visCount, chip._visH, chip._empty = countKey, h, empty
     local COL, SIG = ns.UI.COLOR, ns.UI.SIGNAL
     if count == nil then
         chip.text:SetText("")
@@ -2362,11 +2359,10 @@ local function SetCountStyle(chip, count)
     chip:Show()
     local txt = count > 99 and "99+" or (COUNT_STR[count] or tostring(count))
     chip.text:SetText(txt)
-    local w = #txt >= 3 and 24 or (#txt == 2 and 20 or 16)
+    local w = #txt >= 3 and 24 or (#txt == 2 and 18 or 12)
     chip:SetSize(w, h)
     Paint(chip.bg, COL.ink, 0.96)
-    if count == 0 then
-        -- Red "0" in the tokens (no buy pill).
+    if empty then
         ns.UI.PaintBorder(chip.rim, SIG.miss.line, 1)
         ns.UI.Tint(chip.text, SIG.miss.text)
     else
@@ -2457,13 +2453,8 @@ local function KeyDown(fnName)
     return ok and Plain(down) and down and true or false
 end
 
-local function BuildSlotFrame(parent, idx)
-    local btn = CreateFrame("Button", "HIVECombatConsSlot" .. idx, parent, "SecureActionButtonTemplate")
-    btn:SetSize(C.DEFAULT_SIZE, C.DEFAULT_SIZE)
-    if btn.RegisterForClicks then btn:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
-    if btn.SetAttribute then btn:SetAttribute("useOnKeyDown", false) end
-    if btn.RegisterForDrag then btn:RegisterForDrag("LeftButton") end
-
+-- The menu preview uses the same face without any secure actions or aura containers.
+function CS.BuildFace(btn, live)
     btn.keyBg = ns.UI.Fill(btn, "BACKGROUND", ns.UI.COLOR.key, 1, 0)
     btn.keyBg:SetAllPoints()
     btn.inner = CreateFrame("Frame", nil, btn)
@@ -2477,8 +2468,10 @@ local function BuildSlotFrame(parent, idx)
     ns.UI.Unsnap(btn.icon)
     btn.iconVignette = ns.UI.IconVignette(btn.inner, btn.icon, 1)
 
-    btn.cd = ns.UI.Cooldown(btn.inner)
-    btn.cd:SetAllPoints()
+    if live then
+        btn.cd = ns.UI.Cooldown(btn.inner)
+        btn.cd:SetAllPoints()
+    end
 
     btn.rim = ns.UI.Border(btn.inner, ns.UI.SIGNAL.miss.line, 1, "OVERLAY", 1)
     for _, edge in ipairs(btn.rim) do edge:Hide() end
@@ -2519,10 +2512,8 @@ local function BuildSlotFrame(parent, idx)
     btn.timeFs:Hide()
 
     btn.countChip = BuildCountChip(btn.inner)
-    btn.countChip:SetPoint("BOTTOMRIGHT", btn.inner, "BOTTOMRIGHT", 0, 0)
 
-    -- Bindings have their own baseline below the icon and any timer. The
-    -- secure hitbox stays exactly the size of the icon.
+    -- Bindings always leave the secure hitbox at icon size.
     btn.keyWrap = CreateFrame("Frame", nil, btn)
     btn.keyWrap:SetFrameLevel(btn.inner:GetFrameLevel() + 12)
     btn.keyWrap:EnableMouse(false)
@@ -2532,23 +2523,74 @@ local function BuildSlotFrame(parent, idx)
     btn.keyFs:SetWordWrap(false)
     btn.keyFs:Hide()
 
-    -- Style B ("bar"): dedicated 16px obsidian timer row directly below icon (12px MICRO font, 4-grid)
     btn.under = CreateFrame("Frame", nil, btn)
-    btn.under:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -C.UNDER_GAP)
-    btn.under:SetPoint("TOPRIGHT", btn, "BOTTOMRIGHT", 0, -C.UNDER_GAP)
+    btn.under:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, 0)
+    btn.under:SetPoint("TOPRIGHT", btn, "BOTTOMRIGHT", 0, 0)
     btn.under:SetHeight(C.UNDER_H)
-    btn.under.bg = ns.UI.Fill(btn.under, "BACKGROUND", ns.UI.COLOR.ink, 0.96)
-    btn.under.bg:SetAllPoints()
-    ns.UI.Border(btn.under, ns.UI.COLOR.key, 1, "BORDER", 1)
-    btn.under.line = ns.UI.Fill(btn.under, "ARTWORK", ns.UI.SIGNAL.run.line, 1)
-    btn.under.line:SetPoint("BOTTOMLEFT", btn.under, "BOTTOMLEFT", 1, 1)
-    btn.under.line:SetPoint("BOTTOMRIGHT", btn.under, "BOTTOMRIGHT", -1, 1)
-    btn.under.line:SetHeight(2)
-    btn.under.line:Hide()
-    btn.under.text = ns.UI.Text(btn.under, ns.UI.TYPE.MICRO, ns.UI.COLOR.dim, "")
-    btn.under.text:SetPoint("CENTER", btn.under, "CENTER", 0, ns.UI.FigureDrop(ns.UI.TYPE.MICRO))
+    btn.under.text = ns.UI.Text(btn.under, ns.UI.TYPE.TIME, ns.UI.COLOR.white, "", "OUTLINE")
+    btn.under.text:SetPoint("CENTER")
+    btn.under.text:SetWordWrap(false)
     btn.under:EnableMouse(false)
     btn.under:Hide()
+end
+
+local function TimerSize(sz)
+    local T = ns.UI.TYPE
+    return sz <= 28 and T.LABEL or sz <= 32 and T.WORD or T.TIME
+end
+
+local function MissLabel(sz)
+    return sz <= 32 and L.CONS_WORD_MISS:lower() or L.CONS_WORD_MISS
+end
+
+local function GaugeHeight(sz, style)
+    if sz <= 28 then return 0 end
+    return style == "bar" and sz >= 36 and 3 or 2
+end
+
+function CS.LayoutFace(btn, style, sz, width, label, timed)
+    local bar = style == "bar"
+    btn:SetSize(sz, sz)
+    btn._iconSize = sz
+    -- Keep both corners fixed even when the last item is used or the native timer expires.
+    local gauge = GaugeHeight(sz, style)
+    local chipH, chipY = CompactChipMetrics(sz)
+    if bar then
+        chipH, chipY = 12, timed and gauge > 0 and gauge + 1 or 0
+    end
+    if gauge > 0 then
+        btn.footTrack:SetHeight(gauge + 1)
+        btn.foot:SetHeight(gauge)
+    end
+    btn.countChip._h = chipH
+    btn.countChip:SetHeight(chipH)
+    btn.countChip:ClearAllPoints()
+    btn.countChip:SetPoint("BOTTOMRIGHT", btn.inner, "BOTTOMRIGHT", 0, chipY)
+    btn.timeFs:ClearAllPoints()
+    btn.timeFs:SetPoint("TOP", btn.inner, "TOP", 0, sz <= 28 and -1 or -2)
+    btn.keyFs:SetText(label or "")
+    btn.keyFs:SetShown(label ~= nil)
+    btn.keyWrap:SetShown(label ~= nil)
+    btn.keyWrap:ClearAllPoints()
+    if bar then
+        local w = math.min(width, math.max(12, 2 * math.ceil((ns.UI.TextWidth(btn.keyFs) + 4) / 2)))
+        btn.keyWrap:SetSize(w, 12)
+        btn.keyWrap:SetPoint("TOPLEFT", btn.inner, "TOPLEFT", math.min(0, (sz - 2 - w) / 2), 0)
+    else
+        btn.keyWrap:SetSize(width, C.UNDER_H)
+        btn.keyWrap:SetPoint("TOP", btn, "BOTTOM", 0, 0)
+    end
+    ns.UI.Tint(btn.keyFs, bar and ns.UI.SIGNAL.wait.text or ns.UI.COLOR.goldText)
+end
+
+local function BuildSlotFrame(parent, idx)
+    local btn = CreateFrame("Button", "HIVECombatConsSlot" .. idx, parent, "SecureActionButtonTemplate")
+    btn:SetSize(C.DEFAULT_SIZE, C.DEFAULT_SIZE)
+    if btn.RegisterForClicks then btn:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+    if btn.SetAttribute then btn:SetAttribute("useOnKeyDown", false) end
+    if btn.RegisterForDrag then btn:RegisterForDrag("LeftButton") end
+
+    CS.BuildFace(btn, true)
 
     -- Native combat wrappers MUST start shown with alpha 0 (S.Visible contract, Specs.lua:707).
     btn.nativeRunWrap = CreateFrame("Frame", nil, btn.inner)
@@ -2683,10 +2725,27 @@ local function BuildDropButton(parent)
     return b
 end
 
--- Native Forever 16001 duration binding (options tables per EndgameProcs.lua:644-649).
-local function BindNativeDuration(b, foot, timeFs)
+-- Blizzard evaluates the threshold directly on the protected duration.
+local function NativeTextOptions(warnAt)
+    local util, enum = _G.C_CurveUtil, _G.Enum
+    if not (warnAt and util and util.CreateColorCurve and enum and enum.LuaCurveType
+        and enum.DurationTextBindingProperty and _G.CreateColor) then return {} end
+    local ok, curve = pcall(function()
+        local c = util.CreateColorCurve()
+        local amber, white = ns.UI.SIGNAL.amber.text, ns.UI.COLOR.white
+        c:SetType(enum.LuaCurveType.Step)
+        c:AddPoint(0, _G.CreateColor(amber[1], amber[2], amber[3], 1))
+        c:AddPoint(warnAt + 0.001, _G.CreateColor(white[1], white[2], white[3], 1))
+        return c
+    end)
+    if not ok then return {} end
+    return { textColor = { curve = curve, property = enum.DurationTextBindingProperty.RemainingDuration } }
+end
+
+local function BindNativeDuration(b, foot, timeFs, options)
     if timeFs and b.SetDurationText then
-        pcall(b.SetDurationText, b, timeFs, {})
+        local ok, result = pcall(b.SetDurationText, b, timeFs, options)
+        if options.textColor and (not ok or result == false) then pcall(b.SetDurationText, b, timeFs, {}) end
     end
     if foot and b.SetDurationBar then
         local dir = _G.Enum and _G.Enum.StatusBarTimerDirection and _G.Enum.StatusBarTimerDirection.RemainingTime
@@ -2701,7 +2760,7 @@ local function RefreshClip(wrap)
     end
 end
 
-local function EnsureNativeSlotAuras(btn, slot)
+local function EnsureNativeSlotAuras(btn, slot, meta)
     if S.Locked() then st.pendingRebuild = true; return end
     local ids, kind, idKey = BuffIdSet(slot.id, slot.mode)
     if not ids or kind == "weapon" then
@@ -2710,7 +2769,9 @@ local function EnsureNativeSlotAuras(btn, slot)
     end
     local sz = SlotSize() - 2
     local style = BarStyle()
-    local sig = tostring(slot.id) .. ":" .. idKey .. ":" .. style .. ":" .. tostring(sz)
+    local dur = (meta and Num(meta.dur) and meta.dur) or (kind == "food" and 900 or 3600)
+    local warnAt = SlotChecksHere(slot, st.instKind) and math.min(WarnSecs(), math.floor(dur * 0.5))
+    local sig = tostring(slot.id) .. ":" .. idKey .. ":" .. style .. ":" .. sz .. ":" .. tostring(warnAt)
     if rawget(btn, "_nativeSig") == sig then
         st.nativeBuilt[slot.id] = true
         st.nativeFailed[slot.id] = nil
@@ -2736,7 +2797,10 @@ local function EnsureNativeSlotAuras(btn, slot)
     end
 
     local ok, err = pcall(function()
-        -- 1. Active buff duration overlay (emerald 2px foot + live native duration text)
+        -- Both native overlays use the exact same baseline as the plain timer.
+        local options = NativeTextOptions(warnAt)
+        local baseline = -1 - C.UNDER_H / 2
+        local gauge = GaugeHeight(sz + 2, style)
         local rc = CreateFrame("AuraContainer", nil, btn.nativeRunWrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
         if rc:SetUnit("player") == false then error("unit refused", 0) end
         rc:SetFlowLayoutAxis(axis)
@@ -2751,35 +2815,29 @@ local function EnsureNativeSlotAuras(btn, slot)
             initializeFrame = function(b)
                 b:SetSize(sz, sz)
                 b:EnableMouse(false)
-                local rl = ns.UI.SIGNAL.run.line
-                local sb = CreateFrame("StatusBar", nil, b)
-                sb:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
-                sb:SetStatusBarColor(rl[1], rl[2], rl[3], 1)
-                local tfs = ns.UI.Text(b, ns.UI.TYPE.MICRO, ns.UI.COLOR.white, "", "OUTLINE")
+                local sb
+                if gauge > 0 then
+                    local rl = ns.UI.SIGNAL.run.line
+                    local track = ns.UI.Fill(b, "BACKGROUND", ns.UI.COLOR.key, 1)
+                    track:SetPoint("BOTTOMLEFT")
+                    track:SetPoint("BOTTOMRIGHT")
+                    track:SetHeight(gauge + 1)
+                    sb = CreateFrame("StatusBar", nil, b)
+                    sb:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+                    sb:SetStatusBarColor(rl[1], rl[2], rl[3], 1)
+                    sb:SetPoint("BOTTOMLEFT")
+                    sb:SetPoint("BOTTOMRIGHT")
+                    sb:SetHeight(gauge)
+                end
+                local font = style == "bar" and TimerSize(sz + 2) or ns.UI.TYPE.MICRO
+                local tfs = ns.UI.Text(b, font, ns.UI.COLOR.white, "", "OUTLINE")
+                tfs:SetWordWrap(false)
                 if style == "bar" then
-                    -- Opaque ink strip covers parked "0"/"-" only while the native buff is active in combat.
-                    local underBg = ns.UI.Fill(b, "BACKGROUND", ns.UI.COLOR.ink, 0.96)
-                    underBg:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -(C.UNDER_GAP + 1))
-                    underBg:SetPoint("TOPRIGHT", b, "BOTTOMRIGHT", 0, -(C.UNDER_GAP + 1))
-                    underBg:SetHeight(C.UNDER_H - 2)
-                    sb:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -(C.UNDER_GAP + C.UNDER_H - 3))
-                    sb:SetPoint("TOPRIGHT", b, "BOTTOMRIGHT", 0, -(C.UNDER_GAP + C.UNDER_H - 3))
-                    sb:SetHeight(2)
-                    tfs:SetPoint("CENTER", b, "BOTTOM", 0, -(C.UNDER_GAP + math.floor(C.UNDER_H / 2)))
+                    tfs:SetPoint("CENTER", b, "BOTTOM", 0, baseline)
                 else
-                    local ft = CreateFrame("Frame", nil, b)
-                    ft:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
-                    ft:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
-                    ft:SetHeight(3)
-                    local ftBg = ns.UI.Fill(ft, "BACKGROUND", ns.UI.COLOR.key, 1)
-                    ftBg:SetAllPoints()
-                    sb:SetParent(ft)
-                    sb:SetPoint("BOTTOMLEFT", ft, "BOTTOMLEFT", 0, 0)
-                    sb:SetPoint("BOTTOMRIGHT", ft, "BOTTOMRIGHT", 0, 0)
-                    sb:SetHeight(2)
                     tfs:SetPoint("TOP", b, "TOP", 0, sz <= 26 and -1 or -2)
                 end
-                BindNativeDuration(b, sb, tfs)
+                BindNativeDuration(b, sb, tfs, options)
             end,
         })
         if addedR == false then error("run group refused", 0) end
@@ -2787,6 +2845,9 @@ local function EnsureNativeSlotAuras(btn, slot)
         btn._runBox = rc
 
         -- 2. Missing buff native gate: TOP anchored to moving TOPLEFT edge (CombatGuard.lua:645).
+        btn.nativeMissWrap:ClearAllPoints()
+        btn.nativeMissWrap:SetPoint("TOPLEFT", btn.inner, "TOPLEFT", 0, 0)
+        btn.nativeMissWrap:SetPoint("BOTTOMRIGHT", btn.inner, "BOTTOMRIGHT", 0, style == "bar" and -1 - C.UNDER_H or 0)
         btn.nativeMissWrap:SetClipsChildren(true)
         local mc = CreateFrame("AuraContainer", nil, btn.nativeMissWrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
         if mc:SetUnit("player") == false then error("miss unit refused", 0) end
@@ -2814,14 +2875,20 @@ local function EnsureNativeSlotAuras(btn, slot)
         ns.UI.Border(overlay, ns.UI.SIGNAL.miss.line, 1, "OVERLAY", 1)
         local wash = ns.UI.Fill(overlay, "OVERLAY", ns.UI.SIGNAL.miss.line, 0.16, 0)
         wash:SetAllPoints()
-        local tag = CreateFrame("Frame", nil, overlay)
-        tag:SetSize(12, 12)
-        tag:SetPoint("TOPLEFT", overlay, "TOPLEFT", 1, -1)
-        local tagBg = ns.UI.Fill(tag, "BACKGROUND", ns.UI.SIGNAL.miss.line, 1)
-        tagBg:SetAllPoints()
-        ns.UI.Border(tag, ns.UI.COLOR.key, 1, "BORDER", 1)
-        local tagTx = ns.UI.Text(tag, ns.UI.TYPE.MICRO, ns.UI.COLOR.white, "!")
-        tagTx:SetPoint("CENTER", tag, "CENTER", 0, 0)
+        if style == "bar" then
+            local text = ns.UI.Text(overlay, ns.UI.TYPE.MICRO, ns.UI.SIGNAL.miss.text, MissLabel(sz + 2), "OUTLINE")
+            text:SetPoint("CENTER", overlay, "BOTTOM", 0, baseline)
+            overlay.label = text
+        else
+            local tag = CreateFrame("Frame", nil, overlay)
+            tag:SetSize(12, 12)
+            tag:SetPoint("TOPLEFT", overlay, "TOPLEFT", 1, -1)
+            local tagBg = ns.UI.Fill(tag, "BACKGROUND", ns.UI.SIGNAL.miss.line, 1)
+            tagBg:SetAllPoints()
+            ns.UI.Border(tag, ns.UI.COLOR.key, 1, "BORDER", 1)
+            local tagTx = ns.UI.Text(tag, ns.UI.TYPE.MICRO, ns.UI.COLOR.white, "!")
+            tagTx:SetPoint("CENTER", tag, "CENTER", 0, 0)
+        end
         overlay:Show()
         btn._missBox = mc
         btn._missOverlay = overlay
@@ -3283,36 +3350,27 @@ function ux.ResolveDragTarget(lx, ly, srcIdx)
 
     -- A long automatic single row or column wraps at the screen boundary.
     -- The indicator still inserts in the single, saved slot sequence.
-    if info.flow then
+    if info.flow or info.layout == "col" then
         local vertical = info.layout == "col"
-        local along, across = vertical and ly or lx, vertical and lx or ly
-        local step, crossStep = (vertical and cellH or sz) + C.GAP, (vertical and sz or cellH) + C.GAP
-        local run = math.floor((across - C.PAD + C.GAP / 2) / crossStep)
-        run = math.max(0, math.min(math.floor((#slots - 1) / info.flow), run))
-        local first = run * info.flow
-        local n = math.min(#slots - first, info.flow)
-        local i = math.floor((along - C.PAD + C.GAP / 2) / step + 0.5)
-        i = math.max(0, math.min(n, i))
-        local p, q = C.PAD + i * step - 3, C.PAD + run * crossStep
-        return { kind = info.layout, insertCol = first + i + 1,
-            indKind = vertical and "hline" or "vline", x = vertical and q or p, y = vertical and p or q,
-            w = vertical and sz or 2, h = vertical and 2 or cellH }
-    elseif info.layout == "col" then
-        local items = info.colItems
-        if not (items and #items > 0) then return nil end
-        local pos = #items + 1
-        for k = 1, #items do
-            if ly < (items[k].yTop + items[k].yBot) / 2 then pos = k; break end
-        end
-        local indY
-        if pos == 1 then
-            indY = items[1].yTop - 2
-        elseif pos > #items then
-            indY = items[#items].yBot + 1
+        local tops, limit, step = info.rowTops, info.flow or #slots, sz + C.GAP
+        local run, i = 0, 0
+        if vertical then
+            run = math.floor((lx - C.PAD + C.GAP / 2) / step)
         else
-            indY = math.floor((items[pos - 1].yBot + items[pos].yTop) / 2) - 1
+            while run + 2 < #tops and ly >= tops[run + 2] - C.GAP / 2 do run = run + 1 end
         end
-        return { kind = "col", insertCol = pos, indKind = "hline", x = C.PAD, y = indY, w = sz, h = 2 }
+        run = math.max(0, math.min(math.floor((#slots - 1) / limit), run))
+        local first = run * limit
+        local n = math.min(#slots - first, limit)
+        if vertical then
+            while i < n and ly >= (tops[i + 1] + tops[i + 2] - C.GAP) / 2 do i = i + 1 end
+            return { kind = "col", insertCol = first + i + 1, indKind = "hline",
+                x = C.PAD + run * step, y = tops[i + 1] - 3, w = sz, h = 2 }
+        end
+        i = math.floor((lx - C.PAD + C.GAP / 2) / step + 0.5)
+        i = math.max(0, math.min(n, i))
+        return { kind = "row", insertCol = first + i + 1, indKind = "vline",
+            x = C.PAD + i * step - 3, y = tops[run + 1], w = 2, h = tops[run + 2] - tops[run + 1] - C.GAP }
     end
 
     local visRows = info.visRows
@@ -3334,7 +3392,7 @@ function ux.ResolveDragTarget(lx, ly, srcIdx)
         else
             indX = math.floor((items[pos - 1].xRight + items[pos].xLeft) / 2) - 1
         end
-        return { kind = "row", insertCol = pos, indKind = "vline", x = indX, y = vr.yTop, w = 2, h = cellH }
+        return { kind = "row", insertCol = pos, indKind = "vline", x = indX, y = vr.yTop, w = 2, h = vr.yBot - vr.yTop }
     end
 
     -- Multi-row dynamic drag (grid2 / grid3): allow spawning a new row above/below whenever < maxR rows remain.
@@ -3390,7 +3448,7 @@ function ux.ResolveDragTarget(lx, ly, srcIdx)
     end
     return {
         kind = "row_pos", targetRow = vr.rowNum, insertCol = pos,
-        indKind = "vline", x = indX, y = vr.yTop, w = 2, h = cellH,
+        indKind = "vline", x = indX, y = vr.yTop, w = 2, h = vr.yBot - vr.yTop,
     }
 end
 CS.ResolveDragTarget = ux.ResolveDragTarget
@@ -4158,7 +4216,26 @@ function ux.ScaleLimit(w, h, bounds)
     return best, fit
 end
 
-function ux.FlowLimit(layout, n, sz, cellH, scale, bounds)
+-- Slot assignments, never the current aura or bag state, reserve the timer lines.
+-- The extra top after the last row is the bar height, including the bottom pad.
+function CS.RowTops(rows, cellH, timed, vertical, limit, buckets)
+    local tops, count = { C.PAD }, 0
+    for r = 1, rows do
+        local hasTimer = false
+        if timed then
+            local bucket = buckets and buckets[r]
+            for i = 1, bucket and #bucket or limit do
+                local idx = bucket and bucket[i] or (vertical and (i - 1) * rows + r or (r - 1) * limit + i)
+                if timed[idx] then hasTimer = true; break end
+            end
+        end
+        if hasTimer then count = count + 1 end
+        tops[r + 1] = tops[r] + cellH + (hasTimer and C.UNDER_H or 0) + C.GAP
+    end
+    return tops, count
+end
+
+function ux.FlowLimit(layout, n, sz, cellH, scale, bounds, timed)
     if (layout ~= "row" and layout ~= "col") or not bounds then return end
     local vert = layout == "col"
     -- Include the optional drop target so picking up an item never shifts
@@ -4174,7 +4251,7 @@ function ux.FlowLimit(layout, n, sz, cellH, scale, bounds)
             local cols, rows = along, math.ceil(count / along)
             if vert then cols, rows = rows, cols end
             local w = 2 * C.PAD + cols * (sz + C.GAP) - C.GAP
-            local h = 2 * C.PAD + rows * (cellH + C.GAP) - C.GAP
+            local h = CS.RowTops(rows, cellH, timed, vert, cols)[rows + 1]
             local cap, area = ux.ScaleLimit(w, h, bounds)
             if cap >= target then return along < count and along or nil, pass == 2 and cap or nil, area end
             best = math.max(best, cap)
@@ -4185,7 +4262,7 @@ function ux.FlowLimit(layout, n, sz, cellH, scale, bounds)
 end
 
 -- A sequence filled across or down has at most one step in its outline.
-function ux.FlowBands(vertical, n, limit, sz, cellH)
+function ux.FlowBands(vertical, n, limit, sz, tops)
     local bands = {}
     local cols, rows = math.min(n, limit), math.ceil(n / limit)
     if vertical then cols, rows = rows, cols end
@@ -4193,7 +4270,7 @@ function ux.FlowBands(vertical, n, limit, sz, cellH)
     local step = last > 0 and n > limit
     local function band(start, finish, width)
         bands[#bands + 1] = { xLeft = C.PAD, xRight = C.PAD + width * (sz + C.GAP) - C.GAP,
-            yTop = C.PAD + start * (cellH + C.GAP), yBot = C.PAD + finish * (cellH + C.GAP) - C.GAP }
+            yTop = tops[start + 1], yBot = tops[finish + 1] - C.GAP }
     end
     if step then
         local split = vertical and last or rows - 1
@@ -4202,7 +4279,7 @@ function ux.FlowBands(vertical, n, limit, sz, cellH)
     else
         band(0, rows, cols)
     end
-    return bands, cols, rows
+    return bands
 end
 
 function CS.FlowCell(i, limit, vertical)
@@ -4268,8 +4345,15 @@ RebuildBar = function()
     local style = BarStyle()
     local layout = BarLayout()
     local align = RowAlign()
-    local timerH = style == "bar" and (C.UNDER_GAP + C.UNDER_H) or 0
-    local cellH = iconSize + timerH + (labels and C.UNDER_H or 0)
+    local cellH = iconSize + (style == "compact" and labels and C.UNDER_H or 0)
+    local timed
+    if style == "bar" then
+        timed = {}
+        for i, slot in ipairs(slots) do
+            local ids, kind = BuffIdSet(slot.id, slot.mode)
+            timed[i] = ids ~= nil or kind == "weapon" or slot.mode == "req"
+        end
+    end
     local showDrop = #slots < C.MAX_SLOTS and (not S.inCombat) and (not st.quickBind) and (
         #slots == 0 or st.unlocked or st.cursorItem
     )
@@ -4280,7 +4364,7 @@ RebuildBar = function()
     local slotXY = {}
     local dropX, dropY, dropRow
     local cols, rows
-    local visRows, colItems, bandRects, noDropRects = {}, nil, {}, nil
+    local visRows, bandRects, noDropRects = {}, {}, nil
     local requested = ns.ConsumableScale()
     local bounds = ux.FitBounds(layout, requested)
     do
@@ -4293,34 +4377,21 @@ RebuildBar = function()
         end
         st.dockRoomReq = requested
     end
-    local flow, cap, area = ux.FlowLimit(layout, #slots, sz, cellH, requested, bounds)
-    if flow then
+    local flow, cap, area = ux.FlowLimit(layout, #slots, sz, cellH, requested, bounds, timed)
+    local rowTops, timedRows
+    if flow or layout == "col" then
         local vertical = layout == "col"
+        local limit = flow or total
+        local runs = math.ceil(total / limit)
+        cols, rows = vertical and runs or limit, vertical and limit or runs
+        rowTops, timedRows = CS.RowTops(rows, cellH, timed, vertical, cols)
         for i = 1, total do
-            local across, down = CS.FlowCell(i, flow, vertical)
-            local x, y = C.PAD + across * (sz + C.GAP), -C.PAD - down * (cellH + C.GAP)
+            local across, down = CS.FlowCell(i, limit, vertical)
+            local x, y = C.PAD + across * (sz + C.GAP), -rowTops[down + 1]
             if i > #slots then dropX, dropY = x, y else slotXY[i] = { x, y } end
         end
-        bandRects, cols, rows = ux.FlowBands(vertical, total, flow, sz, cellH)
-        if showDrop then noDropRects = ux.FlowBands(vertical, #slots, flow, sz, cellH) end
-    elseif layout == "col" then
-        cols, rows = 1, total
-        colItems = {}
-        for i = 1, #slots do
-            local yTop = C.PAD + (i - 1) * (cellH + C.GAP)
-            slotXY[i] = { C.PAD, -yTop }
-            colItems[i] = { slotIdx = i, yTop = yTop, yBot = yTop + cellH }
-        end
-        dropX, dropY = C.PAD, -(C.PAD + #slots * (cellH + C.GAP))
-        local colH = total * cellH + math.max(0, total - 1) * C.GAP
-        bandRects[1] = { xLeft = C.PAD, xRight = C.PAD + sz, yTop = C.PAD, yBot = C.PAD + colH }
-        if showDrop then
-            noDropRects = {}
-            if #slots > 0 then
-                local realH = #slots * cellH + math.max(0, #slots - 1) * C.GAP
-                noDropRects[1] = { xLeft = C.PAD, xRight = C.PAD + sz, yTop = C.PAD, yBot = C.PAD + realH }
-            end
-        end
+        bandRects = ux.FlowBands(vertical, total, limit, sz, rowTops)
+        if showDrop then noDropRects = #slots > 0 and ux.FlowBands(vertical, #slots, limit, sz, rowTops) or {} end
     elseif maxR >= 2 and total > 1 then
         local buckets = {}
         for r = 1, maxR do buckets[r] = {} end
@@ -4355,6 +4426,7 @@ RebuildBar = function()
         if #activeRows == 0 then activeRows[1] = {}; activeRowNums[1] = 1 end
         cols = maxCols
         rows = #activeRows
+        rowTops, timedRows = CS.RowTops(rows, cellH, timed, false, cols, activeRows)
         local innerW = cols * sz + math.max(0, cols - 1) * C.GAP
         if showDrop then noDropRects = {} end
         for visR = 1, rows do
@@ -4366,7 +4438,7 @@ RebuildBar = function()
             elseif align == "right" then
                 x0 = C.PAD + (innerW - rowW)
             end
-            local yTop = C.PAD + (visR - 1) * (cellH + C.GAP)
+            local yTop, yBot = rowTops[visR], rowTops[visR + 1] - C.GAP
             local y = -yTop
             local rowItems = {}
             for cIdx = 1, #b do
@@ -4379,22 +4451,23 @@ RebuildBar = function()
                 end
             end
             if #b > 0 then
-                bandRects[#bandRects + 1] = { xLeft = x0, xRight = x0 + rowW, yTop = yTop, yBot = yTop + cellH }
+                bandRects[#bandRects + 1] = { xLeft = x0, xRight = x0 + rowW, yTop = yTop, yBot = yBot }
             end
             if #rowItems > 0 then
                 visRows[#visRows + 1] = {
-                    rowNum = activeRowNums[visR], yTop = yTop, yBot = yTop + cellH, x0 = x0, items = rowItems,
+                    rowNum = activeRowNums[visR], yTop = yTop, yBot = yBot, x0 = x0, items = rowItems,
                 }
                 if noDropRects then
                     noDropRects[#noDropRects + 1] = {
                         xLeft = rowItems[1].xLeft, xRight = rowItems[#rowItems].xRight,
-                        yTop = yTop, yBot = yTop + cellH,
+                        yTop = yTop, yBot = yBot,
                     }
                 end
             end
         end
     else
         cols, rows = total, 1
+        rowTops, timedRows = CS.RowTops(rows, cellH, timed, false, cols)
         local rowItems = {}
         for i = 1, #slots do
             local x = C.PAD + (i - 1) * (sz + C.GAP)
@@ -4402,25 +4475,25 @@ RebuildBar = function()
             rowItems[i] = { slotIdx = i, xLeft = x, xRight = x + sz }
         end
         if #rowItems > 0 then
-            visRows[1] = { rowNum = 1, yTop = C.PAD, yBot = C.PAD + cellH, x0 = C.PAD, items = rowItems }
+            visRows[1] = { rowNum = 1, yTop = C.PAD, yBot = rowTops[2] - C.GAP, x0 = C.PAD, items = rowItems }
         end
         dropX, dropY = C.PAD + #slots * (sz + C.GAP), -C.PAD
         local rowW = total * sz + math.max(0, total - 1) * C.GAP
-        bandRects[1] = { xLeft = C.PAD, xRight = C.PAD + rowW, yTop = C.PAD, yBot = C.PAD + cellH }
+        bandRects[1] = { xLeft = C.PAD, xRight = C.PAD + rowW, yTop = C.PAD, yBot = rowTops[2] - C.GAP }
         if showDrop then
             noDropRects = {}
             if #slots > 0 then
                 local realW = #slots * sz + math.max(0, #slots - 1) * C.GAP
-                noDropRects[1] = { xLeft = C.PAD, xRight = C.PAD + realW, yTop = C.PAD, yBot = C.PAD + cellH }
+                noDropRects[1] = { xLeft = C.PAD, xRight = C.PAD + realW, yTop = C.PAD, yBot = rowTops[2] - C.GAP }
             end
         end
     end
 
     local barW = C.PAD * 2 + cols * sz + math.max(0, cols - 1) * C.GAP
-    local barH = C.PAD * 2 + rows * cellH + math.max(0, rows - 1) * C.GAP
+    local barH = rowTops[rows + 1]
     st.layoutInfo = {
         layout = layout, maxR = maxR, sz = sz, cellH = cellH, flow = flow, style = style, iconSize = iconSize,
-        barW = barW, barH = barH, align = align, visRows = visRows, colItems = colItems,
+        barW = barW, barH = barH, align = align, visRows = visRows, rowTops = rowTops, timedRows = timedRows,
     }
     st.noDropBandRects = noDropRects
     bar:SetSize(barW, barH)
@@ -4454,7 +4527,6 @@ RebuildBar = function()
     st.instKind = InstanceKind()
     for k in pairs(st.nativeBuilt) do st.nativeBuilt[k] = nil end
     for k in pairs(st.nativeFailed) do st.nativeFailed[k] = nil end
-    local chipH = CompactChipMetrics(iconSize)
     local activeIds = {}
     local slotIdSet = {}
     local pillCandidates = {}
@@ -4474,20 +4546,7 @@ RebuildBar = function()
             local y = pos and pos[2] or -C.PAD
             btn:ClearAllPoints()
             btn:SetPoint("TOPLEFT", bar, "TOPLEFT", x + inset, y)
-            btn:SetSize(iconSize, iconSize)
-            local targetChipH = style == "compact" and chipH or C.CHIP_H
-            btn.countChip._h = targetChipH
-            btn.countChip:SetHeight(targetChipH)
-            btn.timeFs:ClearAllPoints()
-            btn.timeFs:SetPoint("TOP", btn.inner, "TOP", 0, iconSize <= 28 and -1 or -2)
-            local label = labels and labels[i]
-            btn.keyWrap:ClearAllPoints()
-            btn.keyWrap:SetSize(sz, C.UNDER_H)
-            btn.keyWrap:SetPoint("TOP", btn, "BOTTOM", 0, -timerH)
-            btn.keyWrap:SetShown(label ~= nil)
-            btn.keyFs:SetText(label or "")
-            btn.keyFs:SetShown(label ~= nil)
-            btn.under:SetShown(style == "bar")
+            CS.LayoutFace(btn, style, iconSize, sz, labels and labels[i], timed and timed[i])
 
             -- Configure SecureActionButton click attributes (OOC only)
             local kind, meta = ResolveKind(entry.id)
@@ -4498,7 +4557,7 @@ RebuildBar = function()
             btn:Show()
 
             if kind ~= "weapon" then
-                EnsureNativeSlotAuras(btn, entry)
+                EnsureNativeSlotAuras(btn, entry, meta)
                 if entry.mode == "req" and SlotChecksHere(entry, st.instKind) then
                     local cnt = BagCount(entry.id)
                     if cnt ~= nil then st.counts[entry.id] = cnt end
@@ -4607,98 +4666,63 @@ ClearOldHints = function(keep)
     end
 end
 
-local function SetSlotVisualOOC(btn, stateTag, timeTxt, footRatio, count, style, combatBlank)
+function CS.PaintFace(btn, stateTag, timeTxt, footRatio, count, style)
     btn._stateTag = stateTag
-    local sz = st.layoutInfo and st.layoutInfo.iconSize or SlotSize()
+    local sz = btn._iconSize
     local ratioQ = (stateTag == "run" or stateTag == "amber") and math.floor((footRatio or 1) * 100 + 0.5) or -1
     local countKey = count == nil and -1 or count
     local txtKey = timeTxt or ""
-    local blankKey = combatBlank == true
     if btn._visTag == stateTag and btn._visTxt == txtKey and btn._visRatioQ == ratioQ
         and btn._visCount == countKey and btn._visStyle == style and btn._visSz == sz
-        and btn._visItem == btn._itemID and btn._visBlank == blankKey then
+        and btn._visItem == btn._itemID then
         return
     end
-    local prevCount = btn._visCount
-    local prevStyle, prevSz = btn._chipStyle, btn._chipSz
     btn._visTag, btn._visTxt, btn._visRatioQ = stateTag, txtKey, ratioQ
-    btn._visCount, btn._visStyle, btn._visSz, btn._visItem, btn._visBlank = countKey, style, sz, btn._itemID, blankKey
+    btn._visCount, btn._visStyle, btn._visSz, btn._visItem = countKey, style, sz, btn._itemID
     local COL, SIG = ns.UI.COLOR, ns.UI.SIGNAL
-
-    if prevCount == nil or (prevCount == 0) ~= (count == 0) then
-        if count == 0 then
-            btn.icon:SetDesaturated(true)
-            btn.icon:SetVertexColor(COL.muted[1], COL.muted[2], COL.muted[3], 1)
-        else
-            btn.icon:SetDesaturated(false)
-            btn.icon:SetVertexColor(COL.white[1], COL.white[2], COL.white[3], 1)
-        end
+    local hasRun = stateTag == "run" or stateTag == "amber"
+    local empty = count == 0 and not hasRun
+    if btn._empty ~= empty then
+        btn._empty = empty
+        local color = empty and COL.muted or COL.white
+        btn.icon:SetDesaturated(empty)
+        btn.icon:SetVertexColor(color[1], color[2], color[3], 1)
     end
-    SetCountStyle(btn.countChip, count)
+    SetCountStyle(btn.countChip, count, empty)
 
-    local showMissAmber = (stateTag == "miss" or stateTag == "amber") and count ~= 0
-    local showRunRim = (stateTag == "run") and style == "compact" and count ~= 0
-    local showRim = showMissAmber or showRunRim
+    local miss = stateTag == "miss" and count ~= 0
+    local compact = style == "compact"
+    local showRunRim = stateTag == "run" and compact and count ~= 0
+    local showRim = miss or showRunRim or (stateTag == "amber" and count ~= 0)
     local rimCol = stateTag == "amber" and SIG.amber.line or (showRunRim and SIG.run.line or SIG.miss.line)
     local rimAlpha = showRunRim and 0.45 or 1
     for _, edge in ipairs(btn.rim) do
         edge:SetShown(showRim)
         if showRim then Paint(edge, rimCol, rimAlpha) end
     end
-    btn.missWash:SetShown(stateTag == "miss" and count ~= 0)
-    btn.missTag:SetShown(stateTag == "miss" and count ~= 0)
+    btn.missWash:SetShown(miss)
+    btn.missTag:SetShown(compact and miss)
 
-    local hasRun = (stateTag == "run" or stateTag == "amber")
-    if style == "compact" then
+    btn.footTrack:SetShown(hasRun and sz > 28)
+    if hasRun and sz > 28 then
+        local fc = stateTag == "amber" and SIG.amber.line or SIG.run.line
+        btn.foot:SetStatusBarColor(fc[1], fc[2], fc[3], 1)
+        btn.foot:SetValue(math.max(0.05, math.min(1, footRatio or 1)))
+    end
+    local color = stateTag == "amber" and SIG.amber.text or COL.white
+    btn.timeFs:SetShown(compact and txtKey ~= "")
+    if compact then
         btn.under:Hide()
-        btn.footTrack:SetShown(hasRun)
-        if hasRun then
-            local fc = stateTag == "amber" and SIG.amber.line or SIG.run.line
-            btn.foot:SetStatusBarColor(fc[1], fc[2], fc[3], 1)
-            btn.foot:SetValue(math.max(0.05, math.min(1, footRatio or 1)))
-        end
-        if prevStyle ~= "compact" or prevSz ~= sz then
-            btn._chipStyle, btn._chipSz = "compact", sz
-            local _, chipY = CompactChipMetrics(sz)
-            btn.countChip:ClearAllPoints()
-            btn.countChip:SetPoint("BOTTOMRIGHT", btn.inner, "BOTTOMRIGHT", 0, chipY)
-        end
-        if timeTxt and timeTxt ~= "" then
-            btn.timeFs:SetText(timeTxt)
-            ns.UI.Tint(btn.timeFs, stateTag == "amber" and SIG.amber.text or COL.white)
-            btn.timeFs:Show()
-        else
-            btn.timeFs:Hide()
+        if txtKey ~= "" then
+            btn.timeFs:SetText(txtKey)
+            ns.UI.Tint(btn.timeFs, color)
         end
     else
-        btn.footTrack:Hide()
-        btn.timeFs:Hide()
-        if prevStyle ~= "bar" or prevSz ~= sz then
-            btn._chipStyle, btn._chipSz = "bar", sz
-            btn.countChip:ClearAllPoints()
-            btn.countChip:SetPoint("BOTTOMRIGHT", btn.inner, "BOTTOMRIGHT", 0, 0)
-        end
-        btn.under:Show()
-        if stateTag == "miss" and count ~= 0 then
-            btn.under.text:SetText(L.CONS_WORD_MISS)
-            ns.UI.Tint(btn.under.text, SIG.miss.text)
-            Paint(btn.under.line, SIG.miss.line, 1)
-            btn.under.line:Show()
-        elseif hasRun then
-            btn.under.text:SetText(timeTxt or "")
-            ns.UI.Tint(btn.under.text, stateTag == "amber" and SIG.amber.text or SIG.run.text)
-            Paint(btn.under.line, stateTag == "amber" and SIG.amber.line or SIG.run.line, 1)
-            btn.under.line:Show()
-        elseif count == 0 or blankKey then
-            -- The red count chip already says zero. Leave this line free
-            -- for an effect still running after the last item was used.
-            btn.under.text:SetText("")
-            btn.under.line:Hide()
-        else
-            btn.under.text:SetText("-")
-            ns.UI.Tint(btn.under.text, COL.muted)
-            btn.under.line:Hide()
-        end
+        local text = btn.under.text
+        ns.SetFont(text, miss and ns.UI.TYPE.MICRO or TimerSize(sz), "OUTLINE")
+        text:SetText(miss and MissLabel(sz) or txtKey)
+        ns.UI.Tint(text, miss and SIG.miss.text or color)
+        btn.under:SetShown(miss or txtKey ~= "")
     end
 end
 
@@ -4829,13 +4853,13 @@ function ux.UpdateWeaponSlot(ctx, slot, btn, count, meta, checksHere, hasStock)
     btn._remSec = (wState == "active" and rem > 0) and rem or nil
 
     if wState == "unread" then
-        SetSlotVisualOOC(btn, "ready", "", 0, count, ctx.style)
+        CS.PaintFace(btn, "ready", "", 0, count, ctx.style)
     elseif wState == "active" then
         local lowLim = math.min(ctx.warnSec, math.floor(nomDur * 0.5))
         local isLow = checksHere and rem > 0 and rem <= lowLim
         local tag = isLow and "amber" or "run"
         local timeTxt = FormatTime(rem)
-        SetSlotVisualOOC(btn, tag, timeTxt, rem > 0 and (rem / nomDur) or 1, count, ctx.style)
+        CS.PaintFace(btn, tag, timeTxt, rem > 0 and (rem / nomDur) or 1, count, ctx.style)
         st.soundFired[slot.id] = nil
         if isLow and hasStock and ctx.alive then
             ctx.lowN = ctx.lowN + 1
@@ -4848,7 +4872,7 @@ function ux.UpdateWeaponSlot(ctx, slot, btn, count, meta, checksHere, hasStock)
         end
     elseif checksHere and hasStock and ctx.alive then
         ctx.missN = ctx.missN + 1
-        SetSlotVisualOOC(btn, "miss", "", 0, count, ctx.style)
+        CS.PaintFace(btn, "miss", "", 0, count, ctx.style)
         if ctx.pillsOn and ctx.consHintN < 2 then
             ctx.consHintN = ctx.consHintN + 1
             SetConsHint(slot.id, MissWord(slot.id), nil, "miss")
@@ -4857,7 +4881,7 @@ function ux.UpdateWeaponSlot(ctx, slot, btn, count, meta, checksHere, hasStock)
         end
         ux.FireExpireSound(ctx, slot.id)
     else
-        SetSlotVisualOOC(btn, "ready", "", 0, count, ctx.style)
+        CS.PaintFace(btn, "ready", "", 0, count, ctx.style)
     end
 end
 
@@ -4885,7 +4909,7 @@ function ux.UpdateAuraSlotOOC(ctx, slot, btn, count, meta, checksHere, hasStock)
         local tag = isLow and "amber" or "run"
         btn._remSec = rem > 0 and rem or nil
         local timeTxt = rem > 0 and FormatTime(rem) or ""
-        SetSlotVisualOOC(btn, tag, timeTxt, rem > 0 and (rem / dur) or 1, count, ctx.style)
+        CS.PaintFace(btn, tag, timeTxt, rem > 0 and (rem / dur) or 1, count, ctx.style)
         st.soundFired[slot.id] = nil
         if isLow and hasStock and ctx.alive then
             ctx.lowN = ctx.lowN + 1
@@ -4899,7 +4923,7 @@ function ux.UpdateAuraSlotOOC(ctx, slot, btn, count, meta, checksHere, hasStock)
     elseif checksHere and hasStock and ctx.alive then
         ctx.missN = ctx.missN + 1
         btn._remSec = nil
-        SetSlotVisualOOC(btn, "miss", "", 0, count, ctx.style)
+        CS.PaintFace(btn, "miss", "", 0, count, ctx.style)
         if ctx.pillsOn and ctx.consHintN < 2 then
             ctx.consHintN = ctx.consHintN + 1
             SetConsHint(slot.id, MissWord(slot.id), nil, "miss")
@@ -4909,7 +4933,7 @@ function ux.UpdateAuraSlotOOC(ctx, slot, btn, count, meta, checksHere, hasStock)
         ux.FireExpireSound(ctx, slot.id)
     else
         btn._remSec = nil
-        SetSlotVisualOOC(btn, "ready", "", 0, count, ctx.style)
+        CS.PaintFace(btn, "ready", "", 0, count, ctx.style)
     end
 end
 
@@ -4917,7 +4941,7 @@ function ux.UpdateCombatSlot(ctx, slot, btn, count, checksHere, hasStock)
     -- In-combat secret auras: delegate to native Blizzard AuraContainers (zero secret reads)
     btn._remSec = nil
     local hasNative = rawget(btn, "_runBox") ~= nil
-    SetSlotVisualOOC(btn, "ready", "", 0, count, ctx.style, hasNative and ctx.style == "bar" and count ~= 0)
+    CS.PaintFace(btn, "ready", "", 0, count, ctx.style)
     S.Visible(btn.nativeRunWrap, hasNative)
     local armMiss = hasNative and checksHere and hasStock and ctx.alive
     S.Visible(btn.nativeMissWrap, armMiss)
@@ -5202,7 +5226,10 @@ function CS.RefreshFonts()
             if b.timeFs then pcall(ns.SetFont, b.timeFs, ns.UI.TYPE.MICRO, "OUTLINE") end
             if b.keyFs then pcall(ns.SetFont, b.keyFs, ns.UI.TYPE.MICRO, "") end
             if b.countChip and b.countChip.text then pcall(ns.SetFont, b.countChip.text, ns.UI.TYPE.MICRO, "") end
-            if b.under and b.under.text then pcall(ns.SetFont, b.under.text, ns.UI.TYPE.MICRO, "") end
+            if b.under and b.under.text then
+                local sz = b._stateTag == "miss" and ns.UI.TYPE.MICRO or TimerSize(b._iconSize)
+                pcall(ns.SetFont, b.under.text, sz, "OUTLINE")
+            end
         end
     end
     if ui.dropBtn and ui.dropBtn.plus then pcall(ns.SetFont, ui.dropBtn.plus, ns.UI.TYPE.STATUS, "") end
@@ -5450,6 +5477,8 @@ function m.Check(_, add)
     add("on=" .. TF(Enabled()))
     add(("%s/%s/%s"):format(BarStyle(), BarLayout(), RowAlign()))
     add(("bg=%s sz=%d sc=%.2f"):format(TF(BarBg()), SlotSize(), Scale()))
+    local info = st.layoutInfo
+    if info then add(("bar=%dx%d timers=%d"):format(info.barW, info.barH, info.timedRows)) end
     local fitted, saved = CS.FittedPercent()
     if fitted then add(("fit=%d/%d"):format(fitted, saved)) end
     add(("spec=%s(%s) sets=%d"):format(ActiveSpec(), tostring(st.specSource or "-"), SavedSetCount()))

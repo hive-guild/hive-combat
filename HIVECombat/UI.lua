@@ -45,6 +45,7 @@ local COLOR = {
     ok       = { 0.227, 0.816, 0.471 },   -- green status bar when the HIVE combat log is active
     info     = { 0.302, 0.639, 1.000 },   -- calm blue bar for supported foreign filter (MSBT)
     warnInk  = { 0.090, 0.100, 0.120 },   -- warning/card dark ground
+    sealInk  = { 0.373, 0.082, 0.141 },   -- missing seal, fading to ink under the word
     warnEdge = { 0.940, 0.180, 0.290 },   -- warning left accent
     goldText = { 1.000, 0.860, 0.450 },
     goldEdge = { 1.000, 0.760, 0.200 },
@@ -1154,7 +1155,7 @@ end
 -- rule's hairline along the top, subtle top sheen, the signal edge at the left (3 units; the chips' 2) and soft edge glow.
 -- The edge stands on warnings only (UI.IsWarning): a card of the HUD that is none asks for no edge.
 -- On BACKGROUND from `sub` (at most 3) up, the edge on ARTWORK. opts: { alpha, rule = true, sheen, edge = tone, edgeW, edgeGlow, edgeGlowW, edgeGlowAlpha, sub }.
-UI.INK_ALPHA = { hud = 0.92, card = 0.84, band = 0.88, notice = 0.82, banner = 0.94, chip = 0.84, plaque = 0.96 }
+UI.INK_ALPHA = { hud = 0.92, card = 0.88, band = 0.88, notice = 0.87, banner = 0.94, chip = 0.84, plaque = 0.96 }
 UI.EDGE = 3
 function UI.Slab(frame, opts)
     opts = opts or {}
@@ -1508,12 +1509,70 @@ end
 -- carries the signal, and only a warning has one. Danger, resource and timing cues keep their colour.
 -- The same row can switch between two warnings of equal tone.
 -- ---------------------------------------------------------------------------------------------
-UI.NOTICE = { H = 24, EDGE = 2, EDGE_H = 16, EDGE_X = 2, BOX = 18, BOX_X = 8, BOX_X_BARE = 3, PAD_ICON = 32, PAD_ICON_BARE = 27,
-    PAD = 11, PAD_BARE = 8, PAD_R = 12, WORD = 14, SUB = 12, SUB_GAP = 7, MIN_W = 96, CROP = 0.08 }
+UI.NOTICE = { H = 24, EDGE = 2, EDGE_H = 12, EDGE_X = 0, BOX = 20, BOX_X = 5, BOX_X_BARE = 3, PAD_ICON = 32, PAD_ICON_BARE = 29,
+    PAD = 11, PAD_BARE = 8, PAD_R = 12, WORD = 15, SUB = 12, SUB_GAP = 7, MIN_W = 96, CROP = 0.08 }
+UI.NOTICE_SEAL = { H = 28, EDGE_H = 22, BOX = 22, PAD_ICON = 34, WORD = 17, GAP = 5, PAD_R = 49, MIN_W = 163, TAIL = 42 }
+UI.NOTICE_SIDE = { H = 24, BOX = 18, PAD_ICON = 28, WORD = 14, GAP = 4, PAD_R = 10, MIN_W = 96 }
+
+-- The seal has its own dark red lead-in. Leave full contrast under both words, then let the tail disappear.
+local function SealLead(n)
+    local lead = Fill(n, "BACKGROUND", COLOR.sealInk, 0.85)
+    lead:SetPoint("TOPLEFT", n, "TOPLEFT")
+    lead:SetPoint("BOTTOMLEFT", n, "BOTTOMLEFT")
+    lead:SetWidth(48)
+    if type(_G.CreateColor) == "function" and lead.SetGradient then
+        local c, d = COLOR.sealInk, COLOR.ink
+        Paint(lead, COLOR.white)
+        if not pcall(lead.SetGradient, lead, "HORIZONTAL", _G.CreateColor(c[1], c[2], c[3], 0.75),
+            _G.CreateColor(d[1], d[2], d[3], 0.95)) then Paint(lead, c, 0.85) end
+    end
+    return lead
+end
+
+-- Keep the plate itself reusable when the missing seal expires and a normal reminder takes its place.
+local function NoticeLayout(n, layout, opaque)
+    local base = UI.NOTICE
+    local seal, side = layout == UI.NOTICE_SEAL, layout == UI.NOTICE_SIDE
+    n.layout = layout
+    n:SetHeight(layout.H)
+    n.edge:SetHeight(layout.EDGE_H or base.EDGE_H)
+    n.iconBox:SetSize(layout.BOX, layout.BOX)
+    Font(n.text, layout.WORD, "")
+    if layout ~= base then
+        if not rawget(n, "prefix") then
+            local no = n:CreateFontString(nil, "OVERLAY")
+            Shadow(no, true)
+            n.prefix = no
+        end
+        Font(n.prefix, layout.WORD, "")
+        Tint(n.prefix, seal and SIGNAL.miss.text or SIGNAL.wait.text)
+        n.prefix:SetText("NO")
+        n.prefix:Show()
+    elseif rawget(n, "prefix") then
+        n.prefix:Hide()
+    end
+    if seal and not rawget(n, "lead") then n.lead = SealLead(n) end
+    if rawget(n, "lead") then n.lead:SetShown(seal) end
+    local tail = rawget(n, "tail")
+    local fade = tail and not side and (layout.TAIL or base.PAD_R) or 0
+    local alpha = opaque and 1 or (seal and 0.95 or UI.INK_ALPHA.notice)
+    if tail then
+        tail:SetShown(fade > 0)
+        if fade > 0 then tail:SetWidth(fade) end
+        tail:SetVertexColor(COLOR.ink[1], COLOR.ink[2], COLOR.ink[3], alpha)
+    end
+    Paint(n.ink, COLOR.ink, alpha)
+    n.ink:ClearAllPoints()
+    n.ink:SetPoint("TOPLEFT", n, "TOPLEFT", seal and 48 or 0, 0)
+    n.ink:SetPoint("BOTTOMRIGHT", n, "BOTTOMRIGHT", -fade, 0)
+    n._toneTbl, n.hpPad = nil, nil
+end
+
 function UI.Notice(parent, opts)
     opts = opts or {}
     local N = UI.NOTICE
     local n = CreateFrame(opts.button and "Button" or "Frame", opts.name, parent)
+    n.layout = N
     n:SetHeight(N.H)
     n.ink, n.edge, n.tail = UI.SignalStrip(n, N, UI.INK_ALPHA.notice, opts.opaque)
     local box = CreateFrame("Frame", nil, n)
@@ -1541,15 +1600,13 @@ function UI.Notice(parent, opts)
     n.hpPad = N.PAD
     n.hpBare = false
     n._iconTex = false
-    if opts.pop ~= false then
-        UI.AddPop(n, 1.03)
-        UI.AddPulse(n.edge, UI.MOTION.PULSES)
-        n.hpEdgePulse = n.edge
-    end
+    if opts.pop ~= false then UI.AddPop(n, 1.03) end
     function n:NaturalWidth()
-        local w = (self.hpPad or N.PAD) + StrW(self.text) + N.PAD_R
+        local layout = self.layout
+        local w = (self.hpPad or N.PAD) + StrW(self.text) + layout.PAD_R
+        if layout.GAP then w = w + StrW(self.prefix) + layout.GAP end
         if rawget(self, "hpHasSub") then w = w + N.SUB_GAP + StrW(self.sub) end
-        return math.max(N.MIN_W, 2 * math.ceil(w / 2))
+        return math.max(layout.MIN_W, 2 * math.ceil(w / 2))
     end
     function n:SetSignal(tone, urgent)
         local t, key = UI.Tone(tone, "miss")
@@ -1558,22 +1615,25 @@ function UI.Notice(parent, opts)
         self.hpNotice = true
         if self._toneTbl ~= t or self.hpUrgent ~= strong then
             self._toneTbl, self.hpUrgent = t, strong
-            Paint(self.edge, t.line)
+            Paint(self.edge, t.line, t == SIGNAL.miss and not strong and 0.68 or 1)
             local warning = UI.IsWarning(t)
-            self.edge:SetShown(warning)
+            self.edge:SetShown(warning and self.layout ~= UI.NOTICE_SIDE)
             local bare = opts.alone == true and not warning
             if self.hpBare ~= bare then
                 self.hpBare = bare
                 self.iconBox:ClearAllPoints()
                 self.iconBox:SetPoint("LEFT", self, "LEFT", bare and N.BOX_X_BARE or N.BOX_X, 0)
             end
-            Tint(self.text, (t == SIGNAL.miss and not strong) and COLOR.text or t.text)
+            Tint(self.text, t == SIGNAL.miss and (not strong or self.layout == UI.NOTICE_SEAL) and COLOR.text or t.text)
         end
     end
     function n:SetNotice(text, subText, tone, texture, urgent)
-        self:SetSignal(tone, urgent)
+        local layout = text == "NO SEAL" and UI.NOTICE_SEAL
+            or (text == "NO BLESSING" or text == "NO AURA") and UI.NOTICE_SIDE or N
+        if layout ~= self.layout then NoticeLayout(self, layout, opts.opaque) end
+        self:SetSignal(tone, urgent or layout == UI.NOTICE_SEAL)
         local pad
-        if self.hpBare then pad = texture and N.PAD_ICON_BARE or N.PAD_BARE else pad = texture and N.PAD_ICON or N.PAD end
+        if self.hpBare then pad = texture and N.PAD_ICON_BARE or N.PAD_BARE else pad = texture and layout.PAD_ICON or N.PAD end
         local tex = texture or false
         if self._iconTex ~= tex then
             self._iconTex = tex
@@ -1588,12 +1648,18 @@ function UI.Notice(parent, opts)
         if self.hpPad ~= pad then
             self.hpPad = pad
             self.text:ClearAllPoints()
-            self.text:SetPoint("LEFT", self, "LEFT", pad, UI.FigureDrop(N.WORD))
+            if layout.GAP then
+                self.prefix:ClearAllPoints()
+                self.prefix:SetPoint("LEFT", self, "LEFT", pad, UI.FigureDrop(layout.WORD))
+                self.text:SetPoint("LEFT", self.prefix, "RIGHT", layout.GAP, 0)
+            else
+                self.text:SetPoint("LEFT", self, "LEFT", pad, UI.FigureDrop(layout.WORD))
+            end
         end
         local txt = text or ""
         if self._text ~= txt then
             self._text = txt
-            self.text:SetText(txt)
+            self.text:SetText(layout.GAP and txt:sub(4) or txt)
         end
         local hasSub = type(subText) == "string" and subText ~= ""
         self.hpHasSub = hasSub

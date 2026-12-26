@@ -122,8 +122,8 @@ CFG.SOON = 60
 CFG.IDLE_TICK = 1     -- out of a fight: how often the imbue's time is looked at
 
 -- The plates are the notices of every class's warnings (UI.Notice; Specs.lua specHint): 24 high, the
--- word 14, its addition 12, 4 apart.
-CFG.LABEL_H, CFG.SIZE, CFG.SUB_SIZE, CFG.PLATE_GAP = 24, 14, 12, 4
+-- word 15, its addition 12, 4 apart.
+CFG.LABEL_H, CFG.SIZE, CFG.SUB_SIZE, CFG.PLATE_GAP = 24, 15, 12, 4
 CFG.TEXT_DROP = (ns.UI and ns.UI.FigureDrop) and ns.UI.FigureDrop(CFG.SIZE) or -1   -- as UI.Notice's word (house font's middle)
 -- A shaman's column over the main place (the same places in every spec, nothing over anything,
 -- the same widths): its three warnings one row each (totem, imbue, shield), then the Windfury coverage under them. Every
@@ -872,8 +872,8 @@ end
 -- The display: plates in the warning's look where a paladin's tile would stand (tx, ty). Fixed places:
 -- the totem's two warnings share the top one, the far one behind a gate that is open only while the air
 -- slot holds a totem (the engine multiplies the two alphas), the imbue below. A plate's alpha may be
--- steered by a secret, so it breathes on a child of its own and is never moved by what it shows.
--- Notices keep a steady 14px word, a short coloured line and an icon.
+-- steered by a secret and is never moved by what it shows.
+-- Notices keep a steady word, a short coloured line and an icon.
 -- Missing (NO WINDFURY TOTEM, NO WEAPON IMBUE, NO SHIELD): ember; a situation (the totem out of reach, the imbue
 -- running out): amber (§7). Dark red on ember was hardly readable.
 -- The tokens (UI.lua loads before this file; the literals only where it is missing until a restart, Specs.lua S.INK).
@@ -952,7 +952,7 @@ function H.Plate(parent, row, word, template, anchor, spellID, opaque)
         plate.face, plate.text, plate.sub = face, face.text, face.sub
         if tex then plate.iconBox, plate.icon = face.iconBox, face.icon end
         plate.word, plate.iconExtra, plate.hpTone = word, tex and (UI.NOTICE.PAD_ICON - UI.NOTICE.PAD) or 0, face.hpTone
-        -- As it comes: a pop and two pulses of its edge, never a breathing word.
+        -- The entrance follows soft motion. The colour and edge stay steady.
         if not opaque then face:SetScript("OnShow", function(self) UI.Arrive(self) end) end
         plate:Hide()
         return plate
@@ -1265,8 +1265,8 @@ end
 -- A plate as wide as its text. Once the game steered a plate by a secret, it may return the
 -- text's width as a secret too (that raised a Lua error for a shaman): then
 -- keep the width the plate has; the text is the same as when it was last measured.
--- The notice's measures (UI.NOTICE): the word from 11, from 32 beside the icon; its addition 7 after it; 10 to the right.
-CFG.PAD, CFG.SUB_GAP, CFG.PAD_R = 11, 7, 10
+-- Keep the whole word on the solid ground before the fade.
+CFG.PAD, CFG.SUB_GAP, CFG.PAD_R = 11, 7, 12
 function H.Fit(plate, maxW)
     local w = plate.text:GetStringWidth()
     local sw = 0

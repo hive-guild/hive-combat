@@ -1005,38 +1005,19 @@ S.SoundRow({ key = "sndExtraAttack", label = "XA_SND", tip = "XA_SND_TIP", group
 -- ---------------------------------------------------------------------------------------------
 -- Use the combat renderer for the three examples. Their shorter tails leave
 -- a clear gap between cards without shrinking the icon, caption or amounts.
-local CARD = { SOLID = 166, FADE = 24, H = 64, LEAD = 12, PAD = 13, TEXT = 62, GAP = 10 }
+local CARD = { FADE = 24, GAP = 10 }
 X.CARD = CARD
-function X.SampleCard(parent, title, amount, source, sub)
+function X.SampleCard(parent, title, hits, source, sub)
     local f = ns.NewMessage(parent)
     f:SetFrameStrata(parent:GetFrameStrata())
     f:SetFrameLevel(parent:GetFrameLevel() + 1)
-    f.cardFade:SetSize(CARD.FADE, CARD.H)
     f.head:SetWordWrap(false)
-    f.main:SetWordWrap(false)
-    local payload = { title = title, text = amount, sub = sub, still = true, preview = true }
+    local payload = { title = title, hits = hits, sub = sub, still = true, preview = true }
     function f.RefreshSample(c)
         payload.color = c
         payload.icon = Icon(source) or ns.UI.SpellTexture(674) or "Interface\\Icons\\INV_Misc_QuestionMark"
         ns.FillMessage(f, "spec", payload)
-        f.icon:ClearAllPoints()
-        local corner = f.hpMirrored and "TOPRIGHT" or "TOPLEFT"
-        f.icon:SetPoint(corner, f, corner, f.hpMirrored and -CARD.LEAD or CARD.LEAD, -CARD.PAD)
-        -- The real figures use Overpass under the house caption. These are
-        -- plain sample strings, so apply the same font before measuring them.
-        ns.SetFont(f.main, 31, "OUTLINE", ns.BodyFont(), true)
-        f.main:SetTextColor(1, 1, 1)
-        -- Only these fixed examples are measured. Leave the full title (notably
-        -- Sword Specialization) and both Ironfoe hits on the solid background.
-        local text = math.max(ns.UI.TextWidth(f.head), ns.UI.TextWidth(f.main))
-        local solid = math.max(CARD.SOLID, CARD.TEXT + math.ceil(text) + 6)
-        -- Allow for pixel rounding when the preview scales down. Both
-        -- numbers in "251 + 263" must fit on one line on either side.
-        f.head:SetWidth(solid - CARD.TEXT - 1)
-        f.main:SetWidth(solid - CARD.TEXT - 1)
-        f.card:SetSize(solid, CARD.H)
-        f:SetSize(solid + CARD.FADE, CARD.H)
-        return solid + CARD.FADE
+        return ns.FitMessageSample(f, CARD.FADE)
     end
     return f
 end
@@ -1076,17 +1057,17 @@ S.Page({
         -- Hand of Justice, which every melee class can wear.
         local firstSource = class == "PALADIN" and "reckoning" or (class == "WARRIOR" and "thrash" or (class == "ROGUE" and "sword" or "hoj"))
         local firstOpt = SETTING[firstSource]
-        local a = X.SampleCard(f, TITLE[firstSource], "312", firstSource)
+        local a = X.SampleCard(f, TITLE[firstSource], { { amount = 312 } }, firstSource)
         a:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
-        local b = X.SampleCard(f, TITLE.ironfoe, "251 + 263", "ironfoe", "×2")
+        local b = X.SampleCard(f, TITLE.ironfoe, { { amount = 251 }, { amount = 263 } }, "ironfoe", "×2")
         b:SetPoint("TOPLEFT", a, "TOPRIGHT", CARD.GAP, 0)
-        local c = X.SampleCard(f, L.CARD_EXTRA or "Extra attack", "301")
+        local c = X.SampleCard(f, L.CARD_EXTRA or "Extra attack", { { amount = 301 } })
         c:SetPoint("TOPLEFT", b, "TOPRIGHT", CARD.GAP, 0)
         local function Refresh()
             local db = Db()
             local cardColor = CardColor(firstSource)
             local width = a.RefreshSample(cardColor) + b.RefreshSample(cardColor) + c.RefreshSample(NEUTRAL)
-            f:SetSize(width + 2 * CARD.GAP, CARD.H)
+            f:SetSize(width + 2 * CARD.GAP, a:GetHeight())
             local on = not db or db.xaShow ~= false
             a:SetAlpha((on and (not db or db[firstOpt] ~= false)) and 1 or 0.35)
             b:SetAlpha((on and (not db or db.xaIronfoe ~= false)) and 1 or 0.35)

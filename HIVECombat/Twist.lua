@@ -2,8 +2,8 @@
 --
 -- One tile in the HUD. While copies of a seal are stored (its "echo" buff) it shows that seal with a gold mark for each and
 -- how long they keep. Once as many are stored as the player set for that seal, the tile turns into the seal to switch to,
--- in a thin gold frame under a gold plaque that says TWIST; once that seal is up the plaque is green and has its name, until
--- the swing sets the copies off.
+-- in a thin gold frame under a gold plaque that says TWIST. The seconds still belong to the stored copies.
+-- After the switch, SWING or the new seal's own display covers them.
 --
 -- The echo buffs cannot be read in combat. The game draws them itself: Blizzard_AuraContainer gives
 -- addons an aura button that the client fills (icon, stack count, a status bar by stacks) without
@@ -624,6 +624,17 @@ local function Word(parent, tile, box, size)
 end
 
 M.KEEPS = { 0.62, 0.67, 0.75 }   -- the line that runs out: none of the signals' colours, it asks for nothing
+-- The same place while building and on TWIST. Each Echo button needs its own native duration binding.
+local function EchoTime(parent, style)
+    local time = parent:CreateFontString(nil, "OVERLAY")
+    ns.SetFont(time, style.time[3], "OUTLINE")
+    time:SetPoint("CENTER", parent, "BOTTOMLEFT", style.time[1] + M.TEXT_NUDGE, style.time[2] + Drop(style.time[3]))
+    time:SetJustifyH("CENTER")
+    time:SetTextColor(1, 1, 1, 1)
+    time.hpTimeMid = true
+    return time
+end
+
 -- What stands while copies are stored: the seal, its marks, how long they keep, its name.
 local function BaseFace(parent, bar, style)
     local f, w = {}, style.w
@@ -640,12 +651,7 @@ local function BaseFace(parent, bar, style)
     f.name:SetTextColor(0.90, 0.92, 0.95)
     f.name:SetShadowColor(0, 0, 0, 1)
     f.name:SetShadowOffset(1, -1)
-    f.time = over:CreateFontString(nil, "OVERLAY")
-    ns.SetFont(f.time, style.time[3], "OUTLINE")
-    f.time:SetPoint("CENTER", over, "BOTTOMLEFT", style.time[1] + M.TEXT_NUDGE, style.time[2] + Drop(style.time[3]))
-    f.time:SetJustifyH("CENTER")
-    f.time:SetTextColor(1, 1, 1, 1)
-    f.time.hpTimeMid = true
+    f.time = EchoTime(over, style)
     return f
 end
 
@@ -718,7 +724,7 @@ local function ReadyFace(parent, button, style, open)
         frame.rim.Paint(T.GLOW_COLORS[color] or T.GLOW_COLORS.gold)
         frame:SetShown(kind == "rim")
     end
-    return { icon = rawget(face, "icon"), full = rawget(face, "full"), badge = text, glow = Choose, plate = sign, top = frame }
+    return { body = face, icon = rawget(face, "icon"), full = rawget(face, "full"), badge = text, glow = Choose, plate = sign, top = frame }
 end
 
 -- A seal's name: kept to be fitted again whenever it is set (FitPlaque).
@@ -906,10 +912,8 @@ local function BuildRule(index, style, look)
     local base, ready = rule.base, rule.ready
     local seconds = SecondsFormatter()
     local function Time(button, text)
-        if not text then return end
-        if not (seconds and pcall(button.SetDurationText, button, text, { textFormatter = seconds })) then
-            pcall(button.SetDurationText, button, text, {})
-        end
+        if seconds and pcall(button.SetDurationText, button, text, { textFormatter = seconds }) then return "sec" end
+        return pcall(button.SetDurationText, button, text, {}) and "default" or "off"
     end
 
     base.container = NewContainer(look, index * M.BAND)
@@ -943,6 +947,8 @@ local function BuildRule(index, style, look)
             ready.gate:SetAllPoints(button)
             local face = ReadyFace(ready.gate, button, style)
             ready.icon, ready.full, ready.badge, ready.light = face.icon, face.full, face.badge, face.glow
+            -- Above the target seal's picture, below the seal-up and Judgement faces.
+            ready.clock = Time(button, EchoTime(face.body, style))
             button:SetApplicationBar(ready.gate, { minApplications = 3, maxApplications = 3 })
             -- The seal to switch to, inside this button: made while the button is still being made,
             -- before the game closes it to addon code. Whether a container may live inside a button
@@ -1326,11 +1332,8 @@ function check.BuildTauntGuard()
                     notice:SetSize(nw, h)
                     notice:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
                     button:SetSize(nw, elemH)
-                    local pop, pulse = rawget(notice, "hpPop"), notice.edge and rawget(notice.edge, "hpPulse")
-                    if button.AddAuraShownAnimation then
-                        if pop then pcall(button.AddAuraShownAnimation, button, pop) end
-                        if pulse then pcall(button.AddAuraShownAnimation, button, pulse) end
-                    end
+                    local pop = rawget(notice, "hpPop")
+                    if pop and button.AddAuraShownAnimation then pcall(button.AddAuraShownAnimation, button, pop) end
                     guard.plate, guard.text, guard.notice, guard.pillW = notice, notice.text, notice, nw
                 else
                     local plate, text = Plate(button, PLAQUES.warn, "SEAL OF FURY", M.GUARD_W, M.BADGE_H, M.BADGE_SIZE)
@@ -1366,11 +1369,8 @@ function check.BuildTauntGuard()
                     local tex = Icon(sealByKey.fury) or (S and S.SpellTexture and S.SpellTexture("sealOfFury"))
                     local w = notice:SetNotice("SEAL OF FURY", nil, "miss", tex)
                     if type(w) == "number" and w > 0 then holder:SetSize(w, h) end
-                    local pop, pulse = rawget(notice, "hpPop"), notice.edge and rawget(notice.edge, "hpPulse")
-                    if button.AddAuraShownAnimation then
-                        if pop then pcall(button.AddAuraShownAnimation, button, pop) end
-                        if pulse then pcall(button.AddAuraShownAnimation, button, pulse) end
-                    end
+                    local pop = rawget(notice, "hpPop")
+                    if pop and button.AddAuraShownAnimation then pcall(button.AddAuraShownAnimation, button, pop) end
                     guard.plate, guard.text, guard.notice = notice, notice.text, notice
                 else
                     local plate, text = Plate(button, PLAQUES.warn, "SEAL OF FURY", M.GUARD_W, M.BADGE_H, M.BADGE_SIZE)
@@ -1517,7 +1517,7 @@ function T.Sample(parent, state, opts)
     LayMarks(bar, at)
     Dress({ base.icon }, a)
     if empty then Unlit(base) end
-    base.time:SetText(empty and "" or (due and "9" or "12"))
+    base.time:SetText((empty or due) and "" or "12")
     -- Copies being stored: one short of the side's number.
     bar:SetMinMaxValues(0, at)
     bar:SetValue(due and at or empty and 0 or math.max(at - 1, 0))
@@ -1537,6 +1537,10 @@ function T.Sample(parent, state, opts)
         Dress({ ready.icon }, b)
         if ready.full then LayMarks(ready.full, at) end
         f.parts.badge, f.parts.target = ready.badge, ready.icon
+        if state == "ready" then
+            f.parts.time = EchoTime(ready.body, style)
+            f.parts.time:SetText("9")
+        end
         local armed
         if state == "swing" then
             local over = CreateFrame("Frame", nil, face)
@@ -2035,8 +2039,7 @@ end
 
 -- The warning behind the seal's display: the shape on obsidian with the key line round it, an
 -- ember edge of 3 at the left, its word light ember with the client's shadow, kept inside its shape (12 at the least,
--- FitPlaque). It does not breathe (the word would be half seen half the time): as it
--- comes, the edge pulses twice (UI.Arrive in T.OnCombat). Returns the word.
+-- FitPlaque). The word and the edge stay steady.
 M.WARN_EDGE = 3
 local function WarnFace(warn, word, size, spellID)
     Ground(warn, M.SEAL_INK)
@@ -2056,10 +2059,6 @@ local function WarnFace(warn, word, size, spellID)
     warn.hpGround, warn.hpWord = M.SEAL_INK, text
     text:SetText(word)
     if spellID then SetWarnIcon(warn, spellID) end
-    if UIX and UIX.AddPulse then
-        UIX.AddPulse(edge, UIX.MOTION.PULSES)
-        warn.hpEdgePulse = edge
-    end
     return text
 end
 
@@ -2072,7 +2071,7 @@ function check.MissingSeal()
 end
 
 -- The seal's field while none is up: the seal's own picture, gray as every place that waits, in a red frame. No word: on
--- one line NO SEAL is wider than the field, and of two lines the client shows the first and dots. The frame pulses as it comes.
+-- one line NO SEAL is wider than the field, and of two lines the client shows the first and dots.
 local function MissingSeal(warn, spellID)
     check.cells[warn] = Cell(warn)
     local icon = warn:CreateTexture(nil, "ARTWORK")
@@ -2090,10 +2089,6 @@ local function MissingSeal(warn, spellID)
     ring:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 1, -1)
     Rim(ring, 2).Paint(M.EMBER)
     warn.hpMissing, warn.hpRing = icon, ring
-    if UIX and UIX.AddPulse then
-        UIX.AddPulse(ring, UIX.MOTION.PULSES)
-        warn.hpEdgePulse = ring
-    end
 end
 
 -- The label's height in its own units (k: its scale). Where the tile is a row (labelH), the label is
@@ -2431,8 +2426,7 @@ T.ApplyTauntGuard = function() return check.ApplyTauntGuard() end
 -- left (under the tile it lay on the game's buffs), in the warning's look for
 -- a few seconds, and goes.
 -- It is the addon's own frame, apart from the game's buttons, and is there with the tile off too.
--- NO BLESSING and NO SEAL share the warning column. Only the urgent
--- missing seal keeps a red word as well as the short red line beside the icon.
+-- NO SEAL takes priority in the warning column. NO BLESSING shares its line with NO AURA.
 M.HINT_TIME, M.HINT_GAP, M.HINT_SIZE = 6, 4, 14
 M.HINT_H = UIX and UIX.NOTICE and UIX.NOTICE.H or 24
 M.HINT_ICON = { ["NO BLESSING"] = 19740, ["NO SEAL"] = 20375 }
@@ -2464,12 +2458,6 @@ local function PaintNotice(plate, word)
     local tex = WarnSpellTex(M.HINT_ICON[word] or 19740)
     if plate.hpNotice then return plate:SetNotice(word, nil, "miss", tex, word == "NO SEAL") end
     return plate:SetNotice(word, nil, "miss", M.HINT_ICON[word] or 19740)
-end
-
-local function HintPlate(index)
-    local plate = NoticePlate(hint)
-    plate:SetPoint("BOTTOMLEFT", hint, "BOTTOMLEFT", 0, (index - 1) * (M.HINT_H + M.HINT_GAP))
-    return plate
 end
 
 -- Out-of-combat NO BLESSING reminder inside dungeons & raids (party/raid): stays live while alive,
@@ -2545,7 +2533,7 @@ function T.CombatHint(entering)
         hint = CreateFrame("Frame", "HIVECombatHint", UIParent)
         hint:SetFrameStrata("MEDIUM")
         hint:SetSize(M.W, M.HINT_H)
-        hint.plates = { HintPlate(1), HintPlate(2) }
+        hint.plates = { NoticePlate(hint), NoticePlate(hint) }
     end
     hint:SetScale(ns.WarningScale and ns.WarningScale() or ns.TwistScale())
     hint:ClearAllPoints()
@@ -2556,6 +2544,8 @@ function T.CombatHint(entering)
         local word = words[i]
         if word then
             local pw = PaintNotice(plate, word) or 0
+            plate:ClearAllPoints()
+            plate:SetPoint("BOTTOMLEFT", hint, "BOTTOMLEFT", 0, (#words - i) * (M.HINT_H + M.HINT_GAP))
             plate:SetWidth(pw)
             widest = math.max(widest, pw)
         end
@@ -2578,8 +2568,6 @@ function T.OnCombat(entering)
     if entering and T.HidePreview then T.HidePreview() end
     for _, seal in pairs(seals) do
         seal.warn:SetShown(seal.on and entering)
-        -- Its edge pulses twice as it comes; behind a seal that is up nothing of it is seen.
-        if seal.on and entering and UIX and UIX.Arrive then UIX.Arrive(seal.warn) end
     end
     T.CombatHint(entering)
 end
@@ -2973,7 +2961,7 @@ function T.CheckLines()
             .. "(" .. tostring(T.Pattern() or "custom") .. ")",
         "glow=" .. tostring(db.twistGlow) .. "/" .. tostring(db.twistGlowColor) })
     -- What the addon set on each half of the look shown: on, or what keeps it off (stale: a part the game kept closed).
-    local halves = {}
+    local halves, clocks = {}, {}
     local pair = rules.panel
     if pair then
         for i, rule in ipairs(pair) do
@@ -2987,6 +2975,7 @@ function T.CheckLines()
             halves[#halves + 1] = "half" .. i .. "=" .. (rule.enabled and "on" or "off")
                 .. (#stale > 0 and ("(unset:" .. table.concat(stale, ","):sub(1, 30) .. ")") or "")
                 .. (rule.failed and ("(refused:" .. tostring(rule.failed):sub(1, 24) .. ")") or "")
+            clocks[i] = rule.ready.clock or "-"
         end
     else
         halves[1] = "halves=notBuilt"
@@ -2999,6 +2988,7 @@ function T.CheckLines()
     halves[#halves + 1] = "pending=" .. (pending and (Restricted() and "secret" or "retry") or "no")
     halves[#halves + 1] = "retries=" .. refused .. (retryDue and "(due)" or "")
     halves[#halves + 1] = "unlocked=" .. tostring(mover ~= nil and mover:IsShown() == true)
+    if pair then halves[#halves + 1] = "twistTime=" .. table.concat(clocks, "/") end
     Line("state", halves)
     -- Out of a fight: which seal's copies are stored (its echo with the count) and which seal is up;
     -- the phase the tile stands in follows from these. In a fight: "?" (secret).

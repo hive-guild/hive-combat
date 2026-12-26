@@ -30,9 +30,7 @@ local C = {
     TICK = 0.5,
     LOW_MS = 180000,   -- 3 minutes OOC low-enchant warning
     LOW_CHARGES = 5,   -- <= 5 remaining poison charges OOC
-    -- A pill is the notice (UI.Notice): 24 high, the edge 2, the icon box 18, the word 14, no breathing.
-    -- One width for the column (the game's layout needs it fixed): "NO BATTLE SHOUT" with its icon in HIVE Highway
-    -- (32 + 111 + 10 = 153) and in Overpass (149 to the word's end), in the four-unit grid.
+    -- A pill shares the notice height and spacing. Its width follows the actual word and icon.
     PILL_W = 156,
     PILL_H = (ns.UI and ns.UI.NOTICE and ns.UI.NOTICE.H) or 24,
     PILL_GAP = 4,
@@ -551,6 +549,14 @@ local function BuildPillVisual(parent, word, iconSpec, tone, key)
     return n, n.iconBox, n.icon, n.text, w
 end
 
+local function AuraDivider(notice)
+    local divider = ns.UI.Fill(notice, "ARTWORK", ns.UI.COLOR.dim, 0.30)
+    divider:SetSize(1, 14)
+    divider:SetPoint("LEFT", notice, "LEFT", 0, 0)
+    divider:Hide()
+    return divider
+end
+
 local function PillWidth(def)
     local base = def.w or C.PILL_W
     if not (ns.UI and ns.UI.Notice) then return base end
@@ -675,7 +681,9 @@ local function BuildNativePill(parent, def, idx)
             local n, _, _, t = BuildPillVisual(pill, def.word, def.icon, "miss", def.key)
             textObj = t
             pill:Show()
-            host.pills[def.key] = { wrap = wrap, box = c, pill = pill, notice = n, text = textObj, def = def, width = pillW }
+            local rec = { wrap = wrap, box = c, pill = pill, notice = n, text = textObj, def = def, width = pillW }
+            if def.key == "paladinAura" then rec.divider = AuraDivider(n) end
+            host.pills[def.key] = rec
             if S.RegisterWarnNode then
                 S.RegisterWarnNode("cg_" .. def.key, {
                     order = def.order or (30 + idx),
@@ -683,6 +691,7 @@ local function BuildNativePill(parent, def, idx)
                     container = c,
                     clip = wrap,
                     pill = pill,
+                    side = rec.divider and rec,
                     active = true,
                     deferRelink = true,
                 })
@@ -783,6 +792,7 @@ local function EnsureNativeHost()
         local sn, _, sIcon, sText = BuildPillVisual(sample, defs[1].word, defs[1].icon,
             defs[1].mode == "viper" and "now" or "miss", defs[1].key)
         sample.notice, sample.icon, sample.text = sn, sIcon, sText
+        sample.divider = AuraDivider(sn)
         sample:Hide()
         host.frame, host.samplePill = f, sample
         PlaceNativeHost()
@@ -854,11 +864,14 @@ local function UpdateNative()
                 host.samplePill:SetSize(sw, C.PILL_H)
                 host.samplePill.notice:SetNotice(defs[1].word, nil, defs[1].mode == "viper" and "now" or "miss",
                     S.SpellTexture(defs[1].icon), S.HINT.URGENT[defs[1].key])
-                -- Place the unlock sample inside the Combat Warnings box right below specHint's
-                -- sample row(s) instead of above TOPLEFT, so it never collides with the yellow mover tab.
-                local rows = (S.HintSampleRows and S.HintSampleRows()) or 0
+                -- Keep the sample inside the mover. Beside the blessing if it fits, otherwise below.
+                local rows, extra = S.HintSampleRows()
+                local x, y
+                if defs[1].key == "paladinAura" then x, y = S.BlessingDock(sw) end
+                host.samplePill.divider:SetShown(x ~= nil)
                 host.samplePill:ClearAllPoints()
-                host.samplePill:SetPoint("TOPLEFT", host.frame, "TOPLEFT", 0, -(rows * (C.PILL_H + C.PILL_GAP)))
+                host.samplePill:SetPoint("TOPLEFT", host.frame, "TOPLEFT", x or 0, y or -(rows * S.WARN_STEP + extra))
+                if x then S.HintSampleWidth(x + sw) end
                 host.samplePill:Show()
                 PlaceNativeHost()
                 S.Visible(host.frame, true)
@@ -946,15 +959,14 @@ local function SetHint(key, word, sub, gold, icon)
     local isTbl = type(icon) == "table"
     local iItem = isTbl and icon.item or nil
     local iTex = isTbl and icon.tex or (not isTbl and icon or nil)
-    local g = gold == true
     local prev = hintSig[key]
     if prev and S.Hinting(key)
-        and prev.word == word and prev.sub == sub and prev.gold == g
+        and prev.word == word and prev.sub == sub and prev.gold == gold
         and prev.iItem == iItem and prev.iTex == iTex and prev.isTbl == isTbl then
         return
     end
     if not prev then prev = {}; hintSig[key] = prev end
-    prev.word, prev.sub, prev.gold, prev.iItem, prev.iTex, prev.isTbl = word, sub, g, iItem, iTex, isTbl
+    prev.word, prev.sub, prev.gold, prev.iItem, prev.iTex, prev.isTbl = word, sub, gold, iItem, iTex, isTbl
     S.Hint(key, word, sub, gold, nil, nil, icon)
 end
 local function ClearHint(key)
@@ -1052,13 +1064,13 @@ local function UpdateWeapons(fromTick)
             end
             if mhMiss or ohMiss then
                 local word = (mhMiss and ohMiss) and "NO POISONS" or (mhMiss and "NO MH POISON" or "NO OH POISON")
-                SetHint("cgWeapon", word, nil, true, C.ICON_POISON)
+                SetHint("cgWeapon", word, nil, "miss", C.ICON_POISON)
                 st.weaponWhy = "oocMiss"; Say("wpn", st.weaponWhy)
             else
                 local ch = (mhLow and info.mhCh > 0 and info.mhCh <= C.LOW_CHARGES and info.mhCh)
                     or (ohLow and info.ohCh > 0 and info.ohCh <= C.LOW_CHARGES and info.ohCh)
                 local sub = ch and (ch .. " ch") or "<3m"
-                SetHint("cgWeapon", "POISON LOW", sub, true, C.ICON_POISON)
+                SetHint("cgWeapon", "POISON LOW", sub, "amber", C.ICON_POISON)
                 st.weaponWhy = "low:" .. sub; Say("wpn", st.weaponWhy)
             end
         else
@@ -1190,22 +1202,28 @@ end
 
 function CG.RefreshFonts()
     if S.Locked() or AurasSecret() then return end
-    local wordSize = (ns.UI and ns.UI.NOTICE and ns.UI.NOTICE.WORD) or 14
+    local function RefreshWord(notice)
+        if not notice then return end
+        pcall(ns.SetFont, notice.text, notice.layout.WORD, "")
+        if notice.layout.GAP then pcall(ns.SetFont, notice.prefix, notice.layout.WORD, "") end
+    end
+    RefreshWord(host.measure)
     local class = Class()
     local defs = NATIVE_DEFS[class or ""]
     if host.samplePill and host.samplePill.text then
-        pcall(ns.SetFont, host.samplePill.text, wordSize, "")
+        RefreshWord(host.samplePill.notice)
         if defs and defs[1] then
             local sw = PillWidth(defs[1])
             host.samplePill:SetSize(sw, C.PILL_H)
         end
     end
     for key, p in pairs(host.pills) do
-        if p.text then pcall(ns.SetFont, p.text, wordSize, "") end
+        RefreshWord(p.notice)
         if defs then
             for _, def in ipairs(defs) do
                 if def.key == key then
                     local pw = PillWidth(def)
+                    p.width = pw
                     if p.notice then p.notice:SetSize(pw, C.PILL_H) end
                     if def.mode == "missing" then
                         if p.pill then p.pill:SetSize(pw, C.PILL_H) end
@@ -1444,7 +1462,7 @@ function CG.Sample(parent, withMelee)
         end
         if class == "ROGUE" then
             list[#list + 1] = { "NO MH POISON", C.ICON_POISON, "cgRoguePoison", "miss" }
-            list[#list + 1] = { "POISON LOW", C.ICON_POISON, "cgRoguePoison", "now" }
+            list[#list + 1] = { "POISON LOW", C.ICON_POISON, "cgRoguePoison", "amber" }
         elseif class == "HUNTER" or class == "WARLOCK" then
             list[#list + 1] = { "PET TAUNT ON", class == "HUNTER" and C.ICON_GROWL or C.ICON_TORMENT, "cgPetTaunt", "miss" }
         end

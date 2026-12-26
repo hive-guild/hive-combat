@@ -4607,10 +4607,20 @@ function D.WeaponNamed(at, list, lineAt)
     for _, r in ipairs(state.recentWf or {}) do if r.family == "weapon" and math.abs(r.at - at) <= K.PROC_LAG then wf = r end end
     if not wf or wf.payload.lines or #wf.payload.hits > 0 then return end
     for _, e in ipairs(state.weaponBatch and state.weaponBatch.lines or {}) do if e.at == lineAt then e.used = true end end
-    local p, lines, miss = wf.payload, {}, nil
+    local p, lines, miss, lineCrits = wf.payload, {}, nil, nil
     local killed = false
     for i = 1, #list do
-        if list[i].miss then miss = list[i].miss else lines[#lines + 1], killed = list[i].text, killed or list[i].killed end
+        local entry = list[i]
+        if entry.miss then
+            miss = entry.miss
+        else
+            lines[#lines + 1], killed = entry.text, killed or entry.killed
+            -- Keep the flag on its own line even when a missed strike was skipped.
+            if entry.hit and entry.hit.crit then
+                lineCrits = lineCrits or {}
+                lineCrits[#lines] = true
+            end
+        end
     end
     if #lines == 0 then
         p.reason, p.again = K.SPELL_MISS_REASON[miss] or "avoided", true
@@ -4618,6 +4628,7 @@ function D.WeaponNamed(at, list, lineAt)
         return
     end
     p.lines, p.named, p.again, p.reason, p.killed, p._checkWhy = lines, true, true, nil, killed or nil, nil
+    p.lineCrits = lineCrits
     p.count = #lines > 1 and #lines or nil
     if wf.target ~= state.target then p.away = true end
     if ns.OnWindfurySpellResolved then pcall(ns.OnWindfurySpellResolved, wf.at, at, at) end

@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.6.0
+
+- Three proc cards now take up 34 fewer pixels next to a nameplate at the default size. There's more space between the name and the damage.
+- Crits keep their damage color, even on a second target. If one of your two Windfury hits crits, only that number gets bigger.
+- When you see **TWIST**, the seconds below it tell you how long you have before your stored seals expire.
+- **NO SEAL** takes the top spot. **NO BLESSING** and **NO AURA** sit side by side when they fit.
+- To see how long your flasks, food and oils have left, try **Consumables → Look → Buff Timer → Below**. Your keys move to the top left of each icon. Rows without timers stay short.
+
+New installs use **Below**. Your current choice stays as it is.
+
+---
+
+- Drei Proc-Karten brauchen neben der Namensplakette bei Standardgröße 34 Pixel weniger Platz. Zwischen Name und Schaden bleibt mehr Luft.
+- Crits behalten ihre Schadensfarbe, auch auf Nebenzielen. Wenn von zwei Windfury-Treffern nur einer kritisch trifft, wird auch nur diese Zahl größer.
+- Unter **TWIST** siehst du, wie viele Sekunden dir noch bleiben, bis deine gespeicherten Siegel verfallen.
+- **NO SEAL** steht oben. **NO BLESSING** und **NO AURA** teilen sich eine Zeile, wenn Platz ist.
+- Du möchtest die Restzeit für Fläschchen, Essen und Öle unter dem Symbol sehen? Wähle **Verbrauchsgüter → Aussehen → Buff-Timer → Darunter**. Die Taste rückt nach links oben. Reihen ohne Timer bleiben schmal.
+
+Bei einer Neuinstallation ist **Darunter** voreingestellt. Deine bisherige Auswahl bleibt erhalten.
+
 ## 1.5.6
 
 - **Missing class tiles** · If your talents or spellbook were still loading at login or after a spec change, your tile could stay blank for the whole fight. HIVE now checks again on all nine classes. If you pull in the meantime, it finishes setting up after combat.

@@ -2219,7 +2219,7 @@ local function AnchorPlace(a)
                 x = x + math.max(math.min(265, fit), math.min(math.ceil(259 * unit), fit), math.ceil(221 * unit)) - 265
             end
             if a == hint then
-                local minY = math.ceil(-207 / scale + a.h / 2)
+                local minY = math.ceil(-207 / scale + a.h / 2 + S.HintExtra())
                 local ceilY = S.WarnCeiling and S.WarnCeiling()
                 local units = S.WarnColumnUnits and S.WarnColumnUnits() or (a.h + S.HINT.GAP + S.HINT.H)
                 if ceilY and (y + units - a.h / 2) * scale > ceilY then
@@ -2407,6 +2407,11 @@ function S.WarnStackWidth()
     return (type(w) == "number" and w > 176) and w or 176
 end
 
+function S.HintExtra()
+    -- Leave room for a third row when a missing seal takes the first.
+    return S.class == "PALADIN" and ns.db and ns.db.sealChip ~= true and S.HINT.SEAL_EXTRA or 0
+end
+
 function S.WarnColumnUnits()
     local ws = S.warnStack
     local extra = (ws and ws.activeCount) or 0
@@ -2503,7 +2508,7 @@ local function FitWarning(a, scale)
     local ceilY = S.WarnCeiling()
     if ceilY then
         -- Add 1 unit to cover math.ceil rounding of specHint's saved Y.
-        scale = math.min(scale, math.max(0.5, (ceilY + 207) / (S.WarnColumnUnits() + 1)))
+        scale = math.min(scale, math.max(0.5, (ceilY + 207) / (S.WarnColumnUnits() + S.HintExtra() + 1)))
     end
     return scale
 end
@@ -3052,10 +3057,8 @@ function S.SetUnlocked(unlock)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Warnings as notices (UI.Notice): obsidian, an edge of 3 at the left in the warning's signal, its
--- icon, the word light in that signal; steady, with a pop and two pulses of the edge as it
--- comes; a few seconds at a fight's start or when the reason arises. One column, every notice in it as wide as the
--- widest, the newest at the foot, at most three.
+-- Three notices at most. A missing seal goes first, blessing and aura can share one quiet row.
+-- All other reminders keep their order and use their own width.
 -- ---------------------------------------------------------------------------------------------
 -- UI.lua can be missing after an update without a restart of the game: the
 -- tokens then come from here and the kit draws its pieces plainly or not at all, never an error.
@@ -3082,7 +3085,8 @@ local GOLD_TEXT, GOLD_EDGE = SIGNAL.now.text, SIGNAL.now.line
 --
 local HINT_H, HINT_GAP, HINT_SIZE, SUB_SIZE = NOTICE.H, 4, NOTICE.WORD, NOTICE.SUB
 S.WARN = { ink = WARN_INK, edge = WARN_EDGE, text = WARN_TEXT, gold = GOLD_TEXT, goldEdge = GOLD_EDGE }
-S.HINT = { H = HINT_H, GAP = HINT_GAP, SIZE = HINT_SIZE, SUB = SUB_SIZE, MAX = 3 }
+S.HINT = { H = HINT_H, GAP = HINT_GAP, SIZE = HINT_SIZE, SUB = SUB_SIZE, MAX = 3,
+    SEAL_EXTRA = (UIK.NOTICE_SEAL and UIK.NOTICE_SEAL.H or 28) - HINT_H }
 -- Threat, a wrong shield or a missing seal can affect the very next hit.
 -- Tracking, party buffs and refresh reminders can stay still.
 S.HINT.URGENT = { protNoShield = true, warriorShield = true, protNoRF = true, cgPetTaunt = true, palSeal = true }
@@ -3179,6 +3183,41 @@ function S.WarnStackTop()
     return top
 end
 
+-- A missing aura has its own native clip. Only move our two anchor frames:
+-- the clip and container follow dock together, and the next node follows out.
+-- When beside the blessing, the aura costs no vertical space in the native stack.
+-- A satisfied aura takes the separator with it, without reading any native sizes.
+function S.BlessingDock(width)
+    local plate = hints.blessing
+    if not plate then return end
+    local x = plate.hintWidth
+    if hintAnchor.noticeRoom and x + width > hintAnchor.noticeRoom then return end
+    return x, plate.hintY
+end
+
+local function DockAura(node)
+    if not (node and node.active and node.side and node.dock and node.previous) then return end
+    local x, y = S.BlessingDock(node.side.width)
+    local paired = x ~= nil
+    -- On a narrow screen, or when the seal is the only hint, use the next free
+    -- row below. A full hint column leaves the aura in the native column above.
+    if not paired and (hints.seal or hints.blessing) and hints.shownCount < S.HINT.MAX then
+        x, y = 0, -hints.shownCount * S.WARN_STEP - (hints.seal and S.HINT.SEAL_EXTRA or 0)
+    end
+    if node.dockX == x and node.dockY == y and node.docked then return end
+    node.dockX, node.dockY, node.docked = x, y, true
+    node.side.divider:SetShown(paired)
+    node.dock:ClearAllPoints()
+    node.out:ClearAllPoints()
+    if x then
+        node.dock:SetPoint("TOPLEFT", warnStack.root, "TOPLEFT", x, y - S.WARN_STEP)
+        node.out:SetPoint("TOPLEFT", node.previous, "TOPLEFT", 0, 0)
+    else
+        node.dock:SetPoint("TOPLEFT", node.previous, "TOPLEFT", 0, 0)
+        node.out:SetPoint("TOPLEFT", node.container, "BOTTOMRIGHT", -1, 0)
+    end
+end
+
 function S.RelinkWarnStack()
     if Locked() then warnStack.pendingRelink = true; return end
     local root, top = EnsureWarnStack()
@@ -3209,11 +3248,20 @@ function S.RelinkWarnStack()
                 if node.mode == "missing" then
                     -- Empty (buff missing): c is 1x1 -> TOPLEFT=(X, Y+step+1), BOTTOMRIGHT=(X+1, Y+step) -> out=(X, Y+step), pill visible in clip.
                     -- Active (buff present): c is (W+pad)x(step+1) -> TOPLEFT=(X-W-pad+1, Y+step+1) (pill clipped), BOTTOMRIGHT=(X+1, Y) -> out=(X, Y).
+                    if node.side then
+                        if not node.dock then
+                            node.dock = CreateFrame("Frame", nil, root, "DisableUntrustedLayoutScriptsTemplate")
+                            node.dock:SetSize(1, 1)
+                        end
+                        node.previous, node.docked = prev, false
+                        DockAura(node)
+                    end
+                    local origin = node.side and node.dock or prev
                     node.container:ClearAllPoints()
-                    node.container:SetPoint("TOPRIGHT", prev, "TOPLEFT", 1, step + 1)
+                    node.container:SetPoint("TOPRIGHT", origin, "TOPLEFT", 1, step + 1)
                     if node.clip then
                         node.clip:ClearAllPoints()
-                        node.clip:SetPoint("BOTTOMLEFT", prev, "TOPLEFT", 0, HINT_GAP)
+                        node.clip:SetPoint("BOTTOMLEFT", origin, "TOPLEFT", 0, HINT_GAP)
                         if type(node.clip.SetClipsChildren) == "function" then
                             node.clip:SetClipsChildren(false)
                             node.clip:SetClipsChildren(true)
@@ -3223,8 +3271,10 @@ function S.RelinkWarnStack()
                         node.pill:ClearAllPoints()
                         node.pill:SetPoint("TOPLEFT", node.container, "TOPLEFT", 0, -1)
                     end
-                    node.out:ClearAllPoints()
-                    node.out:SetPoint("TOPLEFT", node.container, "BOTTOMRIGHT", -1, 0)
+                    if not node.side then
+                        node.out:ClearAllPoints()
+                        node.out:SetPoint("TOPLEFT", node.container, "BOTTOMRIGHT", -1, 0)
+                    end
                 else
                     -- Empty (buff absent): c is 1x1, BOTTOM=(Y-1) -> TOP=Y -> out=(X, Y).
                     -- Active (buff present): c is Wx(step+1), BOTTOM=(Y-1) -> TOP=Y+step -> Notice [Y+4..Y+28], out=(X, Y+step).
@@ -3294,6 +3344,7 @@ function S.RegisterWarnNode(key, spec)
     node.clip = spec.clip
     node.pill = spec.pill
     node.wrap = spec.wrap
+    node.side = spec.side
     node.active = spec.active ~= false
     warnStack.nodes[key] = node
     if not spec.deferRelink then S.RelinkWarnStack() end
@@ -3522,6 +3573,7 @@ end
 
 local hintList = {}
 local function SortHints(a, b)
+    if a.priority ~= b.priority then return a.priority > b.priority end
     if a.at ~= b.at then return a.at > b.at end
     return (a.order or 0) < (b.order or 0)
 end
@@ -3531,13 +3583,15 @@ end
 local function FitHint(plate, i, w)
     local room = hintAnchor.noticeRoom
     local scale = room and math.min(1, room / w) or 1
-    if scale ~= (rawget(plate, "hintScale") or 1) then
-        plate.hintScale = scale
+    local y = -(i - 1) * S.WARN_STEP - (i > 1 and hints.seal and S.HINT.SEAL_EXTRA or 0)
+    plate.hintWidth = w * scale
+    if scale ~= rawget(plate, "hintScale") or y ~= rawget(plate, "hintY") then
+        plate.hintScale, plate.hintY = scale, y
         plate:SetScale(scale)
         plate:ClearAllPoints()
-        plate:SetPoint("TOPLEFT", hintAnchor.frame, "TOPLEFT", 0, -(i - 1) * S.WARN_STEP / scale)
+        plate:SetPoint("TOPLEFT", hintAnchor.frame, "TOPLEFT", 0, y / scale)
     end
-    return w * scale
+    return plate.hintWidth
 end
 
 S.OnHintAnchorMove(function()
@@ -3547,6 +3601,7 @@ S.OnHintAnchorMove(function()
         a.noticeRoom = math.max(1, (width / 2 - 4) / a._appliedScale - ns.TwistUnits(a._appliedX) + a.w / 2)
     end
     for i, plate in ipairs(hints.plates) do FitHint(plate, i, plate:GetWidth()) end
+    DockAura(warnStack.nodes.cg_paladinAura)
 end)
 
 local function Lay()
@@ -3558,9 +3613,20 @@ local function Lay()
     for k in pairs(now) do now[k] = nil end
     local hintById = hints.byId
     for k in pairs(hintById) do hintById[k] = nil end
-    -- Newest at the top (tie-broken by insertion order); at most three at a time.
+    -- The seal and blessing stay together, then newest first (ties by insertion order).
+    hints.seal, hints.blessing = false, nil
     local n = 0
-    for id, h in pairs(hints.words) do n = n + 1; hintList[n] = h; h.id = id end
+    -- The preview should show just one blessing, even with a live dungeon reminder.
+    local sample = hints.words.__sample2 or hints.words.__sample
+    for id, h in pairs(hints.words) do
+        if not (id == "palBlessing" and sample and sample.word == h.word) then
+            n = n + 1
+            hintList[n] = h
+            h.id = id
+            h.priority = id == "palSeal" and 2 or id == "palBlessing" and 1 or 0
+            if h.word == "NO SEAL" then hints.seal = true end
+        end
+    end
     for i = n + 1, #hintList do hintList[i] = nil end
     if n > 1 then table.sort(hintList, SortHints) end
     for i = 1, S.HINT.MAX do
@@ -3573,6 +3639,7 @@ local function Lay()
             -- to its own text + right padding so short alerts like NO AURA / NO BLESSING never carry empty space.
             plate:SetWidth(pw)
             widest = math.max(widest, FitHint(plate, i, pw))
+            if h.word == "NO BLESSING" then hints.blessing = plate end
             local click = h.action and h.action.onClick or nil
             plate.onClick = click
             plate.onTip = h.action and h.action.onTip or nil
@@ -3596,15 +3663,20 @@ local function Lay()
     end
     hints.shownIds, hints.width, hints.shownCount = now, widest, shown
     f:SetShown(shown > 0)
+    DockAura(warnStack.nodes.cg_paladinAura)
+    S.HintSampleWidth(widest)
+end
+
+-- Grow the editor outline only, preserving the left edge of the live notices.
+function S.HintSampleWidth(width)
     if ns.unlocked and not Locked() then
-        -- Grow the editor outline only, preserving the left edge of the live notices.
-        hintAnchor.rightExtra = math.max(0, widest - hintAnchor.w)
+        hintAnchor.rightExtra = math.max(0, width - hintAnchor.w, (hints.width or 0) - hintAnchor.w)
         FitMover(hintAnchor)
     end
 end
 
 function S.HintSampleRows()
-    return hints.shownCount or 0
+    return hints.shownCount or 0, hints.seal and S.HINT.SEAL_EXTRA or 0
 end
 
 function S.RefreshFonts()
@@ -3612,7 +3684,8 @@ function S.RefreshFonts()
     for i = 1, S.HINT.MAX do
         local plate = hints.plates[i]
         if plate then
-            if plate.text then ns.SetFont(plate.text, HINT_SIZE, "") end
+            if plate.text then ns.SetFont(plate.text, plate.layout.WORD, "") end
+            if plate.layout.GAP then ns.SetFont(plate.prefix, plate.layout.WORD, "") end
             if plate.sub then ns.SetFont(plate.sub, SUB_SIZE, "") end
         end
     end
@@ -3622,7 +3695,7 @@ end
 function S.HintPlate(id) return hints.byId[id] end
 
 -- A warning: id keeps one per reason; word in capitals (English); sub a short grey line beside it;
--- tone its signal: true or "now" a tip rather than a warning (TRACK HUMANOIDS, OIL LOW), "guard" a
+-- tone its signal: true or "now" a tip (TRACK HUMANOIDS), "guard" a
 -- resource, "amber" a situation, anything else a warning (miss); tone may also be
 -- true, as now. seconds how long, nil until S.Unhint;
 -- action optional { onClick = fn, onTip = fn } for clickable non-secure hints (e.g. C_Minimap.SetTracking);
@@ -3676,7 +3749,7 @@ function S.SampleHint(parent, word, sub, tone, icon)
     local pw = plate:SetNotice(word, sub, HintTone(tone), SpellTexture(icon))
     plate:SetWidth(pw)
     plate:EnableMouse(false)
-    holder:SetSize(pw, HINT_H)
+    holder:SetSize(pw, plate.layout.H)
     holder.plate = plate
     return holder
 end
@@ -3738,7 +3811,13 @@ hintAnchor.OnUnlock = function(on)
             or (class == "PALADIN" and S.Has("holyShield") and { "NO RIGHTEOUS FURY", 25780 })
             or (class == "PALADIN" and not (ns.PaladinHolyHealer and ns.PaladinHolyHealer()) and { "NO BLESSING", 19740 })
             or samples[class] or weapon)) or nil
-        hints.words.__sample = pick and { word = pick[1], at = 1e12, icon = pick[2] } or nil
+        hints.words.__sample = pick and { word = pick[1], at = 1e12, icon = pick[2], gold = pick[1] == "OIL LOW" and "amber" } or nil
+        if class == "PALADIN" and ns.db.combatHint and ns.PaladinSealUser and ns.PaladinSealUser()
+            and not ns.SealChipOn() and not hints.words.palSeal then
+            hints.words.__sampleSeal = { word = "NO SEAL", at = 1e12 + 1, icon = 20375 }
+        else
+            hints.words.__sampleSeal = nil
+        end
         if class == "PALADIN" and S.Has("holyShield") then
             hints.words.__sample2 = { word = "NO BLESSING", at = 1e12 - 1, icon = 19740 }
         else
@@ -3747,6 +3826,7 @@ hintAnchor.OnUnlock = function(on)
     else
         hints.words.__sample = nil
         hints.words.__sample2 = nil
+        hints.words.__sampleSeal = nil
     end
     Lay()
     if ns.CombatGuard and ns.CombatGuard.SetUnlocked then pcall(ns.CombatGuard.SetUnlocked, on == true) end
@@ -4577,6 +4657,10 @@ function S.CheckLines()
             if node and node.active then activeKeys[#activeKeys + 1] = tostring(node.key):sub(1, 20) end
         end
         if #activeKeys > 0 then wsParts[#wsParts + 1] = "order=" .. table.concat(activeKeys, ",") end
+        local aura = warnStack.nodes.cg_paladinAura
+        if aura and aura.active and aura.side and aura.dockX then
+            wsParts[#wsParts + 1] = aura.dockX > 0 and "aura=paired" or "aura=below"
+        end
         if warnStack.pendingRelink then wsParts[#wsParts + 1] = "relink=pending" end
         Wrap(out, "warn stack", wsParts)
     end
