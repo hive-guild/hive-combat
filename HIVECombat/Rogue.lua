@@ -269,8 +269,8 @@ end
 local function SpecOn(spec, autoPicked) return ns.ClassDisplaysEnabled() and R.SpecOn(spec, autoPicked) end
 
 local function AnyTileOn()
-    local picked, why = AutoSpec()
-    return SpecOn("assa", picked, why) or SpecOn("combat", picked, why) or SpecOn("sub", picked, why)
+    local picked = AutoSpec()
+    return SpecOn("assa", picked) or SpecOn("combat", picked) or SpecOn("sub", picked)
 end
 R.TileOn = AnyTileOn
 

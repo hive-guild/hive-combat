@@ -902,6 +902,16 @@ local SPELL_CLASS = {
 S.SPELL_CLASS = SPELL_CLASS
 S.KNOWN_KEYS = KNOWN_KEYS
 S.WATCHES = watches
+-- A newly created config can already list the nodes with rank zero while
+-- the game is still filling it. Only a definite false warrants another look.
+local function ConfigLoading()
+    local check = _G.C_ClassTalents and _G.C_ClassTalents.IsConfigPopulated
+    if not (check and ns.ActiveTalentConfigID) then return false end
+    local id = ns.ActiveTalentConfigID()
+    if not id then return false end
+    local ok, ready = pcall(check, id)
+    return ok and Plain(ready) and ready == false
+end
 -- Talents and known spells, out of combat only. In a fight it is remembered and done
 -- as the fight ends.
 function S.Refresh()
@@ -915,6 +925,7 @@ function S.Refresh()
     if Locked() then S.refreshPending = true; return false end
     S.refreshPending = false
     local newClass = ns.PlayerClass()
+    local treeRead, bookRead = false, false
     if type(ns.TalentKnown) == "function" then
         -- Another class's talent is not learned: its tree is not searched (at login and on every
         -- spellbook change).
@@ -925,6 +936,7 @@ function S.Refresh()
             else
                 local ok, known, rank = pcall(ns.TalentKnown, t[1], t[2], true)
                 if ok and (known == true or known == false) then S.talent[key] = known else S.talent[key] = nil end
+                if owner[key] == newClass and S.talent[key] ~= nil then treeRead = true end
                 talentRank[key] = ok and known == true and type(rank) == "number" and rank or nil
             end
         end
@@ -943,6 +955,7 @@ function S.Refresh()
                 end
                 if answer == nil and answered then answer = false end
                 S.known[key] = answer
+                if owner == newClass and answer == true then bookRead = true end
             end
         end
     end
@@ -951,6 +964,8 @@ function S.Refresh()
     end
     if newClass then lastRefreshClass = newClass end
     S.class = newClass
+    S.profileMissing = not newClass and "class" or ConfigLoading() and "config" or not treeRead and "tree"
+        or not bookRead and "book" or nil
     S.refreshedAt = ns.Now()
     -- A dual-spec change can finish after the initial talent event. Let
     -- RetShock and Twist pick the same profile before creating native frames.
@@ -971,7 +986,7 @@ function S.Refresh()
         local m = S.modules[i]
         if m.OnProfile and ActiveFor(m, activeClass) then
             local ok, err = pcall(m.OnProfile, m)
-            if not ok then Fail(m, err) end
+            if not ok then Fail(m, err); S.profileMissing = "build" end
         end
     end
     -- A player's own places taken over before anything is drawn at the main place (S.AdoptMain).
@@ -1459,6 +1474,56 @@ local function Dispatch(event, ...)
     dispatching = outer
 end
 
+-- The config may still be staged, or the spellbook empty, when the last
+-- login/spec event arrives. Re-read only an incomplete profile. A switch
+-- also gets one read after the old, still populated config has gone away.
+local function ProfileChanged()
+    local missing = S.profileMissing
+    if not missing then return false end
+    local class = ns.PlayerClass()
+    if not class then return false end
+    if missing == "build" or missing == "class" then return true end
+    if missing == "config" then return not ConfigLoading() end
+    -- Probing an empty book or tree must not reinitialise timers, apply
+    -- saved settings or switch a consumable set until data really arrived.
+    if missing == "tree" and ns.TalentKnown then
+        for key, t in pairs(S.TALENTS) do
+            if S.TALENT_CLASS[key] == class then
+                local ok, known = pcall(ns.TalentKnown, t[1], t[2], true)
+                if ok and (known == true or known == false) then return true end
+            end
+        end
+    elseif missing == "book" and ns.PlayerKnows then
+        for key in pairs(KNOWN_KEYS) do
+            if SPELL_CLASS[key] == class then
+                for _, id in ipairs(S.RANKS[key]) do
+                    local ok, known = pcall(ns.PlayerKnows, id)
+                    if ok and known == true then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function SettleProfile(force, attempt)
+    local token = (S._specSettleTok or 0) + 1
+    S._specSettleTok = token
+    S.profileWaiting = nil
+    if not (force or S.profileMissing) or not ns.After then return end
+    if S.inCombat or Locked() then S.refreshPending = true; return end
+    attempt = attempt or 1
+    if attempt > 3 then return end
+    S.profileWaiting = force and "switch" or "probe"
+    ns.After(attempt == 1 and 0.25 or attempt == 2 and 0.75 or 2, function()
+        if token ~= S._specSettleTok then return end
+        S.profileWaiting = nil
+        if S.inCombat or Locked() then S.refreshPending = true; return end
+        if force or ProfileChanged() then S.Refresh() end
+        SettleProfile(false, attempt + 1)
+    end)
+end
+
 local function CombatChange(entering, world)
     -- One transient boundary for a running encounter. Enabling the timer in a
     -- fight can still show its elapsed time without saving disabled fights.
@@ -1477,6 +1542,7 @@ local function CombatChange(entering, world)
     oocWatchTok = oocWatchTok + 1
     oocWatchPending = false
     S._specSettleTok = (S._specSettleTok or 0) + 1
+    if S.profileWaiting then S.profileDeferred, S.profileWaiting = S.profileWaiting, nil end
     if entering then
         if S.HidePreview then S.HidePreview() end
     end
@@ -1490,7 +1556,14 @@ local function CombatChange(entering, world)
     end
     if not entering then
         if S.registerPending then RegisterWanted() end
-        if S.refreshPending then S.Refresh() end
+        local deferred = S.profileDeferred
+        S.profileDeferred = nil
+        if S.refreshPending or deferred == "switch" or (deferred and not Locked() and ProfileChanged()) then
+            S.Refresh()
+            SettleProfile()
+        elseif deferred then
+            SettleProfile()
+        end
         for _, a in pairs(S.anchors) do if a.pending then S.PlaceAnchor(a) end end
         if ns.twistWas then pcall(S.FollowTwist) end
         if ns.UI and ns.UI.Unlock and ns.UI.Unlock.docksPending then ns.UI.Unlock.ReflowDocks() end
@@ -1506,7 +1579,8 @@ local function CombatChange(entering, world)
     end
 end
 
-local REFRESH_EVENTS = { TRAIT_CONFIG_UPDATED = true, TRAIT_CONFIG_CREATED = true, PLAYER_TALENT_UPDATE = true, SPELLS_CHANGED = true,
+local REFRESH_EVENTS = { TRAIT_CONFIG_UPDATED = true, TRAIT_CONFIG_CREATED = true, TRAIT_CONFIG_LIST_UPDATED = true,
+    PLAYER_TALENT_UPDATE = true, SPELLS_CHANGED = true,
     ACTIVE_COMBAT_CONFIG_CHANGED = true, ACTIVE_TALENT_GROUP_CHANGED = true, PLAYER_EQUIPMENT_CHANGED = true }
 local OOC_SETTLE_ZONE = { ZONE_CHANGED_NEW_AREA = true, LOADING_SCREEN_DISABLED = true }
 local OOC_SETTLE_FAST = { PLAYER_MOUNT_DISPLAY_CHANGED = true, PLAYER_ALIVE = true, PLAYER_UNGHOST = true, PLAYER_DEAD = true }
@@ -1537,6 +1611,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
                 ns.UI.WatchScale(S._reflowViewport)
             end
             S.ScheduleOOCSync("world", 0.5)
+            SettleProfile()
             if NeedsOOCWatch() then ScheduleOOCWatch() end
         end
         return
@@ -1545,17 +1620,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_REGEN_ENABLED" then CombatChange(false); Dispatch(event, ...); return end
     if REFRESH_EVENTS[event] then
         -- A talent saved, a spell learned, gear changed: read again, now or as the fight ends.
-        if event ~= "PLAYER_EQUIPMENT_CHANGED" then S.Refresh() end
-        if not S.inCombat and type(ns.After) == "function"
-            and (event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "ACTIVE_COMBAT_CONFIG_CHANGED" or event == "TRAIT_CONFIG_CREATED") then
-            -- Forever (Camelot) can finish populating a switched Dual-Spec CamelotCombat config a tick after
-            -- ACTIVE_TALENT_GROUP_CHANGED / ACTIVE_COMBAT_CONFIG_CHANGED: one coalesced OOC settle refresh.
-            S._specSettleTok = (S._specSettleTok or 0) + 1
-            local tok = S._specSettleTok
-            ns.After(0.25, function()
-                if tok ~= S._specSettleTok or S.inCombat or Locked() then return end
-                S.Refresh()
-            end)
+        if event ~= "PLAYER_EQUIPMENT_CHANGED" and S.Refresh() then
+            local switched = event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "ACTIVE_COMBAT_CONFIG_CHANGED"
+                or event == "TRAIT_CONFIG_CREATED"
+            if switched or (S.profileMissing and not S.profileWaiting) then SettleProfile(switched) end
         end
     end
     Dispatch(event, ...)
@@ -4480,7 +4548,9 @@ function S.CheckLines()
     local missing = {}
     for event in pairs(wanted) do if S.registered[event] == false then missing[#missing + 1] = event end end
     table.sort(missing)
-    Wrap(out, "events", #missing == 0 and { "all heard" } or missing)
+    if #missing == 0 then missing[1] = "all heard" end
+    if S.profileMissing then missing[#missing + 1] = "profile=" .. S.profileMissing end
+    Wrap(out, "events", missing)
     Wrap(out, "own lines", { S.linesWhy == nil and "on" or tostring(S.linesWhy),
         "digits=" .. (ns.specDigitsOn and "on" or "off") })
     -- Icons the game did not hand over (S.IconMiss): drawn as none; the spell ID, rank key or item and why.
@@ -6493,6 +6563,7 @@ do
 end
 
 -- The talents and gear are read again whenever they change, with or without a feature.
-S.Want({ PLAYER_EQUIPMENT_CHANGED = true, ACTIVE_COMBAT_CONFIG_CHANGED = true, ACTIVE_TALENT_GROUP_CHANGED = true, TRAIT_CONFIG_CREATED = true })
+S.Want({ PLAYER_EQUIPMENT_CHANGED = true, ACTIVE_COMBAT_CONFIG_CHANGED = true, ACTIVE_TALENT_GROUP_CHANGED = true,
+    TRAIT_CONFIG_CREATED = true, TRAIT_CONFIG_LIST_UPDATED = true })
 
 return S

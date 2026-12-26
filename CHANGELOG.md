@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.6
+
+- **Missing class tiles** · If your talents or spellbook were still loading at login or after a spec change, your tile could stay blank for the whole fight. HIVE now checks again on all nine classes. If you pull in the meantime, it finishes setting up after combat.
+- If your tile is still missing, run `/hc check` during the fight. Please send me the text along with your spec and whether you'd just logged in or switched specs.
+
+---
+
+- **Fehlende Klassenkacheln** · Waren deine Talente oder dein Zauberbuch beim Einloggen oder nach einem Spec-Wechsel noch nicht geladen, konnte die Kachel den ganzen Kampf lang fehlen. HIVE prüft jetzt bei allen neun Klassen noch einmal nach. Wenn du vorher pullst, holt HIVE das nach dem Kampf nach.
+- Fehlt die Kachel weiterhin, gib bitte im Kampf `/hc check` ein. Schick mir den Text mit deinem Spec und schreib kurz dazu, ob du dich gerade eingeloggt oder den Spec gewechselt hast.
+
 ## 1.5.5
 
 Two of you wrote that HIVE only shows a black box. We couldn't reproduce it in game, but we found three weak spots that fit, and fixed them:

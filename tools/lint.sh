@@ -1,5 +1,5 @@
 #!/bin/sh
-# luacheck, Lua 5.1's limits on slots and upvalues with some room to spare, and wowlua_ls where it is installed.
+# luacheck, Lua 5.1's limits on slots and upvalues with some room to spare, and the Forever API and secret checks with wowlua_ls.
 # LUACHECK_ROCKS: a LuaRocks tree with luacheck, if it is not on the PATH (default: .tools/rocks).
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT" || exit 2
@@ -31,5 +31,6 @@ WOWLUA_LS=${WOWLUA_LS:-$(command -v wowlua_ls 2>/dev/null || { [ -x "$HOME/.loca
 if [ -n "$WOWLUA_LS" ]; then
     "$WOWLUA_LS" check . || exit $?
 else
-    echo "note: wowlua_ls not found (skipping Forever API/secret check)" >&2
+    echo "wowlua_ls is required for the Forever API and secret checks. Install it or set WOWLUA_LS." >&2
+    exit 2
 fi
