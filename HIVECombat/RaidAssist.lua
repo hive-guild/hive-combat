@@ -76,6 +76,7 @@ local MANA_CLASSES = { MAGE = true, DRUID = true, SHAMAN = true }
 
 local function Db() return ns.db or {} end
 local function Class() return S.class or (ns.PlayerClass and ns.PlayerClass()) or nil end
+---@secret-guard v accessible
 local function Num(v) return Plain(v) and type(v) == "number" end
 local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
 

@@ -223,6 +223,7 @@ S.Text({
     DP_SCHOOL_ARCANE = { "Arcane", "Arkan" },
     DP_SCHOOL_NATURE = { "Nature", "Natur" },
     DP_SCHOOL_FROST = { "Frost", "Frost" },
+    DP_SCHOOL_SHADOWFLAME = { "Shadowflame", "Schattenflamme" },
     DP_SCHOOL_SHADOW = { "Shadow", "Schatten" },
 })
 
@@ -345,6 +346,8 @@ local MAX_CUSTOM_PROCS = 6
 -- Dual-school items set `schools = { s1, s2 }` and `procSpellsBySchool = { [s1] = {...}, [s2] = {...} }`.
 local TRINKET_DAMAGE_PROCS = {
     -- Trinkets (slots 13/14)
+    -- The game applies the demon restriction. Only the exact Shadowflame hit identifies the projectile.
+    [280573] = { id = 280573, school = 36, title = "RIGHT TUSK",     spellIcon = 1309323, exactSpell = true, procSpells = { 1309323 } },
     [22321]  = { id = 22321,  school = 4,  title = "WYRMTHALAK",     spellIcon = 27656,   procSpells = { 27655, 27656 } }, -- Heart of Wyrmthalak (Fire), hits as 27655
     [260205] = { id = 260205, school = 64, title = "HIGHBORNE",      spellIcon = 5143,    procSpells = { 1265634 } },      -- Highborne Research Tablet (Arcane)
     [19289]  = { id = 19289,  school = 8,  title = "DMC: MAELSTROM", spellIcon = 23686,   procSpells = { 23686, 23687 } }, -- Darkmoon Card: Maelstrom (Nature)
@@ -359,6 +362,7 @@ local TRINKET_DAMAGE_PROCS = {
     [278219] = { id = 278219, school = 8,  title = "FEATHERSTORM",   spellIcon = 1306765, procSpells = { 1306765 } },      -- Featherstorm Longbow (Nature)
     [278957] = { id = 278957, school = 16, title = "BURIZA-DO",      spellIcon = 1309005, procSpells = { 1309005 } },      -- Buriza-Do Kyanon (Frost, 3-target chain)
     -- Iconic endgame & Phase-1 raid proc weapons (slots 16/17)
+    [19324]  = { id = 19324,  school = 32, title = "LOBOTOMIZER",    spellIcon = 1290950, exactSpell = true, procSpells = { 1290950 } }, -- Brain Damage
     [19019]  = { id = 19019,  school = 8,  title = "THUNDERFURY",    spellIcon = 21992,   procSpells = { 21992 } },        -- Thunderfury (Nature)
     [18816]  = { id = 18816,  school = 4,  title = "PERDITION",      spellIcon = 23267,   procSpells = { 23267 } },        -- Perdition's Blade (Fire)
     [17182]  = { id = 17182,  school = 4,  title = "SULFURAS",       spellIcon = 21162,   procSpells = { 21162 } },        -- Sulfuras, Hand of Ragnaros (Fire)
@@ -411,11 +415,12 @@ local DAMAGE_SCHOOLS = {
     [64] = { key = "arcane", color = { 0.55, 0.72, 1.00 }, nameKey = "DP_SCHOOL_ARCANE", fallback = "Arcane", fallbackSpell = 5143 },
     [8]  = { key = "nature", color = { 0.35, 0.88, 0.55 }, nameKey = "DP_SCHOOL_NATURE", fallback = "Nature", fallbackSpell = 403 },
     [16] = { key = "frost",  color = { 0.45, 0.82, 1.00 }, nameKey = "DP_SCHOOL_FROST",  fallback = "Frost",  fallbackSpell = 116 },
+    [36] = { key = "sfl", color = { 1.00, 0.39, 0.68 }, nameKey = "DP_SCHOOL_SHADOWFLAME", fallback = "Shadowflame", fallbackSpell = 1309323 },
     [32] = { key = "shadow", color = { 0.74, 0.46, 1.00 }, nameKey = "DP_SCHOOL_SHADOW", fallback = "Shadow", fallbackSpell = 686 },
 }
-local DAMAGE_SCHOOL_ORDER = { 4, 64, 8, 16, 32 }
-local CUSTOM_DAMAGE_SCHOOLS = { [4] = true, [64] = true, [8] = true, [16] = true, [32] = true }
-local CHECK_SCHOOL_ORDER = { 1, 4, 64, 8, 16, 32 }
+local DAMAGE_SCHOOL_ORDER = { 4, 64, 8, 16, 32, 36 }
+local CUSTOM_DAMAGE_SCHOOLS = { [4] = true, [64] = true, [8] = true, [16] = true, [32] = true, [36] = true }
+local CHECK_SCHOOL_ORDER = { 1, 4, 64, 8, 16, 32, 36 }
 EP.DAMAGE_SCHOOLS = DAMAGE_SCHOOLS
 EP.DAMAGE_SCHOOL_ORDER = DAMAGE_SCHOOL_ORDER
 
@@ -453,13 +458,29 @@ local SCHOOL_WEAPON_ITEMS = {
     [8]  = { [19019] = true, [17223] = true, [12794] = true, [19100] = true, [18168] = true,
         [278216] = true, [278217] = true, [278219] = true, [278461] = true },
     [16] = { [13952] = true, [19099] = true, [274603] = true, [278216] = true, [278224] = true, [278957] = true },
-    [32] = { [17780] = true, [19170] = true, [22458] = true, [17068] = true, [278216] = true, [278229] = true },
+    -- Direct Shadow hits from weapons and off-hands that can be worn alongside The Lobotomizer.
+    [32] = {
+        [1131] = true, [1168] = true, [1481] = true, [1482] = true, [2163] = true,
+        [2256] = true, [2912] = true, [6831] = true, [7747] = true, [10804] = true,
+        [10805] = true, [11121] = true, [11920] = true, [12974] = true, [13040] = true,
+        [13401] = true, [16004] = true, [17068] = true, [17071] = true, [17752] = true,
+        [17780] = true, [19170] = true, [19324] = true, [19852] = true, [19910] = true,
+        [22458] = true, [209525] = true, [209526] = true, [209691] = true, [220578] = true,
+        [221451] = true, [223964] = true, [227842] = true, [227941] = true, [228267] = true,
+        [229372] = true, [230934] = true, [231293] = true, [231851] = true, [231856] = true,
+        [278216] = true, [278229] = true, [282700] = true, [288907] = true,
+    },
     [64] = { [280080] = true, [22458] = true, [278665] = true },
 }
 -- Known rings (slots 11/12) whose passive damage shields would collide with same-school damage proc cards.
 local SCHOOL_RING_ITEMS = {
     [8]  = { [278506] = true }, -- Ring of Root and Star (Bramble Root 1307508, Nature damage shield)
     [64] = { [278506] = true }, -- Ring of Root and Star (Blazing Star 1307509, Arcane damage shield)
+}
+local SHADOW_ARMOR = { [11861] = true, [233837] = true, [233826] = true, [233833] = true }
+local SCHOOL_TRINKET_ITEMS = {
+    [32] = { [273840] = true, [221307] = true }, -- Cursed Murloc Eye, Decay
+    [36] = { [278990] = true }, -- Left Tusk of Umbrinoth
 }
 local requestedCustomItems = {}
 
@@ -540,6 +561,14 @@ local function DefHasSchool(def, school)
 end
 
 local function SchoolEnchantConflict(school, tempIds, hasImbue, selfId, selfEid)
+    local trinkets = SCHOOL_TRINKET_ITEMS[school]
+    if trinkets then
+        for _, slot in ipairs(TRINKET_SLOTS) do
+            local id = st.item[slot]
+            if id and id ~= selfId and trinkets[id] then return "multi" end
+        end
+    end
+    if school == 32 and st.shadowArmor then return "armor" end
     local wset = SCHOOL_WEAPON_ITEMS[school]
     if wset then
         for _, slot in ipairs({ 16, 17, 18 }) do
@@ -742,6 +771,19 @@ local function RebuildDamageProcs()
     ns.hasDamageProc = next(active) ~= nil
 end
 
+local function EquippedItem(get, getId, slot)
+    local item, eid
+    if type(get) == "function" then
+        local ok, link = pcall(get, "player", slot)
+        if ok then item, eid = ParseLink(link) end
+    end
+    if not item and type(getId) == "function" then
+        local ok, id = pcall(getId, "player", slot)
+        if ok and Plain(id) and type(id) == "number" and id > 0 then item = id end
+    end
+    return item, eid
+end
+
 local function ScanEnchants()
     st.itemsPaused = nil
     local get = _G.GetInventoryItemLink
@@ -749,15 +791,7 @@ local function ScanEnchants()
     if type(get) ~= "function" and type(getId) ~= "function" then return end
     local worn = {}
     for _, slot in ipairs(SLOTS) do
-        local item, eid
-        if type(get) == "function" then
-            local ok, link = pcall(get, "player", slot)
-            if ok then item, eid = ParseLink(link) end
-        end
-        if not item and type(getId) == "function" then
-            local okI, id = pcall(getId, "player", slot)
-            if okI and Plain(id) and type(id) == "number" and id > 0 then item = id end
-        end
+        local item, eid = EquippedItem(get, getId, slot)
         st.eid[slot] = eid
         st.item[slot] = item
         -- The enchant's proc and the weapon's own, each on its own (a weapon without an enchant has no eid).
@@ -766,40 +800,24 @@ local function ScanEnchants()
         if byI then worn[byI.key] = (worn[byI.key] or 0) + 1 end
     end
     for _, slot in ipairs(TRINKET_SLOTS) do
-        local item
-        if type(get) == "function" then
-            local ok, link = pcall(get, "player", slot)
-            if ok then item = ParseLink(link) end
-        end
-        if not item and type(getId) == "function" then
-            local okI, id = pcall(getId, "player", slot)
-            if okI and Plain(id) and type(id) == "number" and id > 0 then item = id end
-        end
+        local item = EquippedItem(get, getId, slot)
         st.item[slot] = item
         local byI = item and BY_ITEM[item]
         if byI then worn[byI.key] = (worn[byI.key] or 0) + 1 end
     end
     for _, slot in ipairs(RING_SLOTS) do
-        local item
-        if type(get) == "function" then
-            local ok, link = pcall(get, "player", slot)
-            if ok then item = ParseLink(link) end
-        end
-        if not item and type(getId) == "function" then
-            local okI, id = pcall(getId, "player", slot)
-            if okI and Plain(id) and type(id) == "number" and id > 0 then item = id end
-        end
-        st.item[slot] = item
+        st.item[slot] = EquippedItem(get, getId, slot)
     end
     local classSets = SET_PROCS_BY_CLASS[Class()]
+    st.shadowArmor = nil
+    local nArmor = 0
+    for _, slot in ipairs(ARMOR_SLOTS) do
+        local item = EquippedItem(get, getId, slot)
+        if SHADOW_ARMOR[item] then st.shadowArmor = true end
+        if item then nArmor = nArmor + 1; wornArmorBuf[nArmor] = item end
+    end
+    for i = nArmor + 1, #wornArmorBuf do wornArmorBuf[i] = nil end
     if classSets and type(get) == "function" then
-        local nArmor = 0
-        for _, slot in ipairs(ARMOR_SLOTS) do
-            local ok, link = pcall(get, "player", slot)
-            local item = ok and ParseLink(link) or nil
-            if item then nArmor = nArmor + 1; wornArmorBuf[nArmor] = item end
-        end
-        for i = nArmor + 1, #wornArmorBuf do wornArmorBuf[i] = nil end
         local hasSpell = type(_G.IsPlayerSpell) == "function" and _G.IsPlayerSpell or nil
         for _, sp in ipairs(classSets) do
             local active = false
@@ -1048,6 +1066,8 @@ function EmitDamageProcHit(unit, now, action, flag, amount, school, own, lineKin
         fw.dpVetoOpt = (fw.dpVetoOpt or 0) + 1
         return false
     end
+    if proc.exactSpell and Plain(hitSpell) and type(hitSpell) == "number"
+        and hitSpell ~= proc.procSpells[1] then return false end
     if proc.requireObserved then
         if offTarget then return false end
         if Plain(hitSpell) and type(hitSpell) == "number" then
@@ -1073,7 +1093,7 @@ function EmitDamageProcHit(unit, now, action, flag, amount, school, own, lineKin
         return false
     end
     local shadow = school == 32 and ShadowName(now) or nil
-    if shadow and shadow ~= SHADOW_OIL then
+    if shadow and (shadow ~= SHADOW_OIL or proc.exactSpell) then
         fw.dpVetoCast = (fw.dpVetoCast or 0) + 1
         return false
     end
@@ -2004,6 +2024,10 @@ function m.OnEvent(_, event, a1, a2, a3)
             fw.fireItemAt = now
             -- Oil of Immolation (11350) pulses direct Fire damage every 3 s for 15 s.
             if a3 == 11350 then ExtendVeto(4, now + 15.60) end
+            return
+        end
+        if a3 == 426320 or a3 == 426331 then -- Shadowflame and Invocation
+            ExtendVeto(36, ns.Now() + 0.40)
             return
         end
         if SHADOW_PROC_VETO_IDS[a3] then

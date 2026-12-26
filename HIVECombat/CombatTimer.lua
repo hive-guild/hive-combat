@@ -85,6 +85,7 @@ local function ReadDb()
     if type(raw) == "table" then return raw end
     return {}
 end
+---@secret-guard v accessible
 local function Num(v) return Plain(v) and type(v) == "number" end
 local function Enabled(db) return (db or ReadDb()).combatTimer == true and not ns.WarningsOnly(db) end
 local function Style(db)

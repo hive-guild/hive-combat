@@ -320,7 +320,6 @@ local function Bool(f, ...)
 end
 local function Db() return ns.db end
 ---@secret-guard v accessible
----@type-narrows v number
 local function Num(v) return Plain(v) and type(v) == "number" end
 local function Guid(v) return Plain(v) and type(v) == "string" and v or nil end
 

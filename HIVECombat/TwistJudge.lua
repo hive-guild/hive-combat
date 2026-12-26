@@ -80,6 +80,7 @@ S.Want(EVENTS)
 local st = { seal = nil, sealEnds = nil, stored = 0, judged = false, linger = false, whole = nil, state = nil, why = "-" }
 TJ.state = st
 
+---@secret-guard v accessible
 local function Num(v) return Plain(v) and type(v) == "number" end
 
 -- The pattern's two sides for Judgement: the seal to judge with, the one not to, and how many copies of that one the

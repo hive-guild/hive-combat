@@ -6006,7 +6006,7 @@ function D.OnTargetHit(now, action, flag, amount, school, own, lineKind, spellPr
     -- Flame Wrath (11809), Damage-Proc Trinkets (Heart of Wyrmthalak, Highborne Research Tablet, Maelstrom),
     -- observed-only Physical weapon procs (Rumination 278218) and custom damage-proc items (EndgameProcs.lua).
     if action == "WOUND" and type(school) == "number" and own == true and lineKind == "SPELL_DAMAGE"
-        and (school == 1 or school == 4 or school == 8 or school == 16 or school == 32 or school == 64)
+        and (school == 1 or school == 4 or school == 8 or school == 16 or school == 32 or school == 36 or school == 64)
         and ns.EndgameProcs and (ns.EndgameProcs.OnTargetSpellHit or ns.EndgameProcs.OnTargetFireHit) then
         if ns.EndgameProcs.OnTargetSpellHit then
             ns.EndgameProcs.OnTargetSpellHit(now, action, flag, amount, school, own, lineKind, hitSpell)

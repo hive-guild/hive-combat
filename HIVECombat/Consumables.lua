@@ -296,13 +296,10 @@ S.SoundRow({
 
 local function Db() return ns.db or ns.DEFAULTS end
 ---@secret-guard v accessible
----@type-narrows v number
 local function Num(v) return Plain(v) and type(v) == "number" end
 ---@secret-guard v accessible
----@type-narrows v boolean
 local function Bool(v) return Plain(v) and type(v) == "boolean" end
 ---@secret-guard v accessible
----@type-narrows v string
 local function Str(v) return Plain(v) and type(v) == "string" end
 local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
 
@@ -3601,6 +3598,7 @@ function ux.SetKbBannerStatus(msg, col)
 end
 
 do
+    ---@secret-guard v accessible
     local function PublicTableOrNil(v)
         return Plain(v) and (v == nil or (type(v) == "table"
             and (not _G.issecrettable or not _G.issecrettable(v))

@@ -188,6 +188,8 @@ function H.Call(f, ...)
     return pcall(f, ...)
 end
 
+---@secret-guard v accessible
+---@param v any
 function H.Num(v) return Plain(v) and type(v) == "number" end
 
 function H.PlayerClass() return ns.PlayerClass and ns.PlayerClass() or nil end

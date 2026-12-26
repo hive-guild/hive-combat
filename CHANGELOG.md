@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.7.1
+
+- **Right Tusk of Umbrinoth** gets a damage card when its Shadowflame hits a demon. Wearing both tusks? They hit with the same kind of damage, so the card stays hidden.
+- **The Lobotomizer** shows the damage from Brain Damage. Shadow Oil or another Shadow weapon can make the hit hard to tell apart, so the card sits those fights out.
+- **Enhancement Shaman** · Both versions of Ghost Wolf now reset the main-hand timer in `/hc check`.
+
+---
+
+- **Right Tusk of Umbrinoth** zeigt dir den Schattenflammentreffer gegen Dämonen. Trägst du beide Stoßzähne, bleibt die Karte aus, weil sich die Treffer nicht unterscheiden lassen.
+- **The Lobotomizer** bekommt eine Karte für Brain Damage. Mit Schattenöl oder einer zweiten Waffe, die Schattenschaden auslöst, bleibt sie aus.
+- **Verstärker-Schamane** · Bei beiden Varianten von Geisterwolf beginnt die Schwungzeit der Haupthand in `/hc check` wieder von vorn.
+
 ## 1.7.0
 
 - **Survival Hunter** · Missed your trap? Once you're back in shooting range, the tile goes back to SHOOT. It checks whether your main hand can swing before the next Auto Shot and remembers if you've queued Raptor Strike.

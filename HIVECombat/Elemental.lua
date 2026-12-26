@@ -138,6 +138,7 @@ EL.module = m
 S.Want(EVENTS)
 
 local function Db() return ns.db or {} end
+---@secret-guard v accessible
 local function Num(v) return Plain(v) and type(v) == "number" end
 
 -- A chip (UI.Chip) in `holder` (a frame of the layout template Blizzard demands of what hangs on its

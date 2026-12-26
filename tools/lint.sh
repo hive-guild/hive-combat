@@ -13,7 +13,7 @@ else
 fi
 command -v luac5.1 >/dev/null 2>&1 || { echo "no luac5.1 found (required for Lua 5.1 headroom check)" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "no python3 found (required for Lua 5.1 headroom check)" >&2; exit 2; }
-python3 -I - <<'EOF'
+python3 -I - <<'EOF' || exit $?
 import glob, re, subprocess, sys
 MAX_SLOTS, MAX_UPVALS = 185, 52
 bad = []

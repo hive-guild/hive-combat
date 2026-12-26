@@ -3455,6 +3455,7 @@ S.ItemTexture = ItemTexture
 
 -- Resolves a real WoW runtime texture for a spell ID, an S.RANKS key, { item = itemID } or { tex = fileID };
 -- never returns a placeholder. What cannot be resolved is noted for /hc check (S.iconMisses) and drawn as no icon.
+---@secret-guard v accessible
 local function PlainTex(v)
     return v ~= nil and Plain(v) and (type(v) == "number" or (type(v) == "string" and v ~= ""))
 end
@@ -3956,7 +3957,7 @@ do
     -- Hammer of Wrath
     Add(TIMED, { 24239, 24274, 24275 })
     -- Shaman: Riptide, Healing Rain, Ghost Wolf, Totemic Call, Lightning Mastery, the three Calls
-    Add(ALWAYS, { 408521, 1239242, 1239243, 415236, 2645, 437009, 16166, 66842, 66843, 66844 })
+    Add(ALWAYS, { 408521, 1239242, 1239243, 415236, 2645, 1238640, 437009, 16166, 66842, 66843, 66844 })
     -- Lightning Bolt, Chain Lightning, Healing Wave, Lesser Healing Wave, Chain Heal
     Add(TIMED, { 403, 529, 548, 915, 943, 6041, 10391, 10392, 15207, 15208, 421, 930, 2860, 10605,
         331, 332, 547, 913, 939, 959, 8005, 10395, 10396, 25357, 8004, 8008, 8010, 10466, 10467, 10468, 1064, 10622, 10623 })

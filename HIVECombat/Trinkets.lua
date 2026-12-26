@@ -390,9 +390,10 @@ local mnt = {} -- mount auto-swap
 local function Db() return ns.db or ns.DEFAULTS end
 local function Now() return (ns.Now and ns.Now()) or (GetTime and GetTime()) or 0 end
 ---@secret-guard v accessible
----@type-narrows v number
 local function Num(v) return type(v) == "number" and Plain(v) and v == v end
+---@secret-guard v accessible
 local function Str(v) return type(v) == "string" and Plain(v) and v ~= "" end
+---@secret-guard v accessible
 local function Bool(v) return type(v) == "boolean" and Plain(v) end
 
 local function Enabled()

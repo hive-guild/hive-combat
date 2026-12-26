@@ -157,6 +157,7 @@ local CLASS_SPEC = {
 H.CLASS_SPEC = CLASS_SPEC
 
 local function Db() return ns.db or {} end
+---@secret-guard v accessible
 local function Num(v) return Plain(v) and type(v) == "number" end
 local function TF(v)
     if v == true then return "T" elseif v == false then return "F" end

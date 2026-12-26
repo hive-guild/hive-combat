@@ -174,7 +174,9 @@ S.Want(EVENTS)
 local function Db() return ns.db or {} end
 local function GuardOn() return Db().combatWarnings ~= false and Db().combatGuard ~= false end
 local function Class() return S.class or (ns.PlayerClass and ns.PlayerClass()) or nil end
+---@secret-guard v accessible
 local function Num(v) return Plain(v) and type(v) == "number" end
+---@secret-guard v accessible
 local function Bool(v) return Plain(v) and type(v) == "boolean" end
 local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
 

@@ -83,6 +83,7 @@ S.Want(EVENTS)
 local function Db() return ns.db or {} end
 local function OpenerOn() return Db().pullOpener == true and not ns.WarningsOnly() end
 local function Class() return S.class or (ns.PlayerClass and ns.PlayerClass()) or nil end
+---@secret-guard v accessible
 local function Num(v) return Plain(v) and type(v) == "number" end
 local function Short(tenths)
     return ("%d%s%d s"):format(math.floor(tenths / 10), L.NUMBER_DOT or ".", tenths % 10)

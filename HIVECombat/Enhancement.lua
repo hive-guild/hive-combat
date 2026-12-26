@@ -149,6 +149,7 @@ E.module = m
 S.Want(EVENTS)
 
 local function Db() return ns.db or {} end
+---@secret-guard v accessible
 local function Num(v) return Plain(v) and type(v) == "number" end
 
 local function TF(v)
@@ -1061,6 +1062,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         if event ~= "PLAYER_ENTERING_WORLD" then return end
     end
     if event == "UNIT_SPELLCAST_START" then
+        if Plain(a1) and a1 == "player" then S.CastBegan(a2, a3) end
         if Plain(a1) and a1 == "player" and Num(a3) and S.Is("lightningBolt", a3) then
             st.casting[a3] = now
             if Plain(a2) and type(a2) == "string" and a2 ~= "" then st.castingGuid[a2] = now end
@@ -1078,6 +1080,8 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not (Plain(a1) and a1 == "player" and Num(a3)) then return end
         local id = a3
+        -- Keep the clock separate from real swings used for Maelstrom attribution.
+        if st.swingAt and S.RestartsSwing(a2, id) then st.restartAt = now end
         local page = CALLS[id]
         if page then
             local slot = callFire[page]
@@ -1168,7 +1172,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     elseif event == "PLAYER_SWING" then
         if (E.TileOn() or st.pendingCard or (S.Has("maelstromWeapon") and Db().enhCard ~= false))
             and Plain(a1) and Plain(a2) and a2 == MAIN_HAND and type(a1) == "number" and a1 > 0 then
-            st.swingAt = now
+            st.swingAt, st.swingDur, st.restartAt = now, a1, nil
             if st.pendingCard then st.pendingCard.competing = true end
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
@@ -1198,7 +1202,7 @@ function m.OnCombat(_, entering)
     if entering then
         -- Keep in-progress hardcast tracking across PLAYER_REGEN_DISABLED (a hardcast Lightning Bolt pull
         -- can enter combat before SUCCEEDED and must not be mistaken for a 5-stack instant cast).
-        st.swingAt = nil
+        st.swingAt, st.swingDur, st.restartAt = nil, nil, nil
         if tile then RefreshTarget(tile) end
         Update(now)
         return
@@ -1295,6 +1299,11 @@ end
 -- A report a developer can read without the game: the tile's word and why, what the game draws natively (the stacks,
 -- BOLT at 5, SHOCK for a missing Flame Shock and its time), Fire Nova and the totem, the damage card.
 function m.Check(_, add)
+    local start = st.restartAt or st.swingAt
+    if S.inCombat and start and st.swingDur then
+        add(("melee=%.1f/%.1f restart=%s"):format(math.max(0, start + st.swingDur - ns.Now()), st.swingDur,
+            st.restartAt and S.SwingRestartText() or "none"))
+    end
     local db = Db()
     add(("talents mw=%s ss=%s ef=%s tbf=%s"):format(TF(S.Talent("maelstromWeapon")), TF(S.Talent("stormstrike")),
         TF(S.Talent("elementalFocus")), TF(S.Talent("trialByFire"))))
