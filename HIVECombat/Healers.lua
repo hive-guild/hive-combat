@@ -360,7 +360,8 @@ end
 -- active spell alone gets the word and highlight. Both views are built before combat.
 local function Side(t, parent, spell)
     local f = S.Field(parent, S.CARD.FIELD)
-    S.CardShape(f)
+    S.CardShape(f, nil, S.CARD.ROW and S.CARD.PIC or nil)
+    if S.CARD.ROW then f:SetFrameLevel(parent:GetFrameLevel() + 8) end
     f:SetPoint("BOTTOM", t.cue, "BOTTOM", 0, 0)
     S.Kit().Join(f.hpCell, f, S.CardRoom() < 0 and "left" or nil)
     S.Picture(f.icon, spell, nil, parent ~= t.manaCurveWrap and parent ~= t.cue)
@@ -459,6 +460,10 @@ local SPEC_CFG = {
     },
 }
 
+-- The two ends of a row (Specs.lua, S.CardPair): the window's timer has the one its picture waits at.
+local PAIR = { healDruid = { home = "right", mate = "wildGrowth" }, healShaman = { home = "right", mate = "riptide" },
+    healPriest = { home = "right", mate = "powerInfusion" }, healPaladin = { mate = "lightsVigil" } }
+
 local function ManaCard(t, cfg)
     local ready = CreateFrame("Frame", nil, t.parent)
     ready:SetAllPoints(t.parent)
@@ -468,7 +473,7 @@ local function ManaCard(t, cfg)
     curve:SetPoint("CENTER", t.parent)
     curve:SetAlpha(0)
     local card = { parent = curve }
-    S.CardOnly(card)
+    S.CardOnly(card, PAIR[t.specKey])
     S.CardSpell(card.main, cfg.manaSpell)
     S.Lit(card.main, true)
     local plate = S.Head(curve, S.Kit().PLAQUES.twist, cfg.manaWord)
@@ -488,11 +493,11 @@ local function BuildTile(root, key, isSample)
     local parent = CreateFrame("Frame", nil, normal)
     parent:SetPoint("CENTER", root)
     local card = { parent = parent }
-    S.CardOnly(card)
+    S.CardOnly(card, PAIR[key])
     local t = { parent = root, primary = parent, main = card.main, card = card.card, specKey = key, isSample = isSample,
         normal = normal, sides = {} }
     t.cue = CreateFrame("Frame", nil, root)
-    t.cue:SetSize(S.CARD.FIELD, S.CARD.FIELD)
+    t.cue:SetSize(S.CARD.ROW and S.CARD.PIC or S.CARD.FIELD, S.CARD.FIELD)
     if cfg.timed then S.FieldRun(t.main); S.FieldTime(t.main) end
 
     t.plates = {}
@@ -509,10 +514,15 @@ local function BuildTile(root, key, isSample)
         S.CardLay(card)
         t.layKind = card.layKind
         local gap = S.CardRoom()
-        t.width = C.W + 2 * (S.CARD.FIELD + gap)
+        t.width = S.CARD.ROW and C.W or C.W + 2 * (S.CARD.FIELD + gap)
         root:SetSize(t.width, C.H)
         t.cue:ClearAllPoints()
-        t.cue:SetPoint("BOTTOMLEFT", t.card, "BOTTOMRIGHT", gap, 0)
+        if S.CARD.ROW then
+            local at = PAIR[key].home == "right" and "BOTTOMLEFT" or "BOTTOMRIGHT"
+            t.cue:SetPoint(at, t.card, at, 0, 0)
+        else
+            t.cue:SetPoint("BOTTOMLEFT", t.card, "BOTTOMRIGHT", gap, 0)
+        end
         for _, f in ipairs(t.sides) do K.Join(f.hpCell, f, gap < 0 and "left" or nil) end
         return t.width
     end

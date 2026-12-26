@@ -599,7 +599,7 @@ local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    S.CardOnly(t)
+    S.CardOnly(t, { own = { lightningBolt = true }, keep = "lightningBolt", mate = "chainLightning" })
     -- Lightning Mastery's 15 s in the middle of the picture, its foot line in gold.
     t.seconds = S.FieldTime(t.main)
     t.run = S.FieldRun(t.main, "run")

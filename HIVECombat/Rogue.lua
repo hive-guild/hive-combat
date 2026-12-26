@@ -776,7 +776,7 @@ local function BuildTile(parent, spec, isSample, anchor)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, spec = spec, isSample = isSample, anchor = anchor }
-    S.CardOnly(t)
+    S.CardOnly(t, { take = "left" })
     t.left, t.right = WindowField(parent), WindowField(parent)
 
     t.plates = {}

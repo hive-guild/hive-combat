@@ -1710,10 +1710,19 @@ local function LogColorPlan(f)
     end
     desired.settings.fullText = false -- Blizzard's "Use Verbose Mode" checkbox.
     local variants = LogVariants(desired.events, false)
-    if not variants or not desired.events.SWING_DAMAGE or not desired.events.SPELL_DAMAGE then return nil end
+    -- What stands in the way, by its event, for /hc check.
+    if not variants then
+        for event, on in pairs(desired.events) do
+            if on and type(event) == "string" and not (C.TYPED_EVENTS[event] or C.FOREIGN_KINDS[event]) then return nil, "+" .. event end
+        end
+        return nil, "events"
+    end
+    for _, event in ipairs({ "SWING_DAMAGE", "SPELL_DAMAGE" }) do
+        if not desired.events[event] then return nil, "-" .. event end
+    end
     for name in pairs(variants) do
         local rgb = C.LOG_PALETTE[name]
-        if not rgb then return nil end
+        if not rgb then return nil, "+" .. name end
         desired.colors[name] = {r=rgb[1]/255,g=rgb[2]/255,b=rgb[3]/255,a=1}
     end
     desired.settings.lineColoring, desired.settings.lineColorPriority = true, 3
@@ -1968,7 +1977,7 @@ local function ApplyFilterRepair(f)
         for ev in pairs(badH) do f.colors.highlightedEvents[ev] = nil end
     end
     if ns.db then ns.db.logColorsBackup = false end
-    saved.currentFilter = 1
+    if not ns.ForeignOwnSelected(saved) then saved.currentFilter = 1 end
     return true
 end
 function ns.ForeignOwnSelected(saved)
@@ -2003,16 +2012,17 @@ function SaveLogColors()
     local repaired = false
     local f = MyActions()
     if repairRequested then
-        local rep, repKind = ns.LogFilterRepairable()
-        if rep then
-            local candidate = RepairableMyActions()
-            if candidate and repKind == "verbose" then
+        -- Asked for while "My actions" was the one to mend. Another addon may have chosen its own filter since, at this very
+        -- logout (MSBT does): the first filter is mended all the same, and the choice is left to it (ApplyFilterRepair).
+        local candidate, repKind = RepairableMyActions()
+        if candidate then
+            if repKind == "verbose" then
                 -- Surgical nsctr-compatible fix: turn off Verbose Mode only, leaving MY_PET and
                 -- NameplateSCT Reforged's palette completely untouched.
                 candidate.settings.fullText = false
                 repairRequested = false
                 return
-            elseif candidate and ApplyFilterRepair(candidate) then
+            elseif ApplyFilterRepair(candidate) then
                 f = MyActions()
                 repaired = f ~= nil
             end
@@ -2201,8 +2211,8 @@ local function LogState()
     if not foreign then
         local f, savedWhy = MyActions()
         if not f then return "filter", nil, savedWhy end
-        local plan = LogColorPlan(f)
-        if not plan then return "unsupported", nil, "plan" end
+        local plan, stop = LogColorPlan(f)
+        if not plan then return "unsupported", nil, "plan" .. tostring(stop) end
     end
     local list = filters[1].eventList
     if list.SWING_DAMAGE ~= true then return "unsupported", nil, "off:SWING_DAMAGE" end

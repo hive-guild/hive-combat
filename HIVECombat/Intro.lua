@@ -436,6 +436,17 @@ local function BuildNotice()
     return f
 end
 
+-- Once for a profile from before 1.8.0, in the chat and never in a fight: the row is back, and where it is chosen.
+function I.RowHint()
+    local db = ns.db
+    if not db or db.rowHint or InCombatLockdown() then return end
+    if db.tileLayout ~= "row" then
+        if not ns.ClassDisplaysOn() then return end   -- told once the tiles are on
+        ns.Print(L.ROW_HINT)
+    end
+    db.rowHint = true
+end
+
 function I.LayoutNotice()
     local db, UI = ns.db, ns.UI
     if not (db and db.layoutNotice and ns.CanRestoreLayout()) or InCombatLockdown()
@@ -802,6 +813,7 @@ function I.OnEvent(_, event)
         ST.reloading = false
         if ns.After then
             if ns.db and ns.db.layoutNotice then ns.After(CFG.DELAY + 0.5, I.LayoutNotice) end
+            if ns.db and not ns.db.rowHint then ns.After(CFG.DELAY + 4, I.RowHint) end
             local pendingResume = ns.db and (tonumber(ns.db.introPage) or 0) > 0
             if not ns.db or not ns.db.introSeen or pendingResume then
                 ns.After(pendingResume and 1.5 or CFG.DELAY, Due)
@@ -841,6 +853,7 @@ function I.OnEvent(_, event)
     elseif event == "PLAYER_REGEN_ENABLED" then
         if ns.db and (ST.interrupted or not ns.db.introSeen) and ns.After then ns.After(CFG.AGAIN, Due) end
         if ns.db and ns.db.layoutNotice and ns.After then ns.After(CFG.AGAIN + 0.5, I.LayoutNotice) end
+        if ns.db and not ns.db.rowHint and ns.After then ns.After(CFG.AGAIN + 0.5, I.RowHint) end
     end
 end
 

@@ -129,7 +129,12 @@ local L = {
     GLOW_COLOR_TIP = "",
     COLOR_GOLD = "Gold",
     COLOR_WHITE = "White",
-    CRIT_TIP = "At 100% crits look like normal hits.",
+    CRIT_TIP = "At 100% the number is as big as on a normal hit.",
+    TILE_LAYOUT = "Layout", TILE_LAYOUT_CARD = "Card", TILE_LAYOUT_ROW = "Row",
+    TILE_LAYOUT_TIP = "Card puts the word above the icon, Row puts it beside it. Needs a /reload.",
+    ROW_HINT = "Miss the old tiles? You can have them as a row again: /hc, then Layout, Tile Look, and pick Row.",
+    CRIT_STYLE = "Crit Style", CRIT_STYLE_TIP = "How a crit stands out on your damage cards.",
+    CRIT_LINE = "Underline", CRIT_STAR = "Spark", CRIT_WORD = "CRIT Tag", CRIT_SIZE = "Size Only",
     OPEN = "Open Settings",
     ABOUT = "Proc cards, class tiles and warnings for your class and talents.",
 
@@ -616,7 +621,12 @@ if GetLocale() == "deDE" then
     L.GLOW_COLOR = "Farbe der Hervorhebung"
     L.GLOW_COLOR_TIP = ""
     L.COLOR_WHITE = "Weiß"
-    L.CRIT_TIP = "Bei 100 % sehen Crits aus wie normale Treffer."
+    L.CRIT_TIP = "Bei 100 % ist die Zahl so groß wie bei einem normalen Treffer."
+    L.TILE_LAYOUT, L.TILE_LAYOUT_CARD, L.TILE_LAYOUT_ROW = "Layout", "Karte", "Zeile"
+    L.TILE_LAYOUT_TIP = "Karte zeigt das Wort über dem Symbol, Zeile daneben. Braucht ein /reload."
+    L.ROW_HINT = "Fehlen dir die alten Kacheln? Als Zeile gibt es sie wieder: /hc, dann Layout, Kachel-Optik und dort Zeile."
+    L.CRIT_STYLE, L.CRIT_STYLE_TIP = "Crit-Stil", "Wie Crits auf deinen Schadenskarten auffallen."
+    L.CRIT_LINE, L.CRIT_STAR, L.CRIT_WORD, L.CRIT_SIZE = "Unterstrich", "Funke", "CRIT-Schild", "Nur größer"
     L.OPEN = "Einstellungen öffnen"
     L.ABOUT = "Proc-Karten, Klassenkacheln und Warnungen für deine Klasse und deine Talente."
     L.NAV_ALL, L.NAV_PALADIN, L.NAV_SHAMAN = "Alle Klassen", "Paladin", "Schamane"

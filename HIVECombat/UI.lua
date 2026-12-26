@@ -118,6 +118,7 @@ local SHAPE = {
     glowEdge = SHAPE_DIR .. "glow_edge.tga",
     cardFade = SHAPE_DIR .. "card_fade.tga",
     cardTop  = SHAPE_DIR .. "card_top.tga",
+    star     = SHAPE_DIR .. "crit_star.tga",
 }
 UI.SHAPE = SHAPE
 

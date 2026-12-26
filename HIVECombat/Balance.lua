@@ -383,9 +383,9 @@ local function AttachEclipse(t)
         local added = box:AddAuraGroup("EclipseCount" .. min, "HELPFUL|PLAYER", {
             maxFrameCount = 1,
             candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = S.CARD.W, elementHeight = S.CARD.FIELD, elementSpacing = 0 },
+            layout = { elementWidth = S.CARD.PIC, elementHeight = S.CARD.FIELD, elementSpacing = 0 },
             initializeFrame = function(b)
-                b:SetSize(S.CARD.W, S.CARD.FIELD)
+                b:SetSize(S.CARD.PIC, S.CARD.FIELD)
                 b:EnableMouse(false)
                 if b.SetApplicationCount then
                     local chip = S.NativeCount(b, t.main, { min = min, max = 4, formatter = ChargeFormatter() })
@@ -583,7 +583,7 @@ local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    S.CardOnly(t)
+    S.CardOnly(t, { own = { wrath = true }, keep = "wrath", mate = "starfire" })
 
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist" }) do

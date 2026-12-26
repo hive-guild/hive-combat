@@ -32,7 +32,7 @@ ns.Trinkets = TRK
 
 local C = {
     SLOTS = { 13, 14 },
-    GAP = 4,
+    GAP_MAX = 20,           -- trinketGap: the room between the two; none unless chosen, then one black line for both
     PAD = 4,
     FOOT_H = 3,
     -- On cooldown half the colour and a lighter sweep: which trinket it is stays plain to see.
@@ -105,6 +105,8 @@ S.Text({
     TRK_LAYOUT_ROW = { "Side by Side", "Nebeneinander" },
     TRK_LAYOUT_COL = { "Stacked", "Übereinander" },
     TRK_SLOT_SIZE = { "Icon Size", "Symbolgröße" },
+    TRK_GAP = { "Space Between", "Abstand" },
+    TRK_GAP_TIP = { "At 0 both trinkets share one frame.", "Bei 0 teilen sich beide einen Rahmen." },
     TRK_SLOT_SIZE_TIP = { "", "" },
     TRK_BG = { "Background", "Hintergrund" },
     TRK_BG_TIP = { "", "" },
@@ -303,6 +305,7 @@ local m = S.Module({
         trinketMenu = false,
         trinketLayout = "row",
         trinketSlotSize = C.DEFAULT_SIZE,
+        trinketGap = 0,
         trinketScale = 1,
         trinketBg = true,
         trinketFlyoutTrigger = "click",
@@ -1860,13 +1863,18 @@ local function SlotSize()
     return math.max(C.MIN_SIZE, math.min(C.MAX_SIZE, sz))
 end
 
+local function SlotGap()
+    local gap = math.floor((tonumber(Db().trinketGap) or 0) + 0.5)
+    return gap < 1 and -1 or math.min(C.GAP_MAX, gap)
+end
+
 local function DockMetrics()
-    local sz = SlotSize()
+    local sz, gap = SlotSize(), SlotGap()
     local bg = Db().trinketBg == true
     local pad = bg and C.PAD or 0
     local vert = Db().trinketLayout == "col"
-    local w = vert and (sz + pad * 2) or (sz * 2 + C.GAP + pad * 2)
-    local h = vert and (sz * 2 + C.GAP + pad * 2) or (sz + pad * 2)
+    local w = vert and (sz + pad * 2) or (sz * 2 + gap + pad * 2)
+    local h = vert and (sz * 2 + gap + pad * 2) or (sz + pad * 2)
     return w, h, sz, pad, vert
 end
 
@@ -2986,9 +2994,9 @@ function ux.LayoutDock()
     s14:ClearAllPoints()
     s13:SetPoint("TOPLEFT", f, "TOPLEFT", pad, -pad)
     if vert then
-        s14:SetPoint("TOPLEFT", s13, "BOTTOMLEFT", 0, -C.GAP)
+        s14:SetPoint("TOPLEFT", s13, "BOTTOMLEFT", 0, -SlotGap())
     else
-        s14:SetPoint("TOPLEFT", s13, "TOPRIGHT", C.GAP, 0)
+        s14:SetPoint("TOPLEFT", s13, "TOPRIGHT", SlotGap(), 0)
     end
     S.PlaceAnchor(anchor)
 end
@@ -3662,22 +3670,22 @@ function TRK.Sample(parent)
         local sz = math.min(C.MAX_SIZE, math.max(C.MIN_SIZE, tonumber(db.trinketSlotSize) or C.DEFAULT_SIZE))
         local showBg = db.trinketBg == true
         local pad = showBg and C.PAD or 0
-        local vert = db.trinketLayout == "col"
+        local vert, gap = db.trinketLayout == "col", SlotGap()
         local showBuff = db.trinketShowBuff ~= false
         s1:SetSize(sz, sz); s2:SetSize(sz, sz)
         s1.foot:SetWidth(math.floor((sz - 2) * 0.7))
         LayFace(s1, s1.inner, sz)
         s1:ClearAllPoints(); s2:ClearAllPoints()
         if vert then
-            shell:SetSize(sz + pad * 2, sz * 2 + 4 + pad * 2)
+            shell:SetSize(sz + pad * 2, sz * 2 + gap + pad * 2)
             s1:SetPoint("TOPLEFT", shell, "TOPLEFT", pad, -pad)
-            s2:SetPoint("TOPLEFT", s1, "BOTTOMLEFT", 0, -4)
-            f:SetSize(sz + pad * 2 + 24, sz * 2 + 16)
+            s2:SetPoint("TOPLEFT", s1, "BOTTOMLEFT", 0, -gap)
+            f:SetSize(sz + pad * 2 + 24, sz * 2 + gap + 12)
         else
-            shell:SetSize(sz * 2 + 4 + pad * 2, sz + pad * 2)
+            shell:SetSize(sz * 2 + gap + pad * 2, sz + pad * 2)
             s1:SetPoint("TOPLEFT", shell, "TOPLEFT", pad, -pad)
-            s2:SetPoint("TOPLEFT", s1, "TOPRIGHT", 4, 0)
-            f:SetSize(sz * 2 + 32, sz + 18)
+            s2:SetPoint("TOPLEFT", s1, "TOPRIGHT", gap, 0)
+            f:SetSize(sz * 2 + gap + 28, sz + 18)
         end
         s1.footTrack:SetShown(showBuff)
         s1.foot:SetShown(showBuff)

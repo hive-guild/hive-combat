@@ -331,9 +331,12 @@ end
 local function BuildFace(parent, def, still)
     local face = { parts = {}, def = def, still = still }
     face.card, face.heads = S.CardFrame(parent), Heads(parent)
+    S.CardPair(parent, face.card, def.block and { own = { shieldBlock = true }, keep = "shieldBlock", mate = "revenge" } or { take = "right" })
+    local pair = rawget(face.card, "hpPair")
     if def.block then
         local b = { }
         b.field = GlowField(parent, true)
+        if S.CARD.ROW then face.card.hpMain = b.field end   -- Revenge waits beside Shield Block, never beside the taunt
         -- The charges as a figure in the field's corner chip (the addon's own count, shown from 1), Shield Block's
         -- seconds as the running foot line.
         b.chip = S.FieldCount(b.field)
@@ -355,6 +358,7 @@ local function BuildFace(parent, def, still)
         S.FieldTime(field)
         S.FieldRun(field, "amber")
         t.reserves[i] = { key = key, field = field }
+        if pair and pair.take and i == 1 then pair.only = field end   -- the mass taunt has the row's other end
     end
     face.parts.taunt = t
     if def.lacerate then
@@ -461,14 +465,15 @@ local function PaintFace(face, state)
         S.Lit(b.field, ready or state.block == "charged")
         -- The charges in the corner chip (from 1); a charge that may be gone (a block reported just after the
         -- cast) in dim where no sure one is left. Its seconds as the running foot line.
-        local other = state.revenge and (state.block == "ready" and "revenge" or state.block == "charged" and "shieldBlock") or nil
+        -- In a row each of the two has its own end, so nothing changes places.
+        local other = not S.CARD.ROW and state.revenge and (state.block == "ready" and "revenge" or state.block == "charged" and "shieldBlock") or nil
         if state.loose and t.field:IsShown() then other = nil end
         overTaunt = other ~= nil
         if other then S.CardSpell(b.flank, other) end
         b.flank:SetShown(other ~= nil)
         drawn.flank = other
-        local field = rev and b.flank or b.field
-        local idle = rev and b.field or b.flank
+        local field = rev and not S.CARD.ROW and b.flank or b.field
+        local idle = field == b.flank and b.field or b.flank
         S.SetCount(idle, nil)
         S.SetRun(idle, nil)
         local sure, unsure = state.charges or 0, state.unsure or 0

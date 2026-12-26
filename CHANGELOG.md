@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.8.0
+
+Please restart WoW completely after this update. A `/reload` isn't enough this time.
+
+- **The row layout is back.** Two icons with the word between them, for every class. The gold corners show which one to press. Go to Layout → Tile Look → Layout and pick **Row**. **Card** stays the default.
+- **Crits stand out.** The hit that crit gets a small spark right at its number, Windfury included. If you'd rather have an underline, a CRIT tag or just the bigger number, pick it under Proc Cards → **Crit Style**. A crit from your active seal is marked too, up in the headline.
+- Big crits no longer slide up into the headline.
+- **Retribution** · You now see how long your stored seals last while you wait for the swing. JUDGE switches to TWIST one second before your next swing, so you don't miss it.
+- **Trinket Menu** · Both trinkets share one frame. If you liked the gap, set it with **Space Between**.
+- **Protection Paladin** · Redoubt and Reckoning are gone from the tile. They work on their own, there's nothing to press.
+- **Combat log repair** · If MSBT picked its own filter while your UI reloaded, the repair button did nothing. Now it goes through, and MSBT keeps its filter.
+- **New here?** A fresh install now starts with the setup I play with myself, Trinket Menu included. If you're updating, everything stays exactly where you put it.
+
+---
+
+Bitte starte WoW nach diesem Update einmal komplett neu. Ein `/reload` reicht diesmal nicht.
+
+- **Die Zeile ist zurück.** Zwei Symbole mit dem Wort dazwischen, für jede Klasse. Die goldenen Ecken zeigen dir, welches dran ist. Unter Layout → Kachel-Optik → Layout wählst du **Zeile**. **Karte** bleibt der Standard.
+- **Crits fallen jetzt auf.** Der kritische Treffer bekommt einen kleinen Funken direkt an seiner Zahl, auch bei Windfury. Lieber ein Unterstrich, ein CRIT-Schild oder nur die größere Zahl? Das stellst du unter Proc-Karten → **Crit-Stil** ein. Auch ein Crit deines aktiven Siegels ist oben in der Überschrift markiert.
+- Große Crits rutschen nicht mehr in die Überschrift.
+- **Vergelter-Paladin** · Du siehst jetzt auch beim Warten auf den Schlag, wie lange deine gespeicherten Siegel noch halten. JUDGE springt eine Sekunde vor deinem nächsten Schlag auf TWIST um, damit du ihn nicht verpasst.
+- **Trinket-Menü** · Beide Trinkets teilen sich einen Rahmen. Mochtest du die Lücke, stellst du sie über **Abstand** wieder ein.
+- **Schutz-Paladin** · Redoubt und Reckoning sind aus der Kachel raus. Sie wirken von selbst, zu drücken gibt es da nichts.
+- **Kampflog reparieren** · Hat MSBT beim Neuladen seinen eigenen Filter gewählt, tat der Reparaturknopf nichts. Jetzt klappt es, und MSBT behält seinen Filter.
+- **Neu dabei?** Eine frische Installation startet jetzt so, wie ich selbst spiele, mit Trinket-Menü. Beim Update bleibt alles genau da, wo du es hingestellt hast.
+
 ## 1.7.1
 
 - **Right Tusk of Umbrinoth** gets a damage card when its Shadowflame hits a demon. Wearing both tusks? They hit with the same kind of damage, so the card stays hidden.

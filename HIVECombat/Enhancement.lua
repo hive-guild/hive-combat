@@ -464,9 +464,9 @@ local function AttachMaelstrom(t)
         local added = box:AddAuraGroup("Maelstrom", "HELPFUL|PLAYER", {
             maxFrameCount = 1,
             candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = t.left.hpCardW, elementHeight = S.CARD.FIELD, elementSpacing = 0 },
+            layout = { elementWidth = t.left.hpCardW or S.CARD.PIC, elementHeight = S.CARD.FIELD, elementSpacing = 0 },
             initializeFrame = function(b)
-                b:SetSize(t.left.hpCardW, S.CARD.FIELD)
+                b:SetSize(t.left.hpCardW or S.CARD.PIC, S.CARD.FIELD)
                 b:EnableMouse(false)
                 local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
                 face:SetAllPoints(t.left)
@@ -683,7 +683,7 @@ local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    S.CardOnly(t)
+    S.CardOnly(t, { home = "right", take = "left" })
     -- At its left the Maelstrom stacks, at its right Flame Shock's time on the target: a dimmed place until the game draws it.
     t.left, t.right = S.Field(parent, S.CARD.FIELD), S.Field(parent, S.CARD.FIELD)
     S.CardShape(t.left)

@@ -48,7 +48,7 @@ do
         HEADLINE_MAX = 4,
         TEXT_GAP = 10,
         HEAD_RAISE = 6,
-        AMOUNT_FOOT = -8,
+        AMOUNT_FOOT = -9,
         CARD_W = 190,
         CARD_SOLID = 136,
         CARD_SOLID_PAIR = 216,
@@ -319,13 +319,19 @@ local function NewLine(f)
     blank:SetAlpha(0)
     blank:SetWordWrap(false)
     blank:Hide()
-    fs.field, fs.blank = field, blank
+    -- The same line in the amount font without the spaces SetLine puts behind it: it ends where the amount does (EndOf).
+    local tail = f:CreateFontString(nil, "BACKGROUND")
+    tail:SetAlpha(0)
+    tail:SetWordWrap(false)
+    tail:Hide()
+    fs.field, fs.blank, fs.tail = field, blank, tail
     return fs
 end
 
 local function ShowLine(fs, shown)
     fs:SetShown(shown)
     fs.blank:SetShown(shown)
+    fs.tail:SetShown(shown and not fs.push)
     fs.field:SetShown(shown)
 end
 
@@ -338,27 +344,37 @@ end
 -- stands that much further from the icon, a longer one reaches towards it; none is cut, the field
 -- is as wide as nine figures. LINE_ALIGN as the right-hand amount has it: the same texts.
 local function PlaceLine(fs, mirrored, region, point, x, y)
-    local blank, field = fs.blank, fs.field
+    local blank, field, tail = fs.blank, fs.field, fs.tail
     local reach = fs.reach or 0
     fs:ClearAllPoints()
+    tail:ClearAllPoints()
     blank:ClearAllPoints()
     field:ClearAllPoints()
     if fs.push then
         blank:SetPoint("BOTTOMRIGHT", region, point, x - reach + D_LAY.LINE_INK - (mirrored and (fs.slot - D_LAY.LINE_ALIGN) or 0), y)
         fs:SetPoint("BOTTOMLEFT", blank, "BOTTOMLEFT", 0, 0)
+        tail:SetPoint("BOTTOMLEFT", blank, "BOTTOMLEFT", 0, 0)
         field:SetPoint("TOPLEFT", blank, "TOPRIGHT", 0, D_LAY.LINE_PAD)
         field:SetPoint("BOTTOMRIGHT", blank, "BOTTOMRIGHT", fs.span, -D_LAY.LINE_PAD)
         return
     end
     if mirrored then
-        fs:SetPoint("BOTTOMRIGHT", region, point, x - reach + D_LAY.LINE_END + (fs.tailPad or 0), y)
-        blank:SetPoint("BOTTOMLEFT", fs, "BOTTOMLEFT", 0, 0)
+        -- By the end of the amount, whatever the spaces behind the drawn text are wide on this screen.
+        tail:SetPoint("BOTTOMRIGHT", region, point, x - reach + D_LAY.LINE_END, y)
+        blank:SetPoint("BOTTOMLEFT", tail, "BOTTOMLEFT", 0, 0)
     else
         blank:SetPoint("BOTTOMRIGHT", region, point, x - reach + D_LAY.LINE_INK, y)
-        fs:SetPoint("BOTTOMLEFT", blank, "BOTTOMLEFT", 0, 0)
+        tail:SetPoint("BOTTOMLEFT", blank, "BOTTOMLEFT", 0, 0)
     end
+    fs:SetPoint("BOTTOMLEFT", blank, "BOTTOMLEFT", 0, 0)
     field:SetPoint("TOPLEFT", blank, "TOPRIGHT", 0, D_LAY.LINE_PAD)
     field:SetPoint("BOTTOMRIGHT", fs, "BOTTOMRIGHT", reach + D_LAY.LINE_PAD, -D_LAY.LINE_PAD)
+end
+
+-- Where a line's amount ends as a plain figure's text would, on its right or its left: a text and how far from it.
+local function EndOf(fs, left)
+    if left then return fs.blank, (fs.reach or 0) - 2 end
+    return fs.tail, (fs.reach or 0) - D_LAY.LINE_END + D_LAY.LINE_INK
 end
 
 -- The size a line's amount has on the screen, of what the settings make of a message.
@@ -386,11 +402,12 @@ end
 -- alone: the message's only amount from a line, the one that may have the push mode.
 -- lastPush: the outermost line of a multi-line card (mirrored or non-mirrored) may fall back to push
 -- mode when a normal hit line fails (blocked/absorbed/overkill), keeping tight glyph bounds for clean hits.
+-- try: a no is not told in /hc check, the caller asks again.
 local function ConcatText(a, b) return a .. b end
 local function ReadPlateUnit(plate) return plate.namePlateUnitToken end
 
 ns.linesSet = {}
-local function SetLine(fs, text, size, alone, lastPush)
+local function SetLine(fs, text, size, alone, lastPush, try)
     if ns.DEV and ns.db.wfLines ~= true then return false end
     -- Checked at the size it has on the screen: a message drawn smaller leaves less room (Media.lua).
     local screen = ns.LinePx(size)
@@ -420,30 +437,37 @@ local function SetLine(fs, text, size, alone, lastPush)
     if ns.DEV then ns.Trace("AMTL", clean and "ok" or "layout", framed, single, push and "push" or nil) end
     -- For /hc check: how the last lines were counted, framed/alone, p for the push mode and + for one
     -- of several lines. Counts only, never the line.
-    local seen = ns.linesSet
-    seen[#seen + 1] = (clean and "ok:" or "no:") .. tostring(framed) .. "/" .. tostring(single)
-        .. (push and "p" or "") .. (alone and "" or "+")
-    if #seen > 8 then table.remove(seen, 1) end
+    if clean or not try then
+        local seen = ns.linesSet
+        seen[#seen + 1] = (clean and "ok:" or "no:") .. tostring(framed) .. "/" .. tostring(single)
+            .. (push and "p" or "") .. ((alone or try) and "" or "+")
+        if #seen > 8 then table.remove(seen, 1) end
+    end
     if not clean then return false end
     local px = ns.FontSize(amount, size)
-    local wanted = (push and "push" or "amount") .. px
+    -- The shifted last glyph can overhang the FontString's OWN logical bounds. Extending
+    -- the outer clipping frame alone does not prevent that truncation (client, 19:31).
+    -- Spaces add layout room without visible ink or inspecting the protected line. Each is a pixel of the screen wide,
+    -- which can be less than a unit: so many more of them. Nothing hangs on where they end.
+    local reach = push and ns.PushReach(px) or ns.AmountShift(px)
+    local pad = math.ceil((reach + D_LAY.LINE_PAD + D_LAY.LINE_END) / math.min(1, ns.ScreenPixel() / ns.MessageScale()))
+    local wanted = (push and "push" or "amount") .. px .. "/" .. pad
     if fs.fontWanted ~= wanted then
         fs.fontWanted = nil
         fs:SetFont(amount, px, "OUTLINE")
         fs.blank:SetFont(blank, px, "OUTLINE")
+        fs.tail:SetFont(amount, px, "OUTLINE")
         if SamePath(fs:GetFont()) ~= SamePath(amount) or SamePath(fs.blank:GetFont()) ~= SamePath(blank) then return false end
         fs.fontWanted, fs.push = wanted, push
-        fs.reach = push and ns.PushReach(px) or ns.AmountShift(px)
+        fs.reach = reach
         fs.span, fs.slot = push and ns.PushField(px) or nil, push and ns.PushSlot(px) or nil
-        -- The shifted last glyph can overhang the FontString's OWN logical bounds. Extending
-        -- the outer clipping frame alone does not prevent that truncation (client, 19:31).
-        -- Spaces add measured layout room without visible ink or inspecting the protected line.
-        fs.tailPad = fs.reach + D_LAY.LINE_PAD + D_LAY.LINE_END
-        fs.padStr = string.rep(" ", fs.tailPad)
+        fs.padStr = string.rep(" ", pad)
     end
     local padded, shown = pcall(ConcatText, text, fs.padStr or "")
-    if not (padded and pcall(fs.blank.SetText, fs.blank, text) and pcall(fs.SetText, fs, shown)) then
+    if not (padded and pcall(fs.blank.SetText, fs.blank, text) and pcall(fs.tail.SetText, fs.tail, text)
+        and pcall(fs.SetText, fs, shown)) then
         pcall(fs.blank.SetText, fs.blank, "")
+        pcall(fs.tail.SetText, fs.tail, "")
         pcall(fs.SetText, fs, "")
         return false
     end
@@ -479,6 +503,202 @@ local function NewText(f, size)
     fs:SetShadowOffset(1, -1)
     fs:SetText("")
     return fs
+end
+
+-- What sets a critical amount apart beside its size (critStyle). It keeps the colour of its damage. Every piece hangs on
+-- the amount by its anchors and stands by the figures, not by their text's box: how high they stand in it is known from
+-- the font's size alone (FOOT, CAP), for an amount is secret in a fight and never measured. A line of the log in the push
+-- mode ends nowhere the addon knows: the spark then stands behind the caption (Crit.PaintHead).
+--   star   a small spark at its upper corner, as an exponent stands
+--   line   a line under it
+--   word   CRIT behind it
+--   size   nothing but the size
+ns.CRIT_STYLES = { "star", "line", "word", "size" }
+local HeadColor   -- set beside the caption's other parts
+local Crit = {
+    -- Of the size, as the client draws Overpass (measured on a recording of 26.12.2026): a figure's foot over that of its
+    -- box, its height, and how much higher than the middle it stands in a box hung by its middle.
+    FOOT = 0.295, CAP = 0.715, MID = 0.075,
+    WORD_W = 31, WORD_H = 14, WORD_IN = 3, STAR = 16, HEAD_FOOT = 0.21, HEAD_STAR = 11,
+    -- From the end of an amount's text, right of it and left of it. The client ends the text about 5 past the last figure
+    -- and begins it 2 before the first, and the spark's points fade out 3 before its own rim.
+    WORD_GAP = -1, WORD_GAP_LEFT = 2, STAR_GAP = -6, STAR_GAP_LEFT = -3, HEAD_GAP = -3,
+}
+for i = 1, #ns.CRIT_STYLES do Crit[ns.CRIT_STYLES[i]] = true end
+function Crit.Style()
+    local style = ns.db and ns.db.critStyle
+    return Crit[style] == true and style or "star"
+end
+-- An amount's font size as the client has it, and how much lower its box hangs than a normal hit's, so that both stand on
+-- one line: a larger figure has a larger foot under it.
+function Crit.Set(fs, px, normal)
+    fs.critPx = px
+    fs.critDrop = math.floor(Crit.FOOT * (px - normal) + 0.5)
+    fs.critMid = math.floor(Crit.MID * px + 0.5)
+end
+function Crit.Drop(fs) return fs and rawget(fs, "critDrop") or 0 end
+-- Beside a small icon the amounts hang by their middle: so much lower, and their figures are in the icon's middle.
+function Crit.Mid(fs) return fs and rawget(fs, "critMid") or 0 end
+-- The figures in their box: how far over its foot they begin, and how high they are.
+function Crit.Ink(fs)
+    local px = rawget(fs, "critPx") or D_LAY.DAMAGE_SIZE
+    return math.floor(Crit.FOOT * px + 0.5), math.floor(Crit.CAP * px + 0.5)
+end
+-- The amounts of a card in one row: its figures, then its log lines. Returns the text, whether it is critical and whether
+-- its end is unknown.
+function Crit.At(f, figures, i)
+    if i <= figures then return f.amounts[i], f.critFigures[i] == true, false end
+    local fs = f.lines[i - figures]
+    return fs, f.critLines[i - figures] == true, rawget(fs, "push") == true
+end
+-- An amount's end on its right or its left: a text, and how far from that text's own end.
+function Crit.End(fs, left)
+    if not rawget(fs, "tail") then return fs, 0 end
+    local at, off = EndOf(fs, left)
+    return at, left and off - 2 or off   -- a critical line has two spaces behind its amount, which move where it begins
+end
+-- The word or the spark behind an amount, where it has one: what follows in the row hangs on it. raise: its foot over the foot of a
+-- normal hit's box.
+function Crit.Word(f, figures, i)
+    local style = Crit.Style()
+    if style ~= "word" and style ~= "star" or i < 1 then return nil end
+    local fs, crit, push = Crit.At(f, figures, i)
+    if not crit or push then return nil end
+    local tag = f.critWords[i]
+    if not tag then
+        tag = f:CreateTexture(nil, "ARTWORK")
+        tag.label = NewText(f, 12)
+        tag.label:SetShadowOffset(0, 0)
+        tag.label:Hide()
+        tag.label:SetPoint("LEFT", tag, "LEFT", Crit.WORD_IN, 0)   -- the client ends its box a little past the last letter
+        tag.label:SetTextColor(D_LAY.CARD_INK[1], D_LAY.CARD_INK[2], D_LAY.CARD_INK[3])
+        f.critWords[i] = tag
+    end
+    local foot, high = Crit.Ink(fs)
+    local star = style == "star" and ns.UI and ns.UI.SHAPE and ns.UI.SHAPE.star
+    if tag.style ~= style then
+        tag.style, tag.star = style, star and tag:SetTexture(star) ~= false or false
+        if not tag.star then tag:SetColorTexture(1, 1, 1, 1) end
+        tag:SetSize(tag.star and Crit.STAR or Crit.WORD_W, tag.star and Crit.STAR or Crit.WORD_H)
+    end
+    tag.gap, tag.wide = tag.star and Crit.STAR_GAP or Crit.WORD_GAP, tag.star and Crit.STAR or Crit.WORD_W
+    tag.over = tag.star and foot + high + 2 - Crit.STAR or foot + math.floor((high - Crit.WORD_H) / 2 + 0.5)
+    tag.raise = tag.over - Crit.Drop(fs)
+    return tag
+end
+-- What the row is laid out by beside its lengths: which amounts have the word, and how low each hangs (Layout).
+function Crit.RowKey(f, figures, lines, compact)
+    local key = 0
+    for i = 1, figures + lines do
+        local fs = Crit.At(f, figures, i)
+        local tag = Crit.Word(f, figures, i)
+        key = key * 128 + (compact and Crit.Mid(fs) or Crit.Drop(fs)) * 4 + (tag and (tag.star and 2 or 1) or 0)
+    end
+    return key
+end
+function Crit.PlaceWord(f, figures, i, near, far, dir, compact)
+    local tag = Crit.Word(f, figures, i)
+    if not tag then return nil end
+    local fs = Crit.At(f, figures, i)
+    local at, off = Crit.End(fs, dir < 0)
+    if rawget(fs, "tail") and dir < 0 then far = near end   -- a line's amount begins where the text of its markers ends
+    local gap = off + dir * (tag.star and (dir < 0 and Crit.STAR_GAP_LEFT or Crit.STAR_GAP) or dir < 0 and Crit.WORD_GAP_LEFT or Crit.WORD_GAP)
+    tag:ClearAllPoints()
+    if compact then
+        tag:SetPoint(near, at, far, gap, Crit.Mid(fs))
+    else
+        tag:SetPoint("BOTTOM" .. near, at, "BOTTOM" .. far, gap, tag.over)
+    end
+    return tag
+end
+-- A piece of a card, kept with it.
+function Crit.Piece(f, key, sub, texture, color)
+    local piece = f.critPieces[key]
+    if not piece then
+        piece = f:CreateTexture(nil, "BACKGROUND", nil, sub)
+        if texture then piece:SetTexture(texture) else piece:SetColorTexture(1, 1, 1, 1) end
+        f.critPieces[key] = piece
+    end
+    f.critShown[#f.critShown + 1] = piece
+    piece:ClearAllPoints()
+    piece:SetVertexColor(color[1], color[2], color[3])
+    piece:Show()
+    return piece
+end
+function Crit.Clear(f)
+    for i = #f.critShown, 1, -1 do f.critShown[i]:Hide(); f.critShown[i] = nil end
+    for _, tag in pairs(f.critWords) do tag:Hide(); tag.label:Hide() end
+    for i = 1, D_LAY.HEADLINE_MAX do f.critFigures[i] = nil end
+    for i = 1, D_LAY.LINE_MAX do f.critLines[i] = nil end
+end
+-- A bar under an amount, x past its figures at either end, from y0 to y1 over the foot of their box.
+function Crit.Lay(piece, fs, x, y0, y1)
+    local from, off = Crit.End(fs, true)
+    local to, past = Crit.End(fs)
+    piece:SetPoint("BOTTOMLEFT", from, rawget(fs, "tail") and "BOTTOMRIGHT" or "BOTTOMLEFT", off - x, y0)
+    piece:SetPoint("BOTTOMRIGHT", to, "BOTTOMRIGHT", past + x, y0)
+    piece:SetHeight(y1 - y0)
+end
+-- A crit in the caption, where the seal that is up tells its own hit: the same style, small. The word has no room there, the
+-- spark stands for it. HEAD_*: the caption's font in its box, as FOOT and CAP are the figures'.
+function Crit.HeadStar(f, i)
+    local style = Crit.Style()
+    return (style == "star" or style == "word") and i % 2 == 1 and f.cap.crits[(i + 1) / 2] == true
+        and ns.UI and ns.UI.SHAPE and ns.UI.SHAPE.star ~= nil
+end
+-- lost: a critical amount under the caption ends nowhere the addon knows. Its spark stands behind the caption's last text.
+function Crit.PaintHead(f, lost)
+    local cap, style = f.cap, Crit.Style()
+    if style == "size" then return end
+    -- Beside its icon the amount is gray: the mark has the light of a plain seal hit.
+    local color = cap.icon and D_LAY.AMOUNT_COLOR or HeadColor(cap.color or D_LAY.AMOUNT_COLOR)
+    local star = ns.UI and ns.UI.SHAPE and ns.UI.SHAPE.star
+    local function Spark(key, fs, gap, left)
+        local px = rawget(fs, "captionPx") or D_LAY.HEAD_SIZE
+        local piece = Crit.Piece(f, key, 1, star, color)
+        piece:SetPoint(left and "BOTTOMRIGHT" or "BOTTOMLEFT", fs, left and "BOTTOMLEFT" or "BOTTOMRIGHT", left and -gap or gap,
+            math.floor(Crit.HEAD_FOOT * px + 0.5) + math.floor(Crit.CAP * px + 0.5) + 2 - Crit.HEAD_STAR)
+        piece:SetSize(Crit.HEAD_STAR, Crit.HEAD_STAR)
+    end
+    for i = 1, cap.shown, 2 do
+        if cap.crits[(i + 1) / 2] then
+            local fs = cap.pieces[i]
+            if Crit.HeadStar(f, i) then
+                Spark("headStar" .. i, fs, Crit.HEAD_GAP)
+            elseif style == "line" then
+                local foot = math.floor(Crit.HEAD_FOOT * (fs.captionPx or D_LAY.HEAD_SIZE) + 0.5)
+                Crit.Lay(Crit.Piece(f, "headLine" .. i, -4, nil, color), fs, 0, foot - 3, foot - 2)
+            end
+        end
+    end
+    if lost and star and cap.shown == 0 and (f.hasKind or f.hasSub) then Spark("lostStar", f.head, 1, f.hpMirrored) end
+end
+-- Drawn once the row stands. Returns whether a critical amount had no place for its mark (Crit.PaintHead).
+function Crit.Paint(f, color, figures, lines, compact)
+    local style, lost = Crit.Style(), false
+    if style == "size" then return false end
+    for i = 1, figures + lines do
+        local fs, crit, push = Crit.At(f, figures, i)
+        if crit and push then
+            lost = true
+        elseif crit and style == "line" then
+            local foot, gap = Crit.Ink(fs), compact and 2 or 3
+            Crit.Lay(Crit.Piece(f, "under" .. i, -5, nil, { 0, 0, 0 }), fs, -1, foot - gap - 3, foot - gap + 1)
+            Crit.Lay(Crit.Piece(f, "line" .. i, -4, nil, color), fs, -2, foot - gap - 2, foot - gap)
+        elseif crit then
+            local tag = f.critWords[i]
+            if tag then
+                tag:SetVertexColor(color[1], color[2], color[3])
+                tag:Show()
+                if not tag.star then
+                    SetFont(tag.label, 12, "", ns.FontPath(ns.db.font))
+                    tag.label:SetText("CRIT")
+                    tag.label:Show()
+                end
+            end
+        end
+    end
+    return lost
 end
 
 -- parent: the settings window builds its samples from the same frame the fight uses.
@@ -624,6 +844,8 @@ local function NewMessage(parent)
     fade:SetDuration(D_LAY.FADE)
     ag:SetScript("OnFinished", function() Release(f) end)
     f.ag, f.pop, f.rise, f.fade = ag, pop, rise, fade
+    -- Which amounts are critical, and what shows it (Crit).
+    f.critFigures, f.critLines, f.critWords, f.critPieces, f.critShown = {}, {}, {}, {}, {}
     return f
 end
 ns.NewMessage = NewMessage
@@ -955,7 +1177,7 @@ local function PlaceCard(f, mirrored, edge, figures, lines, compact, under)
     local pairSolid = false
     if compact then
         -- Let the native anchor follow a wide hit on either side of the plate.
-        if figures > 0 then tail = f.amounts[figures] end
+        if figures > 0 then tail = Crit.Word(f, figures, figures) or f.amounts[figures] end
     elseif figures + lines >= 2 then
         -- Keep the backing under wide pairs and crits. Both ends use the row's existing
         -- anchors so a protected amount never has to be read or measured.
@@ -971,6 +1193,7 @@ local function PlaceCard(f, mirrored, edge, figures, lines, compact, under)
         else
             tail, tailIsLine = f.amounts[figures], false
         end
+        tail = tail and Crit.Word(f, figures, figures + lines) or tail
         if figures + lines == 2 then
             pairSolid = not tail
             -- Two short hits can be narrower than the seal contribution or
@@ -981,11 +1204,18 @@ local function PlaceCard(f, mirrored, edge, figures, lines, compact, under)
         -- A long name, the Windfury source or a second seal's small amount
         -- can extend well beyond a single hit. Follow the caption itself.
         tail = captionEnd
+    elseif figures + lines == 1 then
+        tail = Crit.Word(f, figures, 1)
     end
+    local word = tail ~= nil and tail == f.critWords[figures + lines] and tail or nil
+    local rowEnd = figures + lines > 0 and Crit.At(f, figures, figures + lines) or nil
+    -- How far the end the backing hangs on stands from a normal hit's: another size or style on the same card moves it.
+    local hang = compact and (word and 0 or Crit.Mid(rowEnd)) or word and -word.raise or Crit.Drop(rowEnd)
     local lift = tail == captionEnd and tail ~= f.head and tail.captionLift or 0
     under = under == true
     local changed = f._cardMirrored ~= mirrored or f._cardCompact ~= compact or f._cardPad ~= extra or f._edgeUnder ~= under
-    if changed or rawget(f, "_cardTail") ~= tail or f._cardPair ~= pairSolid or f._cardAfter ~= after or f._cardLift ~= lift then
+    if changed or rawget(f, "_cardTail") ~= tail or f._cardPair ~= pairSolid or f._cardAfter ~= after or f._cardLift ~= lift
+        or f._cardHang ~= hang then
         local near, far, dir = "LEFT", "RIGHT", 1
         if mirrored then near, far, dir = "RIGHT", "LEFT", -1 end
         local iconH = compact and D_LAY.COMPACT_ICON or D_LAY.ICON_SIZE
@@ -1003,11 +1233,11 @@ local function PlaceCard(f, mirrored, edge, figures, lines, compact, under)
         end
         f.card:SetPoint("TOP" .. near, f.icon, "TOP" .. near, -dir * lead, pad)
         if compact and tail then
-            f.card:SetPoint(far, tail, far, dir * D_LAY.COMPACT_GAP, 0)
+            f.card:SetPoint(far, tail, far, dir * D_LAY.COMPACT_GAP, word and 0 or Crit.Mid(tail))
         elseif tail == captionEnd then
             f.card:SetPoint("TOP" .. far, tail, "TOP" .. far, dir * D_LAY.TEXT_GAP, D_LAY.CARD_PAD - D_LAY.HEAD_RAISE - lift)
         elseif tail then
-            local bottom = -D_LAY.CARD_PAD - D_LAY.AMOUNT_FOOT + (tailIsLine and D_LAY.LINE_PAD or 0)
+            local bottom = -D_LAY.CARD_PAD - D_LAY.AMOUNT_FOOT + (word and -word.raise or (tailIsLine and D_LAY.LINE_PAD or 0) + Crit.Drop(rowEnd))
             f.card:SetPoint("BOTTOM" .. far, tail, "BOTTOM" .. far, dir * after, bottom)
         end
         if changed then
@@ -1050,7 +1280,7 @@ local function PlaceCard(f, mirrored, edge, figures, lines, compact, under)
             end
         end
         f._cardMirrored, f._cardCompact = mirrored, compact
-        f._cardTail, f._cardPair, f._cardAfter, f._cardLift = tail, pairSolid, after, lift
+        f._cardTail, f._cardPair, f._cardAfter, f._cardLift, f._cardHang = tail, pairSolid, after, lift, hang
     end
     if f.edgeColor ~= edge then
         f.cardEdge:SetVertexColor(edge[1], edge[2], edge[3], 1)
@@ -1069,12 +1299,13 @@ local function Layout(f, mirrored, figures, lines, compact)
     local extra = ExtraPad(compact)
     local hasKind = f.hasKind == true
     local hasSub = f.hasSub == true
-    if f.cap.shown == 0 and f._layCaption == 0 and lines == 0 and f._layLines == 0
+    local words = Crit.RowKey(f, figures, lines, compact)
+    if f._layWords == words and f.cap.shown == 0 and f._layCaption == 0 and lines == 0 and f._layLines == 0
         and f._layMirrored == mirrored and f._layFigures == figures
         and f._layCompact == compact and f._layPad == extra and f._layHasKind == hasKind and f._layHasSub == hasSub then
         return
     end
-    f._layCaption = f.cap.shown
+    f._layCaption, f._layWords = f.cap.shown, words
     f._layMirrored, f._layFigures, f._layLines, f._layCompact = mirrored, figures, lines, compact
     f._layHasKind, f._layHasSub, f._layPad = hasKind, hasSub, extra
     local textGap = compact and D_LAY.COMPACT_GAP or D_LAY.TEXT_GAP
@@ -1100,7 +1331,9 @@ local function Layout(f, mirrored, figures, lines, compact)
         local fs = index == 0 and f.head or f.cap.pieces[index]
         local lift = index == 0 and 0 or fs.captionLift
         fs:ClearAllPoints()
-        fs:SetPoint("TOP" .. near, previous, "TOP" .. far, dir * (i == 0 and textGap or 4), lift - rise)
+        -- The spark at an amount's right has its room, whichever of the two comes next there.
+        local star = i > 0 and Crit.HeadStar(f, mirrored and index or index - 1) and Crit.HEAD_STAR - 5 or 0
+        fs:SetPoint("TOP" .. near, previous, "TOP" .. far, dir * ((i == 0 and textGap or 4) + star), lift - rise)
         previous, rise = fs, lift
     end
     -- The damage stands on one line by its feet, a little under the icon's (compact: vertically centered on the icon).
@@ -1112,19 +1345,26 @@ local function Layout(f, mirrored, figures, lines, compact)
             fs:ClearAllPoints()
             if i == 1 then
                 if compact then
-                    fs:SetPoint(near, f.icon, far, dir * textGap, 0)
+                    fs:SetPoint(near, f.icon, far, dir * textGap, -Crit.Mid(fs))
                 else
-                    fs:SetPoint("BOTTOM" .. near, f.icon, "BOTTOM" .. far, dir * textGap, D_LAY.AMOUNT_FOOT - extra)
+                    fs:SetPoint("BOTTOM" .. near, f.icon, "BOTTOM" .. far, dir * textGap, D_LAY.AMOUNT_FOOT - extra - Crit.Drop(fs))
                 end
             else
                 local plus = f.figPluses[i]
+                local word = Crit.PlaceWord(f, figures, i - 1, near, far, dir, compact)
                 plus:ClearAllPoints()
-                if compact then
-                    plus:SetPoint(near, f.amounts[i - 1], far, dir * D_LAY.PLUS_PAD, 0)
-                    fs:SetPoint(near, plus, far, dir * D_LAY.PLUS_PAD, 0)
+                if word and compact then
+                    plus:SetPoint(near, word, far, dir * D_LAY.PLUS_PAD, 0)
+                    fs:SetPoint(near, plus, far, dir * D_LAY.PLUS_PAD, -Crit.Mid(fs))
+                elseif word then
+                    plus:SetPoint("BOTTOM" .. near, word, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, D_LAY.PLUS_RAISE - word.raise)
+                    fs:SetPoint("BOTTOM" .. near, plus, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE - Crit.Drop(fs))
+                elseif compact then
+                    plus:SetPoint(near, f.amounts[i - 1], far, dir * D_LAY.PLUS_PAD, Crit.Mid(f.amounts[i - 1]))
+                    fs:SetPoint(near, plus, far, dir * D_LAY.PLUS_PAD, -Crit.Mid(fs))
                 else
-                    plus:SetPoint("BOTTOM" .. near, f.amounts[i - 1], "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, D_LAY.PLUS_RAISE)
-                    fs:SetPoint("BOTTOM" .. near, plus, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE)
+                    plus:SetPoint("BOTTOM" .. near, f.amounts[i - 1], "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, D_LAY.PLUS_RAISE + Crit.Drop(f.amounts[i - 1]))
+                    fs:SetPoint("BOTTOM" .. near, plus, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE - Crit.Drop(fs))
                 end
             end
         end
@@ -1154,29 +1394,39 @@ local function Layout(f, mirrored, figures, lines, compact)
         if i <= lines then
             fs:SetTextColor(pc[1], pc[2], pc[3])
             local before = f.lines[i - 1]
-            if before then
+            local word = Crit.PlaceWord(f, figures, figures + i - 1, near, far, dir, compact)
+            if word then
+                plus:SetPoint("BOTTOM" .. near, word, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, D_LAY.PLUS_RAISE - word.raise)
+                PlaceLine(fs, mirrored, plus, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE - Crit.Drop(fs))
+            elseif before then
                 -- Behind the amount before it: its last figure ends its reach past the end of its
                 -- text, and mirrored its first begins as far past the end of its markers.
                 if mirrored then
-                    plus:SetPoint("BOTTOMRIGHT", before.blank, "BOTTOMRIGHT", (before.reach or 0) - 2 - D_LAY.PLUS_PAD, D_LAY.PLUS_RAISE)
-                    PlaceLine(fs, true, plus, "BOTTOMLEFT", -D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE)
+                    local at, off = EndOf(before, true)
+                    plus:SetPoint("BOTTOMRIGHT", at, "BOTTOMRIGHT", off - D_LAY.PLUS_PAD,
+                        D_LAY.PLUS_RAISE + Crit.Drop(before))
+                    PlaceLine(fs, true, plus, "BOTTOMLEFT", -D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE - Crit.Drop(fs))
                 else
                     -- Behind the amount before it the "+" takes the same LINE_INK as the field behind it does in
                     -- PlaceLine, so that it stands as far from either amount (without it: "412+ 398").
-                    plus:SetPoint("BOTTOMLEFT", before, "BOTTOMRIGHT", (before.reach or 0) - D_LAY.LINE_END + D_LAY.LINE_INK + D_LAY.PLUS_PAD, D_LAY.PLUS_RAISE)
-                    PlaceLine(fs, false, plus, "BOTTOMRIGHT", D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE)
+                    local at, off = EndOf(before)
+                    plus:SetPoint("BOTTOMLEFT", at, "BOTTOMRIGHT", off + D_LAY.PLUS_PAD,
+                        D_LAY.PLUS_RAISE + Crit.Drop(before))
+                    PlaceLine(fs, false, plus, "BOTTOMRIGHT", D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE - Crit.Drop(fs))
                 end
             elseif figures > 0 then
                 -- PLUS_PAD from the figure too, as between two figures (a figure
                 -- leaves next to no room behind it, so the "+" stood against it).
-                plus:SetPoint("BOTTOM" .. near, f.amounts[figures], "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, D_LAY.PLUS_RAISE)
-                PlaceLine(fs, mirrored, plus, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE)
+                plus:SetPoint("BOTTOM" .. near, f.amounts[figures], "BOTTOM" .. far, dir * D_LAY.PLUS_PAD,
+                    D_LAY.PLUS_RAISE + Crit.Drop(f.amounts[figures]))
+                PlaceLine(fs, mirrored, plus, "BOTTOM" .. far, dir * D_LAY.PLUS_PAD, -D_LAY.PLUS_RAISE - Crit.Drop(fs))
             else
                 local gap = textGap + (mirrored and 0 or D_LAY.LINE_ALIGN)
-                PlaceLine(fs, mirrored, f.icon, "BOTTOM" .. far, dir * gap, D_LAY.AMOUNT_FOOT - extra)
+                PlaceLine(fs, mirrored, f.icon, "BOTTOM" .. far, dir * gap, D_LAY.AMOUNT_FOOT - extra - Crit.Drop(fs))
             end
         end
     end
+    Crit.PlaceWord(f, figures, figures + lines, near, far, dir, compact)
     -- A count as the headline stands on the figures' foot, as they would.
     f.main:SetPoint("BOTTOM" .. near, f.icon, "BOTTOM" .. far, dir * textGap, D_LAY.AMOUNT_FOOT - extra)
     f.pop:SetOrigin(near, 0, 0)
@@ -1274,6 +1524,7 @@ function ns.MessageBox(f)
         local pw = Width(f.figPluses[i])
         if pw > 0 then row = row + pw + 2 * D_LAY.PLUS_PAD end
     end
+    for _, tag in pairs(f.critWords) do if tag:IsShown() then row = row + tag.gap + tag.wide end end
     local mw, msize = Width(f.main)
     row, tallest = math.max(row, mw), math.max(tallest, msize)
     -- The caption: one line, the kind and what follows it.
@@ -1412,9 +1663,11 @@ local function Headline(f, payload, first, last, size, color, font)
                     plus:SetText("+")
                 end
                 SetFont(fs, HitSize(size, hit.crit), nil, figFont, keepStatus)
+                Crit.Set(fs, ns.FontSize(figFont, HitSize(size, hit.crit)), ns.FontSize(figFont, size))
                 fs:SetTextColor(color[1], color[2], color[3])
                 if pcall(fs.SetFormattedText, fs, "%s", formatted) then
                     shown = idx
+                    f.critFigures[idx] = hit.crit == true
                     lastFs, lastFmt = fs, formatted
                 end
             end
@@ -1428,12 +1681,27 @@ end
 
 -- Only an independently paired hit can identify a crit. Never inspect a log line for it.
 -- If the larger size fails the client's font checks, still try the ordinary size.
-local function HitLine(fs, payload, index, size, alone, lastPush)
-    local list = payload.lines
+local function HitLine(f, slot, payload, index, size, alone, lastPush)
+    local fs, list = f.lines[slot], payload.lines
     local crit = (payload.lineCrits and payload.lineCrits[index])
         or (#list == 1 and payload.fallbackHit and payload.fallbackHit.crit)
+    f.critLines[slot] = crit == true
     local scaled = HitSize(size, crit)
-    if scaled ~= size and SetLine(fs, list[index], scaled, alone, lastPush) then return true end
+    -- A crit's mark needs the end of its amount: first the way that knows it, the push mode only for a line that has more
+    -- figures than its amount.
+    if crit and alone and Crit.Style() ~= "size" then
+        for _, px in ipairs({ scaled, size }) do
+            if SetLine(fs, list[index], px, false, false, true) then
+                Crit.Set(fs, ns.AmountPx(px), ns.AmountPx(size))
+                return true
+            end
+        end
+    end
+    if scaled ~= size and SetLine(fs, list[index], scaled, alone, lastPush) then
+        Crit.Set(fs, ns.AmountPx(scaled), ns.AmountPx(size))
+        return true
+    end
+    Crit.Set(fs, ns.AmountPx(size), ns.AmountPx(size))
     return SetLine(fs, list[index], size, alone, lastPush)
 end
 
@@ -1448,7 +1716,7 @@ local function Lines(f, payload, count, size, skip, alone)
     local lastIdx = math.min(from + count, from + D_LAY.LINE_MAX, #payload.lines)
     local deferred
     for i = from + 1, lastIdx do
-        if HitLine(f.lines[shown + 1], payload, i, size, alone, false) then
+        if HitLine(f, shown + 1, payload, i, size, alone, false) then
             shown = shown + 1
         elseif not alone then
             if not deferred then deferred = {} end
@@ -1458,7 +1726,7 @@ local function Lines(f, payload, count, size, skip, alone)
     if deferred and shown < limit then
         local rescueAlone = (shown == 0)
         for i = 1, #deferred do
-            if HitLine(f.lines[shown + 1], payload, deferred[i], size, rescueAlone, not rescueAlone) then
+            if HitLine(f, shown + 1, payload, deferred[i], size, rescueAlone, not rescueAlone) then
                 shown = shown + 1
                 break
             end
@@ -1481,7 +1749,7 @@ end
 local INK_LUMINANCE = Luminance(D_LAY.CARD_INK)
 local function Readable(c) return (Luminance(c) + 0.05) / (INK_LUMINANCE + 0.05) >= 4.5 end
 local lifted = setmetatable({}, { __mode = "k" })
-local function HeadColor(c)
+HeadColor = function(c)
     if lifted[c] then return lifted[c] end
     local key = ("%02x%02x%02x"):format(math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5))
     local out = c
@@ -1555,7 +1823,7 @@ local function CaptionHits(f, color, font)
         local number = i % 2 == 1
         local size = HitSize(D_LAY.HEAD_SIZE, number and cap.crits[index])
         SetFont(fs, size, nil, font)
-        fs.captionLift = math.ceil((size - D_LAY.HEAD_SIZE) / 2)
+        fs.captionLift, fs.captionPx = math.ceil((size - D_LAY.HEAD_SIZE) / 2), size
         fs:SetTextColor(tint[1], tint[2], tint[3])
         if number then
             if not pcall(fs.SetFormattedText, fs, "%s", cap.args[index]) then
@@ -1592,7 +1860,7 @@ local function Head(f, font)
         head:SetText(kind or "")
         return
     end
-    if cap.hasCrit and cap.n > 0 and HitSize(D_LAY.HEAD_SIZE, true) > D_LAY.HEAD_SIZE
+    if cap.hasCrit and cap.n > 0 and (Crit.Style() ~= "size" or HitSize(D_LAY.HEAD_SIZE, true) > D_LAY.HEAD_SIZE)
         and CaptionHits(f, c, font) then return end
     local format, args, n
     if cap.format then
@@ -1876,6 +2144,7 @@ local function Fill(f, kind, payload)
     local cap = f.cap
     for i = 1, cap.shown do cap.pieces[i]:Hide() end
     cap.shown, cap.hasCrit, cap.icon = 0, false, nil
+    Crit.Clear(f)
     SetFont(f.head, D_LAY.HEAD_SIZE, nil, font)
     SetFont(f.sub, D_LAY.HEAD_SIZE, nil, font)
     SetFont(f.kindText, D_LAY.HEAD_SIZE, nil, font)
@@ -1942,6 +2211,8 @@ local function Fill(f, kind, payload)
     -- Retain the short flash for missed interrupts and taunts even when ordinary cards stay still.
     local noFlash = quiet or (windfury and figures == 0 and lines == 0) or (ns.db.softMotion == false and not payload.missCard)
     f.flashAnim:SetFromAlpha(noFlash and 0 or (payload.missCard and 0.8 or 0.4))
+    local lost = Crit.Paint(f, color, figures, lines or 0, compact)
+    if not compact then Crit.PaintHead(f, lost) end
     local hold = ns.db.hold or D_LAY.HOLD
     f.rise:SetStartDelay(hold)
     f.fade:SetStartDelay(hold)

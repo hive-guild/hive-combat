@@ -3,12 +3,13 @@
 ## Notes: Proc cards, class tiles and warnings for your class and talents. Settings with /hc.
 ## Notes-deDE: Proc-Karten, Klassenkacheln und Warnungen für deine Klasse und deine Talente. Einstellungen mit /hc.
 ## Category: Combat
-## Version: 1.7.1
+## Version: 1.8.0
 ## Author: HIVE Guild
 ## X-License: MIT
 ## X-Curse-Project-ID: 1796230
 ## IconTexture: Interface\AddOns\HIVECombat\Media\Brand\icon
 ## SavedVariables: HIVECombatDB
+## LoadSavedVariablesFirst: 1
 ## AddonCompartmentFunc: HIVECombat_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: HIVECombat_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: HIVECombat_OnAddonCompartmentLeave

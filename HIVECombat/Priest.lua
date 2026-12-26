@@ -518,7 +518,7 @@ local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    S.CardOnly(t)
+    S.CardOnly(t, { own = { mindFlay = true }, keep = "mindFlay", mate = "shadowWordDeath" })
     -- Mind Flay's channel: its time in the middle of the picture, what is left of it the line at the foot.
     S.FieldRun(t.main, "run")
     S.FieldTime(t.main)

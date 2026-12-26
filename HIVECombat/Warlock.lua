@@ -313,11 +313,16 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Shared tile & native AuraContainer helpers.
 -- ---------------------------------------------------------------------------------------------
-local function BaseTile(parent)
+local PAIR = {   -- the two ends of a row (Specs.lua, S.CardPair)
+    aff = { own = { wrack = true }, keep = "wrack", mate = "shadowBolt" },
+    demo = { own = { searingPain = true, demonicBrand = true }, keep = "demonicBrand", mate = "soulFire" },
+    destro = { own = { conflagrate = true }, keep = "conflagrate", mate = "shadowburn" },
+}
+local function BaseTile(parent, which)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent }
-    S.CardOnly(t)
+    S.CardOnly(t, PAIR[which])
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist", "swing", "run" }) do
         local plate, text = S.Head(parent, K.PLAQUES[kind], "")
@@ -563,7 +568,13 @@ local function BrandTime(t, ids)
             b:EnableMouse(false)
             local time = b:CreateFontString(nil, "OVERLAY")
             ns.SetFont(time, S.CARD.TIME, "OUTLINE")
-            time:SetPoint("CENTER", b)
+            -- In a row's narrower picture clear of the count.
+            if S.CARD.ROW then
+                ns.SetFont(time, S.TILE.TIME_CHIP, "OUTLINE")
+                time:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -3)
+            else
+                time:SetPoint("CENTER", b)
+            end
             local color = ns.UI.SIGNAL.amber.text
             time:SetTextColor(color[1], color[2], color[3])
             bound = b:SetDurationText(time, { textFormatter = fmt }) ~= false
@@ -600,9 +611,9 @@ local function AttachDemonicBrand(t)
         local added = box:AddAuraGroup("DemonicBrand", "HARMFUL|PLAYER", {
             maxFrameCount = 1,
             candidateFilters = { includeSpellIDs = ids },
-            layout = { elementWidth = S.CARD.W, elementHeight = S.CARD.FIELD, elementSpacing = 0 },
+            layout = { elementWidth = S.CARD.PIC, elementHeight = S.CARD.FIELD, elementSpacing = 0 },
             initializeFrame = function(b)
-                b:SetSize(S.CARD.W, S.CARD.FIELD)
+                b:SetSize(S.CARD.PIC, S.CARD.FIELD)
                 b:EnableMouse(false)
                 -- The game's charges as the picture's count, the last one too: that is the one to renew at.
                 if b.SetApplicationCount then
@@ -649,7 +660,7 @@ local function EnsureTile(which, on, a)
     if tiles[which] or not on() then return end
     local f = S.AnchorFrame(a)
     S.Visible(f, false)   -- unseen until it is built: a build that breaks off leaves no black field
-    local t = BaseTile(f)
+    local t = BaseTile(f, which)
     if not t then return end
     if which == "aff" then
         -- Wrack's channel: its time in the picture, what is left of it as the line at its foot.
@@ -1139,13 +1150,13 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Spec option pages (Affliction, Demonology, Destruction) and stage previews.
 -- ---------------------------------------------------------------------------------------------
-local function Sample(paint)
+local function Sample(paint, which)
     return function(parent)
         local f = CreateFrame("Frame", nil, parent)
         local holder = CreateFrame("Frame", nil, f)
         holder:SetSize(S.CARD.W, C.H)
         holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-        local t = BaseTile(holder)
+        local t = BaseTile(holder, which)
         if not t then return nil end
         local function Refresh()
             t.glowKind, t.layKind = nil, nil
@@ -1157,9 +1168,9 @@ local function Sample(paint)
         return f
     end
 end
-local AffSample = Sample(function(t) PaintAff(t, ns.Now(), true) end)
-local DemoSample = Sample(function(t) PaintDemo(t, true) end)
-local DestroSample = Sample(function(t) PaintDestro(t, true) end)
+local AffSample = Sample(function(t) PaintAff(t, ns.Now(), true) end, "aff")
+local DemoSample = Sample(function(t) PaintDemo(t, true) end, "demo")
+local DestroSample = Sample(function(t) PaintDestro(t, true) end, "destro")
 
 -- The page of the spec the player plays, by the same choice as the sample (Intro.lua, Specs.lua S.TilePage).
 function W.SpecKey()

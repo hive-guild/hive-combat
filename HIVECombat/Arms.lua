@@ -559,7 +559,7 @@ local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    S.CardOnly(t)
+    S.CardOnly(t, { own = { mortalStrike = true }, keep = "mortalStrike", mate = "overpower" })
 
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist", "swing", "warn" }) do

@@ -159,6 +159,10 @@ end
 -- the picture. No mask is needed for it.
 local function Corners(frame)
     local dots = {}
+    if ns.tileRow then   -- square, as the row's fields always were: the places are kept for what joins them
+        for i = 1, 4 do dots[i] = Solid(frame, "BACKGROUND", { 0, 0, 0 }); dots[i]:SetPoint("CENTER"); dots[i]:SetSize(1, 1) end
+        return dots
+    end
     for i, c in ipairs({ { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }) do
         local dot = Solid(frame, "OVERLAY", { 0, 0, 0 })
         dot:SetPoint(c[1], c[2], c[3])
@@ -169,14 +173,16 @@ local function Corners(frame)
 end
 local function Cell(frame)
     local a, b = Solid(frame, "BACKGROUND", { 0, 0, 0 }), Solid(frame, "BACKGROUND", { 0, 0, 0 })
-    a:SetPoint("TOPLEFT", 2, 0)
-    a:SetPoint("BOTTOMRIGHT", -2, 0)
-    b:SetPoint("TOPLEFT", 0, -2)
-    b:SetPoint("BOTTOMRIGHT", 0, 2)
+    local cut = ns.tileRow and 0 or 2
+    a:SetPoint("TOPLEFT", cut, 0)
+    a:SetPoint("BOTTOMRIGHT", -cut, 0)
+    b:SetPoint("TOPLEFT", 0, -cut)
+    b:SetPoint("BOTTOMRIGHT", 0, cut)
     return { ground = a, sides = b, dots = Corners(frame), open = {} }
 end
 -- Which sides of a field have cut corners: a field at an end of a row is square where the row goes on.
 local function Ends(cell, left, right)
+    if ns.tileRow then return end
     cell.ground:SetPoint("TOPLEFT", left and 2 or 0, 0)
     cell.ground:SetPoint("BOTTOMRIGHT", right and -2 or 0, 0)
     cell.dots[1]:SetShown(left); cell.dots[3]:SetShown(left)
@@ -186,6 +192,7 @@ end
 -- The seal's display with the tile at its right: its line lies on the tile's (cell.open: what fills it, up to there). Its
 -- corners stay cut: out of a fight it stands alone. While the tile is there, a seam of the addon's own closes them (Seam).
 local function Join(cell, on)
+    if ns.tileRow then return end   -- nothing of a row runs on into its neighbour
     local x = on and 1 or 0
     cell.ground:SetPoint("BOTTOMRIGHT", x - 2, 0)
     cell.sides:SetPoint("BOTTOMRIGHT", x, 2)
@@ -196,6 +203,7 @@ end
 -- A field with its neighbour at its left, which stands whenever it does: its frame reaches over that one's line (the
 -- caller's to place), and it fills the steps that one's corners leave, at the top only where both are as high (level).
 local function JoinLeft(cell, frame, on, level)
+    if ns.tileRow then return end
     cell.ground:SetPoint("TOPLEFT", on and 0 or 2, 0)
     cell.dots[1]:SetShown(not on)
     cell.dots[3]:SetShown(not on)
@@ -580,6 +588,7 @@ end
 
 -- The look: the plaque as the tile's head, the seal under it, the marks at the foot.
 M.PANEL_W, M.PANEL_H, M.PANEL_FIELD = 66, 50, 34
+if ns.tileRow then M.PANEL_W, M.PANEL_H, M.PANEL_FIELD = 184, 32, 32 end   -- the row (Specs.lua, S.CARD)
 M.WAIT_SHADE = 0.56                     -- a field that waits: drained and darkened, opaque
 M.RAISED = UIX and UIX.COLOR and UIX.COLOR.raised or { 0.098, 0.118, 0.153 }
 
@@ -634,15 +643,75 @@ local function EchoTime(parent, style)
     time.hpTimeMid = true
     return time
 end
+-- The seconds of the copies that wait for the blow, on a frame of their own. to: the tile. Under TWIST they stand on the
+-- picture of the seal to switch to; raised, over SWING and over Judgement struck out as well, since the same copies are still
+-- to be let go. JUDGE and its countdown cover them (T.JudgeFace).
+local function EchoClock(body, style, to)
+    local f = CreateFrame("Frame", nil, body)
+    f:SetAllPoints(body)
+    f.time = EchoTime(f, style)
+    function f.Raise(on)
+        f:SetFrameLevel(on and T.SeamLevel(to) + M.CLOCK or body:GetFrameLevel() + 1)
+    end
+    f.Raise(false)
+    return f
+end
+
+-- Behind those seconds while the blow is waited for: a soft dark middle, so that they read over the red line through
+-- Judgement as well. A child of the green face, so it is there with SWING alone.
+local function ClockShade(up, style, to)
+    local f = CreateFrame("Frame", nil, up)
+    f:SetAllPoints(up)
+    f:SetFrameLevel(T.SeamLevel(to) + M.CLOCK - 1)
+    local mid, y, high = style.time[1], style.pic[2], style.pic[4]
+    local solid, soft = 8, 9
+    Piece(f, "ARTWORK", 0, mid - solid, y, 2 * solid, high):SetVertexColor(0, 0, 0, M.SHADE)
+    if type(_G.CreateColor) ~= "function" then return f end
+    local clear, dark = _G.CreateColor(0, 0, 0, 0), _G.CreateColor(0, 0, 0, M.SHADE)
+    for i, x in ipairs({ mid - solid - soft, mid + solid }) do
+        local side = Piece(f, "ARTWORK", 0, x, y, soft, high)
+        if not pcall(side.SetGradient, side, "HORIZONTAL", i == 1 and clear or dark, i == 1 and dark or clear) then side:Hide() end
+    end
+    return f
+end
+
+-- The brackets of a row, inside the picture's corners. Painted as a rim is.
+local function Brackets(frame)
+    local rim, parts = {}, {}
+    for _, c in ipairs({ { "TOPLEFT" }, { "TOPRIGHT" }, { "BOTTOMLEFT" }, { "BOTTOMRIGHT" } }) do
+        for _, size in ipairs({ { M.BRACKET, M.BRACKET_THICK }, { M.BRACKET_THICK, M.BRACKET } }) do
+            local line = Solid(frame, "OVERLAY", { 1, 1, 1 })
+            line:SetPoint(c[1], frame, c[1], 0, 0)
+            line:SetSize(size[1], size[2])
+            parts[#parts + 1] = line
+        end
+    end
+    function rim.Paint(c) for i = 1, #parts do parts[i]:SetVertexColor(c[1], c[2], c[3]) end end
+    return rim
+end
 
 -- What stands while copies are stored: the seal, its marks, how long they keep, its name.
 local function BaseFace(parent, bar, style)
-    local f, w = {}, style.w
+    local f = {}
     Cell(parent)
-    local box = style.plaque
-    Slate(parent, box[1], box[2], box[3], box[4], MARK_TRACK, M.RAISED)
-    f.icon = Picture(parent, 1, 8, w - 2, box[2] - 9, 0.18, 0.45)
-    Piece(parent, "ARTWORK", 0, 1, 1, w - 2, 6):SetVertexColor(INK[1], INK[2], INK[3])
+    local box, pic, band = style.plaque, style.pic, style.band
+    if band then Piece(parent, "BORDER", 0, band[1], band[2], band[3], band[4]):SetVertexColor(INK[1], INK[2], INK[3]) end
+    if band then
+        -- Hollow, in the tone of what waits.
+        Piece(parent, "ARTWORK", 0, box[1], box[2], box[3], box[4]):SetVertexColor(0.36, 0.40, 0.47)
+        Piece(parent, "ARTWORK", 1, box[1] + 1, box[2] + 1, box[3] - 2, box[4] - 2):SetVertexColor(INK[1], INK[2], INK[3])
+    else
+        Slate(parent, box[1], box[2], box[3], box[4], MARK_TRACK, M.RAISED)
+    end
+    f.icon = Picture(parent, pic[1], pic[2], pic[3], pic[4], 0.18, 0.45)
+    -- A row has the seal to switch to at its other end, waiting.
+    if style.right then
+        local to = style.right
+        f.target = Picture(parent, to[1], to[2], to[3], to[4])
+        f.target:SetDesaturated(true)
+        f.target:SetVertexColor(M.WAIT_SHADE, M.WAIT_SHADE, M.WAIT_SHADE)
+    end
+    if not band then Piece(parent, "ARTWORK", 0, 1, 1, style.w - 2, 6):SetVertexColor(INK[1], INK[2], INK[3]) end
     Marks(parent, bar, style.box, MARK_NOW)
     local over = CreateFrame("Frame", nil, parent)
     over:SetAllPoints(parent)
@@ -664,7 +733,8 @@ local function DueFace(parent, kind, style, open)
     face:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", 0, 0)
     face:SetSize(w, h)
     local hug = style.hug
-    face.icon = Picture(face, 1, 8, w - 2, style.plaque[2] - 9, 0.18, 0.45)
+    local pic = style.right or style.pic
+    face.icon = Picture(face, pic[1], pic[2], pic[3], pic[4], 0.18, 0.45)
     -- open: the copies under it stay to be seen (T.JudgeFace).
     if not open then
         local full = CreateFrame("StatusBar", nil, face)
@@ -681,8 +751,12 @@ local function DueFace(parent, kind, style, open)
     sign:SetFrameLevel(face:GetFrameLevel() + 4)   -- over the base's word and seconds, whatever stands under it
     sign.hpPlaque = kind
     local text = Word(sign, face, style.plaque, style.due)
-    Blend(Piece(sign, "ARTWORK", 0, 0, 0, pw, ph), Lit(c))
-    Piece(sign, "ARTWORK", 1, 0, ph - 1, pw, 1):SetVertexColor(1, 1, 1, M.SHINE)
+    if style.right then
+        Piece(sign, "ARTWORK", 0, 0, 0, pw, ph):SetVertexColor(c[1], c[2], c[3])   -- one calm field of its colour
+    else
+        Blend(Piece(sign, "ARTWORK", 0, 0, 0, pw, ph), Lit(c))
+        Piece(sign, "ARTWORK", 1, 0, ph - 1, pw, 1):SetVertexColor(1, 1, 1, M.SHINE)
+    end
     text:SetTextColor(palette.text[1], palette.text[2], palette.text[3])
     -- SWING: the seal is up, and only the blow is waited for.
     text:SetText(kind == "twist" and "TWIST" or "SWING")
@@ -692,7 +766,7 @@ local function DueFace(parent, kind, style, open)
     local frame = CreateFrame("Frame", nil, sign)
     frame:SetPoint("BOTTOMLEFT", face, "BOTTOMLEFT", hug[1], hug[2])
     frame:SetSize(hug[3], hug[4])
-    frame.rim = Rim(frame, hug[5])
+    frame.rim = style.right and Brackets(frame) or Rim(frame, hug[5])
     frame.rim.Paint(c)
     -- The corners stay cut whatever the highlight is.
     local cut = CreateFrame("Frame", nil, sign)
@@ -741,8 +815,16 @@ end
 T.STYLES = { "panel" }
 local STYLE = {
     panel = { w = M.PANEL_W, h = M.PANEL_H, box = { 4, 3, 58, 3 }, plaque = { 1, 34, 64, 15 },
-        name = 12, due = 12, time = { 33, 20, 18 }, hug = { 0, 0, M.PANEL_W, M.PANEL_H, 1 } },
+        name = 12, due = 12, time = { 33, 20, 18 }, hug = { 0, 0, M.PANEL_W, M.PANEL_H, 1 },
+        pic = { 1, 8, M.PANEL_W - 2, 25 }, slash = { 14, 10, M.PANEL_W - 14, 31 }, sides = { 1, M.PANEL_W - 2 } },
 }
+-- The row, as it stood until 1.5.1: the seal stored at the left with its time, the seal to switch to at the right, the plaque
+-- between them with the marks under it.
+if ns.tileRow then
+    STYLE.panel = { w = M.PANEL_W, h = M.PANEL_H, box = { 69, 4, 46, 3 }, plaque = { 50, 10, 84, 18 },
+        name = 14, due = 14, time = { 22, 16, 16 }, hug = { 140, 0, 44, 32, 1 },
+        pic = { 1, 1, 43, 30 }, right = { 140, 1, 43, 30 }, slash = { 149, 6, 175, 26 }, sides = {}, band = { 45, 1, 94, 30 } }
+end
 local function Style() return STYLE.panel end
 
 -- How far the chosen highlight reaches past the tile, left, right, top and bottom (Glow): the game's
@@ -772,7 +854,10 @@ end
 function T.RowGlow(kind)
     return T.Whole() and kind ~= "proc" and kind ~= "none" and "rim" or kind
 end
-function T.RowGap() return T.Whole() and T.RowGlow(ns.db.twistGlow) ~= "proc" and 0 or T.SideGap() end
+function T.RowGap()
+    if ns.tileRow then return 4 end
+    return T.Whole() and T.RowGlow(ns.db.twistGlow) ~= "proc" and 0 or T.SideGap()
+end
 -- Whether what stands at the tile's right runs on into it, and whether the two are as high.
 function T.JoinsRight()
     if not T.Whole() then return false, false end
@@ -859,15 +944,20 @@ local function FreshFace(parent, style)
     Unlit(face)
     function f.Dress(seal, at)
         Dress({ face.icon }, seal)
+        -- The row's other end: the seal this one is left for again.
+        if face.target then Dress({ face.target }, sealByKey[ns.db.twistA == seal.key and ns.db.twistB or ns.db.twistA] or seal) end
         LayMarks(bar, at)
         SetName(face.name, T.ShortName(seal))
     end
-    f.name = face.name
+    f.name, f.target = face.name, face.target
     return f
 end
 -- The levels of one half of the pattern, from the tile's: its base, its ready face over it,
 -- and over all of the ready face the seal to switch to with SWING on green (BuildRule).
 M.BAND = 40
+-- Over T.SeamLevel, in this order: Judgement struck out, the seconds until the blow, JUDGE.
+M.STRUCK, M.CLOCK, M.SAY = 5, 7, 9
+M.SHADE = 0.72
 
 local function NewContainer(parent, level)
     local container = CreateFrame("AuraContainer", nil, parent, "CustomAuraContainerTemplate")
@@ -926,7 +1016,7 @@ local function BuildRule(index, style, look)
             button:EnableMouse(false)
             base.bar = CreateFrame("StatusBar", nil, button)
             local face = BaseFace(button, base.bar, style)
-            base.icon, base.name = face.icon, face.name
+            base.icon, base.name, base.target = face.icon, face.name, face.target
             if base.icon then button:SetIcon(base.icon) end
             button:SetApplicationBar(base.bar, { maxApplications = 3 })
             Time(button, face.time)
@@ -947,8 +1037,13 @@ local function BuildRule(index, style, look)
             ready.gate:SetAllPoints(button)
             local face = ReadyFace(ready.gate, button, style)
             ready.icon, ready.full, ready.badge, ready.light = face.icon, face.full, face.badge, face.glow
-            -- Above the target seal's picture, below the seal-up and Judgement faces.
-            ready.clock = Time(button, EchoTime(face.body, style))
+            -- A row keeps the copies' seconds on the seal they are of, at its left end.
+            if not style.right then
+                ready.echo = EchoClock(face.body, style, root)
+                ready.clock = Time(button, ready.echo.time)
+            else
+                ready.clock = "base"
+            end
             button:SetApplicationBar(ready.gate, { minApplications = 3, maxApplications = 3 })
             -- The seal to switch to, inside this button: made while the button is still being made,
             -- before the game closes it to addon code. Whether a container may live inside a button
@@ -970,6 +1065,7 @@ local function BuildRule(index, style, look)
                         seal:EnableMouse(false)
                         local up, _, hug = DueFace(seal, "swing", style)
                         ready.armedHug = hug
+                        if not style.right then ClockShade(up, style, root) end
                         ready.armedIcon, ready.armedFull = rawget(up, "icon"), rawget(up, "full")
                         ready.armedFace, ready.fresh = up, FreshFace(seal, style)
                         ready.fresh:Hide()
@@ -1042,7 +1138,7 @@ local function ApplyRule(rule, from, to, at, enabled, toAt)
     Listen(rule, "base", rule.base.container, "Echo", echo, from.key)
     Listen(rule, "ready", ready.container, "Echo", echo, from.key)
     Step(rule, "icon", to.key, function()
-        Dress({ ready.icon, ready.armedIcon }, to)
+        Dress({ ready.icon, ready.armedIcon, rule.base.target }, to)
     end)
     if armed then Listen(rule, "armed", armed, "Seal", { includeSpellIDs = SealIDs(to) }, to.key) end
     Step(rule, "marks", at, function()
@@ -1065,6 +1161,8 @@ local function ApplyRule(rule, from, to, at, enabled, toAt)
             rule.done.staysFor = stays
         end)
     end
+    -- A seal that is stayed on counts its own copies from none: the old ones' seconds would read as its own.
+    Step(rule, "clock", stays, function() if ready.echo then ready.echo.Raise((toAt or 3) <= 1) end end)
     if rule.base.name then
         Step(rule, "name", nil, function()
             SetName(rule.base.name, T.ShortName(from))
@@ -1516,6 +1614,7 @@ function T.Sample(parent, state, opts)
     local base = BaseFace(f, bar, style)
     LayMarks(bar, at)
     Dress({ base.icon }, a)
+    if base.target then Dress({ base.target }, b) end
     if empty then Unlit(base) end
     base.time:SetText((empty or due) and "" or "12")
     -- Copies being stored: one short of the side's number.
@@ -1537,9 +1636,14 @@ function T.Sample(parent, state, opts)
         Dress({ ready.icon }, b)
         if ready.full then LayMarks(ready.full, at) end
         f.parts.badge, f.parts.target = ready.badge, ready.icon
-        if state == "ready" then
-            f.parts.time = EchoTime(ready.body, style)
-            f.parts.time:SetText("9")
+        local fresh = state == "swing" and (db.twistAtB or 3) > 1
+        if style.right then
+            base.time:SetText(fresh and "" or state == "swing" and "7" or "9")
+        elseif not fresh then
+            local clock = EchoClock(ready.body, style, f)
+            clock.Raise(state == "swing")
+            f.parts.time = clock.time
+            f.parts.time:SetText(state == "swing" and "7" or "9")
         end
         local armed
         if state == "swing" then
@@ -1550,7 +1654,8 @@ function T.Sample(parent, state, opts)
             Dress({ rawget(up, "icon") }, b)
             if rawget(up, "full") then LayMarks(up.full, at) end
             f.parts.swing, armed = word, frame
-            if (db.twistAtB or 3) > 1 then
+            if not style.right then ClockShade(up, style, f) end
+            if fresh then
                 -- Stayed on: its own count begins.
                 up:Hide()
                 f.parts.fresh = FreshFace(over, style)
@@ -1589,22 +1694,25 @@ function T.JudgeFace(parent, to)
     f:EnableMouse(false)
     f.say = CreateFrame("Frame", nil, f)
     f.say:SetAllPoints(f)
+    f.say:SetFrameLevel(T.SeamLevel(to) + M.SAY)
     f.say.ready = ReadyFace(f.say, nil, style, true)
     local no = CreateFrame("Frame", nil, f)
     no:SetAllPoints(f)
-    no.icon = Picture(no, 1, 8, style.w - 2, style.plaque[2] - 9, 0.18, 0.45)
+    no:SetFrameLevel(T.SeamLevel(to) + M.STRUCK)
+    local pic, slash = style.right or style.pic, style.slash
+    no.icon = Picture(no, pic[1], pic[2], pic[3], pic[4], 0.18, 0.45)
     -- Under the green head its frame runs on at both sides.
     no.sides = {}
-    for i, x in ipairs({ 1, style.w - 2 }) do
-        no.sides[i] = Piece(no, "ARTWORK", 3, x, 8, 1, style.plaque[2] - 9)
+    for i, x in ipairs(style.sides) do
+        no.sides[i] = Piece(no, "ARTWORK", 3, x, pic[2], 1, pic[4])
         no.sides[i]:SetVertexColor(MARK_RUN[1], MARK_RUN[2], MARK_RUN[3])
     end
     no.slash = {}
     for i, wide in ipairs({ 6, 3 }) do
         local line = no:CreateLine(nil, "OVERLAY", nil, i)
         line:SetThickness(wide)
-        line:SetStartPoint("BOTTOMLEFT", no, 14, 10)
-        line:SetEndPoint("TOPRIGHT", no, -14, style.plaque[2] - 3 - style.h)
+        line:SetStartPoint("BOTTOMLEFT", no, slash[1], slash[2])
+        line:SetEndPoint("TOPRIGHT", no, slash[3] - style.w, slash[4] - style.h)
         if i == 1 then line:SetColorTexture(0, 0, 0, 1) else line:SetColorTexture(M.EMBER[1], M.EMBER[2], M.EMBER[3], 1) end
         no.slash[i] = line
     end
@@ -1612,15 +1720,27 @@ function T.JudgeFace(parent, to)
     -- Ready in a moment: the head dark, the picture gray, how long still in its middle.
     local soon = CreateFrame("Frame", nil, f)
     soon:SetAllPoints(f)
+    soon:SetFrameLevel(T.SeamLevel(to) + M.SAY)
     local box = style.plaque
-    Slate(soon, box[1], box[2], box[3], box[4], MARK_TRACK, M.RAISED)
-    soon.icon = Picture(soon, 1, 8, style.w - 2, box[2] - 9, 0.18, 0.45)
+    if style.right then
+        Piece(soon, "ARTWORK", 0, box[1], box[2], box[3], box[4]):SetVertexColor(0.36, 0.40, 0.47)
+        Piece(soon, "ARTWORK", 1, box[1] + 1, box[2] + 1, box[3] - 2, box[4] - 2):SetVertexColor(INK[1], INK[2], INK[3])
+    else
+        Slate(soon, box[1], box[2], box[3], box[4], MARK_TRACK, M.RAISED)
+    end
+    soon.icon = Picture(soon, pic[1], pic[2], pic[3], pic[4], 0.18, 0.45)
     soon.icon:SetDesaturated(true)
     soon.icon:SetVertexColor(0.56, 0.56, 0.56)
     -- The gold frame of TWIST under it, dark while it waits.
     local dark = CreateFrame("Frame", nil, soon)
-    dark:SetAllPoints(soon)
-    Rim(dark, 1).Paint(MARK_TRACK)
+    if style.right then
+        dark:SetPoint("BOTTOMLEFT", soon, "BOTTOMLEFT", style.hug[1], style.hug[2])
+        dark:SetSize(style.hug[3], style.hug[4])
+        Brackets(dark).Paint({ 0, 0, 0 })
+    else
+        dark:SetAllPoints(soon)
+        Rim(dark, 1).Paint(MARK_TRACK)
+    end
     local over = CreateFrame("Frame", nil, soon)
     over:SetAllPoints(soon)
     over:SetFrameLevel(dark:GetFrameLevel() + 2)
@@ -1631,7 +1751,7 @@ function T.JudgeFace(parent, to)
     soon.word = word
     soon.time = over:CreateFontString(nil, "OVERLAY")
     ns.SetFont(soon.time, style.time[3], "OUTLINE")
-    soon.time:SetPoint("CENTER", over, "BOTTOMLEFT", style.time[1] + M.TEXT_NUDGE, style.time[2] + Drop(style.time[3]))
+    soon.time:SetPoint("CENTER", over, "BOTTOMLEFT", (style.right and style.right[1] + 21 or style.time[1]) + M.TEXT_NUDGE, style.time[2] + Drop(style.time[3]))
     soon.time:SetTextColor(1, 1, 1)
     soon:SetAlpha(0)
     f.soon = soon
@@ -1952,7 +2072,7 @@ T.SEAL_STYLES = { "label", "caption" }
 M.CAPTION_H = 22
 -- The label: a field as every other beside a tile (34 square, its seconds in the middle of the picture), the same at the
 -- Protection paladin's (Prot.lua), at factor 1.0.
-M.LABEL_W, M.LABEL_H = 34, 34
+M.LABEL_W, M.LABEL_H = ns.tileRow and 32 or 34, ns.tileRow and 32 or 34
 M.LABEL_TIME = 18      -- its seconds, as large as every field's
 M.CAPTION_W = 112      -- the caption where it stands alone
 local seals = {}       -- by shape: { warn, container, on }

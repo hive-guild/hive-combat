@@ -477,6 +477,7 @@ S.Page({
             { "list", L2.TRK_VIEW_LIST },
         }).dimBy = Off
         kit.SliderRow(page, "trinketSlotSize", L2.TRK_SLOT_SIZE, L2.TRK_SLOT_SIZE_TIP, 36, 48, 4, PxFormat, true).dimBy = Off
+        kit.SliderRow(page, "trinketGap", L2.TRK_GAP, L2.TRK_GAP_TIP, 0, 20, 1, PxFormat, true).dimBy = Off
         kit.ToggleRow(page, "trinketBg", L2.TRK_BG, L2.TRK_BG_TIP).dimBy = Off
         kit.ToggleRow(page, "trinketShowBuff", L2.TRK_SHOW_BUFF, L2.TRK_SHOW_BUFF_TIP).dimBy = Off
         kit.ToggleRow(page, "trinketShowEquipCd", L2.TRK_SHOW_EQ, L2.TRK_SHOW_EQ_TIP).dimBy = Off

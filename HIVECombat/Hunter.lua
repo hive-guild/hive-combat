@@ -1313,9 +1313,9 @@ local PLAQUE = { SHOOT = "wait", WEAVE = "twist", HIT = "twist", HAWK = "twist",
 
 local function Clock(parent, point, icon)
     local f = S.Field(parent, S.CARD.FIELD, icon)
-    f:SetWidth(S.CARD.W / 2)
+    f:SetWidth(S.CARD.PIC / 2)
     f:SetPoint(point, parent, point, 0, 0)
-    f.hpCardW = S.CARD.W / 2
+    if not S.CARD.ROW then f.hpCardW = S.CARD.W / 2 end
     S.FieldRun(f, "wait")
     S.FieldTime(f)
     S.SetTime(f, nil)
@@ -1332,7 +1332,7 @@ local function BuildTile(parent)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent }
-    S.CardOnly(t)
+    S.CardOnly(t, { take = "left" })
     t.seconds = S.FieldTime(t.main)
     t.run = S.FieldRun(t.main, "wait")
     S.SetTime(t.main, nil)
@@ -1750,7 +1750,8 @@ do
         local K = S.Kit()
         if not K then return nil end
         local t = { parent = parent }
-        S.CardOnly(t)
+        local window = pipCount == C.HAWK_MAX and "summonHawk" or "sniperShot"
+        S.CardOnly(t, { own = { [window] = true }, keep = window, mate = "arcaneShot" })
         t.plates = {}
         for _, kind in ipairs({ "wait", "twist", "swing" }) do
             local plate, text = S.Head(parent, K.PLAQUES[kind], "")
@@ -1758,12 +1759,14 @@ do
             plate:Hide()
             t.plates[kind] = { plate = plate, text = text }
         end
-        t.window = pipCount == C.HAWK_MAX and "summonHawk" or "sniperShot"
+        t.window = window
         t.side = S.Field(parent, S.CARD.FIELD)
         S.CardShape(t.side)
         S.CardSpell(t.side, t.window, false)
         t.side:Hide()
         t.mainMarks, t.sideMarks = S.CardMarks(t.main, pipCount), S.CardMarks(t.side, pipCount)
+        -- Both stand under a row's word: off, so that the first one shown lifts it.
+        if S.CARD.ROW then t.mainMarks.On(false); t.sideMarks.On(false) end
         t.marks, t.seconds = t.mainMarks, S.FieldTime(t.main)
         S.SetTime(t.main, nil)
         S.SetTime(t.side, nil)
@@ -1789,7 +1792,7 @@ do
             if K and K.FitPlaque then K.FitPlaque(p.text) end
             t.word = word
         end
-        local side = seconds ~= nil and spell ~= t.window
+        local side = seconds ~= nil and spell ~= t.window and not S.CARD.ROW   -- a row keeps it at its own end
         t.side:SetShown(side)
         t.mainMarks.On(not side and count ~= nil)
         t.sideMarks.On(side)

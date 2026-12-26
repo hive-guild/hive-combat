@@ -82,7 +82,7 @@ C.BODY_W = S.CARD.T
 -- The taunt tile, smaller than the shield tile: Judgement and Swift Judgement side by side, both 28, under one head; without Swift
 -- Judgement the one a little wider, so that TAUNTS has its room.
 C.TAUNT_F = 28
-C.TAUNT_W, C.TAUNT_ONE, C.TAUNT_H = 2 * C.TAUNT_F, 48, C.TAUNT_F + S.CARD.H - S.CARD.FIELD
+C.TAUNT_W, C.TAUNT_ONE, C.TAUNT_H = 2 * C.TAUNT_F, 48, C.TAUNT_F + (S.CARD.ROW and 20 or S.CARD.H - S.CARD.FIELD)
 
 -- The tokens (UI.COLOR, UI.SIGNAL), the old values where UI.lua is missing.
 local UI = ns.UI
@@ -152,11 +152,6 @@ S.Text({
     PROT_CHARGES_TIP = {
         "In the icon's corner. WoW can be up to a second late here.",
         "In der Ecke des Symbols. WoW hängt hier manchmal bis zu einer Sekunde nach.",
-    },
-    PROT_AURAS = { "Redoubt & Reckoning", "Redoubt & Reckoning" },
-    PROT_AURAS_TIP = {
-        "Show Redoubt while it's up and Reckoning from 2 stacks. Both take effect on their own.",
-        "Zeigt Redoubt, solange es läuft, und Reckoning ab 2 Stapeln. Beide wirken von selbst.",
     },
     PROT_BLOCK = { "Spell Block", "Zauberblock" },
     PROT_BLOCK_TIP = {
@@ -548,6 +543,7 @@ local function ShieldFace(parent, sealParent, isPageSample)
     f:SetSize(C.BODY_W, C.H)
     local face = { frame = f, isPageSample = isPageSample == true }
     face.card = S.CardFrame(f)
+    S.CardPair(f, face.card, {})   -- in a row Holy Strike has the other end
     face.hs = S.Field(f, C.FIELD, "holyShield", S.CARD.TIME)
     S.CardShape(face.hs, face.card)
     -- One figure on Holy Shield: the shield's own seconds. The game's cooldown figure stood beside it, nearly the same
@@ -681,8 +677,8 @@ local function ShieldFace(parent, sealParent, isPageSample)
         second:ClearAllPoints()
         if face.auraFlow then face.auraFlow:ClearAllPoints() end
         for _, head in pairs(face.plaque.plates) do
-            head.text:SetPoint("CENTER", head.plate, "CENTER", kit.TEXT_NUDGE, kit.TEXT_DROP)
-            head.text.hpRoom = S.CARD.W - 2
+            head.text:SetPoint("CENTER", head.plate, "CENTER", kit.TEXT_NUDGE, kit.TEXT_DROP + (S.CARD.ROW and face.card.hpLift or 0))
+            head.text.hpRoom = S.CARD.ROOM
         end
         if not sw or db.protBlock == false then face.SetBlock(nil) end
         local sealSide = "left"
@@ -694,11 +690,16 @@ local function ShieldFace(parent, sealParent, isPageSample)
         face.strikeSide = sw and strikeSide or nil
         if sw then
             face.strike:ClearAllPoints()
-            Beside(face.strike, strikeSide, face.card, side)
+            if S.CARD.ROW then
+                S.CardShape(face.strike, nil, S.CARD.PIC)
+                face.strike:SetPoint("BOTTOMRIGHT", face.card, "BOTTOMRIGHT", 0, 0)
+            else
+                Beside(face.strike, strikeSide, face.card, side)
+            end
         end
         Beside(face.seal, sealSide, face.card, side)
         -- What stands at that side of the card already.
-        local function At(at) return sealOn and sealSide == at and face.seal or sw and strikeSide == at and face.strike or nil end
+        local function At(at) return sealOn and sealSide == at and face.seal or not S.CARD.ROW and sw and strikeSide == at and face.strike or nil end
         face.innerAt = { left = At("left") ~= nil, right = At("right") ~= nil }
         local docked = not (mode == "free" and face.aurasAnchor)
         local vengShow = face.places ~= nil and ProtVengeanceWant(mode)
@@ -844,7 +845,7 @@ local function TauntFace(parent)
         face.card:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
         for _, head in pairs(face.label.plates) do
             head.plate:ClearAllPoints()
-            head.plate:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+            if S.CARD.ROW then head.plate:SetPoint("TOP", f, "TOP", 0, 0) else head.plate:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0) end
         end
         face.swift:SetShown(two)
         S.CardShape(face.judge, not two and face.card or nil, C.TAUNT_F)
@@ -2607,7 +2608,6 @@ local function BuildPage(page, kit)
     kit.Needs(kit.SegmentRow(page, "protStrikes", LL.PROT_STRIKES, LL.PROT_STRIKES_TIP, 180,
         { { "auto", LL.PROT_AUTO }, { 1, "1" }, { 2, "2" } }, nil, LL.PROT_STRIKES_HINT), "holyShield", "shieldsworn")
     kit.Needs(kit.ToggleRow(page, "protCharges", LL.PROT_CHARGES, LL.PROT_CHARGES_TIP), { "holyShield", when = ShieldAuto })
-    kit.Needs(kit.ToggleRow(page, "protAuras", LL.PROT_AURAS, LL.PROT_AURAS_TIP), { "holyShield", when = ShieldAuto }, { "redoubt", "reckoning" })
     if ns.RetShock and LL.RET_VENG_OPT then
         kit.Needs(kit.ToggleRow(page, "retVengeance", LL.RET_VENG_OPT, LL.RET_VENG_TIP), "vengeance")
     end

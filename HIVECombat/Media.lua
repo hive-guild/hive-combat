@@ -431,6 +431,7 @@ local function ScreenPixel()
     if pixel ~= pixel or pixel < 0.2 or pixel > 4 then return 1 end
     return pixel
 end
+ns.ScreenPixel = ScreenPixel
 -- The count fonts stand in a frame of the screen's own pixels (seen at
 -- 1440 pixels high with the UI scale off, UIParent's 0.64 made the 8-unit count font 9.6 pixels, drawn
 -- as 10; a figure took 68.3 of the 72-unit field, and the slack the line count needs was gone). Scaled

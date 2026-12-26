@@ -496,7 +496,13 @@ RS.PlaceVengeance = PlaceVengeance
 -- The card's spell and the gray place beside it: a spell's picture can come a moment after login.
 local function SyncIcons(t)
     if not t then return end
-    if t.spell ~= "divineFavor" then SetSpellTex(t.main, C.SHOCK_ICON, C.FAVOR_ICON) else SetSpellTex(t.main, C.FAVOR_ICON, C.SHOCK_ICON) end
+    if S.CARD.ROW then
+        SetSpellTex(t.main, C.FAVOR_ICON, C.SHOCK_ICON)
+        SetSpellTex(t.card.hpMate, C.SHOCK_ICON, C.FAVOR_ICON)
+        t.main.hpShown, t.card.hpMate.hpShown = "divineFavor", "holyShock"   -- which cooldown darkens which (S.Lit)
+        t.main.hpAway = t.spell ~= "divineFavor"
+        t.glowPrevK = nil   -- the brackets with it
+    elseif t.spell ~= "divineFavor" then SetSpellTex(t.main, C.SHOCK_ICON, C.FAVOR_ICON) else SetSpellTex(t.main, C.FAVOR_ICON, C.SHOCK_ICON) end
     SetSpellTex(t.side, C.VENG_ICON, C.FAVOR_ICON)
 end
 
@@ -506,7 +512,7 @@ local function BuildTile(parent, isSample)
     local t = { parent = parent, isSample = isSample }
     -- Holy Shock's card; at its right Vengeance's place, gray until the game draws the buff over it, as wide as the seal's
     -- display at the left.
-    S.CardOnly(t)
+    S.CardOnly(t, { own = { divineFavor = true, [C.FAVOR_ICON] = true }, keep = C.FAVOR_ICON, mate = C.SHOCK_ICON })
     t.sealed, t.side = true, S.Field(parent, S.CARD.FIELD)
     S.CardShape(t.side)
     S.Lit(t.side, false)

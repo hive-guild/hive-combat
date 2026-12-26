@@ -10,7 +10,10 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.7.1"
+ns.VERSION = "1.8.0"
+-- The class tiles as a row: known before their files run, since the client loads the settings first (the TOC's
+-- LoadSavedVariablesFirst). Another choice stands after a reload.
+ns.tileRow = type(_G.HIVECombatDB) == "table" and _G.HIVECombatDB.tileLayout == "row"
 
 -- Diagnostics belong to the local development addon. Windfury damage is a normal feature;
 -- its renderer validates the client's fonts and combat-log format before showing any line.
@@ -228,13 +231,16 @@ ns.DEFAULTS = {
     minimap = true,      -- the minimap button (Minimap.lua)
     minimapAngle = 200,  -- ... where it sits on the minimap's edge, in degrees
 
+    tileLayout = "card", -- the class tiles: the word over the picture, or beside it ("row"); read as the addon loads (ns.tileRow)
     critScale = 1.15,  -- how much larger a critical hit's figure stands
+    critStyle = "star", -- what else sets it apart (Display.lua, ns.CRIT_STYLES)
     trace = false,     -- diagnostic log, only with ns.DEV: bounded event trace in the saved variables, read after a /reload
     x = 260, y = 40,   -- the stand-in anchor, used when the target has no nameplate: where a message beside
                        -- the target's plate mostly stands, so that one whose target died moves but a little
     layoutV2 = true,   -- the zones' one move of places still at their old defaults is done (Upgrade below)
     scaleV2 = true,    -- the 0.81.0 per-element scale decoupling migration is done once (Upgrade below)
     introV2 = true,    -- the 0.82.0 interactive onboarding tour was offered once to existing profiles (Upgrade below)
+    rowHint = true,    -- a profile from before 1.8.0 was told once that the tiles can be a row again (Intro.lua)
     combatTimerSavedStart = 0, -- monotonic GetTime() fight start saved for mid-combat /reload recovery (0 = none; CombatTimer.lua)
     combatTimerSavedWall = 0,  -- wall-clock time() paired with combatTimerSavedStart to reject stale reboots (0 = none)
 }
@@ -243,8 +249,30 @@ ns.DEFAULTS = {
 -- (Options.lua) leaves these alone. logColorsBackup holds what the player's combat log had before the
 -- HIVE log was written (Events.lua); lost, it could not be had again. One list, here.
 ns.INTERNAL_KEYS = { pullResume = true, introSeen = true, introShown = true, introPage = true, logColorsBackup = true, logColorsPrompted = true,
-    totemBuff = true, minimapAngle = true, layoutV2 = true, scaleV2 = true, introV2 = true,
+    totemBuff = true, minimapAngle = true, layoutV2 = true, scaleV2 = true, introV2 = true, rowHint = true,
     combatTimerSavedStart = true, combatTimerSavedWall = true }
+
+-- What a new installation starts with where that is not the default above (or a module's): a set of places and choices
+-- that has been played with. Kept apart, because an earlier profile holds every default as its own and what still stands
+-- at one follows the automatic row (ns.LayoutAuto): changed above, it would move on everyone's screen. Going back to the
+-- defaults and "default positions" take these too (ns.FreshOf).
+ns.FRESH = {
+    critScale = 1.2, softMotion = true, sndSeal2 = "own:Chime2", sndSeal3 = "own:Saber",
+    x = 206, y = 32, rx = 0, ry = 2, tx = 0, ty = -142,
+    specHintX = 185, specHintY = 121, endgameProcX = 160, endgameProcY = -96,
+    holySpellsDockLink = "free", holySpellsDockX = -156, holySpellsDockY = -184,
+    trinketMenu = true, trinketBg = false, trinketsX = -269, trinketsY = -309,
+    pullLight = "off", pullLightX = -469, pullLightY = 191,
+    -- Off, and as they stand once switched on.
+    consumableStyle = "compact", consumableLayout = "grid3", consumableRowAlign = "center", consumablesX = 0, consumablesY = -479,
+    rdPerRow = 5, rdBarX = 0, rdBarY = -363,
+    rdPicked = "majorArmor,minorArmor,attackPower,attackSpeed,hitReduction,curseOfElements,huntersMark,judgementOfWisdom,judgementOfLight,judgementOfCrusader",
+}
+function ns.FreshOf(key)
+    local v = ns.FRESH[key]
+    if v == nil then return ns.DEFAULTS[key] end
+    return v
+end
 
 local TRACE_MAX = 3000
 
@@ -598,6 +626,8 @@ local function Upgrade(db)
     elseif not had then
         db.introV2 = true
     end
+    if had and db.rowHint == nil then db.rowHint = false end
+    if not had then for key, v in pairs(ns.FRESH) do db[key] = v end end
     db.v = ns.DEFAULTS.v
 end
 
@@ -873,6 +903,13 @@ function ns.InitDB()
     if db.eleClMode ~= nil and db.eleClMode ~= "clearcast" and db.eleClMode ~= "mana" and db.eleClMode ~= "off" then
         db.eleClMode = "mana"
     end
+    if db.tileLayout ~= nil and db.tileLayout ~= "row" and db.tileLayout ~= "card" then db.tileLayout = "card" end
+    if db.critStyle ~= nil and ns.CRIT_STYLES then
+        local known = false
+        for _, style in ipairs(ns.CRIT_STYLES) do known = known or style == db.critStyle end
+        if not known then db.critStyle = nil end
+    end
+    db.protAuras = false      -- Redoubt and Reckoning are passive and have no switch any more
     db.twistStyle = "panel"   -- the row ("card") and the compact look are gone (1.5.2)
     if db.coverStyle ~= nil and db.coverStyle ~= "card" and db.coverStyle ~= "compact" then
         db.coverStyle = "card"
@@ -1204,10 +1241,13 @@ do
         if not db or not db.layoutV3 then return false end
         if type(db.anchorDocks) == "table" and next(db.anchorDocks) then return false end
         if type(db.chipAutoDrop) == "table" and next(db.chipAutoDrop) then return false end
+        local old, new = true, true   -- an earlier profile's defaults are defaults as well
         for _, key in ipairs(PositionKeys()) do
-            if key:sub(1, 7) ~= "mainSet" and db[key] ~= ns.DEFAULTS[key] then return false end
+            if key:sub(1, 7) ~= "mainSet" then
+                old, new = old and db[key] == ns.DEFAULTS[key], new and db[key] == ns.FreshOf(key)
+            end
         end
-        return true
+        return old or new
     end
 
     -- The port only enables automatic positioning. Keep every stored coordinate,
@@ -1242,7 +1282,7 @@ do
         local backup = { anchorDocks = db.anchorDocks, chipAutoDrop = db.chipAutoDrop }
         for _, key in ipairs(PositionKeys()) do
             backup[key] = db[key]
-            db[key] = ns.DEFAULTS[key]
+            db[key] = ns.FreshOf(key)
         end
         -- Detach both tables outright. No later drag should write through to the saved docks.
         db.anchorDocks, db.chipAutoDrop = nil, nil

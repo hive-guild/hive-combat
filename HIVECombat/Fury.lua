@@ -528,6 +528,7 @@ local HEAD = { bloodthirst = "BLOODTHIRST", whirlwind = "WHIRLWIND", execute = "
     overpower = "OVERPOWER" }
 local function BuildCard(f)
     f.card, f.heads = S.CardFrame(f), {}
+    S.CardPair(f, f.card, { own = { bloodthirst = true }, keep = "bloodthirst", mate = "whirlwind" })
     for _, kind in ipairs({ "twist", "swing", "run", "wait" }) do
         local plate, text = S.Head(f, S.Kit().PLAQUES[kind], "")
         plate:SetFrameLevel(f:GetFrameLevel() + 6)
@@ -578,6 +579,8 @@ local function LayCard(f, core, left, right)
     f.core = core
     if left then S.CardShape(left) end
     if right then S.CardShape(right) end
+    -- A row's second picture belongs to the spell to press next: without that one it waits for nothing.
+    if S.CARD.ROW and f.card.hpMate and not core then f.card.hpMate:Hide() end
     if core then
         S.CardShape(core, f.card)
         return S.CardRow(f, f.card, { left }, { right })

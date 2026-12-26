@@ -35,7 +35,7 @@ local C = {
     MAIN_HAND = 0,     -- Enum.PlayerSwingType.MainHand
     GAP = 0.25,        -- so long after the blow that makes the switch back due its TWIST lies under the game's tile
     SOON = 1.5,        -- so long after the last copy Judgement is still waited for
-    REACT = 0.6,       -- what judging and switching need before the next swing
+    REACT = 1,         -- what judging and switching need before the next swing: from then on it is the switch alone
     HEARD = 30,        -- so long after a copy it told the detection's word for a miss is taken
     LATE = 0.3,        -- so long past its time the client may take to call it ready
     WAIT_SWINGS = 1,   -- so many swings short of the switch back, Judgement waits for it
@@ -200,13 +200,18 @@ local function Soon(now)
     if at > st.lastSwing + C.SOON or at > st.swingEnd - C.REACT or now > st.swingEnd - C.REACT then return nil end
     return math.max(0, at - now)
 end
+-- Too close to the next swing to judge first and still switch in time: the tile's own TWIST takes over, and it stays until
+-- that swing. With no swing told yet, or one long due, the blow can come at any moment.
+local function TooLate(now)
+    return st.swingEnd ~= nil and now > st.swingEnd - C.REACT
+end
 -- What the tile says of it (T.PaintJudgeFace): "judge", "no", the pattern's seal that is to be put up, or nothing.
 local function Says()
     local state = st.state
     if state == "go" then
         -- A debuff's seal is there to be judged. The pattern's own only once the twist is due.
         local _, _, _, own = Sides(ns.db)
-        local due = st.why == "debuff" or st.why == "seal" and Stored(ns.Now()) >= own
+        local due = st.why == "debuff" or st.why == "seal" and Stored(ns.Now()) >= own and not TooLate(ns.Now())
         return due and S.InRange("judgement") == true and "judge" or nil
     end
     if state == "seal" then return (Sides(ns.db)) end

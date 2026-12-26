@@ -1424,7 +1424,7 @@ end
 -- quiet: the setting is not about the messages at the target, so none is shown there for it.
 local function SliderRow(page, key, label, tip, min, max, step, format, quiet, hint, visible)
     hint, tip = WK.Said(hint), WK.Said(tip)
-    local defVal = ns.DEFAULTS and ns.DEFAULTS[key]
+    local defVal = ns.FreshOf(key)
     local fullTip = tip
     if type(defVal) == "number" and L.SLIDER_RESET_TIP then
         if type(tip) == "function" then
@@ -2163,7 +2163,7 @@ local function OpenScenes(class, again)
     local db = ns.db or {}
     local key = table.concat({ ns.Twist and ns.Twist.SampleKey and ns.Twist.SampleKey() or "",
         tostring(ns.TwistScale and ns.TwistScale()), tostring(ns.MessageScale and ns.MessageScale()),
-        tostring(db.critScale), tostring(db.font), tostring(db.twistGlow), tostring(db.twistGlowColor),
+        tostring(db.critScale), tostring(db.critStyle), tostring(db.font), tostring(db.twistGlow), tostring(db.twistGlowColor),
         tostring(db.pos), tostring(winCtx.scale) }, "|")
     local fighting = InCombatLockdown()
     for _, spec in ipairs(class.specs) do
@@ -2637,9 +2637,9 @@ end
 
 local function ResetSettings()
     if ns.Intro and ns.Intro.DismissLayout then ns.Intro.DismissLayout() end
-    for key, value in pairs(ns.DEFAULTS) do
+    for key in pairs(ns.DEFAULTS) do
         -- The window's place and what the addon keeps for itself (Core.lua) are no settings to go back on.
-        if key ~= "wx" and key ~= "wy" and not ns.INTERNAL_KEYS[key] then ns.SetOption(key, value) end
+        if key ~= "wx" and key ~= "wy" and not ns.INTERNAL_KEYS[key] then ns.SetOption(key, ns.FreshOf(key)) end
     end
     if ns.db then
         ns.db.tileOrder, ns.db.anchorDocks, ns.db.chipAutoDrop = nil, nil, nil
@@ -2959,6 +2959,18 @@ local function SealChipOff()
 end
 local function BuildLookPage(look)
     Section(look, L.SEC_TILE, nil, nil, "INV_Misc_Gem_Variety_02")
+    SegmentRow(look, "tileLayout", L.TILE_LAYOUT, L.TILE_LAYOUT_TIP, 168,
+        { { "card", L.TILE_LAYOUT_CARD }, { "row", L.TILE_LAYOUT_ROW } })
+    -- The tiles are built once, as the addon loads: another layout stands after a reload.
+    local again = Row(look, L.LOG_RELOAD, L.TILE_LAYOUT_TIP, nil, function()
+        return ns.db ~= nil and (ns.db.tileLayout == "row") ~= ns.tileRow and not InCombatLockdown()
+    end)
+    again.button = Button(again, L.LOGCOLORS_RELOAD, 132, true, function()
+        if InCombatLockdown() or not ReloadUI then return end
+        ReloadUI()
+    end)
+    again.button:SetPoint("RIGHT", again, "RIGHT", -8, 0)
+    again.control, look.tileReload = again.button, again
     ToggleRow(look, "softMotion", L.V1_MOTION, L.V1_MOTION_TIP, L.V1_MOTION_HINT)
     Section(look, L.SEC_HIGHLIGHT, nil, nil, "Spell_Holy_AuraOfLight")
     PickerRow(look, "twistGlow", L.GLOW, L.GLOW_TIP, function()
@@ -3502,6 +3514,9 @@ local function BuildMessagesPages(messages, placement, scalePage)
     if ns.DEV then ToggleRow(messages, "wfLines", L.WF_LINES, L.WF_LINES_TIP).dimBy = "enabled" end
     Section(messages, L.SEC_TEXT, nil, nil, "INV_Misc_Book_09")
     FontRow(messages)
+    local crits = {}
+    for n, kind in ipairs(ns.CRIT_STYLES) do crits[n] = { key = kind, label = L["CRIT_" .. kind:upper()] } end
+    PickerRow(messages, "critStyle", L.CRIT_STYLE, L.CRIT_STYLE_TIP, function() return crits end).dimBy = "enabled"
     SliderRow(messages, "critScale", L.CRIT_LARGER, L.CRIT_TIP, 1, 1.5, 0.05, Percent).dimBy = "enabled"
     SliderRow(messages, "hold", L.HOLD_FOR, L.HOLD_TIP, 0.5, 4, 0.1, Seconds).dimBy = function()
         return not (ns.ProcCardsOn() or ns.MissCardsOn())
@@ -4815,9 +4830,10 @@ function ns.Options.CheckLines()
     local db, D = ns.db or {}, ns.DEFAULTS
     local S = ns.Specs
     local lines = {}
-    lines[1] = "unlocked=" .. (ns.unlocked and "T" or "F") .. " tile=" .. tostring(db.twistStyle) .. "/"
+    lines[1] = "unlocked=" .. (ns.unlocked and "T" or "F") .. " tile=" .. (ns.tileRow and "row" or "card") .. "/"
         .. CheckShort(db.twistScale) .. " glow=" .. tostring(db.twistGlow) .. "/" .. tostring(db.twistGlowColor)
         .. " cards=" .. CheckShort(db.scale) .. "/" .. tostring(db.pos)
+        .. "/" .. tostring(db.critStyle) .. CheckShort(db.critScale)
     -- Moved: the addon's own places and every spec anchor (Specs.lua, S.Anchor: <key>X/<key>Y).
     local moved, seen = {}, {}
     for key, name in pairs(PLACE_KEYS) do

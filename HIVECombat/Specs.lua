@@ -5029,7 +5029,7 @@ function S.FieldCount(field, opts)
     local chip = rawget(field, "hpCount")
     if chip then return chip end
     if not (ns.UI and ns.UI.CountChip) then return nil end
-    chip = ns.UI.CountChip(Over(field), { field = field, wide = opts and opts.wide, up = S.CardFoot(field), plain = true })
+    chip = ns.UI.CountChip(Over(field), { field = field, wide = opts and opts.wide, up = S.CardFoot(field), plain = not S.CARD.ROW })
     if rawget(field, "hpCardW") then S.CardCount(chip) end
     chip:Hide()
     field.hpCount = chip
@@ -5063,8 +5063,8 @@ function S.NativeCount(button, host, opts)
     if not (ns.UI and ns.UI.CountChip) then return nil, nil, false end
     local gate = CreateFrame("StatusBar", nil, opts.parent or button)
     gate:SetAllPoints(host or button)
-    local chip = ns.UI.CountChip(gate, { field = gate, wide = opts.wide, up = opts.up or host and S.CardFoot(host) or S.TILE.RUN_H, plain = true })
-    if opts.up == S.CARD.COUNT or host and rawget(host, "hpCardW") then S.CardCount(chip) end
+    local chip = ns.UI.CountChip(gate, { field = gate, wide = opts.wide, up = not S.CARD.ROW and opts.up or host and S.CardFoot(host) or S.TILE.RUN_H, plain = not S.CARD.ROW })
+    if not S.CARD.ROW and opts.up == S.CARD.COUNT or host and rawget(host, "hpCardW") then S.CardCount(chip) end
     local okCount = pcall(button.SetApplicationCount, button, chip.text, opts.formatter and { formatter = opts.formatter } or {})
         or (opts.formatter and pcall(button.SetApplicationCount, button, chip.text, {}))
         or pcall(button.SetApplicationCount, button, chip.text)
@@ -5081,6 +5081,13 @@ end
 S.VENGEANCE_ART = 132275 -- Forever spell 20050, shared by the live aura and movable samples
 function S.TimedStackFace(parent, opts)
     opts = opts or {}
+    if S.CARD.ROW and opts.foot then
+        -- As these fields stood beside the row: the line along the top, the time under it, the count in a box.
+        local plain = {}
+        for k, v in pairs(opts) do plain[k] = v end
+        plain.foot, plain.clockAbove = nil, nil
+        opts = plain
+    end
     local UI = ns.UI
     local size = opts.size or S.TILE.FIELD
     local runH = S.TILE.RUN_H or 2
@@ -5231,6 +5238,17 @@ end
 -- and IN from its sides. A time stands in the middle of the picture that is seen (UP over the field's own middle where a line or marks
 -- stand at the foot), a count clear over them (COUNT), at the same height on every field, also on one without a line.
 S.CARD = { LINE = 3, IN = 4, UP = 3, COUNT = 6, W = 66, H = 50, FIELD = 34, HEAD = 17, SIZE = 12, TIME = 18, ZOOM = 0.18, MID = 0.45 }
+-- PIC: how wide the picture is, ROOM: what the word has, WX: how far right of its head's middle it stands.
+S.CARD.PIC, S.CARD.ROOM, S.CARD.WX = S.CARD.W, S.CARD.W - 2, 0
+-- The row (tileLayout, chosen before the tiles are built: Core.lua, ns.tileRow), as the tiles stood until 1.5.1: a picture at
+-- either end with a place of its own, the word on its plaque between them (PLATE wide in a middle of MID_W), brackets
+-- round the picture that is meant. All of it 32 high. A head is as large as the whole row and draws its plaque in the middle.
+if ns.tileRow then
+    local D = S.CARD
+    D.ROW, D.PIC, D.MID_W, D.PLATE, D.GAP = true, 44, 96, 84, 4
+    D.W, D.H, D.HEAD, D.FIELD, D.SIZE, D.TIME = 2 * D.PIC + D.MID_W, 32, 32, 32, 14, 16
+    D.ROOM, D.LINE, D.IN, D.UP = D.PLATE - 6, 1, 2, 0
+end
 S.CARD.T = S.CARD.W + 2 * (S.CARD.FIELD - 1)
 do
     local D = S.CARD
@@ -5240,7 +5258,7 @@ do
     -- As on the twist tile nothing reaches out of its field: the brackets are the frame. Only the game's own glow stays outside.
     local function Rimmed(kind) return kind ~= "proc" and kind ~= "none" end
     local function DressRim(rim)
-        local on = Rimmed(S.GlowKind()) and (rim.over or rawget(rim.host, "hpMeant") ~= nil)
+        local on = rim.row and S.GlowKind() ~= "none" or not rim.row and Rimmed(S.GlowKind()) and (rim.over or rawget(rim.host, "hpMeant") ~= nil)
         local c = rim.now and Golds()[rawget(rim.host, "hpMeant") or S.GlowColor()] or rim.color
         rim.on, rim.c = on, c
         for i = 1, #rim do
@@ -5280,6 +5298,11 @@ do
         mortalStrike = "MORTAL", spearingStrike = "SPEAR", overpower = "OP", stormstrike = "STORM", earthShock = "SHOCK", shred = "SHRED",
         wrack = "WRACK", shadowBolt = "BOLT", shiftingPower = "SHIFT", summonHawk = "HAWK", mindBlast = "BLAST", conflagrate = "CONFLAG", divineFavor = "FAVOR",
     }
+    -- Beside the picture there is room for these as they are.
+    if D.ROW then
+        for _, word in ipairs({ "OVERPOWER", "VIGIL SHOCK", "INNER FOCUS", "CRIT SHOCK", "FREE CAST", "FREE HEAL", "ADRENALINE", "DEATH MARK",
+            "BLOODTHIRST", "WHIRLWIND" }) do S.HEAD_WORDS[word] = nil end
+    end
     function S.HeadWord(word, spell)
         return (word == "WAIT" or word == "DOTS") and S.WAIT_WORDS[spell] or S.HEAD_WORDS[word] or word
     end
@@ -5303,10 +5326,69 @@ do
         return T
     end
 
+    -- The row's card a frame belongs to: its own tile's, or that of the tile it hangs in.
+    local function RowCard(part)
+        for _ = 1, 8 do
+            if not part then return nil end
+            local card = rawget(part, "hpRowCard")
+            if card then return card end
+            part = part.GetParent and part:GetParent() or nil
+        end
+    end
+    -- The plaque in the row's middle, a little higher where marks stand under it; its word with it.
+    local function LayRowHead(plate, lift)
+        plate.hpFill:SetPoint("CENTER", 0, lift)
+        plate.hpEdge:SetPoint("CENTER", 0, lift)
+        if plate.word then plate.word:SetPoint("CENTER", S.Kit().TEXT_NUDGE, S.Kit().TEXT_DROP + lift) end
+    end
+    local function RowHeadFill(plate, palette, word, over, host)
+        local K, card = S.Kit(), RowCard(host or plate)
+        plate.hpPlaque, plate.hpHead, plate.hpAlone = palette.name, true, over == "alone"
+        if over ~= "alone" and card then
+            -- Its own dark ground, so that a head over another one covers all of it.
+            plate.hpBand = K.Solid(plate, "BORDER", K.INK)
+            plate.hpBand:SetPoint("CENTER")
+            plate.hpBand:SetSize(D.MID_W - 2, D.H - 2)
+        end
+        plate.hpEdge = K.Solid(plate, "ARTWORK", palette.hollow and palette.line or { 0, 0, 0 })
+        plate.hpEdge:SetSize(D.PLATE, 18)
+        plate.hpFill = K.Solid(plate, "ARTWORK", palette.hollow and K.INK or palette.fill)
+        plate.hpFill:SetDrawLayer("ARTWORK", 1)
+        plate.hpFill:SetSize(D.PLATE - 2, 16)
+        if palette.hollow then plate.hpHollow, plate.hpTone = true, palette.tone end
+        local text = K.PlaqueText(plate, S.HeadWord(word or ""), palette, D.SIZE)
+        text.hpRoom = D.ROOM
+        if K.FitPlaque then K.FitPlaque(text) end
+        plate.word = text
+        LayRowHead(plate, card and card.hpLift or 0)
+        if card and over ~= "alone" then card.hpHeads[#card.hpHeads + 1] = plate end
+        return text
+    end
+    local function RowLift(card, lift)
+        if not card or card.hpLift == lift then return end
+        card.hpLift = lift
+        for _, plate in ipairs(card.hpHeads) do pcall(LayRowHead, plate, lift) end
+    end
+    -- The brackets inside a picture's corners: what lies over the picture covers them with it.
+    local function RowBrackets(on, at)
+        local rim = {}
+        for i, c in ipairs({ { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }) do
+            for j, size in ipairs({ { 11, 2 }, { 2, 11 } }) do
+                local line = on:CreateTexture(nil, "OVERLAY", nil, 2)
+                line:SetTexture("Interface\\Buttons\\WHITE8X8")
+                if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(line) end
+                line:SetPoint(c[1], at, c[1], 0, 0)
+                line:SetSize(size[1], size[2])
+                rim[2 * i - 2 + j] = line
+            end
+        end
+        return rim
+    end
     -- A head's colours and its word. over: it lies over the others (the game's or a curve's) and covers their frame too:
     -- "picture", where its word is the picture's spell, brings one of its own, "beside" none. "alone": it stands without its
     -- card (out of a fight), in a box of its own. host: the tile, for a head of the addon's own.
     function S.HeadFill(plate, palette, word, over, host)
+        if D.ROW then return RowHeadFill(plate, palette, word, over, host) end
         local K = S.Kit()
         plate.hpPlaque, plate.hpHead = palette.name, true
         if over == "alone" then K.Cell(plate) end
@@ -5368,7 +5450,7 @@ do
     -- One of the addon's own heads, or one that a frame of the addon's own shows over them (over).
     function S.Head(parent, palette, word, over)
         local plate = CreateFrame("Frame", nil, parent)
-        plate:SetSize(rawget(parent, "hpCardWide") or D.W, D.HEAD)
+        if D.ROW and not RowCard(parent) then plate:SetSize(D.PLATE, 18) else plate:SetSize(rawget(parent, "hpCardWide") or D.W, D.HEAD) end
         S.PlacePlaque(plate, parent)
         return plate, S.HeadFill(plate, palette, word, over, parent)
     end
@@ -5383,6 +5465,22 @@ do
     -- own: the module's own highlight of it, which says too whether the heads frame the card.
     function S.CardGlow(host, button, field, own)
         local K, smallPick, bigPick = S.Kit(), nil, nil
+        if D.ROW then
+            -- What the game lights over the picture brings its brackets with its own (S.HeadPicture).
+            if not own and (rawget(field, "hpCore") or rawget(field, "hpCard")) then return nil, function() end end
+            local at = CreateFrame("Frame", nil, host, button and "DisableUntrustedLayoutScriptsTemplate" or nil)
+            at:SetAllPoints(field)
+            at:SetFrameLevel(host:GetFrameLevel())
+            local wide = rawget(field, "hpRowW") or D.FIELD
+            local lit, pick = K.Glow(at, button, wide, math.min(wide, D.H))
+            local marks = RowBrackets(at, at)
+            return lit, function(kind, color)
+                local corners = kind ~= nil and kind ~= "none" and kind ~= "proc" and kind ~= "rim"
+                local c = Golds()[color] or Golds().gold or { 1, 1, 1 }
+                for i = 1, #marks do marks[i]:SetShown(corners); marks[i]:SetVertexColor(c[1], c[2], c[3]) end
+                pick(corners and "none" or kind or "none", color)
+            end
+        end
         local function Build(card)
             local at = CreateFrame("Frame", nil, host, button and "DisableUntrustedLayoutScriptsTemplate" or nil)
             at:SetAllPoints(card or field)
@@ -5417,16 +5515,80 @@ do
     function S.CardFrame(parent, w, field)
         local card = CreateFrame("Frame", nil, parent)
         card.hpF = field or D.FIELD
-        parent.hpCardTall = card.hpF + D.H - D.FIELD
+        parent.hpCardTall = card.hpF + (D.ROW and w and w ~= D.W and 20 or D.H - D.FIELD)
         card:SetFrameLevel(parent:GetFrameLevel())
         card:SetSize(D.W, parent.hpCardTall)
         S.CardWide(parent, card, w or D.W)
         card:SetPoint("TOP", parent, "TOP", 0, 0)
         card.hpCell = S.Kit().Cell(card)
+        if D.ROW and (w or D.W) == D.W then
+            local band = S.Kit().Solid(card, "BORDER", S.Kit().INK)
+            band:SetPoint("TOPLEFT", 1, -1)
+            band:SetPoint("BOTTOMRIGHT", -1, 1)
+            parent.hpRowCard, card.hpHeads, card.hpLift, card.hpPair = card, {}, 0, {}
+            card.hpMate, card.hpMain = false, false
+        end
         return card
+    end
+    -- What stands at the two ends of a row (nothing of it in a card). home: the end of the card's main picture, "left" unless
+    -- said. own: the spells that picture keeps, its first one (keep) also while another is meant; any other is shown at the
+    -- other end, where mate waits. take: a field beside the card has that end instead ("left" or "right": which one first).
+    local function RowSide(card, home) return ((card.hpPair.home or "left") == "left") == home and "LEFT" or "RIGHT" end
+    local function RowShape(f, w)
+        local h = math.min(w, D.H)
+        f.hpRowW = w
+        f:SetSize(w, h)
+        S.Kit().Crop(f.icon, w - 2, h - 2)
+        if rawget(f, "hpTime") then S.FieldTime(f) end
+    end
+    local function RowPut(card, f, home)
+        RowShape(f, D.PIC)
+        f:ClearAllPoints()
+        f:SetPoint("BOTTOM" .. RowSide(card, home), card, "BOTTOM" .. RowSide(card, home), 0, 0)
+    end
+    function S.CardPair(parent, card, pair)
+        if not D.ROW then return end
+        card.hpPair = pair or {}
+        if not card.hpPair.mate then return end
+        local mate = S.Field(parent, D.FIELD)
+        RowPut(card, mate, false)
+        S.CardLights(mate)
+        card.hpMate = mate
+        if mate.cooldown and ns.UI and ns.UI.CountdownFont then ns.UI.CountdownFont(mate.cooldown, D.TIME) end
+        S.CardSpell(mate, card.hpPair.mate, false)
+        S.Lit(mate, false)
+        return mate
+    end
+    -- Whether a spell is shown at the other end; the field that shows it now.
+    local function AtMate(card, key)
+        local pair = card.hpPair
+        return card.hpMate and pair.own ~= nil and key ~= nil and not pair.own[key]
+    end
+    function S.CardMeant(f)
+        local card = rawget(f, "hpCore")
+        return card and card.hpMate and rawget(f, "hpAway") and card.hpMate or f
     end
     -- A field made the card's picture, or (no card) one that stands beside it. Out of a fight only.
     function S.CardShape(f, card, size)
+        if D.ROW then
+            -- Before the way out: a field that is the picture again after another one had its place is itself unchanged.
+            if card and rawget(card, "hpMate") and card.hpMain then card.hpMate:SetShown(card.hpMain == f) end
+            if rawget(f, "hpCore") == card and rawget(f, "hpRowW") == (card and D.PIC or size or D.FIELD) then return end
+            f.hpCore = card
+            if not card then RowShape(f, size or D.FIELD); return end
+            if not rawget(card, "hpPair") then
+                -- A small tile of its own (the off-tank's taunt): one field under its word.
+                RowShape(f, size or D.FIELD)
+                f:ClearAllPoints()
+                f:SetPoint("BOTTOM", card, "BOTTOM", 0, 0)
+                return
+            end
+            RowPut(card, f, true)
+            -- The other end waits only for the picture it was made for.
+            card.hpMain = card.hpMain or f
+            if card.hpMate then card.hpMate:SetShown(card.hpMain == f) end
+            return
+        end
         local h = card and card.hpF or size or D.FIELD
         local w = card and card.hpW or h
         if rawget(f, "hpCardW") == w and rawget(f, "hpCard") == card then return end
@@ -5454,6 +5616,20 @@ do
         local _, pick = S.CardGlow(wrap, nil, f, host == nil)
         f.glowTop, f.glow = wrap, pick
         pick("none")
+        if D.ROW then
+            -- The brackets go to whichever of the two pictures is meant, also when that changes under them.
+            f.hpPick = pick
+            function f.glow(kind, color)
+                f.hpGlow, f.hpGlowColor = kind, color
+                local to = S.CardMeant(f)
+                if to ~= f then to.hpPick(kind, color); pick("none") else
+                    local card = rawget(f, "hpCore")
+                    if card and card.hpMate and card.hpMain == f then card.hpMate.hpPick("none") end
+                    pick(kind, color)
+                end
+            end
+            return wrap, f.glow
+        end
         return wrap, pick
     end
     -- t.left and t.right, one of them the card's picture (main), the other the field at its left. nested: "left" or
@@ -5481,8 +5657,9 @@ do
         S.CardLay(t)
     end
     -- The card alone: one picture, always the spell the head names. t.main, its highlight, t.Lay's S.CardLay.
-    function S.CardOnly(t)
+    function S.CardOnly(t, pair)
         t.card = S.CardFrame(t.parent)
+        S.CardPair(t.parent, t.card, pair)
         t.main = S.Field(t.parent, D.FIELD, nil, D.TIME)
         S.CardShape(t.main, t.card)
         S.CardLights(t.main)
@@ -5493,6 +5670,35 @@ do
     -- (sweep false: not now). Anew only where it changed; S.CardSpell(f) after a cast or SPELL_UPDATE_COOLDOWN sets the
     -- sweep of the same spell again.
     function S.CardSpell(f, key, sweep, allowCooldown)
+        if D.ROW then
+            local card = rawget(f, "hpCore")
+            local mate = card and card.hpMain == f and card.hpMate or nil
+            local function Put(field, spell, run)
+                if spell == nil then spell, run = rawget(field, "hpShown"), rawget(field, "hpRuns") end
+                if spell == nil then return end
+                if field.hpShown ~= spell then S.Picture(field.icon, spell) end
+                field.hpShown, field.hpRuns = spell, run
+                if not field.cooldown then return end
+                if run then S.Sweep(field.cooldown, spell) else pcall(field.cooldown.Clear, field.cooldown) end
+            end
+            if key == nil then
+                if rawget(f, "hpRuns") then Put(f) end
+                if mate and rawget(mate, "hpRuns") then Put(mate) end
+                return
+            end
+            sweep = sweep ~= false
+            if f.hpSpell == key and f.hpSweep == sweep then return end
+            f.hpSpell, f.hpSweep = key, sweep
+            if not mate then Put(f, key, sweep); return end
+            local away, pair = AtMate(card, key), card.hpPair
+            f.hpAway = away
+            Put(away and mate or f, key, sweep)
+            local rest = away and pair.keep or not away and pair.mate
+            if rest then Put(away and f or mate, rest, sweep) end
+            if rawget(f, "hpGlow") then f.glow(f.hpGlow, f.hpGlowColor) end
+            S.Lit(f, true)   -- whoever paints says otherwise
+            return
+        end
         if key == nil then
             if f.hpSpell and f.hpSweep and f.cooldown then S.Sweep(f.cooldown, f.hpSpell) end
             return
@@ -5510,19 +5716,45 @@ do
     function S.HeadPicture(face, spell, strip)
         local K = S.Kit()
         local at = CreateFrame("Frame", nil, face, "DisableUntrustedLayoutScriptsTemplate")
+        local function Draw(place, key, foot)
+            local ground = K.Solid(face, "BACKGROUND", { 0, 0, 0 })
+            ground:SetPoint("TOPLEFT", place, "TOPLEFT", D.ROW and 0 or 1, 0)
+            ground:SetPoint("BOTTOMRIGHT", place, "BOTTOMRIGHT", D.ROW and 0 or -1, D.ROW and 0 or 1)
+            local icon = face:CreateTexture(nil, "BORDER")
+            icon:SetPoint("TOPLEFT", place, "TOPLEFT", 1, -1)
+            icon:SetPoint("BOTTOMRIGHT", place, "BOTTOMRIGHT", -1, foot and 8 or 1)
+            if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(icon) end
+            if D.ROW then K.Crop(icon, D.PIC - 2, D.H - 2) else K.Crop(icon, D.W - 2, D.FIELD - 2 - (foot and 7 or 0), D.ZOOM, D.MID) end
+            S.Picture(icon, key, nil, true)
+            if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(face, icon, 0):SetDrawLayer("BORDER", 1) end
+            return icon
+        end
+        if D.ROW then
+            local card = RowCard(face)
+            local away = card ~= nil and AtMate(card, spell)
+            local x = (D.MID_W + D.PIC) / 2
+            if (card and RowSide(card, not away) or "LEFT") == "LEFT" then x = -x end
+            at:SetSize(D.PIC, D.H)
+            at:SetPoint("CENTER", face, "CENTER", x, 0)
+            face.hpPicture, face.hpPictureAt = Draw(at, spell), at
+            -- The other end as it waits, over the brackets that may stand there.
+            local rest = card and card.hpMate and (away and card.hpPair.keep or not away and card.hpPair.mate)
+            if rest then
+                local other = CreateFrame("Frame", nil, face, "DisableUntrustedLayoutScriptsTemplate")
+                other:SetSize(D.PIC, D.H)
+                other:SetPoint("CENTER", face, "CENTER", -x, 0)
+                Draw(other, rest)
+            end
+            local rim = RowBrackets(face, at)
+            rim.row, rim.over, rim.now, rim.host, rim.color = true, true, true, {}, { 1, 1, 1 }
+            rims[at] = rim
+            DressRim(rim)
+            return at
+        end
         at:SetPoint("TOPLEFT", face, "TOPLEFT", 0, D.FIELD - D.H)
         at:SetSize(D.W, D.FIELD)
         at.hpCardW = D.W
-        local ground = K.Solid(face, "BACKGROUND", { 0, 0, 0 })
-        ground:SetPoint("TOPLEFT", at, "TOPLEFT", 1, 0)
-        ground:SetPoint("BOTTOMRIGHT", at, "BOTTOMRIGHT", -1, 1)
-        local icon = face:CreateTexture(nil, "BORDER")
-        icon:SetPoint("TOPLEFT", at, "TOPLEFT", 1, -1)
-        icon:SetPoint("BOTTOMRIGHT", at, "BOTTOMRIGHT", -1, strip and 8 or 1)
-        if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(icon) end
-        K.Crop(icon, D.W - 2, D.FIELD - 2 - (strip and 7 or 0), D.ZOOM, D.MID)
-        S.Picture(icon, spell, nil, true)
-        if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(face, icon, 0):SetDrawLayer("BORDER", 1) end
+        local icon = Draw(at, spell, strip)
         if strip then S.CardStrip(face, at, "BORDER") end
         face.hpPicture, face.hpPictureAt = icon, at
         return at
@@ -5537,6 +5769,7 @@ do
     -- Plain fields where a side has fewer than the other (a talent not learned): a row is as wide at the left as at the
     -- right. owner keeps them; S.CardFill(owner, parent, left, right) fills the shorter list at its end.
     function S.CardFill(owner, parent, left, right)
+        if D.ROW then owner.hpBlanks = rawget(owner, "hpBlanks") or {}; return end
         local blanks = rawget(owner, "hpBlanks") or {}
         owner.hpBlanks = blanks
         local short, miss = #left < #right and left or right, math.abs(#left - #right)
@@ -5558,6 +5791,19 @@ do
     function S.CardRow(parent, card, left, right)
         local gap, K = S.CardRoom(), S.Kit()
         S.CardFill(parent, parent, left, right)
+        if D.ROW and rawget(card, "hpPair") and card.hpPair.take then
+            -- One of them has the open end of the row.
+            local first, second = left, right
+            if card.hpPair.take == "right" then first, second = right, left end
+            local f, only = nil, card.hpPair.only
+            if only then
+                for _, list in ipairs({ left, right }) do for i, one in ipairs(list) do if one == only then f = table.remove(list, i); break end end end
+            else
+                f = table.remove(first, 1) or table.remove(second, 1)
+            end
+            for _, list in ipairs({ left, right }) do for _, side in ipairs(list) do RowShape(side, D.FIELD) end end
+            if f then RowPut(card, f, false); f:SetFrameLevel(card:GetFrameLevel() + 2) end
+        end
         for _, side in ipairs({ { left, "BOTTOMRIGHT", "BOTTOMLEFT", -gap, "right" }, { right, "BOTTOMLEFT", "BOTTOMRIGHT", gap, "left" } }) do
             local to = card
             for i, f in ipairs(side[1]) do
@@ -5567,7 +5813,7 @@ do
                 to = f
             end
         end
-        local w = D.W + 2 * math.max(#left, #right) * (D.FIELD + gap)
+        local w = card.hpW + 2 * math.max(#left, #right) * (D.FIELD + gap)
         parent:SetSize(w, D.H)
         S.SyncCardRims()
         return w
@@ -5576,12 +5822,27 @@ do
     -- so many later. m.On(on) shows them or gives the picture its whole height again.
     function S.CardMarks(f, n, most)
         if not (ns.UI and ns.UI.Marks) then return nil end
+        local row = D.ROW and RowCard(f)
+        if row then
+            -- Under the plaque, in the middle of the row.
+            local m = ns.UI.Marks(row, n, { max = most })
+            m:SetPoint("BOTTOM", row, "BOTTOM", 0, 3)
+            m:SetFrameLevel(row:GetFrameLevel() + 12)
+            function m.On(on)
+                if m.on == on then return end
+                m.on = on
+                RowLift(row, on and 4 or 0)
+                m:SetShown(on)
+            end
+            m.On(true)
+            return m
+        end
         local strip = S.CardStrip(f, f)
         strip[3]:SetAlpha(0)   -- the marks bring their own
         local m = ns.UI.Marks(f, n, { max = most })
         -- However many, they fill the foot as far as a line does, 2 apart, on whole points: where that leaves one over it goes to
         -- the outer ones.
-        local lay, all = m.LayMarks, (rawget(f, "hpCardW") or D.W) - 2 * D.IN
+        local lay, all = m.LayMarks, (rawget(f, "hpCardW") or D.PIC) - 2 * D.IN
         function m:LayMarks(count)
             lay(self, count)
             local function Edge(i)
@@ -5650,7 +5911,10 @@ do
         seam:SetShown(on == true)
     end
     -- From the card to a field beside it: one black line for both, or the room of the game's own glow.
-    function S.CardRoom() return Rimmed(S.GlowKind()) and -1 or S.GlowKind() == "none" and -1 or (S.GlowRoom(D.W, D.H)) end
+    function S.CardRoom()
+        if D.ROW then return D.GAP end
+        return Rimmed(S.GlowKind()) and -1 or S.GlowKind() == "none" and -1 or (S.GlowRoom(D.W, D.H))
+    end
     -- A field as high as the side ones (or its frame), docked at the card or placed freely. Returns where it stands.
     function S.CardDock(t, child, anchor, field)
         local gap, mode = S.CardRoom(), S.SideDockMode(anchor)
@@ -5673,7 +5937,13 @@ do
         t.parent:SetSize(w, D.H)
         if t.side then
             t.side:ClearAllPoints()
-            if t.sealed then t.side:SetPoint("BOTTOMLEFT", t.card, "BOTTOMRIGHT", gap, 0)
+            if D.ROW and not t.sealed then
+                -- Its window has the other end of the row while it runs.
+                RowPut(t.card, t.side, false)
+                t.side:SetFrameLevel(t.card:GetFrameLevel() + 4)
+                w = D.W
+                t.parent:SetSize(w, D.H)
+            elseif t.sealed then t.side:SetPoint("BOTTOMLEFT", t.card, "BOTTOMRIGHT", gap, 0)
             else t.side:SetPoint("BOTTOMRIGHT", t.card, "BOTTOMLEFT", -gap, 0) end
             S.Kit().Join(t.side.hpCell, t.side, gap < 0 and (t.sealed and "left" or "right") or nil)
         end
@@ -5832,14 +6102,17 @@ do
         local barBack = face:CreateTexture(nil, "ARTWORK", nil, 3)
         barBack:SetColorTexture(0, 0, 0, 0.85)
         if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(barBack) end
-        barBack:SetPoint("BOTTOMLEFT", face, "BOTTOMLEFT", 2, 1)
-        barBack:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -2, 1)
+        -- The plaque the line and the seconds stand on: all of the head, in a row only what is filled of it.
+        local on = S.CARD.ROW and rawget(face, "hpFill") or face
+        local barIn = on == face and 2 or 1
+        barBack:SetPoint("BOTTOMLEFT", on, "BOTTOMLEFT", barIn, 1)
+        barBack:SetPoint("BOTTOMRIGHT", on, "BOTTOMRIGHT", -barIn, 1)
         barBack:SetHeight(runH + 1)
 
         local bar = CreateFrame("StatusBar", nil, face)
         bar:SetFrameLevel(face:GetFrameLevel() + 1)
-        bar:SetPoint("BOTTOMLEFT", face, "BOTTOMLEFT", 2, 1)
-        bar:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -2, 1)
+        bar:SetPoint("BOTTOMLEFT", on, "BOTTOMLEFT", barIn, 1)
+        bar:SetPoint("BOTTOMRIGHT", on, "BOTTOMRIGHT", -barIn, 1)
         bar:SetHeight(runH)
         bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
         bar:SetStatusBarColor(0.800, 1.000, 0.878)
@@ -5867,7 +6140,7 @@ do
         secs:SetWordWrap(false)
         if secs.SetMaxLines then secs:SetMaxLines(1) end
         secs:SetJustifyH("RIGHT")
-        secs:SetPoint("RIGHT", face, "RIGHT", -3, yOff)
+        secs:SetPoint("RIGHT", on, "RIGHT", -3, yOff)
 
         local okTime = false
         if type(button.SetDurationText) == "function" then
@@ -5883,8 +6156,8 @@ do
         word:ClearAllPoints()
         local time = okTime and S.TILE.TIME_ROOM or 0
         local long = okTime and #wordText > 6
-        word:SetPoint("CENTER", face, "CENTER", long and -math.floor(time / 2) or K.TEXT_NUDGE, yOff)
-        word.hpRoom, word.hpFull = S.CARD.W - 2 - (long and time or 2 * time), wordText
+        word:SetPoint("CENTER", on, "CENTER", long and -math.floor(time / 2) or K.TEXT_NUDGE, yOff)
+        word.hpRoom, word.hpFull = S.CARD.ROOM - (long and time or 2 * time), wordText
         if K.FitPlaque then K.FitPlaque(word) end
 
         face.bar, face.barBack, face.secs, face.word = bar, barBack, secs, word
@@ -6231,11 +6504,13 @@ do
     -- The texture shows something else now.
     function S.PictureDone(texture) untold[texture] = nil end
 end
-function S.SetIcon(field, key) S.Picture(field.icon, key) end
+function S.SetIcon(field, key)
+    S.Picture(S.CARD.ROW and S.CardMeant(field).icon or field.icon, key)
+end
 
 -- Bright and lit, or waiting: drained and darkened to S.TILE.WAIT_SHADE, opaque, so the world does not
 -- show through it (transparent it looks milky on a bright world). field.hpShade: the shade it has.
-function S.Lit(field, on)
+local function Shade(field, on)
     local lit = on == true
     if field._lit == lit then return end
     field._lit = lit
@@ -6244,6 +6519,18 @@ function S.Lit(field, on)
     field.icon:SetVertexColor(v, v, v)
     field.icon:SetAlpha(1)
     field.hpShade = v
+end
+function S.Lit(field, on)
+    local card = S.CARD.ROW and rawget(field, "hpCore")
+    if card and card.hpMate and card.hpMain == field then
+        -- Of a row's two pictures the one that is meant takes it; the other is dark only while its spell cools.
+        local to = S.CardMeant(field)
+        local rest = to == field and card.hpMate or field
+        local key = rawget(rest, "hpShown")
+        Shade(rest, not (key and S.Ready and S.Ready(key) == "cooling"))
+        return Shade(to, on)
+    end
+    return Shade(field, on)
 end
 
 -- Settings the tile kit follows: the tile look's highlight (Tile look page).

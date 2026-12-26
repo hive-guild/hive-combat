@@ -474,11 +474,11 @@ M.BlastDue = BlastDue
 -- ---------------------------------------------------------------------------------------------
 -- The card: one picture under a head, both the spell to press next.
 -- ---------------------------------------------------------------------------------------------
-local function BaseTile(parent, isSample)
+local function BaseTile(parent, isSample, pair)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    S.CardOnly(t)
+    S.CardOnly(t, pair)
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist", "swing", "warn" }) do
         local plate, text = S.Head(parent, K.PLAQUES[kind], "")
@@ -1168,7 +1168,7 @@ local function AttachArcaneFire(t)
 end
 
 local function BuildArcane(parent, isSample)
-    local t = BaseTile(parent, isSample)
+    local t = BaseTile(parent, isSample, { own = { arcaneBlast = true }, keep = "arcaneBlast", mate = "arcaneWrath" })
     if not t then return nil end
     -- The Arcane charges as marks along the foot, the window's time over them.
     t.marks = S.CardMarks(t.main, C.AB_MAX)
@@ -1194,7 +1194,7 @@ end
 -- Heating Up | Fire Blast's card | the Scorch timer, its places gray until the game draws them; without the timer beside
 -- it the card alone, the stacks as the picture's count.
 local function BuildFire(parent, isSample)
-    local t = BaseTile(parent, isSample)
+    local t = BaseTile(parent, isSample, { own = { fireBlast = true }, keep = "fireBlast", mate = "pyroblast" })
     if not t then return nil end
     t.hu, t.scorch = S.Field(parent, S.CARD.FIELD, "heatingUpBuff"), S.Field(parent, S.CARD.FIELD)
     t.scorch.icon:SetTexture(S.SpellTexture(C.SCORCH_ICON) or C.SCORCH_FALLBACK)
@@ -1217,15 +1217,21 @@ local function BuildFire(parent, isSample)
         S.CardLay(t)
         local side = t.Side()
         t.timerSide = side
-        t.hu:SetShown(side ~= nil)
+        -- A row has the stacks on Fire Blast itself.
+        local onPicture = side == nil or S.CARD.ROW == true
+        t.hu:SetShown(not onPicture)
         t.scorch:SetShown(side ~= nil)
         if side then
             local left, right = t.hu, t.scorch
             if side == "left" then left, right = right, left end
-            t.width = S.CardRow(parent, t.card, { left }, { right })
+            if S.CARD.ROW then
+                t.width = S.CardRow(parent, t.card, side == "left" and { left } or {}, side ~= "left" and { right } or {})
+            else
+                t.width = S.CardRow(parent, t.card, { left }, { right })
+            end
         end
         if not isSample then AttachStacks(t) end
-        if t.huPicWrap then S.Visible(t.huPicWrap, side == nil) end
+        if t.huPicWrap then S.Visible(t.huPicWrap, onPicture) end
         local at = S.CardRoom() < 0 and side or nil
         JoinStacks(t)
         if t.timer then JoinFace(t.timer.face, at and (at == "left" and "right" or "left")) end
@@ -1243,7 +1249,7 @@ local function AttachFrostParts(t)
 end
 
 local function BuildFrost(parent, isSample)
-    local t = BaseTile(parent, isSample)
+    local t = BaseTile(parent, isSample, { own = { iceLance = true }, keep = "iceLance", mate = "frostbolt" })
     if not t then return nil end
     if not isSample then AttachFrostParts(t) end
     return t
@@ -1311,14 +1317,17 @@ local function PaintArcane(t, d)
         d.glow == true, false)
     -- The charges in guard (a resource), in miss once it is too late.
     if t.marks then t.marks:FillMarks(d.stacks, d.state == "TOO LATE" and "miss" or "guard") end
-    S.SetTime(t.main, d.left > 0 and d.left or nil)
+    -- In a row the charges' window stands on Arcane Blast; the channel that is held for has its own picture there.
+    local held = S.CARD.ROW and d.state == "HOLD" and t.card.hpMate or nil
+    if S.CARD.ROW then S.SetTime(t.card.hpMate, held and d.left > 0 and d.left or nil) end
+    S.SetTime(t.main, not held and d.left > 0 and d.left or nil)
 end
 
 -- The preview's own count of Heating Up, where the game's stands in a fight (nil: none).
 local function PreviewStacks(t, n)
     S.Lit(t.hu, n ~= nil)
     if n or rawget(t.hu, "hpCount") then S.SetCount(t.hu, n) end
-    if t.timerSide then n = nil end
+    if t.timerSide and not S.CARD.ROW then n = nil end
     if n or rawget(t.main, "hpCount") then S.SetCount(t.main, n) end
 end
 
