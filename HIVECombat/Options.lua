@@ -18,7 +18,22 @@ local ShowTip, HideTip, ClassColor = UI.ShowTip, UI.HideTip, UI.ClassColor
 local OpenPage                          -- forward declaration for BuildPageHead sub-tab lookup and OnHide
 local PAGES                             -- forward declaration for BuildPageHead sub-tab lookup
 local opened = {}                       -- by page: what is read anew as it opens
-local widgets = {}
+local globalWidgets = {}
+
+-- A page owns all its controls, including non-frame refreshers (talent notes).
+-- Controls outside pages, like the power switch, follow the window instead.
+local function TrackWidget(widget, parent)
+    local owner = parent or widget
+    while owner do
+        local list = rawget(owner, "optionWidgets")
+        if list then
+            list[#list + 1] = widget
+            return
+        end
+        owner = owner.GetParent and owner:GetParent()
+    end
+    globalWidgets[#globalWidgets + 1] = widget
+end
 -- Bundled window/scale/UI substates so top-level locals and BuildWindow upvalues stay well under Lua 5.1 limits.
 local winCtx = {
     window = nil,
@@ -27,7 +42,7 @@ local winCtx = {
     list = nil,
     catcher = nil,
     nav = nil,       -- the sidebar
-    pages = nil,     -- the built pages
+    pages = nil,     -- only visited or searched pages, keyed by their index in PAGES
     shownPage = nil, -- index of the open page
     guideView = nil, -- the class guide's page, once built (BuildNav)
     scale = 1,       -- of the window and the list its pickers open
@@ -42,15 +57,16 @@ local winCtx = {
 -- ---------------------------------------------------------------------------------------------
 local WIN = {
     W = 992, H = 688, PAD = 20, NAV_W = 216, PAGE_W = 736,   -- the page: W - NAV_W - 2 PAD; its scrollbar in the pad
-    HEADER_H = 52, HEAD_H = 44, STAGE_H = 124, FOOTER_H = 44,
-    STAGE_TOP = 6, STAGE_PAD = 12, STAGE_GAP = 16, STAGE_SCALE = 1.0,
-    NAV_ROW_H = 30, NAV_CAPTION_H = 26, NAV_GAP = 8, NAV_X = 20, NAV_ICON = 16, NAV_TEXT_X = 47, TAB_H = 28,
-    ROW_H = 38, HINT_H = 52, SECTION_H = 24, AFTER_FIGHT = 0.5, GAP = 12,
-    BOX_GAP = 16, BOX_PAD = 4, BOX_BELOW = 18,               -- between the columns, round a box's rows, under a box
-    AT_W = 84, SEAL_PICKER_W = 228, SLIDER_W = 120, VALUE_W = 48, PICKER_W = 168,
+    HEADER_H = 52, HEAD_H = 44, STAGE_H = 120, FOOTER_H = 44,
+    STAGE_TOP = 4, STAGE_PAD = 12, STAGE_GAP = 16, STAGE_SCALE = 1.0, STACK_H = 136,
+    NAV_ROW_H = 32, NAV_CAPTION_H = 26, NAV_GAP = 8, NAV_X = 18, NAV_ICON = 20, NAV_TEXT_X = 48, TAB_H = 28,
+    ROW_H = 36, HINT_H = 52, SECTION_H = 22, AFTER_FIGHT = 0.5, GAP = 12,
+    BOX_RADIUS = 6, BOX_GAP = 16, BOX_PAD = 4, BOX_BELOW = 12,               -- between the columns, round a box's rows, under a box
+    SINGLE_W = 528,
+    AT_W = 84, SEAL_PICKER_W = 228, SLIDER_W = 120, VALUE_W = 48, PICKER_W = 168, MEDIA_W = 280,
     PLATE_W = ns.SAMPLE_PLATE_W, PLATE_H = 20, LIST_ROWS = 10, LIST_ROW_H = 30, SCROLL_STEP = 48,
-    TITLE = 22, PAGE_TITLE = 30, SECTION = 12, ROW = 13, HINT = 12, NAV = 13, META = 12, BUTTON = 13,
-    BODY = 13, CLOSE = 22, BTN_H = 28, HOVER = 0.05, ALPHA = 1, MIN = 12,
+    TITLE = 22, PAGE_TITLE = 30, SECTION = 13, ROW = 14, HINT = 12, NAV = 14, META = 12, BUTTON = 13,
+    BODY = 13, CLOSE = 22, BTN_H = 28, HOVER = 0.05, ALPHA = 1, INACTIVE = 0.95, MIN = 12,
     RESET_W = 180,   -- the footer's reset, as wide armed as at rest (no jump to the left)
     SEG_INSET = 3,   -- the chosen option's ground, inside the frame around them all
     SEG_PAD = 20,    -- a choice's option: its word and 10 on either side at least (Segments' Fit)
@@ -77,10 +93,10 @@ ns.WinKit = WK
 -- The menu's text size is its own (V1_TEXT_SIZE). References stay on the existing frames, so changing
 -- it never rebuilds a window or its input handlers.
 WK.typeSizes = {
-    TITLE = { 22, 24 }, PAGE_TITLE = { 30, 32 }, SECTION = { 12, 13 },
-    ROW = { 13, 15 }, HINT = { 12, 14 }, NAV = { 13, 15 }, META = { 12, 14 },
+    TITLE = { 22, 24 }, PAGE_TITLE = { 30, 32 }, SECTION = { 14, 15 },
+    ROW = { 14, 15 }, HINT = { 12, 14 }, NAV = { 14, 15 }, META = { 12, 14 },
     BUTTON = { 13, 15 }, BODY = { 13, 15 },
-    BTN_H = { 28, 32 }, ROW_H = { 38, 44 }, HINT_H = { 52, 60 }, NAV_ROW_H = { 30, 32 }, TAB_H = { 28, 32 },
+    BTN_H = { 28, 32 }, ROW_H = { 36, 40 }, HINT_H = { 52, 60 }, TAB_H = { 28, 32 },
 }
 function WK.Track(fs, role)
     if type(role) == "string" then WK.typefaces[fs] = role end
@@ -121,10 +137,10 @@ do
         fs:SetSpacing(2) -- WK.TextHeight already reserves two pixels per line
         return fs
     end
-    -- Every window button 24 high and as wide as asked, up to the next four (a spec page's 146 is 148).
+    -- Snap ordinary window buttons to the next four units (146 becomes 148).
     -- A word that would be cut short in the button asked for widens it (German "Entsperren" in 96,
     -- "Schnell-Tasten" in 116): to the word and 12 on either side, measured once as the button is made. A button
-    -- whose word fits with 4 beside it keeps its width (the small "<" and ">" of an order row stay 20).
+    -- whose word fits with 4 beside it keeps its width.
     local function SizeButton(b)
         if b.label then WK.Font(WK.Track(b.label, "BUTTON"), "BUTTON") end
         local okW, w = pcall(b.GetWidth, b)
@@ -230,16 +246,17 @@ function WK.PageIcon(parent, page, size, fallback)
     return WK.FramedIcon(parent, page.icon or fallback, size)
 end
 -- A bar two units wide in whole pixels (the sidebar's mark, the class guide's stripes).
-function WK.BarWidth(frame) return UI.WholePixels and UI.WholePixels(frame or winCtx.window, 2) or 2 end
+function WK.BarWidth(frame) return UI.WholePixels and UI.WholePixels(frame or winCtx.window, 3) or 3 end
 
 local function Toggle(parent, get, set)
     local t = CreateFrame("Button", nil, parent)
-    t:SetSize(32, 18)
-    t.track = Fill(t, "BACKGROUND", COLOR.track)
-    t.track:SetAllPoints()
-    t.rim = Border(t, COLOR.line)
-    t.knob = Fill(t, "ARTWORK", COLOR.dim)
-    t.knob:SetSize(12, 12)
+    -- Include the padding in the hit target without enlarging the mark.
+    t:SetSize(32, 28)
+    t.track = UI.Shape(t, "BACKGROUND", UI.SHAPE.switch)
+    t.track:SetSize(32, 18)
+    t.track:SetPoint("CENTER")
+    t.knob = UI.Shape(t, "ARTWORK", UI.SHAPE.circle)
+    t.knob:SetSize(14, 14)
     local hovered = false
     function t:Refresh()
         UI.PaintSwitch(self, get() == true, hovered)
@@ -251,7 +268,7 @@ local function Toggle(parent, get, set)
     t:SetScript("OnEnter", function(self) hovered = true; self:Refresh() end)
     t:SetScript("OnLeave", function(self) hovered = false; self:Refresh() end)
     t:SetScript("OnClick", t.Flip)
-    widgets[#widgets + 1] = t
+    TrackWidget(t)
     return t
 end
 
@@ -261,9 +278,8 @@ local function Segments(parent, width, choices, get, set)
     local s = CreateFrame("Frame", nil, parent)
     s:SetSize(width, WIN.BTN_H)
     s.least = #choices[1][2] <= 2 and math.floor(width / #choices) or 0
-    s.bg = Fill(s, "BACKGROUND", COLOR.track, 0.5)
+    s.bg = Fill(s, "BACKGROUND", COLOR.inset, 0.8)
     s.bg:SetAllPoints()
-    Border(s, COLOR.line)
     s.buttons = {}
     local n = #choices
     local base = math.floor(width / n)
@@ -320,7 +336,7 @@ local function Segments(parent, width, choices, get, set)
             UI.PaintChoice(b, b.value == value)
         end
     end
-    widgets[#widgets + 1] = s
+    TrackWidget(s)
     return s
 end
 WK.Segments = Segments
@@ -330,22 +346,26 @@ WK.Segments = Segments
 -- to defaultValue when provided.
 local function Slider(parent, min, max, step, format, get, set, defaultValue)
     local s = CreateFrame("Slider", nil, parent)
-    s:SetSize(WIN.SLIDER_W, 16)
+    s:SetSize(WIN.SLIDER_W, 28)
     s:SetOrientation("HORIZONTAL")
     s:SetMinMaxValues(min, max)
     s:SetValueStep(step)
     s:SetObeyStepOnDrag(true)
-    local track = Fill(s, "BACKGROUND", COLOR.track)
-    track:SetHeight(4)
+    local track = Fill(s, "BACKGROUND", COLOR.edge2)
+    track:SetHeight(2)
     track:SetPoint("LEFT")
     track:SetPoint("RIGHT")
-    local thumb = Fill(s, "OVERLAY", COLOR.text)
-    thumb:SetSize(8, 16)
+    local thumb = UI.Shape(s, "OVERLAY", UI.SHAPE.circle)
+    thumb:SetSize(14, 14)
     s:SetThumbTexture(thumb)
     local fill = Fill(s, "ARTWORK", COLOR.menuOn)
-    fill:SetHeight(4)
+    fill:SetHeight(2)
     local centered = min < 0
+    local negative
     local function PaintFill(v)
+        local left = centered and v < 0
+        if left == negative then return end
+        negative = left
         fill:ClearAllPoints()
         if not centered then
             fill:SetPoint("LEFT", track, "LEFT")
@@ -367,19 +387,39 @@ local function Slider(parent, min, max, step, format, get, set, defaultValue)
     end
     local refreshing = false
     s:SetScript("OnValueChanged", function(self, v)
+        if refreshing then return end
+        if rawget(self, "example") then WK.SelectExample(self, true) end
         v = Snap(v)
         self.value:SetText(format(v))
         PaintFill(v)
-        if not refreshing then set(v) end
+        set(v)
     end)
-    s:SetScript("OnEnter", function()
-        Paint(thumb, COLOR.white)
-        Paint(fill, COLOR.lit)
-    end)
-    s:SetScript("OnLeave", function()
-        Paint(thumb, COLOR.text)
-        Paint(fill, COLOR.menuOn)
-    end)
+    local function Highlight(self, hover)
+        self.hovered = hover
+        local selected = rawget(self, "selected")
+        local color = hover and COLOR.menuOn or COLOR.white
+        thumb:SetVertexColor(color[1], color[2], color[3])
+        Paint(fill, hover and COLOR.white or COLOR.menuOn)
+        fill:SetHeight(selected and 4 or 2)
+    end
+    s:SetScript("OnEnter", function(self) Highlight(self, true) end)
+    s:SetScript("OnLeave", function(self) Highlight(self, false) end)
+    if rawget(parent, "stageExample") then
+        s.example = parent.stageExample
+        -- The row whose sample stands on the stage has a ground of its own.
+        function s:Mark(selected)
+            self.selected = selected
+            if selected and not rawget(self, "ground") then
+                self.ground = Fill(parent, "BORDER", COLOR.menuRaised)
+                self.ground:SetPoint("TOPLEFT", 0, -2)
+                self.ground:SetPoint("BOTTOMRIGHT", 0, 2)
+            end
+            if rawget(self, "ground") then self.ground:SetShown(selected) end
+            Highlight(self, rawget(self, "hovered"))
+        end
+        s:SetScript("OnMouseDown", function(self) WK.SelectExample(self) end)
+        parent:SetScript("OnClick", function(self) WK.SelectExample(self.slider) end)
+    end
     if type(defaultValue) == "number" then
         s:EnableMouse(true)
         s:SetScript("OnMouseUp", function(self, btn)
@@ -391,13 +431,14 @@ local function Slider(parent, min, max, step, format, get, set, defaultValue)
     -- Keep the mouse wheel for scrolling the options page: never hijack scroll over sliders.
     s:EnableMouseWheel(false)
     function s:Refresh()
+        local value = get()
         refreshing = true
-        self:SetValue(get())
+        self:SetValue(value)
         refreshing = false
-        self.value:SetText(format(get()))
-        PaintFill(get())
+        self.value:SetText(format(value))
+        PaintFill(value)
     end
-    widgets[#widgets + 1] = s
+    TrackWidget(s)
     return s
 end
 
@@ -407,7 +448,7 @@ local function Chevron(parent)
     function c:SetUp(up)
         self.up = up == true
         self:SetSize(14, 14)
-        local icon = UI.Control(self, self.up and "up" or "down", 14, nil, self.up and COLOR.lit or COLOR.dim, winCtx.PX)
+        local icon = UI.Control(self, self.up and "up" or "down", 14, nil, self.up and COLOR.menuOn or COLOR.dim, winCtx.PX)
         if not icon and not rawget(self, "fallback") then
             self.fallback = UI.Text(self, 13, COLOR.dim)
             self.fallback:SetPoint("CENTER")
@@ -447,6 +488,9 @@ ns.RestoreKeybindCapture = RestoreKeybindCapture
 
 local function StopKeybindCapture()
     if kbState.stop then kbState.stop() end
+    local page = winCtx.pages and winCtx.pages[winCtx.shownPage]
+    local stop = page and rawget(page, "stopKeyCapture")
+    if stop then stop(false) end
 end
 ns.StopKeybindCapture = StopKeybindCapture
 
@@ -457,16 +501,8 @@ local function ClearListKeys()
 end
 
 local function CloseList(byEsc)
-    if winCtx.list then
-        local owner = rawget(winCtx.list, "owner")
-        if type(owner) == "table" and owner.SetOpen then owner:SetOpen(false) end
+    if winCtx.list and winCtx.list:IsShown() then
         closingByEsc = byEsc == true
-        if not CombatLocked() then
-            if winCtx.list.EnableKeyboard then pcall(winCtx.list.EnableKeyboard, winCtx.list, false) end
-            if not closingByEsc and winCtx.list.SetPropagateKeyboardInput then
-                pcall(winCtx.list.SetPropagateKeyboardInput, winCtx.list, true)
-            end
-        end
         winCtx.list:Hide()
         if closingByEsc and ns.After then
             ns.After(0, function()
@@ -504,7 +540,7 @@ local function BuildList()
     f:SetScale(winCtx.scale)
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
-    Fill(f, "BACKGROUND", COLOR.raised, 1):SetAllPoints()
+    Fill(f, "BACKGROUND", COLOR.box, 1):SetAllPoints()
     f.outline = UI.Outline(f, winCtx.PX)
     f.border = Border(f, COLOR.line, winCtx.PX)
     f.scrollbar = UI.Scrollbar(f, {
@@ -514,15 +550,16 @@ local function BuildList()
             f:Scroll(math.floor(v / WIN.LIST_ROW_H + 0.5))
         end,
     })
-    f.scrollbar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
-    f.scrollbar:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
+    local body = CreateFrame("Frame", nil, f)
+    f.scrollbar:SetPoint("TOPRIGHT", body, "TOPRIGHT", -2, -2)
+    f.scrollbar:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -2, 2)
     f.owner = false
     f.rows = {}
     for i = 1, WIN.LIST_ROWS do
         local row = CreateFrame("Button", nil, f)
         row:SetHeight(WIN.LIST_ROW_H)
-        row:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -2 - (i - 1) * WIN.LIST_ROW_H)
-        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -2 - (i - 1) * WIN.LIST_ROW_H)
+        row:SetPoint("TOPLEFT", body, "TOPLEFT", 1, -2 - (i - 1) * WIN.LIST_ROW_H)
+        row:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, -2 - (i - 1) * WIN.LIST_ROW_H)
         row.hover = Fill(row, "BACKGROUND", COLOR.menuHover, 0)
         row.hover:SetAllPoints()
         row.mark = Fill(row, "ARTWORK", COLOR.menuMark)
@@ -537,37 +574,65 @@ local function BuildList()
         row.label:SetJustifyH("LEFT")
         row.label:SetWordWrap(false)
         row:SetScript("OnEnter", function(self)
-            if self.entry then Paint(self.hover, COLOR.menuHover, WIN.HOVER) end
+            self.hovered = true
+            if rawget(self, "entry") and not self.focused then Paint(self.hover, COLOR.menuHover, WIN.HOVER) end
+            local room = f:GetWidth() - (rawget(self, "entry") and self.entry.icon and 49 or 25) - (self.focused and 24 or 0)
+            if rawget(self, "entry") and UI.TextWidth(self.label) > room then
+                ShowTip(self, self.entry.label, "")
+            end
         end)
-        row:SetScript("OnLeave", function(self) Paint(self.hover, COLOR.menuHover, 0) end)
-        row:SetScript("OnClick", function(self)
-            if self.entry then f:Pick(self.entry) end
+        row:SetScript("OnLeave", function(self)
+            self.hovered = false
+            if not self.focused then Paint(self.hover, COLOR.menuHover, 0) end
+            HideTip(self)
         end)
+        UI.ClickEntry(row, "key", function(entry) f.cursor = false; f:Pick(entry) end)
         f.rows[i] = row
     end
 
     function f:Render()
         local chosen = self.owner.get()
         local total = #self.lines
+        local height = math.max(1, math.min(total, WIN.LIST_ROWS)) * WIN.LIST_ROW_H + 4
+        body:SetHeight(height)
+        self:SetHeight(height + self.inset)
+        local arrow = rawget(self, "arrow")
+        if arrow then arrow:Hide() end
+        if self.cursor and (self.cursor <= self.offset or self.cursor > self.offset + WIN.LIST_ROWS) then self.cursor = false end
         for i = 1, WIN.LIST_ROWS do
             local row, line = self.rows[i], self.lines[self.offset + i]
-            row.entry = line and line.entry
+            local entry = type(line) == "table" and line or nil
+            if rawget(row, "hovered") and rawget(row, "entry") ~= entry then HideTip(row) end
+            row.entry = entry
             row:SetShown(line ~= nil)
-            if line and line.entry then
-                local entry = line.entry
+            row.focused = entry ~= nil and self.cursor == self.offset + i
+            Paint(row.hover, row.focused and COLOR.selected or COLOR.menuHover,
+                row.focused and 1 or (entry and rawget(row, "hovered") and WIN.HOVER or 0))
+            if entry then
                 if entry.path then ns.SetFont(row.label, WIN.BUTTON, "", entry.path) else WK.Font(row.label, "BUTTON") end
                 row.label:SetText(entry.label)
                 row.icon:SetShown(entry.icon ~= nil)
                 if entry.icon then row.icon:SetTexture(entry.icon) end
                 row.label:ClearAllPoints()
                 row.label:SetPoint("LEFT", row, "LEFT", entry.icon and 36 or 12, 0)
-                row.label:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+                row.label:SetPoint("RIGHT", row, "RIGHT", row.focused and -28 or -4, 0)
+                if row.focused then
+                    if not arrow then
+                        arrow = CreateFrame("Frame", nil, f)
+                        arrow:SetSize(20, 20)
+                        self.arrow = arrow
+                    end
+                    arrow:ClearAllPoints()
+                    arrow:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+                    UI.Control(arrow, "right", 16, nil, COLOR.menuOn, winCtx.PX)
+                    arrow:Show()
+                end
                 local on = entry.key == chosen
-                Tint(row.label, on and COLOR.white or COLOR.text)
+                Tint(row.label, (on or row.focused) and COLOR.white or COLOR.text)
                 row.mark:SetShown(on)
             elseif line then
-                WK.Font(row.label, "META")
-                row.label:SetText(line.caption)
+                WK.Font(row.label, "SECTION")
+                row.label:SetText(ns.Upper(line))
                 row.icon:Hide()
                 row.label:ClearAllPoints()
                 row.label:SetPoint("LEFT", row, "LEFT", 12, 0)
@@ -594,39 +659,114 @@ local function BuildList()
         -- A list of sounds stays open: each click plays one, and one listens through several.
         if owner.audible then
             ns.PlaySoundKey(entry.key)
-            self:Render()
+            if self.owner == owner then self:Render() end
         else
             CloseList()
         end
     end
 
-    -- owner: the picker; its entries become lines, a caption wherever the group changes.
+    -- Omit headings for groups with no matches. Keep the text of the
+    -- library, never the player's query, for the next search.
+    function f:Matches(query)
+        local q, chosen = WK.FoldText(query), self.owner.get()
+        local group, chosenAt, first
+        local lines = {}
+        for _, entry in ipairs(self.entries) do
+            if q ~= "" and not entry.folded then entry.folded = WK.FoldText(entry.label) end
+            if q == "" or entry.folded:find(q, 1, true) then
+                if entry.group and entry.group ~= group then
+                    group = entry.group
+                    lines[#lines + 1] = group
+                end
+                lines[#lines + 1] = entry
+                if entry.key == chosen then chosenAt = #lines end
+                first = first or #lines
+            end
+        end
+        self.lines = lines
+        self.cursor = q ~= "" and first or false
+        local filter = rawget(self, "filter")
+        if filter and filter.wrap:IsShown() then
+            filter.empty:SetShown(#lines == 0)
+            filter.clear:SetShown(query ~= "")
+            filter.placeholder:SetShown(query == "")
+        end
+        return q == "" and (chosenAt or 1) - math.floor(WIN.LIST_ROWS / 2) or 0
+    end
+    local function MediaSearch()
+        local field = WK.QueryField(f, WIN.MEDIA_W - 16, "", true)
+        field.empty = Text(body, "NAV", COLOR.dim, L.SEARCH_COUNT:format(0))
+        field.empty:SetPoint("CENTER")
+        local box = field.box
+        local writing
+        box:SetScript("OnTextChanged", function()
+            if f.owner and not writing then f:Scroll(f:Matches(box:GetText() or "")) end
+        end)
+        field.clear:SetScript("OnClick", function()
+            writing = true
+            box:SetText("")
+            writing = false
+            f:Scroll(f:Matches(""))
+            box:SetFocus()
+        end)
+        box:SetScript("OnEscapePressed", function() CloseList(true) end)
+        local function Move(step)
+            local i = f.cursor or (step == 1 and f.offset or math.min(f.offset + WIN.LIST_ROWS, #f.lines) + 1)
+            repeat i = i + step until type(f.lines[i]) ~= "string"
+            if not f.lines[i] then return end
+            f.cursor = i
+            f:Scroll(math.max(i - WIN.LIST_ROWS, math.min(f.offset, i - 1)))
+        end
+        box:SetScript("OnArrowPressed", function(_, key)
+            if key == "UP" then Move(-1) elseif key == "DOWN" then Move(1) end
+        end)
+        box:SetScript("OnTabPressed", function() Move(_G.IsShiftKeyDown and _G.IsShiftKeyDown() and -1 or 1) end)
+        box:SetScript("OnEnterPressed", function()
+            if f.cursor and f.lines[f.cursor] then f:Pick(f.lines[f.cursor]) end
+        end)
+        return field
+    end
+
+    -- Keep the input next to its picker even as the result list shrinks.
     function f:Open(owner)
         local prev = rawget(self, "owner")
         if type(prev) == "table" and prev ~= owner and prev.SetOpen then prev:SetOpen(false) end
         self.owner = owner
-        self.lines = {}
-        local group, chosenAt = nil, 1
-        local entries = owner.entries()
-        for i = 1, #entries do
-            local entry = entries[i]
-            if entry.group and entry.group ~= group then
-                group = entry.group
-                self.lines[#self.lines + 1] = { caption = group }
-            end
-            self.lines[#self.lines + 1] = { entry = entry }
-            if entry.key == owner.get() then chosenAt = #self.lines end
+        self.entries = owner.entries()
+        local media = (owner.audible or rawget(owner, "inFont")) and #self.entries > WIN.LIST_ROWS
+        local filter = rawget(self, "filter")
+        if media then
+            if not filter then filter = MediaSearch(); self.filter = filter end
+            filter.placeholder:SetText(owner.audible and L.SEARCH_SOUNDS or L.SEARCH_FONTS)
+            filter.Fit()
         end
-        local listH = math.min(#self.lines, WIN.LIST_ROWS) * WIN.LIST_ROW_H + 4
+        if filter then
+            filter.wrap:SetShown(media == true)
+            filter.empty:Hide()
+        end
+        local start = self:Matches("")
+        self.inset = media and WIN.BTN_H + 12 or 0
+        local listH = math.min(#self.lines, WIN.LIST_ROWS) * WIN.LIST_ROW_H + 4 + self.inset
         self:SetScale(winCtx.scale)
-        self:SetSize(owner.width, listH)
+        self:SetSize(media and WIN.MEDIA_W or owner.width, listH)
         self:ClearAllPoints()
         local okB, bottom = false, nil
         if owner.GetBottom then okB, bottom = pcall(owner.GetBottom, owner) end
-        if okB and PlainNum(bottom) and bottom - listH - 2 < 16 then
-            self:SetPoint("BOTTOMLEFT", owner, "TOPLEFT", 0, 2)
+        local dx = media and owner.width - WIN.MEDIA_W or 0
+        local above = okB and PlainNum(bottom) and bottom - listH - 2 < 16
+        local side = above and "TOP" or "BOTTOM"
+        body:ClearAllPoints()
+        body:SetPoint(side .. "LEFT", f, side .. "LEFT")
+        body:SetPoint(side .. "RIGHT", f, side .. "RIGHT")
+        if media then
+            local edge = above and "BOTTOMLEFT" or "TOPLEFT"
+            filter.wrap:ClearAllPoints()
+            filter.wrap:SetPoint(edge, f, edge, 8, above and 8 or -8)
+        end
+        if above then
+            self:SetPoint("BOTTOMLEFT", owner, "TOPLEFT", dx, 2)
         else
-            self:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
+            self:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", dx, -2)
         end
         if owner.SetOpen then owner:SetOpen(true) end
         local baseLvl = (winCtx.window and winCtx.window.GetFrameLevel and winCtx.window:GetFrameLevel()) or 20
@@ -638,7 +778,7 @@ local function BuildList()
             local okProp = self.SetPropagateKeyboardInput ~= nil and pcall(self.SetPropagateKeyboardInput, self, true)
             if okProp and self.EnableKeyboard then pcall(self.EnableKeyboard, self, true) end
         end
-        self:Scroll(chosenAt - math.floor(WIN.LIST_ROWS / 2))
+        self:Scroll(start)
     end
 
     f:SetScript("OnKeyDown", function(self, key)
@@ -652,8 +792,16 @@ local function BuildList()
         end
     end)
     f:SetScript("OnHide", function(self)
+        if self:IsShown() then self:Hide() end
+        winCtx.catcher:Hide()
         local owner = rawget(self, "owner")
         if type(owner) == "table" and owner.SetOpen then owner:SetOpen(false) end
+        self.owner, self.lines, self.entries, self.cursor = false, nil, nil, false
+        if rawget(self, "filter") then self.filter.box:ClearFocus(); self.filter.box:SetText("") end
+        for _, row in ipairs(self.rows) do
+            if rawget(row, "hovered") then HideTip(row) end
+            row.entry, row.heldLeft, row.heldRight, row.hovered = nil, nil, nil, false
+        end
         if not CombatLocked() then
             if self.EnableKeyboard then pcall(self.EnableKeyboard, self, false) end
             if not closingByEsc and self.SetPropagateKeyboardInput then
@@ -673,9 +821,10 @@ local function Picker(parent, width, entries, get, set, audible, inFont)
     local p = CreateFrame("Button", nil, parent)
     p:SetSize(width, WIN.BTN_H)
     p.entries, p.get, p.audible, p.width = entries, get, audible, width
-    p.bg = Fill(p, "BACKGROUND", COLOR.track, 0.5)
+    p.inFont = inFont
+    p.bg = Fill(p, "BACKGROUND", COLOR.menuRaised)
     p.bg:SetAllPoints()
-    p.edges = Border(p, COLOR.line)
+    p.edges = Border(p, COLOR.line, nil, nil, 0)
     p.icon = p:CreateTexture(nil, "ARTWORK")
     p.icon:SetSize(16, 16)
     p.icon:SetPoint("LEFT", p, "LEFT", 4, 0)
@@ -689,24 +838,28 @@ local function Picker(parent, width, entries, get, set, audible, inFont)
     p.open = false
     function p:SetOpen(on)
         self.open = on == true
-        PaintBorder(self.edges, self.open and COLOR.menuMark or COLOR.line)
-        Paint(self.bg, self.open and COLOR.selected or COLOR.track, self.open and 0.8 or 0.5)
+        PaintBorder(self.edges, self.open and COLOR.menuMark or COLOR.line, self.open and 1 or 0)
+        Paint(self.bg, self.open and COLOR.selected or COLOR.menuRaised)
         self.chevron:SetUp(self.open)
     end
     function p:Refresh()
         self:SetHeight(WIN.BTN_H)
         local key = get()
-        if inFont then ns.SetFont(self.label, WIN.BUTTON, "", ns.FontPath(key)) end
-        local all, icon = entries(), nil
-        for i = 1, #all do
-            if all[i].key == key then icon = all[i].icon end
+        local name, icon
+        if inFont then
+            ns.SetFont(self.label, WIN.BUTTON, "", ns.FontPath(key))
+            name = ns.FontLabel(key)
+        elseif audible then
+            name = ns.SoundLabel(key)
+        else
+            name, icon = ns.MediaLabel(entries(), key)
         end
         self.icon:SetShown(icon ~= nil)
         if icon then self.icon:SetTexture(icon) end
         self.label:ClearAllPoints()
         self.label:SetPoint("LEFT", self, "LEFT", icon and 28 or 8, 0)
         self.label:SetPoint("RIGHT", self, "RIGHT", -24, 0)
-        self.label:SetText(ns.MediaLabel(all, key))
+        self.label:SetText(name)
         Tint(self.label, key == "none" and COLOR.dim or COLOR.text)
     end
     p.set = function(key)
@@ -714,16 +867,17 @@ local function Picker(parent, width, entries, get, set, audible, inFont)
         p:Refresh()
     end
     p:SetScript("OnEnter", function(self) PaintBorder(self.edges, COLOR.menuOn) end)
-    p:SetScript("OnLeave", function(self) PaintBorder(self.edges, self.open and COLOR.menuMark or COLOR.line) end)
-    p:SetScript("OnClick", function(self)
+    p:SetScript("OnLeave", function(self) PaintBorder(self.edges, self.open and COLOR.menuMark or COLOR.line, self.open and 1 or 0) end)
+    function p:ToggleList()
         if not winCtx.list then winCtx.list = BuildList() end
         if winCtx.list:IsShown() and winCtx.list.owner == self then
             CloseList()
         else
             winCtx.list:Open(self)
         end
-    end)
-    widgets[#widgets + 1] = p
+    end
+    p:SetScript("OnClick", p.ToggleList)
+    TrackWidget(p)
     return p
 end
 
@@ -741,7 +895,7 @@ local function UnlockButton(parent, width, tip)
         self:SetPrimary(ns.unlocked)
         UI.Action(self, ns.unlocked and "lock" or "unlock")
     end
-    widgets[#widgets + 1] = b
+    TrackWidget(b)
     return b
 end
 
@@ -767,7 +921,23 @@ end
 -- What a page holds, top down: sections and rows, each with its height and, where it is not for
 -- everyone, whether it is shown now. Relayout stacks what is shown.
 local function Place(page, frame, height, visible)
-    page.items[#page.items + 1] = { frame = frame, height = height, visible = visible }
+    local item = { frame = frame, height = height, visible = visible }
+    local pos = rawget(page, "insertAt")
+    if pos then
+        table.insert(page.items, pos, item)
+        page.insertAt = pos + 1
+    else
+        page.items[#page.items + 1] = item
+    end
+end
+
+-- Search needs each label, its visibility and a stable row to jump to.
+-- Editors, icons and buttons can wait until the first visit. A delayed
+-- block keeps its place between the rows already in the search index.
+function WK.OnVisit(page, build)
+    local pending = rawget(page, "pendingControls")
+    if not pending then return build() end
+    pending[#pending + 1] = { build = build, pos = #page.items + 1 }
 end
 
 -- Only plain option text is measured. A constrained FontString may report its
@@ -778,7 +948,7 @@ function WK.Snap(value)
 end
 -- The room in a row between its two insets of 8: of the column being laid out (Relayout), else of the whole page.
 function WK.InnerWidth() return (winCtx.rowWidth or WIN.PAGE_W - 2 * WIN.BOX_PAD) - 16 end
-function WK.TextHeight(fs, width, size)
+function WK.TextHeight(fs, width, size, natural)
     fs:SetWidth(width)
     fs:SetJustifyH("LEFT")
     fs:SetWordWrap(true)
@@ -787,8 +957,9 @@ function WK.TextHeight(fs, width, size)
         local ok, n = pcall(fs.GetNumLines, fs)
         if ok and ns.Plain(n) and type(n) == "number" and n > 0 then lines = n end
     end
-    if lines == 1 and UI.TextWidth(fs) > width then
-        lines = math.max(2, math.ceil(UI.TextWidth(fs) / math.max(1, width - size)))
+    if lines == 1 then
+        natural = natural or UI.TextWidth(fs)
+        if natural > width then lines = math.max(2, math.ceil(natural / math.max(1, width - size))) end
     end
     local h = lines * (size + 2)
     if fs.GetStringHeight then
@@ -848,7 +1019,7 @@ function WK.HoverPause(row)
     return reason == L.V1_PAUSED and L.V1_PAUSED_HINT or reason
 end
 
-function WK.MeasureRow(item, dim, needs, previous, said)
+function WK.MeasureRow(item, dim, needs, previous, said, single, off, whole)
     local row = item.frame
     local measure = rawget(row, "measure")
     if measure then return measure(row, dim) end
@@ -882,10 +1053,6 @@ function WK.MeasureRow(item, dim, needs, previous, said)
     if rawget(row, "needNote") then row.needNote:SetShown((row.needNote:GetText() or "") ~= "" and not (want and said and said[want])) end
     if want and said then said[want] = true end
     local hasHint = hint and hint:IsShown() and hint:GetText() ~= ""
-    -- Said once over the page where the whole module rests (Modules.lua, Summary).
-    local def = rawget(row:GetParent(), "module")
-    local off = def and not ns.Modules.On(def)   -- then the page dims as a whole (Relayout)
-    local whole = off or def and ns.Modules.Pause(def) ~= nil
     local reason = not needs and not whole and WK.PauseReason(row, dim) or nil
     row.paused = reason or want or needs or dim or false
     -- One pause explanation per uninterrupted set of related rows; the full one stands in each row's tooltip.
@@ -898,15 +1065,17 @@ function WK.MeasureRow(item, dim, needs, previous, said)
         note:SetText(reason)
     end
     if note then note:SetShown(reason ~= nil) end
-    -- Leave dependants editable so a preference can be prepared while paused.
-    Tint(label, row.paused and COLOR.dim or COLOR.text)
-    if not rawget(row, "orderRow") then control:SetAlpha(row.paused and not off and 0.6 or 1) end
+    -- Settings stay editable while a module rests. Dim the label once,
+    -- keeping secondary text and the selected value readable.
+    Tint(label, (row.paused or off) and COLOR.dim or COLOR.text)
+    if not rawget(row, "orderRow") then control:SetAlpha(row.paused and not off and WIN.INACTIVE or 1) end
     local beside = math.max(1, w - cw - 16)
-    local stacked = UI.TextWidth(label) > beside and cw > 0
+    local natural = UI.TextWidth(label)
+    local stacked = natural > beside and cw > 0
     local lw = stacked and w or beside
     row.stacked, row.controlWidth = stacked, cw
     label:ClearAllPoints()
-    local lh = WK.TextHeight(label, lw, WIN.ROW)
+    local lh = WK.TextHeight(label, lw, WIN.ROW, natural)
     -- Keep short explanations with their label. If the control is very wide,
     -- give the explanation its own full line, below the tallest actual button.
     local inputH = math.max(WIN.BTN_H, control:GetHeight(), side and side:GetHeight() or 0,
@@ -920,7 +1089,7 @@ function WK.MeasureRow(item, dim, needs, previous, said)
     local block = lh + (wide and 0 or descH)
     local main = stacked and (block + 8 + inputH) or math.max(inputH, block)
     local needed = main + (wide and descH + 4 or 0)
-    local minimum = descH > 0 and WIN.HINT_H or WIN.ROW_H
+    local minimum = descH > 0 and WIN.HINT_H or WIN.ROW_H + (single and 8 or 0)
     local height = math.max(minimum, 4 * math.ceil((needed + ((descH > 0 or stacked) and 16 or 8)) / 4))
     local top = math.floor((height - needed) / 2)
     local textTop = top + (stacked and 0 or math.floor((main - block) / 2))
@@ -957,27 +1126,17 @@ local function PageBox(page, i)
     if not boxes then boxes = {}; page.boxes = boxes end
     local b = boxes[i]
     if b then return b end
-    b = { rules = {}, edges = {} }
+    b = { rules = {} }
     b.bg = Fill(page, "BACKGROUND", COLOR.box, 1)
-    local h, v = winCtx.scaleTracked.h, winCtx.scaleTracked.v
-    for side = 1, 4 do
-        local e = Fill(page, "BORDER", COLOR.line, 1)
-        if side <= 2 then
-            e:SetHeight(winCtx.PX)
-            e:SetPoint(side == 1 and "TOPLEFT" or "BOTTOMLEFT", b.bg)
-            e:SetPoint(side == 1 and "TOPRIGHT" or "BOTTOMRIGHT", b.bg)
-            h[#h + 1] = e
-        else
-            e:SetWidth(winCtx.PX)
-            e:SetPoint(side == 3 and "TOPLEFT" or "TOPRIGHT", b.bg)
-            e:SetPoint(side == 3 and "BOTTOMLEFT" or "BOTTOMRIGHT", b.bg)
-            v[#v + 1] = e
-        end
-        b.edges[side] = e
-    end
+    local h = winCtx.scaleTracked.h
     function b:Show(on)
+        if self.visible == on then return end
+        self.visible = on
         self.bg:SetShown(on)
-        for _, e in ipairs(self.edges) do e:SetShown(on) end
+        if on and not self.caps then self.caps = UI.PanelEnds(page, self.bg, COLOR.box, WIN.BOX_RADIUS) end
+        if self.caps then
+            for _, cap in ipairs(self.caps) do cap:SetShown(on) end
+        end
         if not on then for _, r in ipairs(self.rules) do r:Hide() end end
     end
     -- The hairline over the n-th row but the first.
@@ -1003,7 +1162,10 @@ end
 -- side as a line of text comes or goes. A group with a part of its own (a list, a grid: no row of Row's) takes
 -- the whole page and has no box, as such a part brings its own.
 local function Relayout(page)
-    local groups, group = {}, nil
+    -- A list may request a reflow while other sections still lack captions.
+    -- OpenPage lays out the completed page after all insertions.
+    if rawget(page, "pendingControls") or rawget(page, "insertAt") then return end
+    local groups, group, sections = {}, nil, 0
     local placed = page.items
     for _, item in ipairs(placed) do
         local frame = item.frame
@@ -1017,6 +1179,7 @@ local function Relayout(page)
                 local own = rawget(frame, "searchItem") == nil or rawget(frame, "measure") ~= nil
                 -- Rows before such a part keep their box.
                 if not group or own and #group > 0 and not group.bare then group = {}; groups[#groups + 1] = group end
+                if #group == 0 then sections = sections + 1 end
                 group[#group + 1] = item
                 if own then group.bare = true end
                 if own or rawget(frame, "wide") or rawget(frame, "orderRow") then group.wide = true end
@@ -1024,11 +1187,16 @@ local function Relayout(page)
         end
     end
     local bottom, count = { 0, 0 }, { 0, 0 }
+    page.jumpLabel, page.jumpY = nil, nil
     local pad = WIN.BOX_PAD
     -- A head that only repeats the page's title says nothing.
     local _, entry = WK.IndexOf(page.key)
     local titled = ns.Modules.ForPage(entry)
     local title = titled and ns.Upper(ns.Modules.Name(titled))
+    -- One pause applies to all of the page's ordinary rows, for this layout only.
+    local def = rawget(page, "module")
+    local off = def and not ns.Modules.On(def)
+    local whole = off or def and ns.Modules.Pause(def) ~= nil
     for i, g in ipairs(groups) do
         local box = PageBox(page, i)
         box:Show(#g > 0 and not g.bare)
@@ -1038,11 +1206,18 @@ local function Relayout(page)
         end
         if #g > 0 then
             local col, x, w = 1, 0, WIN.PAGE_W
+            -- One set of ordinary controls shares the axis of its sample.
+            -- Keep custom editors and every two-column page at their native width.
+            local single = sections == 1 and not g.wide
             if g.wide then
                 bottom[1] = math.max(bottom[1], bottom[2])
+            elseif single then
+                w = WIN.SINGLE_W
+                x = (WIN.PAGE_W - w) / 2
             else
                 w = (WIN.PAGE_W - WIN.BOX_GAP) / 2
-                if count[2] < count[1] then col, x = 2, w + WIN.BOX_GAP end
+                local fixed = g.head and rawget(g.head.frame, "column")
+                if fixed == 2 or (not fixed and count[2] < count[1]) then col, x = 2, w + WIN.BOX_GAP end
                 count[col] = count[col] + #g + 1
             end
             local y = bottom[col]
@@ -1052,6 +1227,10 @@ local function Relayout(page)
                 head:ClearAllPoints()
                 head:SetPoint("TOPLEFT", page, "TOPLEFT", WK.Snap(x), WK.Snap(-y))
                 g.head.y, g.head.measured = y, WIN.SECTION_H
+                if rawget(head, "jumpLabel") then
+                    -- Keep the title clear of the soft fade at the viewport's top.
+                    page.jumpLabel, page.jumpY = head.jumpLabel, math.max(0, y - 16)
+                end
                 y = y + WIN.SECTION_H
             end
             local top = y
@@ -1063,9 +1242,9 @@ local function Relayout(page)
                 local needs = rawget(frame, "needsMissing") == true
                 local dim = WK.Dimmed(frame)
                 frame:SetWidth(winCtx.rowWidth)
-                local measured = WK.MeasureRow(item, dim, needs, previousPause, said)
+                local measured = WK.MeasureRow(item, dim, needs, previousPause, said, single and #g <= 6, off, whole)
                 previousPause = rawget(frame, "paused")
-                if not measured and (rawget(frame, "dimBy") or needs) then frame:SetAlpha((dim or needs) and 0.6 or 1) end
+                if not measured and (rawget(frame, "dimBy") or needs) then frame:SetAlpha((dim or needs) and WIN.INACTIVE or 1) end
                 local h = rawget(frame, "dynamicHeight") or measured
                     or (rawget(frame, "needsTall") and math.max(item.height, WIN.HINT_H) or item.height)
                 item.measured, item.y = h, y
@@ -1080,8 +1259,8 @@ local function Relayout(page)
                 for n = #g, #box.rules do if box.rules[n] then box.rules[n]:Hide() end end
                 y = y + pad / 2
                 box.bg:ClearAllPoints()
-                box.bg:SetPoint("TOPLEFT", page, "TOPLEFT", WK.Snap(x), WK.Snap(-top))
-                box.bg:SetSize(w, WK.Snap(y - top))
+                box.bg:SetPoint("TOPLEFT", page, "TOPLEFT", WK.Snap(x), WK.Snap(-top - WIN.BOX_RADIUS))
+                box.bg:SetSize(w, WK.Snap(y - top) - 2 * WIN.BOX_RADIUS)
             end
             bottom[col] = y + WIN.BOX_BELOW
             if g.wide then bottom[2], count = bottom[1], { 0, 0 } end
@@ -1089,8 +1268,7 @@ local function Relayout(page)
     end
     for i = #groups + 1, #(rawget(page, "boxes") or {}) do page.boxes[i]:Show(false) end
     local y = math.max(0, math.max(bottom[1], bottom[2]) - WIN.BOX_BELOW)
-    local def = rawget(page, "module")
-    page:SetAlpha(def and not ns.Modules.On(def) and 0.6 or 1)
+    page:SetAlpha(off and WIN.INACTIVE or 1)
     if placed == page.items and page.viewport then
         page.contentH = y
         page:SetHeight(math.max(page.viewport.view or 0, y))
@@ -1109,18 +1287,7 @@ local function NewPage(f, y)
     viewport:SetClipsChildren(true)
     local page = CreateFrame("Frame", nil, viewport)
     page.viewport, page.scroll, page.contentH = viewport, 0, 0
-    local scrollbar = UI.Scrollbar(viewport, {
-        width = 4,
-        minThumb = 24,
-        edgeInset = 12,
-        onScroll = function(v)
-            page.scroll = v
-            viewport:Fit()
-        end,
-    })
-    scrollbar:SetPoint("TOPRIGHT", viewport, "TOPRIGHT", 0, 0)
-    scrollbar:SetPoint("BOTTOMRIGHT", viewport, "BOTTOMRIGHT", 0, 0)
-    viewport.scrollbar = scrollbar
+    local scrollbar
     function viewport:Fit()
         local view = self.view or 0
         local most = math.max(0, (page.contentH or 0) - view)
@@ -1130,9 +1297,28 @@ local function NewPage(f, y)
         page:SetPoint("TOPLEFT", self, "TOPLEFT", 0, page.scroll)
         page:SetPoint("TOPRIGHT", self, "TOPRIGHT", -12, page.scroll)  -- keep controls aligned across tabs
         self:EnableMouseWheel(scrolls)
-        scrollbar:Update(page.scroll, most, view, page.contentH or 0)
+        -- Materialize the rail only if a visible page actually overflows.
+        if scrolls and not scrollbar then
+            scrollbar = UI.Scrollbar(viewport, {
+                width = 4,
+                minThumb = 24,
+                edgeInset = 12,
+                onScroll = function(v)
+                    StopKeybindCapture()
+                    page.scroll = v
+                    viewport:Fit()
+                end,
+            })
+            scrollbar:SetPoint("TOPRIGHT", viewport, "TOPRIGHT", 0, 0)
+            scrollbar:SetPoint("BOTTOMRIGHT", viewport, "BOTTOMRIGHT", 0, 0)
+            viewport.scrollbar = scrollbar
+        end
+        if scrollbar then scrollbar:Update(page.scroll, most, view, page.contentH or 0) end
+        local head = winCtx.pageHead
+        if head and head.pageKey == page.key then head:UpdateJump(page, most) end
     end
     viewport:SetScript("OnMouseWheel", function(self, delta)
+        StopKeybindCapture()
         page.scroll = (page.scroll or 0) - (tonumber(delta) or 0) * WIN.SCROLL_STEP
         self:Fit()
     end)
@@ -1164,17 +1350,29 @@ function WK.HasStage(page)
 end
 
 -- Under the window's head: the page's title with its tabs, what it shows in a fight, its settings.
-function WK.PlacePage()
+function WK.PlacePage(headHeight)
     local f, index = winCtx.window, winCtx.shownPage
     if not (f and index and winCtx.pages) then return end
     local head, stage, page = winCtx.pageHead, winCtx.stage, winCtx.pages[index]
-    local y = -WIN.HEADER_H - head:Fit()
+    local y = -WIN.HEADER_H - (headHeight or head:Fit())
     local shown = WK.HasStage(PAGES[index])
-    stage:SetShown(shown)
+    stage:ShowScene(shown)
     if shown then
+        local spec, height = stage.specPage, WIN.STAGE_H
+        if page.key == "messages" or page.key == "placement" then height = WIN.STACK_H end
+        if not stage.sizing and spec and spec.sampleHeight then
+            -- A tall grid needs its timers at the same size as a single row.
+            -- Keep the rest of the window still while the last slider moves.
+            local needed = 4 * math.ceil((spec.sampleHeight() + 2 * WIN.STAGE_TOP) / 4)
+            height = math.max(height, math.min(208, needed))
+            local before = rawget(page, "previewHeight")
+            if before and page.scroll > 0 then page.scroll = math.max(0, page.scroll + height - before) end
+            page.previewHeight = height
+        end
+        if stage:GetHeight() ~= height then stage:FitScene(WIN.PAGE_W, height) end
         stage:ClearAllPoints()
         stage:SetPoint("TOPLEFT", f, "TOPLEFT", WIN.NAV_W + WIN.PAD, y)
-        y = y - WIN.STAGE_H - WIN.GAP
+        y = y - height - WIN.GAP
         local def = rawget(page, "module")
         stage:SetAlpha(def and not ns.Modules.On(def) and 0.7 or 1)
     end
@@ -1190,8 +1388,14 @@ end
 -- Assigned after class/spec resolution is available below. Index by key so
 -- the order in which modules attach their pages is irrelevant.
 function WK.PageAt(i) return PAGES[i] end
+function WK.TabName(tab, page)
+    local spec = page.spec
+    return spec and spec.tabName and spec.tabName() or tab[2] or page.name
+end
+local pageIndex = {}
 function WK.IndexOf(key)
-    for i, page in ipairs(PAGES) do if page.key == key then return i, page end end
+    local i = pageIndex[key]
+    if i then return i, PAGES[i] end
 end
 
 -- The player's class, as the game names it ("PALADIN"); nil until the game says.
@@ -1242,26 +1446,27 @@ end
 
 -- The head over a box, in small capitals. color: a class's own section (the Sounds page).
 local function Section(page, title, visible, color)
+    rawset(page, "_curSection", title)
+    -- Counters attach to the heading itself. Only its text can wait.
     local s = CreateFrame("Frame", nil, page)
     s:SetHeight(WIN.SECTION_H)
     s.isSection = true
-    s.caption = Text(s, "SECTION", color or COLOR.dim, ns.Upper(title))
-    s.caption:SetPoint("TOPLEFT", s, "TOPLEFT", 0, -2)
-    rawset(page, "_curSection", title)
     Place(page, s, WIN.SECTION_H, visible)
+    WK.OnVisit(page, function()
+        s.caption = Text(s, "SECTION", color or COLOR.navText, ns.Upper(title))
+        s.caption:SetPoint("TOPLEFT", s, "TOPLEFT", 0, -2)
+    end)
     return s
 end
 
 -- A text that is there: an empty one stands for "the name says it all".
 function WK.Said(text) return text ~= "" and text or nil end
 
--- A labelled line of a page; under the mouse it lifts a little and explains itself. hint: a short
--- line under the label, where its name alone does not say enough. visible: shown only when it says.
-local function Row(page, label, tip, hint, visible, height)
-    local row = CreateFrame("Button", nil, page)
-    hint, tip = WK.Said(hint), WK.Said(tip)
-    height = height or (hint and WIN.HINT_H or WIN.ROW_H)
-    row:SetHeight(height)
+-- Search needs a stable destination and the text, but no font strings or
+-- textures. Custom rows can still request the complete surface immediately.
+function WK.DrawRow(row)
+    if rawget(row, "label") then return end
+    local label, hint = row.searchItem.label, row.searchItem.hint
     row.hover = Fill(row, "BACKGROUND", COLOR.menuHover, 0)
     row.hover:SetAllPoints()
     row.label = Body(row, "ROW", COLOR.text, label)
@@ -1281,6 +1486,13 @@ local function Row(page, label, tip, hint, visible, height)
         Paint(self.hover, COLOR.menuHover, 0)
         HideTip(self)
     end)
+end
+
+function WK.IndexRow(page, label, tip, hint, visible, height)
+    local row = CreateFrame("Button", nil, page)
+    hint, tip = WK.Said(hint), WK.Said(tip)
+    height = height or (hint and WIN.HINT_H or WIN.ROW_H)
+    row:SetHeight(height)
     Place(page, row, height, visible)
     local sItems = rawget(page, "searchItems")
     if not sItems then sItems = {}; rawset(page, "searchItems", sItems) end
@@ -1288,6 +1500,13 @@ local function Row(page, label, tip, hint, visible, height)
         row = row, label = label, tip = tip, hint = hint, section = rawget(page, "_curSection"), visible = visible,
     }
     sItems[#sItems + 1] = row.searchItem
+    if not rawget(page, "pendingControls") then WK.DrawRow(row) end
+    return row
+end
+
+local function Row(...)
+    local row = WK.IndexRow(...)
+    WK.DrawRow(row)
     return row
 end
 
@@ -1354,12 +1573,38 @@ local function RefreshReminders()
     if ns.Reminders and ns.Reminders.Refresh then ns.Reminders.Refresh() end
 end
 
+-- Repaint the sample without rebuilding navigation and the page. A fitted
+-- item bar updates its one dynamic label through RefreshScaleLabel.
+function WK.RefreshExample(panel)
+    for _, other in pairs(winCtx.pages) do
+        if other ~= panel then other.dirty = true end
+    end
+    winCtx.stage:Pick(PAGES[winCtx.shownPage])
+    winCtx.stage:Refresh()
+    winCtx.window.search.Refresh()
+end
+
 -- Reads and writes one setting; every change repaints the stage. atTarget: the change is also
 -- shown once at the target's nameplate, where it will be seen in a fight.
-local function Bind(key, atTarget)
+local function Bind(key, atTarget, panel)
     local function get() return ns.db[key] end
     local function set(value)
         ns.SetOption(key, value)
+        local live = panel and panel:IsVisible() and not CombatLocked()
+        -- New cards read these settings directly in Display. They have no
+        -- dependencies on talents, event subscriptions or the player's bags.
+        if live and not ns.unlocked and panel.key == "messages" and
+            (key == "hold" or key == "critScale" or key == "critStyle") then
+            if key ~= "hold" then panel.critChoices:Refresh() end
+            WK.RefreshExample(panel)
+            if atTarget then ns.PreviewSoon() end
+            return
+        end
+        if live and rawget(panel, "examples") and ns.Specs and ns.Specs.Resize then
+            local ok, resized = pcall(ns.Specs.Resize, key)
+            if not ok then ns.NoteError("resize", resized) end
+            if ok and resized then return WK.RefreshExample(panel) end
+        end
         if ns.Modules.byKey[key] or key == "warningsOnly" or key == "enabled" or key == "holyCues" then
             if ns.HidePreviewMessages then ns.HidePreviewMessages() end
             if ns.Twist and ns.Twist.HidePreview then ns.Twist.HidePreview() end
@@ -1377,7 +1622,7 @@ local function Bind(key, atTarget)
         if (key == "globalScale" or key == "scale" or key == "twistScale" or key == "gearProcScale"
             or key == "tankCdScale" or key == "warningScale" or key == "bannerScale"
             or key == "combatTimerScale" or key == "combatTimerStyle" or key == "combatTimerTenths"
-            or key == "consumableScale" or key == "rdBarScale" or key == "pullScale" or key == "realScale") then
+            or key == "consumableScale" or key == "trinketScale" or key == "rdBarScale" or key == "pullScale" or key == "realScale") then
             if ns.PlaceAnchor then pcall(ns.PlaceAnchor) end
             if ns.UI and ns.UI.Unlock then
                 if ns.UI.Unlock.ReflowDocks then ns.UI.Unlock.ReflowDocks() end
@@ -1398,7 +1643,7 @@ local function Bind(key, atTarget)
         -- A proc sound alone keeps the log watched too (Core.lua, ns.ProcsOn).
         if (key == "enabled" or key == "procModule" or key == "classDisplays" or key == "missCards" or key == "warningsOnly" or WK.missed[key]
             or key == "windfury" or key == "seals" or key == "plateOverpower" or PROC_SOUND[key]) and ns.RefreshLogHint then ns.RefreshLogHint() end
-        ns.OptionsChanged()
+        if live and panel.key == "scale" then WK.RefreshExample(panel) else ns.OptionsChanged() end
         if atTarget then ns.PreviewSoon() end
     end
     return get, set
@@ -1406,16 +1651,19 @@ end
 
 local function ToggleRow(page, key, label, tip, hint, visible)
     hint = WK.Said(hint)
-    local row = Row(page, label, tip, hint, visible)
-    local toggle = Toggle(row, Bind(key))
-    row.control = toggle
-    toggle:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-    if hint and row.hint then
-        row.hint:SetPoint("TOPRIGHT", row, "TOPRIGHT", -(8 + 40 + 16), -28)
-        row.hint:SetJustifyH("LEFT")
-        row.hint:SetWordWrap(false)
-    end
-    row:SetScript("OnClick", function() toggle:Flip() end)
+    local row = WK.IndexRow(page, label, tip, hint, visible)
+    row.searchItem.toggle = true
+    WK.OnVisit(page, function()
+        local toggle = Toggle(row, Bind(key))
+        row.control = toggle
+        toggle:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+        if hint and row.hint then
+            row.hint:SetPoint("TOPRIGHT", row, "TOPRIGHT", -(8 + 40 + 16), -28)
+            row.hint:SetJustifyH("LEFT")
+            row.hint:SetWordWrap(false)
+        end
+        row:SetScript("OnClick", function() toggle:Flip() end)
+    end)
     row.setting = key
     if key then WK.labels[key] = label end
     return row
@@ -1436,26 +1684,30 @@ local function SliderRow(page, key, label, tip, min, max, step, format, quiet, h
             fullTip = tip and (tip .. "\n" .. L.SLIDER_RESET_TIP) or L.SLIDER_RESET_TIP
         end
     end
-    local row = Row(page, label, fullTip, hint, visible)
-    local get, set = Bind(key, not quiet)
-    local slider = Slider(row, min, max, step, format, get, set, defVal)
-    if hint then
-        -- Keep slider & value aligned with the label on the upper line so the hint runs below the bar.
-        slider.value:SetPoint("RIGHT", row, "TOPRIGHT", -8, -16)
-        slider:SetPoint("RIGHT", slider.value, "LEFT", -8, 0)
-        row.label:ClearAllPoints()
-        row.label:SetPoint("LEFT", row, "TOPLEFT", 8, -16)
-        row.hint:ClearAllPoints()
-        row.hint:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -32)
-        row.hint:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -32)
-        row.hint:SetJustifyH("LEFT")
-        row.hint:SetWordWrap(false)
-    else
-        slider.value:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-        slider:SetPoint("RIGHT", slider.value, "LEFT", -8, 0)
-    end
+    local row = WK.IndexRow(page, label, fullTip, hint, visible)
+    row.searchItem.format = format
+    if rawget(page, "examples") then row.stageExample = page.examples[key] end
+    WK.OnVisit(page, function()
+        local get, set = Bind(key, not quiet, page)
+        local slider = Slider(row, min, max, step, format, get, set, defVal)
+        if hint then
+            -- Keep slider & value aligned with the label on the upper line so the hint runs below the bar.
+            slider.value:SetPoint("RIGHT", row, "TOPRIGHT", -8, -16)
+            slider:SetPoint("RIGHT", slider.value, "LEFT", -8, 0)
+            row.label:ClearAllPoints()
+            row.label:SetPoint("LEFT", row, "TOPLEFT", 8, -16)
+            row.hint:ClearAllPoints()
+            row.hint:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -32)
+            row.hint:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -32)
+            row.hint:SetJustifyH("LEFT")
+            row.hint:SetWordWrap(false)
+        else
+            slider.value:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+            slider:SetPoint("RIGHT", slider.value, "LEFT", -8, 0)
+        end
+        row.slider, row.control = slider, slider
+    end)
     row.setting = key
-    row.slider, row.control = slider, slider
     return row
 end
 
@@ -1479,9 +1731,22 @@ end
 
 local function SegmentRow(page, key, label, tip, width, choices, atTarget, hint, visible, get, set)
     hint = WK.Said(hint)
-    local row = Row(page, label, tip, hint, visible, hint and WIN.HINT_H or nil)
-    if not get then get, set = Bind(key, atTarget) end
-    AnchorSegments(row, Segments(row, width, choices, get, set), hint)
+    local row = WK.IndexRow(page, label, tip, hint, visible, hint and WIN.HINT_H or nil)
+    row.searchItem.choices, row.searchItem.get = choices, get
+    WK.OnVisit(page, function()
+        local example = rawget(page, "examples") and page.examples[key]
+        if not get then get, set = Bind(key, atTarget, example and page) end
+        if example then
+            local apply = set
+            set = function(value)
+                WK.SelectExample(row.control, true)
+                apply(value)
+            end
+            row:SetScript("OnClick", function() WK.SelectExample(row.control) end)
+        end
+        AnchorSegments(row, Segments(row, width, choices, get, set), hint)
+        if example then row.control.example = example end
+    end)
     row.setting = key
     if key then WK.labels[key] = label end
     return row
@@ -1491,17 +1756,21 @@ end
 -- picker top-right and run the hint underneath it across the row (as SegmentRow does).
 local function PickerRow(page, key, label, tip, entries, hint)
     hint = WK.Said(hint)
-    local row = Row(page, label, tip, hint, nil, hint and WIN.HINT_H or nil)
-    local get, set = Bind(key)
-    -- Not audible: choosing closes the list.
-    AnchorSegments(row, Picker(row, WIN.PICKER_W, entries, get, set, false), hint)
+    local row = WK.IndexRow(page, label, tip, hint, nil, hint and WIN.HINT_H or nil)
+    row.searchItem.entries = entries
+    WK.OnVisit(page, function()
+        local get, set = Bind(key)
+        -- Not audible: choosing closes the list.
+        AnchorSegments(row, Picker(row, WIN.PICKER_W, entries, get, set, false), hint)
+        row:SetScript("OnClick", function() row.control:ToggleList() end)
+    end)
     row.setting = key
     if key then WK.labels[key] = label end
     return row
 end
 
--- The lists of sounds and fonts, gathered once each time the window comes up: every control asks
--- for its list whenever any setting changes, and gathering asks other addons' library entry by entry.
+-- Enumerate each shared library only on opening its picker. Keep it until
+-- the settings window closes so a second choice doesn't fetch it again.
 local listed = {}
 local function Listed(gather)
     return function()
@@ -1511,17 +1780,19 @@ local function Listed(gather)
 end
 
 local function FontRow(page)
-    local row = Row(page, L.FONT, L.FONT_TIP)
-    local get, set = Bind("font", true)
-    row.control = Picker(row, WIN.PICKER_W, Listed(ns.FontList), get, set, false, true)
-    row.control:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    local row = WK.IndexRow(page, L.FONT, L.FONT_TIP)
+    WK.OnVisit(page, function()
+        local get, set = Bind("font", true)
+        row.control = Picker(row, WIN.PICKER_W, Listed(ns.FontList), get, set, false, true)
+        row.control:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+        row:SetScript("OnClick", function() row.control:ToggleList() end)
+    end)
     row.setting = "font"
     return row
 end
 
 -- A sound: the picker, and a button to hear what is chosen once more (dimmed while set to "none").
-local function SoundRow(page, key, label, tip, visible)
-    local row = Row(page, label, tip or L.SND_TIP, nil, visible)
+local function SoundControls(row, key)
     local get, set = Bind(key)
     local picker = Picker(row, WIN.PICKER_W - 24, Listed(ns.SoundList), get, set, true)
     picker:SetPoint("RIGHT", row, "RIGHT", -8, 0)
@@ -1538,17 +1809,32 @@ local function SoundRow(page, key, label, tip, visible)
         self:SetSize(28, WIN.BTN_H)
         self:SetAlpha((chosen and chosen ~= "none") and 1 or 0.35)
     end
-    widgets[#widgets + 1] = play
+    TrackWidget(play)
     row.play, row.control = play, picker
+    row:SetScript("OnClick", function() picker:ToggleList() end)
+end
+
+local function SoundRow(page, key, label, tip, visible)
+    local row = WK.IndexRow(page, label, tip or L.SND_TIP, nil, visible)
+    row.searchItem.sound = true
+    WK.OnVisit(page, function() SoundControls(row, key) end)
     row.setting = key
     if key then WK.labels[key] = label end
     return row
 end
 
-local function Pixels(v) return ("%d"):format(v) end
+local function Pixels(v) return ("%d px"):format(v) end
 -- As the client's language writes them: "1.6 s" and "100%", in German "1,6 s" and "100 %".
 local function Percent(v) return ("%d%s%%"):format(math.floor(v * 100 + 0.5), L.PERCENT_GAP or "") end
 local function Seconds(v) return (("%.1f s"):format(v):gsub("%.", L.NUMBER_DOT or ".", 1)) end
+
+-- A feature's only size slider lives under Layout. Its page links there
+-- and the same mapping provides the slider's example in the other direction.
+WK.scaleForPage = {
+    look = "twistScale", scale = "scale", combatGuard = "warningScale", combatTimer = "combatTimerScale",
+    pull = "pullScale", pullOpener = "bannerScale", raidDebuffs = "rdBarScale", consumables = "consumableScale",
+    trinkets = "trinketScale", raidAssist = "gearProcScale", realLoot = "realScale",
+}
 
 -- A page's title in the title face, the switch of its module right behind it, its tabs at the right end or,
 -- where they do not fit there, in lines of their own below; and a line only while the module rests.
@@ -1565,9 +1851,64 @@ local function BuildPageHead(parent)
     h.note:SetJustifyH("LEFT")
     local bar = CreateFrame("Frame", nil, h)
     bar.btns = {}
-    Fill(bar, "BACKGROUND", COLOR.track, 0.5):SetAllPoints()
-    bar.edges = Border(bar, COLOR.line)
     h.subBar = bar
+
+    local sizeLink
+    local function OfferSize(key)
+        if not key then
+            if sizeLink then sizeLink:Hide() end
+            return
+        end
+        if not sizeLink then
+            sizeLink = GhostButton(h, "", 128, function(b)
+                HideTip(b)
+                WK.OpenSize(b.sizeKey)
+            end, L.NAV_LAYOUT .. " › " .. L.PAGE_SCALE)
+            sizeLink:SetPoint("RIGHT", h, "TOPRIGHT", 0, -18)
+            h.sizeLink = sizeLink
+        end
+        sizeLink.sizeKey = key
+        local title = L.SCALE .. "  " .. Percent(ns.db[key] or 1)
+        if sizeLink.word ~= title or sizeLink.typeSize ~= WIN.BUTTON then
+            sizeLink.word, sizeLink.typeSize = title, WIN.BUTTON
+            sizeLink.label:SetText(title)
+            sizeLink:SetSize(4 * math.ceil((UI.TextWidth(sizeLink.label) + 48) / 4), WIN.BTN_H)
+            UI.Action(sizeLink, "grid")
+        end
+        sizeLink:SetShown(UI.TextWidth(h.title) + 76 + sizeLink:GetWidth() <= WIN.PAGE_W)
+    end
+
+    -- On long item pages the second task may be a whole screen away.
+    -- One reversible shortcut follows the measured heading, including when
+    -- the player scrolls by wheel, filters a list or changes the text size.
+    local jump
+    function h:UpdateJump(page, limit)
+        local target = math.min(limit, rawget(page, "jumpY") or 0)
+        OfferSize(target <= 0 and bar.count == 0 and WK.scaleForPage[page.key])
+        if target <= 0 or bar.count > 0 then
+            if jump then jump:Hide() end
+            return
+        end
+        if not jump then
+            jump = GhostButton(self, "", 100, function(b)
+                ns.EndMenuInput()
+                b.page.scroll = b.dest
+                b.page.viewport:Fit()
+            end)
+            jump:SetPoint("RIGHT", self, "TOPRIGHT", 0, -18)
+            self.jump = jump
+        end
+        local up = page.scroll >= target
+        local title = up and L.V1_BACK_TOP or page.jumpLabel
+        jump.page, jump.dest = page, up and 0 or target
+        if jump.word ~= title or jump.typeSize ~= WIN.BUTTON then
+            jump.word, jump.typeSize = title, WIN.BUTTON
+            jump.label:SetText(title)
+            jump:SetSize(4 * math.ceil((UI.TextWidth(jump.label) + 48) / 4), WIN.BTN_H)
+            UI.Action(jump, up and "up" or "down")
+        end
+        jump:Show()
+    end
 
     local function Tab(i)
         local b = bar.btns[i]
@@ -1580,7 +1921,7 @@ local function BuildPageHead(parent)
         b.label = Text(b, "BUTTON", COLOR.dim, "")
         b.label:SetPoint("CENTER")
         b.label:SetWordWrap(false)
-        UI.SetupChoice(b)
+        UI.SetupChoice(b, true)
         b:SetScript("OnClick", function(self)
             WIN.LAST_SUB[self._group] = self._index
             OpenPage(self._index)
@@ -1590,6 +1931,11 @@ local function BuildPageHead(parent)
     end
 
     function h:ShowPage(page)
+        self.pageKey = page.key
+        if rawget(self, "allClasses") then self.allClasses:Hide() end
+        if jump then jump:Hide() end
+        if sizeLink then sizeLink:Hide() end
+        if rawget(self, "fitHint") then self.fitHint:Hide() end
         local def = ns.Modules.ForPage(page)
         self.def = def or false
         local sg = WIN.SUB_OF[page.key]
@@ -1602,7 +1948,7 @@ local function BuildPageHead(parent)
                 n = n + 1
                 local b = Tab(n)
                 b._group, b._index, b._tabKey = sg.key, index, tab[1]
-                b.label:SetText(tab[2] or p.name)
+                b.label:SetText(WK.TabName(tab, p))
                 UI.PaintChoice(b, tab[1] == page.key)
             end
         end
@@ -1610,7 +1956,7 @@ local function BuildPageHead(parent)
         for i, b in ipairs(bar.btns) do b:SetShown(i <= bar.count) end
         bar:SetShown(bar.count > 0)
         self:Show()
-        self:Fit()
+        return self:Fit()
     end
 
     -- Lays the head out in the face and size that stand now; returns its height.
@@ -1714,32 +2060,32 @@ local function SpecExtent(sample)
 end
 
 -- The stand-in nameplate of the samples: a page can show cards without an enemy anywhere near.
-function WK.SamplePlate(parent)
+function WK.SamplePlate(parent, label, fraction)
     local plate = CreateFrame("Frame", nil, parent)
     plate:SetSize(WIN.PLATE_W, WIN.PLATE_H)
     Fill(plate, "BACKGROUND", COLOR.plate):SetAllPoints()
     local health = Fill(plate, "ARTWORK", COLOR.health)
     health:SetPoint("TOPLEFT", 1, -1)
     health:SetPoint("BOTTOMLEFT", 1, 1)
-    health:SetWidth(WIN.PLATE_W * 0.62)
+    health:SetWidth(math.floor(WIN.PLATE_W * (fraction or 0.62) + 0.5))
     local name = plate:CreateFontString(nil, "OVERLAY")
-    ns.SetFont(name, 13, "OUTLINE")
+    ns.SetFont(name, UI.TYPE.WORD, "OUTLINE")
     -- On the plate's middle and as wide as the name is, as on a nameplate in the game (held to the plate's
     -- 148 until then, the German "Trainingsattrappe" was cut short).
     name:SetPoint("CENTER", plate, "CENTER", 0, 0)
     name:SetWordWrap(false)
-    name:SetText(L.DUMMY)
+    name:SetText(label or L.DUMMY)
     return plate
 end
 
--- Where a filled card reaches beside a sample plate centred at px, py: left, bottom, right, top.
-function WK.CardBox(card, slot, px, py, compact)
+-- Bounds of one card relative to the centre of its plate.
+function WK.CardBox(card, slot, compact)
     local k = ns.MessageScale()
     local size = compact and ns.COMPACT_SIZE or ns.MESSAGE_SIZE
     -- Its anchor on the plate, the offset in the card's units.
     local point, rel, ox, oy = ns.MessageAnchor(slot, compact)
-    local ax = px + (rel == "RIGHT" and WIN.PLATE_W / 2 or (rel == "LEFT" and -WIN.PLATE_W / 2 or 0)) + ox * k
-    local ay = py + (rel == "TOP" and WIN.PLATE_H / 2 or 0) + oy * k
+    local ax = (rel == "RIGHT" and WIN.PLATE_W / 2 or (rel == "LEFT" and -WIN.PLATE_W / 2 or 0)) + ox * k
+    local ay = (rel == "TOP" and WIN.PLATE_H / 2 or 0) + oy * k
     local left = ax - (point == "RIGHT" and size[1] or (point == "BOTTOM" and size[1] / 2 or 0)) * k
     local bottom = ay - (point == "BOTTOM" and 0 or size[2] / 2) * k
     local x0, y0, x1, y1 = ns.MessageBox(card)
@@ -1749,82 +2095,97 @@ end
 -- The stage: the very frames a fight shows, always there where a page has any.
 local STAGE_W = WIN.PAGE_W
 local function BuildStage(parent)
-    local s = CreateFrame("Frame", nil, parent)
+    local s = UI.PreviewStage(parent, WIN.PAD)
     s.isStage = true
     s:SetPoint("TOPLEFT", parent, "TOPLEFT", WIN.NAV_W + WIN.PAD, -WIN.HEADER_H - WIN.HEAD_H)
-    s:SetSize(STAGE_W, WIN.STAGE_H)
-    s:SetClipsChildren(true)
-    Fill(s, "BACKGROUND", COLOR.stage):SetAllPoints()
-    s.border = Border(s, COLOR.line)
+    s:FitScene(STAGE_W, WIN.STAGE_H)
 
-    local world = CreateFrame("Frame", nil, s)
-    world:SetSize(10, 10)
-    world:SetPoint("CENTER")
-    world:SetScale(WIN.STAGE_SCALE)
-    s.world = world
-
-    s.plate = WK.SamplePlate(world)
-
-    s.samples = {}
-    local singleCommand = ns.Sample("command")
-    singleCommand.still = true
-    for slot, kind in ipairs({ "seal", "windfury" }) do
-        local f = ns.NewMessage(world)
-        f:SetFrameStrata(parent:GetFrameStrata())
-        f:SetFrameLevel(world:GetFrameLevel() + 5)
-        local payload = ns.Sample(kind)
-        payload.still = true
-        s.samples[slot] = { frame = f, kind = kind, payload = payload }
+    -- On Sizes, the combat UI is measured in UIParent units even when the
+    -- settings window is doubled. Say when a sample no longer fits at 1:1.
+    function s:FitSize(want, limit)
+        local head = winCtx.pageHead
+        if self.sizing or self.specPage and self.specPage.key == "platePlacement" then
+            want = want / winCtx.scale
+            if want > limit and not rawget(head, "fitHint") then
+                head.fitHint = Body(head, "HINT", COLOR.dim, L.SCALE_PREVIEW_FIT)
+                head.fitHint:SetPoint("LEFT", head.title, "RIGHT", 14, 0)
+            end
+            if rawget(head, "fitHint") then head.fitHint:SetShown(want > limit) end
+        elseif rawget(head, "fitHint") then
+            head.fitHint:Hide()
+        end
+        return math.min(want, limit)
     end
 
-    -- The twist tile's two faces, built when its page is first opened and again when its seals change.
+    -- Visiting a class or a list does not need a nameplate or any damage cards.
+    local world, singleCommand
+    local function BuildCards()
+        world = CreateFrame("Frame", nil, s)
+        world:SetSize(10, 10)
+        s.world, s.plate, s.samples = world, WK.SamplePlate(world), {}
+        s.plate:SetPoint("CENTER", world, "CENTER", 0, 0)
+        singleCommand = ns.Sample("command")
+        singleCommand.still = true
+        for slot, kind in ipairs({ "seal", "windfury" }) do
+            local f = ns.NewMessage(world)
+            f:SetFrameStrata(parent:GetFrameStrata())
+            f:SetFrameLevel(world:GetFrameLevel() + 5)
+            local payload = ns.Sample(kind)
+            payload.still = true
+            s.samples[slot] = { frame = f, kind = kind, payload = payload }
+        end
+    end
+
+    -- Refit the same pair of faces even while a size slider is moving.
     local tiles, tilesFor
-    local tileSamples = {}
     function s:ShowTiles(show)
         local db = ns.db
-        local key = ns.Twist.SampleKey()
-        if show and ns.sealClass and tilesFor ~= key then
-            if tiles then tiles:Hide() end
-            tiles, tilesFor = tileSamples[key], key
+        local key = show and ns.sealClass and ns.Twist.SampleKey()
+        if key and tilesFor ~= key then
             if not tiles then
                 tiles = CreateFrame("Frame", nil, self)
-                tileSamples[key] = tiles
                 tiles:SetAllPoints(self)
-                -- Both faces with all that reaches past them (Extent), side by side or one over
-                -- the other, whichever lets them stand larger; scaled to fit inside the open strip.
-                local box = CreateFrame("Frame", nil, tiles)
-                local build = ns.Twist.Sample(box, "build")
-                tiles.ready = ns.Twist.Sample(box, "ready")
-                local w, h = ns.Twist.Size()
-                local bl, br, bt, bb = build.Extent()
-                local rl, rr, rt, rb = tiles.ready.Extent()
-                local bw, bh, rw, rh = bl + w + br, bt + h + bb, rl + w + rr, rt + h + rb
-                local areaW, areaH = STAGE_W - 2 * WIN.STAGE_PAD, WIN.STAGE_H - 2 * WIN.STAGE_TOP
-                local wide = { bw + WIN.STAGE_GAP + rw, math.max(bh, rh) }
-                local tall = { math.max(bw, rw), bh + WIN.STAGE_GAP + rh }
-                local function Fit(size) return math.min(1, areaW / size[1], areaH / size[2]) end
-                local side = Fit(wide) >= Fit(tall)
-                local size = side and wide or tall
-                local k = Fit(size)
-                box:SetSize(size[1], size[2])
-                box:SetScale(k)
-                box:SetPoint("CENTER", tiles, "TOP", 0, -(WIN.STAGE_TOP + areaH / 2) / k)
-                if side then
-                    build:SetPoint("TOPLEFT", box, "TOPLEFT", bl, -((size[2] - bh) / 2 + bt))
-                    tiles.ready:SetPoint("TOPLEFT", box, "TOPLEFT", bw + WIN.STAGE_GAP + rl, -((size[2] - rh) / 2 + rt))
-                else
-                    build:SetPoint("TOPLEFT", box, "TOPLEFT", (size[1] - bw) / 2 + bl, -bt)
-                    tiles.ready:SetPoint("TOPLEFT", box, "TOPLEFT", (size[1] - rw) / 2 + rl, -(bh + WIN.STAGE_GAP + rt))
-                end
-                tiles.box = box
+                tiles.box = CreateFrame("Frame", nil, tiles)
+                tiles.box:SetPoint("CENTER")
+                tiles.build = ns.Twist.Sample(tiles.box, "build", { reusable = true })
+                tiles.ready = ns.Twist.Sample(tiles.box, "ready", { reusable = true })
+            else
+                tiles.build:RefreshTile()
+                tiles.ready:RefreshTile()
+                tiles.build:ClearAllPoints()
+                tiles.ready:ClearAllPoints()
             end
+            -- Choose the orientation that fits both complete faces at the largest scale.
+            local build, box = tiles.build, tiles.box
+            local w, h = ns.Twist.Size()
+            local bl, br, bt, bb = build.Extent()
+            local rl, rr, rt, rb = tiles.ready.Extent()
+            local bw, bh, rw, rh = bl + w + br, bt + h + bb, rl + w + rr, rt + h + rb
+            local areaW, areaH = STAGE_W - 2 * WIN.STAGE_PAD, WIN.STAGE_H - 2 * WIN.STAGE_TOP
+            local wide = { bw + WIN.STAGE_GAP + rw, math.max(bh, rh) }
+            local tall = { math.max(bw, rw), bh + WIN.STAGE_GAP + rh }
+            local function Fit(size) return math.min(areaW / size[1], areaH / size[2]) end
+            local side = Fit(wide) >= Fit(tall)
+            local size = side and wide or tall
+            tiles.maxScale = Fit(size)
+            box:SetSize(size[1], size[2])
+            if side then
+                build:SetPoint("TOPLEFT", box, "TOPLEFT", bl, -((size[2] - bh) / 2 + bt))
+                tiles.ready:SetPoint("TOPLEFT", box, "TOPLEFT", bw + WIN.STAGE_GAP + rl, -((size[2] - rh) / 2 + rt))
+            else
+                build:SetPoint("TOPLEFT", box, "TOPLEFT", (size[1] - bw) / 2 + bl, -bt)
+                tiles.ready:SetPoint("TOPLEFT", box, "TOPLEFT", (size[1] - rw) / 2 + rl, -(bh + WIN.STAGE_GAP + rt))
+            end
+            tilesFor = key
         end
-        if tiles then
+        if show and tiles then
+            tiles.box:SetScale(self:FitSize(ns.TwistScale(), tiles.maxScale))
             tiles.ready:SetGlow(db.twistGlow, db.twistGlowColor)
-            tiles:SetShown(show == true)
+            tiles:Show()
             tiles:SetAlpha((ns.TwistOn and ns.TwistOn() or db.twist == true) and 1 or 0.3)
+        elseif tiles then
+            tiles:Hide()
         end
-        self.world:SetShown(not show)
     end
 
     -- Which samples a page shows: the twist tile's faces (a paladin's tile pages), a spec feature's tile
@@ -1832,6 +2193,18 @@ local function BuildStage(parent)
     local specSamples = {}
     s.specPage = false
     function s:Pick(page)
+        self.sizing = page.key == "scale"
+        if self.sizing then
+            local panel = winCtx.pages[winCtx.shownPage]
+            local selected = rawget(panel, "exampleControl") or panel.cards.slider
+            local visible = selected:GetParent().searchItem.visible
+            if visible and not visible() then selected = panel.cards.slider end
+            if rawget(panel, "exampleControl") ~= selected then WK.SelectExample(selected, true) end
+            page = selected.example
+        elseif page.key == "placement" then
+            local selected = rawget(winCtx.pages[winCtx.shownPage], "exampleControl")
+            if selected and ns.Plates and ns.Plates.Supported() then page = selected.example end
+        end
         -- The Ret tab also configures the seal and Vengeance on Holy Shield builds.
         local protRet = page.key == "seals" and Paladin() and ns.Prot and ns.Prot.Active()
             and ns.Specs.Has("holyShield") and not ns.TwistOn()
@@ -1842,8 +2215,8 @@ local function BuildStage(parent)
         self.cardsElsewhere = page.key ~= "messages" and not self.missOnly
         local spec = page.spec
         -- No Windfury and no seals for a pure caster: its proc cards are those of its items.
-        if WK.CARD_PAGES[page.key] and not self.missOnly and not page.tile and WK.PureCaster() and ns.RaidAssist
-            and ns.RaidAssist.ItemProcSample then
+        if WK.CARD_PAGES[page.key] and not self.missOnly and not page.tile and ns.RaidAssist and ns.RaidAssist.ItemProcSample
+            and (WK.PureCaster() or (self.sizing or page.key == "placement") and ns.db.windfury == false and not ns.SealPreviewKind(true)) then
             spec = { key = "itemProcs", sample = ns.RaidAssist.ItemProcSample }
         end
         if not spec and page.key == "reminders" and ns.Enhancement and ns.Enhancement.Sample then
@@ -1870,15 +2243,23 @@ local function BuildStage(parent)
         if not holder then
             holder = CreateFrame("Frame", nil, self)
             holder:SetAllPoints(self)
-            local ok, sample = pcall(spec.sample, holder)
-            if not ok or not sample then holder:Hide(); return false end
-            holder.sample = sample
             specSamples[spec.key] = holder
+            local ok, sample = pcall(spec.sample, holder)
+            if not ok then ns.NoteError("preview " .. spec.key, sample) end
+            holder.sample = ok and sample or false
         end
         local sample = holder.sample
+        if not sample then holder:Hide(); return true end
         self.activeSample = sample
-        if sample.Refresh then pcall(sample.Refresh, sample) end
-        local areaW, areaH = STAGE_W - 2 * WIN.STAGE_PAD, WIN.STAGE_H - 2 * WIN.STAGE_TOP
+        if rawget(sample, "Refresh") then
+            local ok, err = pcall(sample.Refresh, sample, self.sizing)
+            if not ok then
+                ns.NoteError("preview " .. spec.key, err)
+                holder:Hide()
+                return true
+            end
+        end
+        local areaW, areaH = STAGE_W - 2 * WIN.STAGE_PAD, self:GetHeight() - 2 * WIN.STAGE_TOP
         local okS, w, h = false, nil, nil
         if sample.GetSize then okS, w, h = pcall(sample.GetSize, sample) end
         w = (okS and PlainNum(w)) and w or (PlainNum(rawget(sample, "width")) and rawget(sample, "width")) or 1
@@ -1888,7 +2269,7 @@ local function BuildStage(parent)
         local scaleFn = rawget(sample, "Scale")
         local want = type(scaleFn) == "function" and scaleFn() or (ns.TwistScale and ns.TwistScale() or 1)
         if not (PlainNum(want) and want > 0) then want = 1 end
-        local k = math.min(want, areaW / math.max(w + padL + padR, 1), areaH / math.max(h + padT + padB, 1))
+        local k = self:FitSize(want, math.min(areaW / math.max(w + padL + padR, 1), areaH / math.max(h + padT + padB, 1)))
         sample:SetScale(k)
         sample:ClearAllPoints()
         sample:SetPoint("CENTER", holder, "TOP", (padL - padR) / 2, -(WIN.STAGE_TOP + areaH / 2) / k - (padT - padB) / 2)
@@ -1899,22 +2280,14 @@ local function BuildStage(parent)
     function s:Refresh()
         local db = ns.db
         self:ShowTiles(self.twist == true)
-        if self:ShowSpec(self.specPage) then
-            self.world:Hide()
+        if self:ShowSpec(self.specPage) or self.twist then
+            if world then world:Hide() end
             return
         end
-        if self.twist then return end
-        self.plate:ClearAllPoints()
-        if db.pos == "top" then
-            self.plate:SetPoint("CENTER", self.world, "CENTER", 0, -68)
-        else
-            self.plate:SetPoint("CENTER", self.world, "CENTER", db.pos == "left" and 95 or -95, -30)
-        end
+        if not world then BuildCards() end
+        world:Show()
         local slot = 0
-        -- What the stage shows, in the world's units around its middle: the plate, then every card.
-        local px, py = 0, -68
-        if db.pos ~= "top" then px, py = db.pos == "left" and 95 or -95, -30 end
-        local box = { px - WIN.PLATE_W / 2, py - WIN.PLATE_H / 2, px + WIN.PLATE_W / 2, py + WIN.PLATE_H / 2 }
+        local box = { -WIN.PLATE_W / 2, -WIN.PLATE_H / 2, WIN.PLATE_W / 2, WIN.PLATE_H / 2 }
         local k = ns.MessageScale()
         local missCard = self.missOnly and ns.MissPreviewCard(PlayerClass()) or nil
         for i = 1, #self.samples do
@@ -1930,8 +2303,11 @@ local function BuildStage(parent)
                 local variant = ns.SealPreviewKind(true)
                 on = variant ~= nil
                 if variant == "command" then payload = singleCommand end
+                -- A class without seals has its own card in their place.
+                local own = not self.sealsOnly and not on and ns.ClassCardSample()
+                if own then on, kind, payload = true, "spec", own end
             elseif sample.kind == "windfury" and not self.sealsOnly then
-                on = db.windfury ~= false
+                on = db.windfury ~= false and (not self.sizing or slot == 0)
             end
             if on then
                 slot = slot + 1
@@ -1939,7 +2315,7 @@ local function BuildStage(parent)
                 ns.AnchorMessage(f, slot, self.plate)
                 f:SetScale(k)
                 ns.FillMessage(f, kind, payload)
-                local x0, y0, x1, y1 = WK.CardBox(f, slot, px, py)
+                local x0, y0, x1, y1 = WK.CardBox(f, slot)
                 box[1], box[2] = math.min(box[1], x0), math.min(box[2], y0)
                 box[3], box[4] = math.max(box[3], x1), math.max(box[4], y1)
             else
@@ -1947,9 +2323,9 @@ local function BuildStage(parent)
             end
         end
         -- The stage's own scale where all of it fits inside the open preview strip.
-        local areaW, areaH = STAGE_W - 2 * WIN.STAGE_PAD, WIN.STAGE_H - 2 * WIN.STAGE_TOP
+        local areaW, areaH = STAGE_W - 2 * WIN.STAGE_PAD, self:GetHeight() - 2 * WIN.STAGE_TOP
         local bw, bh = box[3] - box[1], box[4] - box[2]
-        local fit = math.min(WIN.STAGE_SCALE, areaW / bw, areaH / bh)
+        local fit = self:FitSize(WIN.STAGE_SCALE, math.min(areaW / bw, areaH / bh))
         local cx, cy = (box[1] + box[3]) / 2, (box[2] + box[4]) / 2
         self.world:SetScale(fit)
         self.world:ClearAllPoints()
@@ -1989,6 +2365,8 @@ PAGES = {
     { key = "scale", group = "all", name = L.PAGE_SCALE },
 }
 
+for i, page in ipairs(PAGES) do pageIndex[page.key] = i end
+
 -- A spec's scene in the class guide (ClassGuide.lua, SCENES): its sample tile, cards and warnings as a fight shows them,
 -- made by the game's own pieces of this addon (the spec page's sample, Display.lua's card, Specs.lua's warning plate).
 -- Built when its class is first opened, out of a fight only (a fight shows the words "after the fight" instead and the
@@ -2020,9 +2398,8 @@ local function Size(f)
     return w or (PlainNum(rw) and rw) or 0, h or (PlainNum(rh) and rh) or 0
 end
 
-local function SceneCard(world, def, classColor)
+local function SceneCard(f, def, classColor)
     if type(def) == "function" then def = def() end
-    local f = ns.NewMessage(world)
     local kind, payload = def
     if def == "seal" or def == "windfury" then
         payload = ns.Sample(def)
@@ -2033,9 +2410,9 @@ local function SceneCard(world, def, classColor)
             color = def.color == "class" and classColor or def.color }
     end
     payload.still = true
-    f:SetFrameLevel(world:GetFrameLevel() + 5)
-    if not ns.FillMessage(f, kind, payload) then f:Hide(); return nil end
-    return f
+    if ns.FillMessage(f, kind, payload) then return true end
+    f:Hide()
+    return false
 end
 
 -- Lays the scene's pieces in its world (the world's units), then scales the world to fit the box. The tile at the tile
@@ -2043,17 +2420,25 @@ end
 -- column right of the tile.
 local function BuildScene(box, spec, classColor, boxW)
     local scene = spec.scene or {}
-    local world = CreateFrame("Frame", nil, box)
-    world:SetSize(10, 10)
+    -- One set of native frames per spec. The scene's contents can change
+    -- independently of the scale, e.g. after changing a Hunter's Weave card.
+    local parts = spec.sceneParts
+    if not parts then
+        parts = { world = CreateFrame("Frame", nil, box), cards = {}, hints = {} }
+        parts.world:SetSize(10, 10)
+        spec.sceneParts = parts
+    end
+    local world = parts.world
     local tile, tw, th = nil, 0, 0
     local tileW, padL, padR, padT, padB = 0, 0, 0, 0, 0
     local ts = ns.TwistScale and ns.TwistScale() or 1
     if scene.tile then
-        local ok, made = pcall(scene.tile, world)
-        if not ok then error(made, 0) end
-        tile = made
+        tile = parts.tile or scene.tile(world)
         if tile then
-            if tile.Refresh then pcall(tile.Refresh, tile) end
+            if parts.tile and rawget(tile, "RefreshTile") then tile:RefreshTile() end
+            parts.tile = tile
+            if rawget(tile, "Refresh") then tile:Refresh() end
+            if rawget(tile, "SetGlow") then tile:SetGlow(ns.db.twistGlow, ns.db.twistGlowColor) end
             tile:SetScale(ts)
             local w, h = Size(tile)
             tileW = w
@@ -2064,7 +2449,8 @@ local function BuildScene(box, spec, classColor, boxW)
     -- The chips and tags the game draws under the tile from its own containers (RAKE/RIP, NO REND ...): the same plaques.
     local below = nil
     if tile and scene.below and ns.Specs and ns.Specs.SampleTags then
-        below = ns.Specs.SampleTags(world, scene.below)
+        below = ns.Specs.SampleTags(world, scene.below, parts.below)
+        parts.below = below
         if below then
             below:SetScale(ts)
             local bw, bh = Size(below)
@@ -2075,16 +2461,22 @@ local function BuildScene(box, spec, classColor, boxW)
     end
     local column, cw, ch = {}, 0, 0
     local ks = ns.MessageScale and ns.MessageScale() or 1
-    for _, def in ipairs(scene.cards or {}) do
-        local card = SceneCard(world, def, classColor)
-        if card then
+    for i, def in ipairs(scene.cards or {}) do
+        local card = parts.cards[i]
+        if not card then
+            card = ns.NewMessage(world)
+            card:SetFrameLevel(world:GetFrameLevel() + 5)
+            parts.cards[i] = card
+        end
+        if SceneCard(card, def, classColor) then
             card:SetScale(ks)
             local x0, y0, x1, y1 = ns.MessageBox(card)
             column[#column + 1] = { frame = card, card = true, x0 = x0, y1 = y1, w = (x1 - x0) * ks, h = (y1 - y0) * ks }
         end
     end
-    for _, hint in ipairs(scene.hints or {}) do
-        local plate = ns.Specs and ns.Specs.SampleHint and ns.Specs.SampleHint(world, hint[1], hint[2], hint[3], hint[4])
+    for i, hint in ipairs(scene.hints or {}) do
+        local plate = ns.Specs.SampleHint(world, hint[1], hint[2], hint[3], hint[4], parts.hints[i])
+        parts.hints[i] = plate
         if plate then
             plate:SetScale(ts)
             local w, h = Size(plate)
@@ -2153,51 +2545,29 @@ local function BuildScene(box, spec, classColor, boxW)
     return world
 end
 
--- The scenes of one class, when it is opened (and again after a fight, for one opened during it): each
--- spec's box gets its scene once.
+-- Refit only the visible class. In combat leave existing scenes alone and
+-- mark new ones for the first refresh out of combat.
 local function OpenScenes(class, again)
     if not again then guideCheck.opened = guideCheck.opened + 1 end
-    -- What a scene looks like hangs on the tile look, the seals, the cards' size and crits and the font (else
-    -- a scene built before a change keeps the old look until /reload): each look its own scene, kept, so that going
-    -- back to an earlier look shows the scene built for it again instead of making frames anew.
-    local db = ns.db or {}
-    local key = table.concat({ ns.Twist and ns.Twist.SampleKey and ns.Twist.SampleKey() or "",
-        tostring(ns.TwistScale and ns.TwistScale()), tostring(ns.MessageScale and ns.MessageScale()),
-        tostring(db.critScale), tostring(db.critStyle), tostring(db.font), tostring(db.twistGlow), tostring(db.twistGlowColor),
-        tostring(db.pos), tostring(winCtx.scale) }, "|")
     local fighting = InCombatLockdown()
     for _, spec in ipairs(class.specs) do
         local box = spec.box
-        if box and spec.built and spec.builtFor ~= key and not fighting then
-            if spec.world then spec.world:Hide() end
-            spec.built = nil
-        end
-        if box and not spec.built then
-            if fighting then
-                box.later:Show()
-                spec.waiting = true
-                if not again then guideCheck.deferred = guideCheck.deferred + 1 end
+        if box and not fighting then
+            box.later:Hide()
+            spec.waiting, spec.built = nil, true
+            local ok, world = pcall(BuildScene, box, spec, class.color, SCENE_FIT.BOX_W)
+            if not ok then
+                ns.NoteError("guide " .. tostring(spec.key), world)
+                spec.world, spec.state, spec.sceneH = nil, "failed", nil
             else
-                box.later:Hide()
-                spec.waiting, spec.built, spec.builtFor = nil, true, key
-                spec.worlds = spec.worlds or {}
-                local kept = spec.worlds[key]
-                if kept then
-                    kept:Show()
-                    spec.world, spec.state = kept, "built"
-                    spec.sceneH = rawget(kept, "sceneH")
-                else
-                    local ok, world = pcall(BuildScene, box, spec, class.color, SCENE_FIT.BOX_W)
-                    if not ok then
-                        spec.world, spec.state = nil, "failed"
-                        ns.NoteError("guide " .. tostring(spec.key), world)
-                    else
-                        spec.world, spec.state = world, world and "built" or "empty"
-                        spec.sceneH = world and rawget(world, "sceneH") or nil
-                        if world then spec.worlds[key] = world end
-                    end
-                end
+                spec.world, spec.state = world, world and "built" or "empty"
+                spec.sceneH = world and world.sceneH or nil
             end
+            if spec.sceneParts then spec.sceneParts.world:SetShown(spec.world ~= nil) end
+        elseif box and not spec.built then
+            box.later:Show()
+            spec.waiting = true
+            if not again then guideCheck.deferred = guideCheck.deferred + 1 end
         end
     end
 end
@@ -2239,57 +2609,243 @@ local function FitBadge(badge, minW)
     badge:SetWidth(math.max(minW or 40, w + 4))
 end
 
+-- Only the class that opens needs text, scene boxes and native samples.
+-- Keep its controls for the next visit, but measure only the visible class.
+function WK.GuideDetails(class, details)
+    local SCENE_BOX_W, color = SCENE_FIT.BOX_W, class.color
+    local shared
+    if class.shared then
+        shared = Body(details, "HINT", COLOR.text, class.shared)
+        shared:SetSpacing(2)
+        shared:SetJustifyH("LEFT")
+        shared:SetWordWrap(true)
+        shared:SetWidth(SCENE_BOX_W)
+        shared:SetPoint("TOPLEFT", details, "TOPLEFT", 16, -12)
+    end
+    local blocks = {}
+    for _, spec in ipairs(class.specs) do
+        local block = CreateFrame("Frame", nil, details)
+        local icon = WK.FramedIcon(block, spec.icon, 24)
+        if icon then icon:SetPoint("TOPLEFT", block, "TOPLEFT", 0, 0) end
+        local inset = icon and 32 or 0
+        block.name = Text(block, "NAV", COLOR.text, spec.name)
+        block.name:SetPoint("TOPLEFT", block, "TOPLEFT", inset, 0)
+        -- Calm inline active indicator (no bordered 9 px chip); preserves spec.activeBadge.shown.
+        local badge = CreateFrame("Frame", nil, block)
+        badge:SetSize(56, 16)
+        badge:SetPoint("LEFT", block.name, "RIGHT", 8, 0)
+        badge.label = Text(badge, "META", color, "· " .. (L.CLASS_GUIDE_ACTIVE or "Active"))
+        badge.label:SetPoint("LEFT", badge, "LEFT", 0, 0)
+        badge.label:SetJustifyH("LEFT")
+        badge.label:SetJustifyV("MIDDLE")
+        badge:Hide()
+        spec.activeBadge = badge
+        block.activeBadge = badge
+        block.description = Body(block, "BODY", COLOR.muted, spec.text)
+        block.description:SetJustifyH("LEFT")
+        block.description:SetJustifyV("TOP")
+        block.description:SetSpacing(4)
+        block.description:SetWordWrap(true)
+        -- Under the words, an open recessed scene strip (no 4-sided box or IN COMBAT kicker).
+        if spec.scene then
+            local box = CreateFrame("Frame", nil, block)
+            box:SetSize(SCENE_BOX_W, SCENE_H)
+            box:SetClipsChildren(true)
+            Fill(box, "BACKGROUND", COLOR.inset):SetAllPoints()
+            box.scene = UI.Shape(box, "BACKGROUND", UI.SHAPE.dungeon, 2)
+            box.scene:SetAllPoints()
+            box.scene:SetAlpha(0.82)
+            local sTop = Fill(box, "ARTWORK", COLOR.line, 0.7)
+            sTop:SetHeight(winCtx.PX)
+            sTop:SetPoint("TOPLEFT")
+            sTop:SetPoint("TOPRIGHT")
+            winCtx.scaleTracked.h[#winCtx.scaleTracked.h + 1] = sTop
+            local sBot = Fill(box, "ARTWORK", COLOR.line, 0.7)
+            sBot:SetHeight(winCtx.PX)
+            sBot:SetPoint("BOTTOMLEFT")
+            sBot:SetPoint("BOTTOMRIGHT")
+            winCtx.scaleTracked.h[#winCtx.scaleTracked.h + 1] = sBot
+            box.later = Body(box, "HINT", COLOR.dim, ns.ClassGuide.sceneLater)
+            box.later:SetPoint("CENTER", box, "CENTER", 0, 0)
+            box.later:Hide()
+            spec.box = box
+        end
+        blocks[#blocks + 1] = { frame = block, spec = spec, width = SCENE_BOX_W - inset }
+    end
+    return function(own, activePage, focus)
+        -- Use one column width for the entire class. Never shrink an example
+        -- to place it beside the description.
+        local side = 340
+        for _, b in ipairs(blocks) do
+            local world = b.spec.world
+            if world then side = math.max(side, 4 * math.ceil((Size(world) * world.sceneK + 2 * SCENE_FIT.SIDE) / 4)) end
+            if not world or side > 456 then
+                side = nil
+                break
+            end
+        end
+        local hTotal = 0
+        if shared then
+            hTotal = 4 * math.ceil((WK.TextHeight(shared, SCENE_BOX_W, WIN.HINT) + 16) / 4)
+        end
+        local active
+        if class.group == own and activePage then
+            for i, b in ipairs(blocks) do
+                if (guidePages[b.spec.key] or b.spec.key) == activePage then active = i; break end
+            end
+        end
+        local first = focus or active or 1
+        for i = 1, #blocks do
+            local index = i
+            if i <= first then index = i == 1 and first or i - 1 end
+            local b = blocks[index]
+            local block, spec = b.frame, b.spec
+            if spec.activeBadge then
+                spec.activeBadge:SetShown(index == active)
+                if index == active then FitBadge(spec.activeBadge, 46) end
+            end
+            block:ClearAllPoints()
+            block:SetPoint("TOPLEFT", details, "TOPLEFT", 16, -hTotal - 12)
+            block:SetPoint("TOPRIGHT", details, "TOPRIGHT", -16, -hTotal - 12)
+            local width = side and (SCENE_BOX_W - side - 16) or b.width
+            block.description:ClearAllPoints()
+            block.description:SetPoint("TOPLEFT", block, "TOPLEFT", side and 0 or SCENE_BOX_W - b.width, -32)
+            local h = 4 * math.ceil((32 + WK.TextHeight(block.description, width, WIN.BODY + 2)) / 4)
+            if spec.box then
+                local sceneH = (spec.built and PlainNum(spec.sceneH)) and spec.sceneH or SCENE_H
+                spec.box:ClearAllPoints()
+                spec.box:SetPoint("TOPLEFT", block, "TOPLEFT", side and SCENE_BOX_W - side or 0, side and 0 or -(h + 12))
+                spec.box:SetSize(side or SCENE_BOX_W, sceneH)
+                local u = math.min(0.5, (side or SCENE_BOX_W) / (8 * sceneH))
+                local v = math.min(0.5, 2 * sceneH / (side or SCENE_BOX_W))
+                spec.box.scene:SetTexCoord(0.5 - u, 0.5 + u, 1 - 2 * v, 1)
+                spec.box.scene:SetShown(i == 1)
+                h = side and math.max(h, sceneH) or h + 12 + sceneH
+            end
+            block:SetHeight(h)
+            hTotal = hTotal + h + 16
+        end
+        details:SetHeight(hTotal)
+        return hTotal, first
+    end
+end
+
+function WK.GuideLinks(row, class, names, open)
+    local links = {}
+    for i, spec in ipairs(class.specs) do
+        local b = CreateFrame("Button", nil, row)
+        b.icon = WK.FramedIcon(b, spec.icon, 20)
+        if b.icon then b.icon:SetPoint("LEFT", b, "LEFT", 8, 0) end
+        b.name = Body(b, "BODY", COLOR.dim, names[i])
+        b.name:SetWordWrap(false)
+        b.bg = Fill(b, "BACKGROUND", COLOR.menuHover, 0)
+        b.bg:SetAllPoints()
+        b.underline = Fill(b, "ARTWORK", COLOR.lit)
+        b.underline:SetHeight(2)
+        b.underline:SetPoint("BOTTOMLEFT", 6, 0)
+        function b:Paint(hover)
+            Tint(self.name, (hover or self.first) and COLOR.menuOn or COLOR.dim)
+            Paint(self.bg, COLOR.menuHover, hover and WIN.HOVER or 0)
+            self.underline:SetShown(self.first)
+        end
+        b:SetScript("OnEnter", function(self) self:Paint(true) end)
+        b:SetScript("OnLeave", function(self) self:Paint(false) end)
+        b:SetScript("OnClick", function() open(i) end)
+        links[i] = b
+    end
+    row.links = links
+    function row:FitLinks(left, first)
+        local width, total = WIN.PAGE_W - 2 * WIN.BOX_PAD - 48 - left, 0
+        for _, b in ipairs(links) do
+            b.textW = math.ceil(UI.TextWidth(b.name))
+            total = total + b.textW + 16
+        end
+        local icons = total + #links * 26 <= width
+        local x = left
+        local remaining = total + (icons and #links * 26 or 0)
+        for i, b in ipairs(links) do
+            local withIcon = icons and b.icon
+            local w = b.textW + 16 + (withIcon and 26 or 0)
+            remaining = remaining - w
+            b:ClearAllPoints()
+            b:SetPoint("LEFT", self, "LEFT", x, 0)
+            b:SetSize(w, 36)
+            b.underline:SetWidth(w - 12)
+            b.first = i == first
+            b:Paint(false)
+            if b.icon then
+                b.icon:SetShown(icons)
+                b.icon.hpKey:SetShown(icons)
+            end
+            b.name:ClearAllPoints()
+            b.name:SetPoint("LEFT", b, "LEFT", withIcon and 34 or 8, 0)
+            b:SetShown(total <= width)
+            -- Three reading columns, with the two Feral forms sharing
+            -- the first. Keep room for long translations to their right.
+            local column = #links == 4 and i - 1 or i
+            local nextX = column == 0 and 70 or column == 1 and 152 or 300
+            x = math.max(x + w, left + math.min(nextX, width - remaining))
+        end
+        self.meta:SetShown(total > width)
+    end
+end
+
 -- A read-only view in the space normally occupied by the page header, preview and settings.
 -- Build it on the first visit, so opening the normal options creates no foreign class controls.
 -- The guide uses the same text sizes as the rest of the menu. The expanded
 -- class descriptions sit above their own preview, even while fonts load.
 local function BuildClassGuide(parent)
-    local GUIDE_TEXT_W = WIN.PAGE_W - 2 * WIN.BOX_PAD - 16
-    local SCENE_BOX_W = SCENE_FIT.BOX_W
+    local rowH = 60
     local page = NewPage(parent, -WIN.HEADER_H - WIN.HEAD_H)
     local view = WIN.H - WIN.HEADER_H - WIN.HEAD_H - WIN.FOOTER_H - 8
     page.items = {}
     page.viewport.view = view
     page.viewport:SetHeight(view)
     page:SetHeight(view)
-    local selected, own, activePage
-    local detailLayouts = {}
+    local selected, own, focus, first
+    local detailLayouts, byClass = {}, {}
+    local all = GhostButton(winCtx.pageHead, L.CLASS_GUIDE_ALL, 132, function() page:Reset() end)
+    all:SetPoint("RIGHT", winCtx.pageHead, "TOPRIGHT", 0, -18)
+    winCtx.pageHead.allClasses = all
+    local function Prepare(class, again)
+        local dl = byClass[class]
+        if not dl.measure then dl.measure = WK.GuideDetails(class, dl.item.frame) end
+        OpenScenes(class, again)
+    end
     for _, class in ipairs(ns.ClassGuide.classes) do
         local color = ClassColor(class.group)
         local row = CreateFrame("Button", nil, page)
-        row:SetHeight(48)
-        local bg = Fill(row, "BACKGROUND", COLOR.raised, 0)
+        row:SetHeight(rowH)
+        local bg = Fill(row, "BACKGROUND", COLOR.menuRaised, 0)
         bg:SetPoint("TOPLEFT")
         bg:SetPoint("BOTTOMRIGHT")
-        local tint = Fill(row, "BACKGROUND", color, 0, 1)
-        tint:SetAllPoints(bg)
+        local tint = UI.Shape(row, "BORDER", UI.SHAPE.cardFade)
+        tint:SetPoint("TOPLEFT", bg)
+        tint:SetPoint("BOTTOMLEFT", bg)
+        tint:SetWidth(344)
         local topRule = Fill(row, "ARTWORK", COLOR.line, 0.7)
         topRule:SetHeight(winCtx.PX)
         topRule:SetPoint("TOPLEFT", bg, "TOPLEFT", 0, 0)
         topRule:SetPoint("TOPRIGHT", bg, "TOPRIGHT", 0, 0)
         winCtx.scaleTracked.h[#winCtx.scaleTracked.h + 1] = topRule
-        local classIcon = UI.ClassIconPath and WK.FramedIcon(row, UI.ClassIconPath(class.group), 20)
-        row.label = Text(row, "ROW", COLOR.text, L["NAV_" .. class.group:upper()])
+        local classIcon = UI.ClassIconPath and WK.FramedIcon(row, UI.ClassIconPath(class.group), 32)
+        row.label = Text(row, "NAV", COLOR.text, L["NAV_" .. class.group:upper()])
         if classIcon then
             classIcon:SetPoint("LEFT", bg, "LEFT", 12, 0)
-            row.label:SetPoint("LEFT", classIcon, "RIGHT", 12, 0)
             row.classIcon = classIcon
-        else
-            row.label:SetPoint("LEFT", bg, "LEFT", 12, 0)
         end
-        -- Calm inline metadata (no 9 px bordered badge box); keeps row.youBadge.shown semantics intact.
         local youBadge = CreateFrame("Frame", nil, row)
         youBadge:SetSize(72, 16)
-        youBadge:SetPoint("LEFT", row.label, "RIGHT", 8, 0)
-        youBadge.label = Text(youBadge, "META", color, "· " .. (L.GUIDE_YOUR_CLASS or "Your class"))
+        youBadge:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -2)
+        youBadge.label = Text(youBadge, "META", color, L.GUIDE_YOUR_CLASS or "Your class")
         youBadge.label:SetPoint("LEFT", youBadge, "LEFT", 0, 0)
         youBadge.label:SetJustifyH("LEFT")
         youBadge.label:SetJustifyV("MIDDLE")
         youBadge:Hide()
         row.youBadge = youBadge
         local mark = CreateFrame("Frame", nil, row)
-        mark:SetSize(16, 16)
-        mark:SetPoint("RIGHT", bg, "RIGHT", -10, 0)
+        mark:SetSize(20, 20)
+        mark:SetPoint("RIGHT", bg, "RIGHT", -14, 0)
         mark.label = Text(mark, "ROW", COLOR.dim, "+")
         mark.label:SetPoint("CENTER")
         mark.restColor = COLOR.dim
@@ -2302,10 +2858,9 @@ local function BuildClassGuide(parent)
             names[i] = (class.group == "druid" and spec.name:match("%(([^)]+)%)")) or spec.name
         end
         local specNames = table.concat(names, "  ·  ")
-        row.meta = Body(row, "HINT", COLOR.dim, specNames)
+        row.meta = Body(row, "BODY", COLOR.dim, specNames)
         row.meta:SetWordWrap(false)
-        row.meta:SetJustifyH("RIGHT")
-        row.meta:SetPoint("RIGHT", mark, "LEFT", -10, 0)
+        row.meta:SetJustifyH("LEFT")
         local details = CreateFrame("Frame", nil, page)
         local detailBg = Fill(details, "BACKGROUND", COLOR.inset, 0.45)
         detailBg:SetPoint("TOPLEFT")
@@ -2316,147 +2871,68 @@ local function BuildClassGuide(parent)
             if mark.expanded ~= open then
                 mark.expanded = open
                 mark.label:SetText(open and "-" or "+")
-                UI.Action(mark, open and "minus" or "plus", "only", 16)
+                UI.Action(mark, open and "up" or "down", "only", 18)
             end
             UI.ControlTint(mark, (open or hover) and COLOR.menuOn or COLOR.dim)
-            Paint(bg, COLOR.raised, (open or hover) and 0.55 or 0)
-            Paint(tint, color, mine and ((open or hover) and 0.10 or 0.05) or (open and 0.04 or 0))
+            Paint(bg, COLOR.menuRaised, (open or hover) and 0.92 or (mine and 0.5 or 0))
+            tint:SetVertexColor(color[1], color[2], color[3], (open or hover) and 0.16 or (mine and 0.12 or 0))
             Tint(row.label, (open or hover or mine) and color or COLOR.text)
         end
         row:SetScript("OnEnter", function() Style(true) end)
         row:SetScript("OnLeave", function() Style(false) end)
         local entry
-        row:SetScript("OnClick", function()
-            if selected == class then
+        local function Open(index)
+            focus = index
+            if selected == class and not index then
                 -- Clear orphaned waiting flags on collapse so /hc check never reports stale waiting scenes.
                 for _, s in ipairs(class.specs) do s.waiting = nil end
                 selected = nil
-            else
+            elseif selected ~= class then
                 if selected then for _, s in ipairs(selected.specs) do s.waiting = nil end end
                 selected = class
-                OpenScenes(class)
+                Prepare(class)
             end
             page:Relayout()
             -- Keep the chosen class and its first example together, even
             -- when opening the last class below a previously expanded one.
             page.scroll = selected and math.max(0, (entry.y or 0) - 16) or 0
             page.viewport:Fit()
-        end)
+        end
+        row:SetScript("OnClick", function() Open() end)
+        WK.GuideLinks(row, class, names, Open)
         class.color = color
-        Place(page, row, 48, function()
+        Place(page, row, rowH, function()
             local mine = own == class.group
             youBadge:SetShown(mine)
             if mine then FitBadge(youBadge, 44) end
-            local used = 44 + UI.TextWidth(row.label) + (mine and 8 + youBadge:GetWidth() or 0) + 52
+            row.label:ClearAllPoints()
+            row.label:SetPoint("LEFT", bg, "LEFT", 56, mine and 9 or 0)
+            local minLeft = 56 + math.max(UI.TextWidth(row.label), mine and youBadge:GetWidth() or 0) + 16
+            local left = math.max(204, math.ceil(minLeft))
+            row.meta:ClearAllPoints()
+            row.meta:SetPoint("LEFT", bg, "LEFT", left, 0)
             row.meta:SetText(specNames)
-            if UI.TextWidth(row.meta) + used > GUIDE_TEXT_W then row.meta:SetText(metaText) end
+            if UI.TextWidth(row.meta) > WIN.PAGE_W - left - 64 then row.meta:SetText(metaText) end
+            row:FitLinks(left, selected == class and first)
             Style(false)
             return true
         end)
         entry = page.items[#page.items]
-        local shared
-        if class.shared then
-            shared = Body(details, "HINT", COLOR.text, class.shared)
-            shared:SetSpacing(2)
-            shared:SetJustifyH("LEFT")
-            shared:SetWordWrap(true)
-            shared:SetWidth(SCENE_BOX_W)
-            shared:SetPoint("TOPLEFT", details, "TOPLEFT", 16, -12)
-        end
-        local blocks = {}
-        for _, spec in ipairs(class.specs) do
-            local block = CreateFrame("Frame", nil, details)
-            local icon = WK.FramedIcon(block, spec.icon, 24)
-            if icon then icon:SetPoint("TOPLEFT", block, "TOPLEFT", 0, 0) end
-            local inset = icon and 32 or 0
-            block.name = Text(block, "ROW", COLOR.text, spec.name)
-            block.name:SetPoint("TOPLEFT", block, "TOPLEFT", inset, 0)
-            -- Calm inline active indicator (no bordered 9 px chip); preserves spec.activeBadge.shown.
-            local badge = CreateFrame("Frame", nil, block)
-            badge:SetSize(56, 16)
-            badge:SetPoint("LEFT", block.name, "RIGHT", 8, 0)
-            badge.label = Text(badge, "META", color, "· " .. (L.CLASS_GUIDE_ACTIVE or "Active"))
-            badge.label:SetPoint("LEFT", badge, "LEFT", 0, 0)
-            badge.label:SetJustifyH("LEFT")
-            badge.label:SetJustifyV("MIDDLE")
-            badge:Hide()
-            spec.activeBadge = badge
-            block.activeBadge = badge
-            block.description = Body(block, "HINT", COLOR.dim, spec.text)
-            block.description:SetJustifyH("LEFT")
-            block.description:SetJustifyV("TOP")
-            block.description:SetSpacing(4)
-            block.description:SetWordWrap(true)
-            block.description:SetPoint("TOPLEFT", block, "TOPLEFT", inset, -28)
-            -- Under the words, an open recessed scene strip (no 4-sided box or IN COMBAT kicker).
-            if spec.scene then
-                local box = CreateFrame("Frame", nil, block)
-                box:SetSize(SCENE_BOX_W, SCENE_H)
-                box:SetClipsChildren(true)
-                Fill(box, "BACKGROUND", COLOR.inset):SetAllPoints()
-                local sTop = Fill(box, "ARTWORK", COLOR.line, 0.7)
-                sTop:SetHeight(winCtx.PX)
-                sTop:SetPoint("TOPLEFT")
-                sTop:SetPoint("TOPRIGHT")
-                winCtx.scaleTracked.h[#winCtx.scaleTracked.h + 1] = sTop
-                local sBot = Fill(box, "ARTWORK", COLOR.line, 0.7)
-                sBot:SetHeight(winCtx.PX)
-                sBot:SetPoint("BOTTOMLEFT")
-                sBot:SetPoint("BOTTOMRIGHT")
-                winCtx.scaleTracked.h[#winCtx.scaleTracked.h + 1] = sBot
-                box.later = Body(box, "HINT", COLOR.dim, ns.ClassGuide.sceneLater)
-                box.later:SetPoint("CENTER", box, "CENTER", 0, 0)
-                box.later:Hide()
-                spec.box = box
-            end
-            blocks[#blocks + 1] = { frame = block, spec = spec, width = SCENE_BOX_W - inset }
-        end
-        local function MeasureDetails()
-            -- In fours: the shared words 12 down, a spec 16 under the one before, its scene 12 under
-            -- its words.
-            local hTotal = 0
-            if shared then
-                hTotal = 4 * math.ceil((WK.TextHeight(shared, SCENE_BOX_W, WIN.HINT) + 16) / 4)
-            end
-            local first
-            if class.group == own and activePage then
-                for i, b in ipairs(blocks) do
-                    if (guidePages[b.spec.key] or b.spec.key) == activePage then first = i; break end
-                end
-            end
-            for i = 1, #blocks do
-                local index = i
-                if first and i <= first then index = i == 1 and first or i - 1 end
-                local b = blocks[index]
-                local block, spec = b.frame, b.spec
-                if spec.activeBadge then
-                    spec.activeBadge:SetShown(i == 1 and first ~= nil)
-                    if i == 1 and first then FitBadge(spec.activeBadge, 46) end
-                end
-                block:ClearAllPoints()
-                block:SetPoint("TOPLEFT", details, "TOPLEFT", 16, -hTotal - 12)
-                block:SetPoint("TOPRIGHT", details, "TOPRIGHT", -16, -hTotal - 12)
-                local h = 4 * math.ceil((28 + WK.TextHeight(block.description, b.width, WIN.HINT + 2)) / 4)
-                if spec.box then
-                    local sceneH = (spec.built and PlainNum(spec.sceneH)) and spec.sceneH or SCENE_H
-                    spec.box:ClearAllPoints()
-                    spec.box:SetPoint("TOPLEFT", block, "TOPLEFT", 0, -(h + 12))
-                    spec.box:SetHeight(sceneH)
-                    h = h + 12 + sceneH
-                end
-                block:SetHeight(h)
-                hTotal = hTotal + h + 16
-            end
-            details:SetHeight(hTotal)
-            return hTotal
-        end
-        Place(page, details, MeasureDetails(), function() return selected == class end)
-        detailLayouts[#detailLayouts + 1] = { row = entry, group = class.group, title = row.label:GetText(),
-            item = page.items[#page.items], measure = MeasureDetails }
+        Place(page, details, 0, function() return selected == class end)
+        local layout = { row = entry, group = class.group, title = row.label:GetText(), item = page.items[#page.items] }
+        byClass[class] = layout
+        detailLayouts[#detailLayouts + 1] = layout
     end
     function page:Relayout()
-        activePage = selected and WK.PlayerPage()
-        for _, dl in ipairs(detailLayouts) do dl.item.height = dl.measure() end
+        if selected then
+            local dl = byClass[selected]
+            dl.item.height, first = dl.measure(own, WK.PlayerPage(), focus)
+            -- A short class at the bottom still opens at the same top inset.
+            dl.item.height = math.max(dl.item.height, view - rowH - 16 - dl.below)
+            all:SetSize(4 * math.ceil((UI.TextWidth(all.label) + 48) / 4), WIN.BTN_H)
+            UI.Action(all, "up")
+        end
+        all:SetShown(selected ~= nil)
         Relayout(self)
     end
     -- After a fight (OptionsChanged): the open class's scenes that had to wait.
@@ -2471,10 +2947,13 @@ local function BuildClassGuide(parent)
         -- A scene built now may stand taller than the box it waited in (cards under the tile): measure again
         -- (else after a fight or a reset the box keeps 114 and clips them).
         self:Relayout()
+        return true
     end
-    function page:Reset()
+    function page:Selection() return selected, focus end
+    function page:Reset(selection, spec)
         if selected then for _, s in ipairs(selected.specs) do s.waiting = nil end end
-        selected = nil
+        selected, focus = selection, spec
+        if selected then Prepare(selected, true) end
         own = (PlayerClass() or ""):lower()
         table.sort(detailLayouts, function(a, b)
             if a.group ~= b.group then
@@ -2485,6 +2964,7 @@ local function BuildClassGuide(parent)
         end)
         for i, dl in ipairs(detailLayouts) do
             self.items[2 * i - 1], self.items[2 * i] = dl.row, dl.item
+            dl.below = (#detailLayouts - i) * rowH
         end
         self.scroll = 0
         self:Relayout()
@@ -2502,20 +2982,29 @@ local function BuildNav(parent, onPick)
     bar.entries, bar.captions = {}, {}
     local function Style(e)
         local on = e.active or e.hovered
-        Tint(e.label, on and COLOR.text or e.off and COLOR.muted or COLOR.navText)
-        UI.Control(e, e.icon, WIN.NAV_ICON, WIN.NAV_X, e.active and COLOR.text or COLOR.muted)
+        Tint(e.label, e.active and COLOR.menuOn or on and COLOR.text or e.off and COLOR.muted or COLOR.navText)
+        local tint = e.active and COLOR.menuOn or COLOR.muted
+        local height = e:GetHeight()
+        if rawget(e, "iconH") == height and e.iconPX == winCtx.PX then
+            UI.ControlTint(e, tint)
+        elseif UI.Control(e, e.icon, WIN.NAV_ICON, WIN.NAV_X, tint, winCtx.PX) then
+            e.iconH, e.iconPX = height, winCtx.PX
+        end
         Paint(e.lift, COLOR.raised, e.active and 1 or e.hovered and 0.5 or 0)
         e.mark:SetShown(e.active)
     end
     local function Entry(key, name, icon, onClick, def)
         local e = CreateFrame("Button", nil, bar)
         e.key, e.icon, e.def, e.active, e.hovered, e.off = key, icon, def or false, false, false, false
+        -- The open page: a flat ground and a mark at its edge, as in HIVE Guild Tools.
         e.lift = Fill(e, "BACKGROUND", COLOR.raised, 0)
-        e.lift:SetAllPoints()
+        e.lift:SetPoint("TOPLEFT", 1, -1)
+        e.lift:SetPoint("BOTTOMRIGHT", -1, 1)
         e.mark = Fill(e, "ARTWORK", COLOR.accent)
+        e.mark:Hide()
         e.mark:SetWidth(WK.BarWidth(bar))
-        e.mark:SetPoint("TOPLEFT")
-        e.mark:SetPoint("BOTTOMLEFT")
+        e.mark:SetPoint("TOPLEFT", e.lift)
+        e.mark:SetPoint("BOTTOMLEFT", e.lift)
         winCtx.scaleTracked.bars[#winCtx.scaleTracked.bars + 1] = e.mark
         e.label = Text(e, "NAV", COLOR.navText, name)
         e.label:SetPoint("LEFT", e, "LEFT", WIN.NAV_TEXT_X, 0)
@@ -2559,23 +3048,31 @@ local function BuildNav(parent, onPick)
     winCtx.scaleTracked.h[#winCtx.scaleTracked.h + 1] = rule
 
     function bar:Relayout()
-        local y = 4
+        -- Keep utility actions in a fixed position. Share the remaining
+        -- space between the destinations this character can actually use.
+        local count, y = 0, 4
+        for _, def in ipairs(ns.Modules.list) do
+            local shown = ns.Modules.Available(def)
+            self.entries[def.key]:SetShown(shown)
+            if shown then count = count + 1 end
+        end
+        local footer = WIN.H - WIN.HEADER_H - #foot * WIN.NAV_ROW_H - 10
+        local height = footer - 16 - y - #self.captions * WIN.NAV_CAPTION_H - (#self.captions - 1) * WIN.NAV_GAP
+        local pitch = 2 * math.floor(math.min(36, height / math.max(count, 1)) / 2)
         local function Put(e)
-            e:SetHeight(WIN.NAV_ROW_H)
+            e:SetHeight(pitch)
             e:ClearAllPoints()
             e:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -y)
             e:SetPoint("TOPRIGHT", self, "TOPRIGHT", -1, -y)
             Style(e)
-            y = y + WIN.NAV_ROW_H
+            y = y + pitch
         end
         for id, caption in ipairs(self.captions) do
             local any = false
             for _, def in ipairs(ns.Modules.list) do
                 local e = self.entries[def.key]
                 if def.group == id then
-                    local shown = ns.Modules.Available(def)
-                    e:SetShown(shown)
-                    if shown then
+                    if e:IsShown() then
                         if not any then
                             any = true
                             if id > 1 then y = y + WIN.NAV_GAP end
@@ -2588,15 +3085,14 @@ local function BuildNav(parent, onPick)
                         e.label:SetText(ns.Modules.Name(def))
                         e.state:SetText(not on and L.MOD_OFF or paused and L.MOD_PAUSED or "")
                         -- A long name keeps its room: dimmed it stands anyway, and its tooltip says why.
-                        local room = WIN.NAV_W - WIN.NAV_TEXT_X - 14 - 8 - UI.TextWidth(e.label)
-                        e.state:SetShown(UI.TextWidth(e.state) <= room)
+                        e.state:SetShown(e.off and UI.TextWidth(e.state) + UI.TextWidth(e.label) <= WIN.NAV_W - WIN.NAV_TEXT_X - 22)
                         Put(e)
                     end
                 end
             end
             caption:SetShown(any)
         end
-        y = WIN.H - WIN.HEADER_H - 4 * WIN.NAV_ROW_H - 10
+        y, pitch = footer, WIN.NAV_ROW_H
         rule:ClearAllPoints()
         rule:SetPoint("TOPLEFT", self, "TOPLEFT", WIN.NAV_X, -y + 8)
         rule:SetPoint("TOPRIGHT", self, "TOPRIGHT", -14, -y + 8)
@@ -2608,29 +3104,40 @@ local function BuildNav(parent, onPick)
         local sg = page and WIN.SUB_OF[page.key]
         if sg then WIN.LAST_SUB[sg.key] = index end
         local key = def and def.key or sg and sg.key or page and page.key or "guide"
-        for _, e in pairs(self.entries) do e.active = e.key == key; Style(e) end
+        for _, e in pairs(self.entries) do
+            local active = e.key == key
+            if e.active ~= active then e.active = active; Style(e) end
+        end
     end
 
     local guide
-    function bar.OpenGuide()
+    function bar.OpenGuide(resume)
         WK.EndExample()
+        StopKeybindCapture()
         if winCtx.disarmReset then winCtx.disarmReset() end
         local srch = rawget(parent, "search")
         if srch and srch.Clear then srch.Clear(false) end
         CloseList()
         if not guide then guide = BuildClassGuide(parent); winCtx.guideView = guide end
-        winCtx.pages[winCtx.shownPage]:SetShown(false)
-        winCtx.stage:Hide()
+        local previous = winCtx.pages[winCtx.shownPage]
+        if previous then previous:SetShown(false) end
+        winCtx.stage:ShowScene(false)
         winCtx.pageHead:ShowPage({ key = "guide", group = "all", name = ns.ClassGuide.title })
         bar:Mark(0)
-        guide:Reset()
+        guide:Reset(resume and resume.selection, resume and resume.spec)
         guide:SetShown(true)
+        parent.history:Visit(0)
     end
     function bar:CloseGuide()
         if guide and guide:IsShown() then guide:SetShown(false) end
     end
     foot[4] = Entry("guide", ns.ClassGuide.title, "book", function()
-        if guide and guide:IsShown() then onPick(winCtx.shownPage) else bar.OpenGuide() end
+        if guide and guide:IsShown() then
+            local last = winCtx.shownPage
+            onPick(last and PageShown(PAGES[last]) and last or (WK.FirstPage()))
+        else
+            bar.OpenGuide()
+        end
     end)
     return bar
 end
@@ -2709,7 +3216,7 @@ local function CombatLogRows(page)
         self.text:SetText(msgKey and L[msgKey] or "")
         Paint(self.mark, (self.key == "msbt" or self.key == "nsctr") and COLOR.info or COLOR.accent)
     end
-    widgets[#widgets + 1] = status
+    TrackWidget(status)
     page.logStatus = status
     Place(page, status, WIN.LOG_STATUS_H, function() return status.key ~= false end)
 
@@ -2783,9 +3290,6 @@ local function BuildFooter(f)
         label:SetScript("OnClick", function() trace:Flip() end)
         label:SetScript("OnEnter", function(self) ShowTip(self, L.TRACE, L.TRACE_TIP) end)
         label:SetScript("OnLeave", HideTip)
-    else
-        f.wayIn = Text(foot, "META", COLOR.muted, ns.VERSION .. " · /hc")
-        f.wayIn:SetPoint("LEFT")
     end
     f.unlockBtn = UnlockButton(foot, 108, function() return MoveText("FALLBACK_TIP") end)
     f.unlockBtn:SetPoint("RIGHT")
@@ -2810,13 +3314,15 @@ local function BuildFooter(f)
     end
     test:SetPoint("RIGHT", f.unlockBtn, "LEFT", -8, 0)
     f.phasePicker = test
-    f.intro = GhostButton(foot, L.INTRO_BUTTON, 72, function()
+    f.intro = GhostButton(foot, L.INTRO_BUTTON, 88, function()
         if ns.Intro and ns.Intro.Show then ns.Intro.Show() end
-    end)
-    f.intro:SetPoint("RIGHT", test, "LEFT", -8, 0)
+    end, L.HELP_INTRO:format("HIVE Combat " .. ns.VERSION))
+    UI.Action(f.intro, "play")
+    if ns.DEV then f.intro:SetPoint("RIGHT", test, "LEFT", -8, 0)
+    else f.intro:SetPoint("LEFT", foot, "LEFT", -8, 0) end
     -- Back to the defaults takes two clicks: the first only arms the button, for a few seconds.
     local reset = GhostButton(foot, L.RESET, WIN.RESET_W, nil, L.RESET_TIP)
-    reset:SetPoint("RIGHT", f.intro, "LEFT", -4, 0)
+    reset:SetPoint("RIGHT", ns.DEV and f.intro or test, "LEFT", ns.DEV and -4 or -24, 0)
     f.reset = reset
     local armed
     local function Disarm()
@@ -2852,20 +3358,14 @@ end
 local function WatchFights(f)
     local fought, waited = false, 0
     f:SetScript("OnShow", function()
-        listed = {}
         fought, waited = false, 0
+        local opening = winCtx.openAt
+        winCtx.openAt = nil
         -- The running text in the font that stands now (a chosen font may come only after the window was built).
-        if ns.RefreshBodyFonts then ns.RefreshBodyFonts() end
+        if ns.RefreshBodyFonts then ns.RefreshBodyFonts(true) end
         if winCtx.list and not winCtx.list:IsShown() then ClearListKeys() end
         RestoreKeybindCapture()
-        local cls, active = PlayerClass(), WK.ForClass(true)
-        if cls ~= winCtx.lastClass or winCtx.lastActive ~= active then
-            winCtx.lastClass, winCtx.lastActive = cls, active
-            WIN.LAST_SUB.class = nil
-            for _, page in ipairs(winCtx.pages) do Relayout(page) end
-            OpenPage((WK.FirstPage()))
-        end
-        ns.OptionsChanged()
+        WK.RefreshWindow(false, opening)
     end)
     f:SetScript("OnUpdate", function(_, elapsed)
         waited = waited + (tonumber(elapsed) or 0)
@@ -2972,6 +3472,8 @@ local function BuildLookPage(look)
     again.button:SetPoint("RIGHT", again, "RIGHT", -8, 0)
     again.control, look.tileReload = again.button, again
     ToggleRow(look, "softMotion", L.V1_MOTION, L.V1_MOTION_TIP, L.V1_MOTION_HINT)
+    SegmentRow(look, "tileSideDock", L.TILE_SIDE_DOCK, L.TILE_SIDE_DOCK_TIP, 248,
+        { { "balanced", L.TILE_DOCK_BALANCED }, { "left", L.POS_LEFT }, { "right", L.POS_RIGHT }, { "free", L.TILE_DOCK_FREE } }, false, L.TILE_DOCK_HINT)
     Section(look, L.SEC_HIGHLIGHT, nil, nil, "Spell_Holy_AuraOfLight")
     PickerRow(look, "twistGlow", L.GLOW, L.GLOW_TIP, function()
         local kinds = {}
@@ -2992,29 +3494,24 @@ local function BuildLookPage(look)
     local size = SliderRow(look, "sealScale", L.SEAL_SIZE, L.SEAL_SIZE_TIP, 0.6, 2.5, 0.05, Percent, true)
     size.dimBy = SealChipOff
     look.items[#look.items].visible = Paladin
-end
-
--- The spec features' pages (Specs.lua, S.Page): built here, apart from BuildWindow, which is near Lua
--- 5.1's upvalue limit. Each page builds its rows with the window's own pieces (SpecKit).
-local SpecKit
-local function BuildSpecPages(built)
-    for i, page in ipairs(built) do
-        local spec = PAGES[i].spec
-        if spec and spec.build then
-            if spec.segW then rawset(page, "segW", spec.segW) end
-            local ok, err = pcall(spec.build, page, SpecKit)
-            if not ok then
-                ns.lastError = "options " .. tostring(spec.key) .. ": " .. tostring(err)
-                ns.NoteError("options", err)
-            end
+    WK.OnVisit(look, function()
+        size.hint = Body(size, "HINT", COLOR.dim)
+        function size:Refresh()
+            local cap = ns.Twist.SealSizeLimit()
+            local fixed = ns.db.sealStyle ~= "caption" and cap
+            self.label:SetText(fixed and L.SEAL_ALONE or L.SEAL_SIZE)
+            self.hint:SetText(fixed and L.SEAL_LINK or cap and L.SEAL_FIT:format(Percent(cap)) or "")
         end
-    end
+        TrackWidget(size)
+    end)
+    WK.TileArrangement(look)
 end
 
 -- "Needs <Talent>": a row whose feature hangs on a talent the player has not learned stays, dimmed,
 -- and says which. Each argument a talent key of Specs.lua, or a list of which any will
 -- do. A talent not readable (nil) counts as missing, as everywhere.
 local function Needs(row, ...)
+    WK.DrawRow(row)
     local wants = { ... }
     -- Always place "Needs <Talent>" on a dedicated subtitle line below the label so long labels
     -- (e.g. "Sword Specialization / Weaponmaster") never collide with it or push into controls.
@@ -3065,7 +3562,7 @@ local function Needs(row, ...)
     end
     row.needNote = note
     widget.Refresh()
-    widgets[#widgets + 1] = widget
+    TrackWidget(widget, row)
     return row
 end
 
@@ -3206,7 +3703,7 @@ local function KeybindRow(page, binding, label, tip, hint, visible)
     end)
     b:SetScript("OnHide", function() StopCapture(false) end)
     b:Refresh()
-    widgets[#widgets + 1] = b
+    TrackWidget(b)
     row.control, row.binding = b, binding
     return row
 end
@@ -3226,7 +3723,7 @@ function WK.DropInputBar(page, opts, kitOverride)
     bar:SetHeight(44)
     bar:SetPoint("TOPLEFT", wrap, "TOPLEFT", 8, 0)
     bar:SetPoint("TOPRIGHT", wrap, "TOPRIGHT", -8, 0)
-    bar.bg = Fill(bar, "BACKGROUND", COLOR.raised, 0.45)
+    bar.bg = Fill(bar, "BACKGROUND", COLOR.menuRaised, 0.45)
     bar.bg:SetAllPoints()
     bar.rim = Border(bar, COLOR.line, winCtx.PX, "BORDER", 0.9)
 
@@ -3270,7 +3767,10 @@ function WK.DropInputBar(page, opts, kitOverride)
         self:ClearFocus()
     end)
     idEdit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    idEdit:SetScript("OnEditFocusGained", function(self) PaintBorder(self.rim, COLOR.menuMark, 1) end)
+    idEdit:SetScript("OnEditFocusGained", function(self)
+        StopKeybindCapture()
+        PaintBorder(self.rim, COLOR.menuMark, 1)
+    end)
     idEdit:SetScript("OnEditFocusLost", function(self) PaintBorder(self.rim, COLOR.line, 1) end)
 
     local function AcceptDrop()
@@ -3312,6 +3812,7 @@ function WK.DropInputBar(page, opts, kitOverride)
     return bar, idEdit, addBtn, wrap
 end
 
+local SpecKit
 SpecKit = {
     -- Shared by a class's every spec page ("<Topic> · all specs"): the paladin's Holy spells, the shaman's totems,
     -- weapon and shield (Reminders.lua, Enhancement.lua's shield and re-drop words; each for every shaman spec).
@@ -3351,7 +3852,12 @@ SpecKit = {
             return format(v)
         end
     end,
-    Section = Section, Heading = function(page, title, icon) return Section(page, title, nil, nil, icon) end, Row = Row,
+    Section = Section, Row = Row,
+    Heading = function(page, title, _, jumpLabel)
+        local head = Section(page, title)
+        head.jumpLabel = jumpLabel
+        return head
+    end,
     ToggleRow = ToggleRow, SliderRow = SliderRow, KeybindRow = KeybindRow,
     SoundRow = SoundRow, PickerRow = PickerRow, Place = Place, Relayout = Relayout, DropInputBar = WK.DropInputBar,
     ShowExample = function(page)
@@ -3374,20 +3880,16 @@ end
 
 -- The fixed pages' rows, each in a function of its own: BuildWindow stood at Lua 5.1's 60 upvalues
 -- (luac5.1 -l); every row helper it named was one of them.
-local function OrderRow(page, def)
+local function OrderControls(row, def)
     local S = ns.Specs
-    local vis = def.class and ClassIs(def.class) or nil
-    local label = L[def.labelKey] or def.labelKey or def.key
-    local row = Row(page, label, L.TILE_ORDER_TIP, L.TILE_ORDER_HINT, vis, 68)
-    row.orderRow = true
     local byKey = {}
     for _, item in ipairs(def.items) do byKey[item.key] = item end
 
-    local resetBtn = Button(row, L.TILE_ORDER_RESET, 56, false, function()
+    local resetBtn = WK.Ghost(row, L.TILE_ORDER_RESET, 136, function()
         S.ResetTileOrder(def.key)
-        if row.Refresh then row:Refresh() end
-        if ns.RefreshOptions then ns.RefreshOptions() end
-    end, L.TILE_ORDER_TIP)
+        ns.OptionsChanged()
+    end)
+    UI.Action(resetBtn, "restore")
     row.control = resetBtn
 
     local chips = {}
@@ -3401,38 +3903,30 @@ local function OrderRow(page, def)
         local inner = chip:CreateTexture(nil, "ARTWORK")
         inner:SetPoint("TOPLEFT", 1, -1)
         inner:SetPoint("BOTTOMRIGHT", -1, 1)
-        inner:SetColorTexture(COLOR.raised[1], COLOR.raised[2], COLOR.raised[3], 1)
+        inner:SetColorTexture(COLOR.menuRaised[1], COLOR.menuRaised[2], COLOR.menuRaised[3], 1)
 
         local idx = i
-        local leftBtn = Button(chip, "<", 20, false, function()
-            if idx > 1 then
-                S.SwapTileOrder(def.key, def.default, idx, idx - 1)
-                if row.Refresh then row:Refresh() end
-                if ns.RefreshOptions then ns.RefreshOptions() end
-            end
-        end)
+        local function Arrow(direction, delta)
+            local target = idx + delta
+            local arrow = WK.Ghost(chip, direction, 28, function()
+                if target < 1 or target > n then return end
+                S.SwapTileOrder(def.key, def.default, idx, target)
+                ns.OptionsChanged()
+            end)
+            WK.Compact(arrow, 28, 28, true)
+            UI.Action(arrow, delta < 0 and "left" or "right", "only", 16)
+            arrow:SetShown(target > 0 and target <= n)
+            return arrow
+        end
+        local leftBtn, rightBtn = Arrow("<", -1), Arrow(">", 1)
         leftBtn:SetPoint("LEFT", chip, "LEFT", 2, 0)
-
-        local icon = chip:CreateTexture(nil, "OVERLAY")
-        icon:SetSize(16, 16)
-        icon:SetPoint("LEFT", leftBtn, "RIGHT", 4, 0)
-        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
-        local name = Text(chip, "META", COLOR.text)
-        name:SetPoint("LEFT", icon, "RIGHT", 4, 0)
-        name:SetJustifyH("LEFT")
-
-        local rightBtn = Button(chip, ">", 20, false, function()
-            if idx < n then
-                S.SwapTileOrder(def.key, def.default, idx, idx + 1)
-                if row.Refresh then row:Refresh() end
-                if ns.RefreshOptions then ns.RefreshOptions() end
-            end
-        end)
         rightBtn:SetPoint("RIGHT", chip, "RIGHT", -2, 0)
-
-        WK.Compact(leftBtn, 20, 28, true)
-        WK.Compact(rightBtn, 20, 28, true)
+        local icon = chip:CreateTexture(nil, "OVERLAY")
+        icon:SetSize(20, 20)
+        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        local name = Text(chip, "BUTTON", COLOR.text)
+        name:SetJustifyH("LEFT")
+        name:SetWordWrap(false)
         chip.leftBtn, chip.rightBtn, chip.icon, chip.name = leftBtn, rightBtn, icon, name
         chips[i] = chip
     end
@@ -3451,36 +3945,43 @@ local function OrderRow(page, def)
             chip:ClearAllPoints()
             chip:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 8 + (i - 1) * (cw + gap), 8)
             local tex = item.icon and S.SpellTexture and S.SpellTexture(item.icon) or nil
-            if tex then
-                chip.icon:SetTexture(tex)
-                chip.icon:Show()
-                chip.name:ClearAllPoints()
-                chip.name:SetPoint("LEFT", chip.icon, "RIGHT", 4, 0)
-            else
-                chip.icon:Hide()
-                chip.name:ClearAllPoints()
-                chip.name:SetPoint("LEFT", chip.leftBtn, "RIGHT", 4, 0)
-            end
+            chip.icon:SetShown(tex ~= nil)
+            if tex then chip.icon:SetTexture(tex) end
             local isDE = _G.GetLocale and _G.GetLocale() == "deDE"
-            chip.name:SetPoint("RIGHT", chip.rightBtn, "LEFT", -3, 0)
-            chip.name:SetWordWrap(false)
             chip.name:SetText((isDE and item.de) or item.label or key)
-            -- A name a little too wide for a chip of four ("Reserves" in 69): one size down (never under 12).
-            WK.Font(chip.name, "META")
-            local nw = UI.TextWidth and UI.TextWidth(chip.name) or 0
-            if ns.Plain(nw) and type(nw) == "number" and nw > cw - (tex and 71 or 51) then
+            WK.Font(chip.name, "BUTTON")
+            local iconW = tex and 28 or 0
+            local width = UI.TextWidth(chip.name)
+            if width + iconW > cw - 68 then
                 ns.SetBodyFont(chip.name, WIN.MIN, "")
+                width = UI.TextWidth(chip.name)
             end
-            chip.leftBtn:SetAlpha(i > 1 and 1 or 0.3)
-            chip.rightBtn:SetAlpha(i < n and 1 or 0.3)
+            local x = math.max(32, math.floor((cw - iconW - width) / 2))
+            chip.icon:ClearAllPoints()
+            chip.icon:SetPoint("LEFT", chip, "LEFT", x, 0)
+            chip.name:ClearAllPoints()
+            chip.name:SetPoint("LEFT", chip, "LEFT", x + iconW, 0)
+            chip.name:SetPoint("RIGHT", chip, "RIGHT", -32, 0)
         end
         local custom = ns.db and type(ns.db.tileOrder) == "table" and ns.db.tileOrder[def.key] ~= nil
-        resetBtn:SetAlpha(custom and 1 or 0.45)
+        resetBtn:SetShown(custom)
     end
     row.orderKey, row.chips, row.resetBtn = def.key, chips, resetBtn
     row:Refresh()
-    widgets[#widgets + 1] = row
-    return row
+    TrackWidget(row)
+end
+
+function WK.TileArrangement(look)
+    if ns.Specs and ns.Specs.TileOrders then
+        Section(look, L.SEC_TILE_LAYOUT)
+        for _, def in ipairs(ns.Specs.TileOrders) do
+            local vis = def.class and ClassIs(def.class) or nil
+            local label = L[def.labelKey] or def.labelKey or def.key
+            local row = WK.IndexRow(look, label, L.TILE_ORDER_TIP, nil, vis, 76)
+            row.orderRow = true
+            WK.OnVisit(look, function() OrderControls(row, def) end)
+        end
+    end
 end
 
 function WK.BuildMisses(page)
@@ -3501,9 +4002,74 @@ function WK.BuildMisses(page)
     ToggleRow(page, "bearGrowlCard", L.TANK_GROWL_CARD, L.TANK_GROWL_CARD_TIP, nil, ClassIs("DRUID"))
 end
 
-local function BuildMessagesPages(messages, placement, scalePage)
-    -- Messages: what is shown, and how its text looks.
-    Section(messages, L.SEC_SHOWN, nil, nil, "INV_Misc_Note_01")
+-- Each choice shows its actual glyphs at the selected crit size. Only the
+-- labels are needed for search. Create the faces on the first visit.
+function WK.CritChoices(page)
+    Section(page, L.CRIT_STYLE)
+    local row = WK.IndexRow(page, L.CRIT_STYLE, L.CRIT_STYLE_TIP)
+    row.setting, row.dimBy = "critStyle", "enabled"
+    local choices = {}
+    for i, style in ipairs(ns.CRIT_STYLES) do
+        choices[i] = { style, L["CRIT_" .. style:upper()] }
+    end
+    row.searchItem.choices, WK.labels.critStyle = choices, L.CRIT_STYLE
+    WK.OnVisit(page, function()
+        local get, set = Bind("critStyle", nil, page)
+        row.label:Hide()
+        row.styles = {}
+        for i, choice in ipairs(choices) do
+            local b = CreateFrame("Button", nil, row)
+            b.value = choice[1]
+            local base = Fill(b, "BACKGROUND", COLOR.box)
+            base:SetPoint("TOPLEFT", 0, -WIN.BOX_RADIUS)
+            base:SetPoint("BOTTOMRIGHT", 0, WIN.BOX_RADIUS)
+            UI.PanelEnds(b, base, COLOR.box, WIN.BOX_RADIUS)
+            b.fill = Fill(b, "BORDER", COLOR.selected, 0)
+            b.fill:SetPoint("BOTTOMLEFT", WIN.BOX_RADIUS, 0)
+            b.fill:SetPoint("BOTTOMRIGHT", -WIN.BOX_RADIUS, 0)
+            b.fill:SetHeight(32)
+            b.label = Text(b, "BUTTON", COLOR.dim, choice[2])
+            b.label:SetPoint("BOTTOM", b, "BOTTOM", 0, 10)
+            b.example = ns.CritExample(b, b.value)
+            b.example:SetPoint("TOPLEFT")
+            b.example:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, WIN.BTN_H)
+            UI.SetupChoice(b, true)
+            b:SetScript("OnClick", function(self) set(self.value) end)
+            row.styles[i] = b
+        end
+        function row:Refresh()
+            for _, b in ipairs(self.styles) do
+                UI.PaintChoice(b, b.value == get())
+                if rawget(b, "check") then b.check:SetShown(b.chosen) end
+                b.example:Refresh()
+            end
+        end
+        function row:measure(dim)
+            local h, gap = WIN.BTN_H + 52, 8
+            local width = (self:GetWidth() + gap) / #self.styles
+            self:SetAlpha(dim and WIN.INACTIVE or 1)
+            for i, b in ipairs(self.styles) do
+                local left = math.floor(width * (i - 1))
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", self, "TOPLEFT", left, 0)
+                b:SetSize(math.floor(width * i) - gap - left, h)
+                local check = UI.Control(b, "check", 16, 0, COLOR.menuOn)
+                b.check = check
+                if check then
+                    check:ClearAllPoints()
+                    check:SetPoint("TOPRIGHT", b, "TOPRIGHT", -8, -8)
+                    check:SetShown(b.chosen)
+                end
+            end
+            return h
+        end
+        TrackWidget(row)
+    end)
+    return row
+end
+
+local function BuildMessagesPage(messages)
+    Section(messages, L.SEC_SHOWN)
     -- The module's own switch stands in the page's head. This one only for who turned the cards off and kept the sounds.
     ToggleRow(messages, "enabled", L.SHOW_PROCS, L.ENABLED_TIP, nil, function() return ns.db ~= nil and ns.db.enabled == false end)
     ToggleRow(messages, "windfury", L.SHOW_WINDFURY, L.WINDFURY_TIP, nil, WK.Melee).dimBy = WindfuryRowOff
@@ -3512,19 +4078,23 @@ local function BuildMessagesPages(messages, placement, scalePage)
     -- A test, under Windfury, which it is about: only on the author's machine (ns.DEV), never in
     -- a release.
     if ns.DEV then ToggleRow(messages, "wfLines", L.WF_LINES, L.WF_LINES_TIP).dimBy = "enabled" end
-    Section(messages, L.SEC_TEXT, nil, nil, "INV_Misc_Book_09")
-    FontRow(messages)
-    local crits = {}
-    for n, kind in ipairs(ns.CRIT_STYLES) do crits[n] = { key = kind, label = L["CRIT_" .. kind:upper()] } end
-    PickerRow(messages, "critStyle", L.CRIT_STYLE, L.CRIT_STYLE_TIP, function() return crits end).dimBy = "enabled"
-    SliderRow(messages, "critScale", L.CRIT_LARGER, L.CRIT_TIP, 1, 1.5, 0.05, Percent).dimBy = "enabled"
     SliderRow(messages, "hold", L.HOLD_FOR, L.HOLD_TIP, 0.5, 4, 0.1, Seconds).dimBy = function()
         return not (ns.ProcCardsOn() or ns.MissCardsOn())
     end
+    Section(messages, L.SEC_TEXT)
+    FontRow(messages)
+    SliderRow(messages, "critScale", L.CRIT_LARGER, L.CRIT_TIP, 1, 1.5, 0.05, Percent).dimBy = "enabled"
+    messages.critChoices = WK.CritChoices(messages)
+end
 
-    -- Placement: what can be dragged and how it snaps first (what a player opens this page for), then where the
-    -- messages sit at the plate, the tiles' sides and order, and the minimap button (until then the
-    -- nameplate's rows led and the unlock button stood two views down).
+local function BuildPlacementPage(placement)
+    local _, cards = WK.IndexOf("placement")
+    placement.examples = { pos = cards, ox = cards, oy = cards }
+    if ns.Plates then
+        local pair = { key = "platePlacement", spec = { key = "platePlacement", sample = ns.Plates.PlacementSample } }
+        placement.examples.plateDockSide, placement.examples.plateTargetGap, placement.examples.plateDockGap = pair, pair, pair
+    end
+    -- Place grid, minimap and optional DoTs beside the nameplate controls.
     -- Only where there is something to put back.
     local layout = Row(placement, L.V1_APPLY_LAYOUT, L.V1_APPLY_LAYOUT_TIP, nil, function()
         return ns.CanRestoreLayout() or not ns.IsDefaultLayout()
@@ -3549,8 +4119,8 @@ local function BuildMessagesPages(messages, placement, scalePage)
         self.control:SetShown(not current)
         UI.Action(self.control, saved and "restore" or "grid")
     end
-    widgets[#widgets + 1] = layout
-    Section(placement, L.SEC_UNLOCK_GRID or "Unlock grid & docking", nil, nil, "INV_Misc_Gear_01")
+    TrackWidget(layout)
+    Section(placement, L.SEC_UNLOCK_GRID).column = 1
     SegmentRow(placement, "unlockGrid", L.UNLOCK_GRID or "Grid size", L.UNLOCK_GRID_TIP, 220,
         { { 0, L.RANGE_OFF or "Off" }, { 8, "8" }, { 16, "16" }, { 32, "32" }, { 64, "64" } })
     ToggleRow(placement, "unlockSnap", L.UNLOCK_SNAP or "Snap to grid & center", L.UNLOCK_SNAP_TIP)
@@ -3558,14 +4128,17 @@ local function BuildMessagesPages(messages, placement, scalePage)
     SegmentRow(placement, "unlockDockGap", L.UNLOCK_DOCK_GAP or "Dock gap", L.UNLOCK_DOCK_GAP_TIP, 168,
         { { 0, "0 px" }, { 4, "4 px" }, { 8, "8 px" } }).dimBy = function() return ns.db and ns.db.unlockDock == false end
 
-    Section(placement, L.SEC_NAMEPLATE, nil, nil, "INV_Misc_Note_01")
+    Section(placement, L.SEC_MINIMAP).column = 1
+    ToggleRow(placement, "minimap", L.MINIMAP, L.MINIMAP_TIP, L.MINIMAP_HINT)
+
+    Section(placement, L.SEC_NAMEPLATE).column = 2
     SegmentRow(placement, "pos", L.SIDE, L.POS_TIP, 216,
         { { "left", L.POS_LEFT }, { "top", L.POS_TOP }, { "right", L.POS_RIGHT } }, true)
     SliderRow(placement, "ox", L.SHIFT_X, L.SHIFT_X_TIP, -200, 200, 5, Pixels)
     SliderRow(placement, "oy", L.SHIFT_Y, L.SHIFT_Y_TIP, -200, 200, 5, Pixels)
     if ns.Plates and ns.Plates.Supported and L.PLATE_SIGNETS_SEC then
         local plateVis = ns.Plates.Supported
-        Section(placement, L.PLATE_SIGNETS_SEC, plateVis, nil, "Ability_Warrior_BattleShout")
+        Section(placement, L.PLATE_SIGNETS_SEC, plateVis).column = 2
         SegmentRow(placement, "plateDockSide", L.PLATE_DOCK_SIDE, L.PLATE_DOCK_SIDE_TIP, 180,
             { { "auto", L.RANGE_AUTO }, { "left", L.POS_LEFT }, { "right", L.POS_RIGHT } }, false, nil, plateVis)
         SliderRow(placement, "plateTargetGap", L.PLATE_TARGET_GAP, L.PLATE_TARGET_GAP_TIP, 0, 80, 1, Pixels, true, nil, plateVis)
@@ -3573,73 +4146,104 @@ local function BuildMessagesPages(messages, placement, scalePage)
     end
     if ns.MultiDot then
         local supported = ns.MultiDot.Supported
-        Section(placement, L.DOTS_TITLE, supported, nil, "Spell_Shadow_AbominationExplosion")
+        Section(placement, L.DOTS_TITLE, supported, nil, "Spell_Shadow_AbominationExplosion").column = 1
         ToggleRow(placement, "multiDot", L.DOTS_ON, L.DOTS_ON_TIP, nil, supported).dimBy = "classDisplays"
-        SliderRow(placement, "dotScale", L.DOTS_SIZE, L.DOTS_SIZE_TIP, 0.8, 1.6, 0.05, Percent, true, nil, supported).dimBy = "multiDot"
     end
-    Section(placement, L.SEC_TILE_LAYOUT, nil, nil, "INV_Misc_Gem_Variety_02")
-    SegmentRow(placement, "tileSideDock", L.TILE_SIDE_DOCK, L.TILE_SIDE_DOCK_TIP, 248,
-        { { "balanced", L.TILE_DOCK_BALANCED }, { "left", L.POS_LEFT }, { "right", L.POS_RIGHT }, { "free", L.TILE_DOCK_FREE } })
-    if ns.Specs and ns.Specs.TileOrders then
-        for _, def in ipairs(ns.Specs.TileOrders) do
-            OrderRow(placement, def)
-        end
-    end
-    Section(placement, L.SEC_MINIMAP, nil, nil, "INV_Misc_Spyglass_03")
-    ToggleRow(placement, "minimap", L.MINIMAP, L.MINIMAP_TIP, L.MINIMAP_HINT)
+end
 
-    -- Unified Sizes & Scale page: master globalScale + every HUD element's own slider.
-    if scalePage then
-        local function TankClass()
-            local c = PlayerClass()
-            return c == "WARRIOR" or c == "DRUID" or c == "PALADIN"
+-- A click on a label previews without editing. Bind will refresh the
+-- stage on an edit, so switching examples there need not draw it twice.
+function WK.SelectExample(control, defer)
+    local panel = winCtx.pages[winCtx.shownPage]
+    if not panel or not rawget(panel, "examples") or CombatLocked() then return end
+    local prev = rawget(panel, "exampleControl")
+    if prev == control then return end
+    if prev and rawget(prev, "Mark") then prev:Mark(false) end
+    panel.exampleControl = control
+    if control and rawget(control, "Mark") then control:Mark(true) end
+    if not defer then
+        winCtx.stage:Pick(PAGES[winCtx.shownPage])
+        winCtx.stage:Refresh()
+    end
+end
+
+local function BuildScalePage(scalePage)
+    -- Reuse the feature's own preview without constructing its settings page.
+    scalePage.examples = {}
+    for name, key in pairs(WK.scaleForPage) do
+        local _, page = WK.IndexOf(name)
+        scalePage.examples[key] = page
+    end
+    if ns.Plates then
+        scalePage.examples.plateSignetSize = { key = "plateSignetSize", spec = { key = "plateSignetSize", sample = ns.Plates.SizeSample } }
+    end
+    if ns.TankCDs then
+        scalePage.examples.tankCdScale = { key = "tankCdScale", spec = { key = "tankCdScale", sample = ns.TankCDs.Sample } }
+    end
+    if ns.MultiDot then
+        scalePage.examples.dotScale = { key = "dotScale", spec = { key = "dotScale", sample = ns.MultiDot.SizeSample } }
+    end
+    local function TankClass()
+        local c = PlayerClass()
+        return c == "WARRIOR" or c == "DRUID" or c == "PALADIN"
+    end
+    -- Keep related controls together, including on classes without an opener or a tank mode.
+    Section(scalePage, L.TAB_CARDS).column = 1
+    SegmentRow(scalePage, "largeText", L.V1_TEXT_SIZE, L.V1_TEXT_TIP, 196,
+        { { false, L.V1_NORMAL }, { true, L.V1_LARGE } })
+    SliderRow(scalePage, "globalScale", L.GLOBAL_SCALE or "Overall scale", L.GLOBAL_SCALE_TIP,
+        0.6, 1.6, 0.05, Percent, true, L.GLOBAL_SCALE_HINT)
+
+    Section(scalePage, L.MOD_GRP_COMBAT).column = 1
+    SliderRow(scalePage, "twistScale", L.SCALE_TILES or "Class tiles", L.TILE_SIZE_TIP, 0.6, 2.0, 0.05, Percent, true, nil, HasTiles)
+    scalePage.cards = SliderRow(scalePage, "scale", L.SCALE_CARDS or "Proc cards", L.SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
+    SliderRow(scalePage, "warningScale", L.WARNING_SCALE or "Combat warnings & melee", L.WARNING_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
+    if ns.CombatTimer then
+        SliderRow(scalePage, "combatTimerScale", L.MOD_TIMER, L.COMBAT_TIMER_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
+    end
+    if ns.Plates and ns.Plates.Supported and L.PLATE_SIGNETS_SEC then
+        SliderRow(scalePage, "plateSignetSize", L.PLATE_SIGNETS_SEC, nil, 20, 36, 2, Pixels, true, nil, ns.Plates.Supported)
+    end
+    if ns.MultiDot then
+        SliderRow(scalePage, "dotScale", L.DOTS_TITLE, L.DOTS_SIZE_TIP, 0.8, 1.6, 0.05, Percent, true, nil, ns.MultiDot.Supported).dimBy =
+            function() return not ns.db.multiDot or not ns.ClassDisplaysOn() end
+    end
+
+    Section(scalePage, L.MOD_GRP_GROUP).column = 2
+    SliderRow(scalePage, "tankCdScale", L.TANK_CD_SCALE or "Tank cooldown timers", L.TANK_CD_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true, nil, TankClass)
+    SliderRow(scalePage, "pullScale", L.PAGE_PULL or "Pull light", L.PULL_SIZE_TIP, 0.5, 2.0, 0.05, Percent, true)
+    SliderRow(scalePage, "bannerScale", L.MOD_PRECAST, L.BANNER_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true, nil,
+        function() return ns.PullOpener.Supported() end)
+    if ns.RaidDebuffs then
+        SliderRow(scalePage, "rdBarScale", L.MOD_DEBUFF, L.RD_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
+    end
+
+    Section(scalePage, L.MOD_GRP_ITEMS).column = 2
+    if ns.Consumables then
+        local row = SliderRow(scalePage, "consumableScale", L.CONS_SCALE, L.CONS_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
+        WK.DrawRow(row)
+        function row:Refresh()
+            local fitted = ns.Consumables.FittedPercent()
+            self.label:SetText(fitted and (L.CONS_SCALE .. " " .. L.CONS_SCALE_FIT_TAG:format(fitted)) or L.CONS_SCALE)
         end
-        SegmentRow(scalePage, "largeText", L.V1_TEXT_SIZE, L.V1_TEXT_TIP, 196,
-            { { false, L.V1_NORMAL }, { true, L.V1_LARGE } })
-        SliderRow(scalePage, "globalScale", L.GLOBAL_SCALE or "Overall scale", L.GLOBAL_SCALE_TIP,
-            0.6, 1.6, 0.05, Percent, true, L.GLOBAL_SCALE_HINT)
-        Section(scalePage, L.SEC_SCALE_ELEMENTS or "Individual element sizes", nil, nil, "INV_Misc_Gem_Variety_02")
-        SliderRow(scalePage, "twistScale", L.SCALE_TILES or "Class tiles", L.TILE_SIZE_TIP, 0.6, 2.0, 0.05, Percent, true, nil, HasTiles)
-        SliderRow(scalePage, "scale", L.SCALE_CARDS or "Proc cards", L.SCALE_TIP, 0.5, 2.0, 0.05, Percent)
-        SliderRow(scalePage, "gearProcScale", L.MOD_GEAR, L.GEAR_PROC_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
-        SliderRow(scalePage, "tankCdScale", L.TANK_CD_SCALE or "Tank cooldown timers", L.TANK_CD_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true, nil, TankClass)
-        SliderRow(scalePage, "warningScale", L.WARNING_SCALE or "Combat warnings & melee", L.WARNING_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
-        SliderRow(scalePage, "pullScale", L.PAGE_PULL or "Pull light", L.PULL_SIZE_TIP, 0.5, 2.0, 0.05, Percent, true)
-        SliderRow(scalePage, "bannerScale", L.MOD_PRECAST, L.BANNER_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true, nil,
-            function() return ns.PullOpener.Supported() end)
-        if ns.CombatTimer then
-            SliderRow(scalePage, "combatTimerScale", L.MOD_TIMER, L.COMBAT_TIMER_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
+        TrackWidget(row)
+        function ns.Consumables.RefreshScaleLabel()
+            row:Refresh()
+            if scalePage:IsVisible() then Relayout(scalePage) end
         end
-        if ns.Consumables then
-            local row = SliderRow(scalePage, "consumableScale", L.CONS_SCALE, L.CONS_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
-            function row:Refresh()
-                local fitted = ns.Consumables.FittedPercent()
-                self.label:SetText(fitted and (L.CONS_SCALE .. " " .. L.CONS_SCALE_FIT_TAG:format(fitted)) or L.CONS_SCALE)
-            end
-            widgets[#widgets + 1] = row
-            function ns.Consumables.RefreshScaleLabel()
-                row:Refresh()
-                if scalePage:IsVisible() then Relayout(scalePage) end
-            end
-        end
-        if ns.RaidDebuffs then
-            SliderRow(scalePage, "rdBarScale", L.MOD_DEBUFF, L.RD_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
-        end
-        if ns.Trinkets then
-            SliderRow(scalePage, "trinketScale", L.TRK_SCALE or "Trinket Menu", L.TRK_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
-        end
-        SliderRow(scalePage, "realScale", L.MOD_REAL, L.REAL_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
-        if ns.Plates and ns.Plates.Supported and L.PLATE_SIGNET_SIZE then
-            SliderRow(scalePage, "plateSignetSize", L.PLATE_SIGNET_SIZE, L.PLATE_SIGNET_SIZE_TIP, 20, 36, 2, Pixels, true, nil, ns.Plates.Supported)
-        end
-        -- A size of a module that is off is dimmed as the module is in the sidebar.
-        local owner = { twistScale = "classDisplays", scale = "procModule", gearProcScale = "gearTimers", warningScale = "combatWarnings",
-            pullScale = "pullLight", bannerScale = "pullOpener", combatTimerScale = "combatTimer", consumableScale = "consumables",
-            rdBarScale = "rdOn", trinketScale = "trinketMenu", realScale = "realLoot" }
-        for _, item in ipairs(scalePage.items) do
-            local def = ns.Modules.byKey[owner[rawget(item.frame, "setting") or ""] or ""]
-            if def then item.frame.dimBy = function() return not ns.Modules.On(def) end end
-        end
+    end
+    if ns.Trinkets then
+        SliderRow(scalePage, "trinketScale", L.TRK_SCALE or "Trinket Menu", L.TRK_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
+    end
+    SliderRow(scalePage, "gearProcScale", L.MOD_GEAR, L.GEAR_PROC_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
+    SliderRow(scalePage, "realScale", L.MOD_REAL, L.REAL_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
+    -- A size of a module that is off is dimmed as the module is in the sidebar.
+    local owner = { twistScale = "classDisplays", scale = "procModule", gearProcScale = "gearTimers", warningScale = "combatWarnings",
+        pullScale = "pullLight", bannerScale = "pullOpener", combatTimerScale = "combatTimer", consumableScale = "consumables",
+        rdBarScale = "rdOn", trinketScale = "trinketMenu", realScale = "realLoot" }
+    for _, item in ipairs(scalePage.items) do
+        local def = ns.Modules.byKey[owner[rawget(item.frame, "setting") or ""] or ""]
+        if def then item.frame.dimBy = function() return not ns.Modules.On(def) end end
     end
 end
 
@@ -3681,12 +4285,9 @@ local function BuildRetPage(seals)
         row.label:SetText("")   -- the seal names itself; the label is the search's
         row.sideButton:SetPoint("RIGHT", at, "LEFT", -8, 0)
         row.setting = pair[2] .. "," .. pair[3]
+        row.searchItem.get, row.searchItem.entries = get, ns.Twist.SealList
     end
-    if ns.RetShock and L.RET_SHOCK_SEC then
-        Section(twist, L.RET_SHOCK_SEC, nil, nil, 20473)
-        SegmentRow(twist, "retShock", L.RET_SHOCK_OPT, L.RET_SHOCK_TIP, 180,
-            { { "auto", L.RANGE_AUTO }, { "on", L.RANGE_ON }, { "off", L.RANGE_OFF } })
-    end
+    SpecKit.PaladinCues(twist)
     -- What stands on the bar with the tile, from left to right.
     Section(twist, L.SEC_BAR or L.SEC_ACTIVE_SEAL, nil, nil, 20154)
     ToggleRow(twist, "sealChip", L.SEAL_CHIP, L.SEAL_CHIP_TIP)
@@ -3694,7 +4295,11 @@ local function BuildRetPage(seals)
     if ns.RetShock and L.RET_VENG_OPT then
         ToggleRow(twist, "retVengeance", L.RET_VENG_OPT, L.RET_VENG_TIP)
     end
-    SpecKit.PaladinCues(twist)
+    if ns.RetShock and L.RET_SHOCK_SEC then
+        Section(twist, L.RET_SHOCK_SEC, nil, nil, 20473)
+        SegmentRow(twist, "retShock", L.RET_SHOCK_OPT, L.RET_SHOCK_TIP, 180,
+            { { "auto", L.RANGE_AUTO }, { "on", L.RANGE_ON }, { "off", L.RANGE_OFF } })
+    end
 
 end
 
@@ -3716,7 +4321,7 @@ local function PageBreadcrumb(pageDef)
     if sg then
         local tabLabel = pageDef.name or pageDef.key
         for _, tab in ipairs(sg.tabs) do
-            if tab[1] == pageDef.key then tabLabel = tab[2] or tabLabel; break end
+            if tab[1] == pageDef.key then tabLabel = WK.TabName(tab, pageDef); break end
         end
         return (sg.name or "") .. " › " .. tabLabel
     end
@@ -3732,12 +4337,22 @@ local function FoldText(s)
     if type(s) ~= "string" then return "" end
     -- Lua 5.1's lower() only handles ASCII here. Match the way players
     -- actually type an umlaut, a hyphenated spell or an English possessive.
-    return (s:lower():gsub("Ä", "ae"):gsub("Ö", "oe"):gsub("Ü", "ue")
-        :gsub("ä", "ae"):gsub("ö", "oe"):gsub("ü", "ue"):gsub("ß", "ss"):gsub("ẞ", "ss")
-        -- U+2011 (pasted non-breaking hyphen) is input only. Highway has no glyph for it.
-        :gsub("’", ""):gsub("'", ""):gsub("\226\128\145", "-"):gsub("–", "-")
-        :gsub("[%s%-_!]+", " "):gsub("pre cast", "precast"):match("^%s*(.-)%s*$"))
+    s = s:lower()
+    if s:find("[\128-\255]") then
+        s = s:gsub("Ä", "ae"):gsub("Ö", "oe"):gsub("Ü", "ue")
+            :gsub("ä", "ae"):gsub("ö", "oe"):gsub("ü", "ue"):gsub("ß", "ss"):gsub("ẞ", "ss")
+            :gsub("’", ""):gsub("\226\128\145", "-"):gsub("–", "-")
+    end
+    if s:find("'", 1, true) then s = s:gsub("'", "") end
+    if not s:find("[%s%-_!]") then return s end
+    s = s:gsub("[%s%-_!]+", " ")
+    if s:find("pre cast", 1, true) then s = s:gsub("pre cast", "precast") end
+    if s:sub(1, 1) == " " then s = s:sub(2) end
+    if s:sub(-1) == " " then s = s:sub(1, -2) end
+    return s
 end
+
+WK.FoldText = FoldText
 
 -- Players often search for the English word they saw in combat, also on
 -- deDE. Map that word to the actual control, not an entire page of settings.
@@ -3760,7 +4375,7 @@ local TERMS = {
     hunterTrack = "track|track beasts|track dragonkin|track demons|track elementals|track giants|track undead|track humanoids",
     hunterWeaveView = "auto shot|melee swing|raptor strike|trap cooldown|nahkampfschwung|raptorstoss|falle|weave timer",
     multiDot = "multidot|multi dot|multi-dot|dots|bleeds|blutungen|off target|nebenziele|auf weiteren zielen|corruption|moonfire|pain|flame shock|serpent sting",
-    dotScale = "multidot size|dot timer|dot groesse|list size|skalierung",
+    dotScale = "multidot size|dot timer|dot groesse|list size|skalierung|groesse der liste|multi dot liste",
     hunterWeave = "weave|hit|stay|back|raptor strike|raptorstoss|mongoose bite|mungobiss", hunterTrap = "trap", hunterHawk = "hawk", hunterSniper = "sniper",
     shamanShield = "no shield|no water shield", imbueHint = "no weapon imbue", imbueSoon = "imbue ends soon",
     totemHint = "no windfury totem|totem out of range", totemRedrop = "re drop totem|redrop totem",
@@ -3779,6 +4394,8 @@ local TERMS = {
     mageScorch = "no scorch|missing scorch|versengen fehlt|fehlendes versengen",
     mageScorchTimer = "scorch|scorch timer|versengen|versengen timer|versengen stapel|fire vulnerability|feuerverwundbarkeit",
     enabled = "proc messages|proc meldungen|proc cards|proc karten",
+    critStyle = "crit|critical hits|kritische treffer|spark|funke|underline|unterstrich|crit tag|crit schild|size only|nur groesser",
+    hold = "stays for|duration|bleibt fuer|anzeigedauer",
     globalScale = "groesse|gesamtgroesse|groessen|scale|global scale|size|master",
     twist = "twist|twisting|seal twisting|twist kachel", twistJudge = "judge|judge first|judgement|richturteil",
     seals = "seals|siegel|seal cards|siegelkarten",
@@ -3801,17 +4418,24 @@ local TERMS = {
         .. "|prism of duality|deathbringer|secarealas|yjnraathma|soulrip|riftbite|rumination|shadow oil|schattenoel"
         .. "|frost oil|frostoel|firestone|feuerstein|weapon oil|waffenoel|schmuckstueck",
     plateExecute = "execute hammer of wrath shadow word death on nameplates|hinrichten hammer des zorns schattenwort tod namensplakette",
+    plateSignetSize = "nameplate icon size|symbolgroesse|plaketten groesse",
+    plateDockGap = "gap at other nameplates|abstand an anderen plaketten",
+    tileSideDock = "position|class tile|klassenkachel",
+    sealScale = "standalone size|groesse ohne kachel",
+    twistGlowColor = "highlight color|farbe der hervorhebung",
+    trinketFlyoutTrigger = "open list with|auswahl oeffnen mit|right click|rechtsklick|mouse over|drueberfahren|shift halten",
     plateOverpower = "overpower bloodthrill on nameplates|ueberwaeltigen namensplakette",
     flameWrath = "flame wrath",
 }
 
+local legacyNames = { layout = L.NAV_LAYOUT, warnings = L.NAV_WARNINGS, feed = L.NAV_FEED, helpers = L.NAV_WARNINGS }
 function WK.Aliases(page, item)
     local group = WIN.SUB_OF[page.key]
-    local legacy = group and ({ layout = L.NAV_LAYOUT, warnings = L.NAV_WARNINGS, feed = L.NAV_FEED,
-        helpers = L.NAV_WARNINGS })[group.key] or ""
+    local legacy = group and legacyNames[group.key] or ""
     local key = rawget(item.row, "setting")
     if key == "scale" then return legacy .. " " .. L.SCALE .. " " .. L.PAGE_MESSAGES end
     if key == "twistScale" then return legacy .. " " .. L.TILE_SIZE .. " " .. L.PAGE_LOOK end
+    if legacy == "" then return key end
     return legacy .. " " .. tostring(key or "")
 end
 
@@ -3828,26 +4452,58 @@ local function IndexItem(page, item)
     return entry
 end
 
+-- Tab names and the title of a module may depend on the class or spec.
+-- Keep only the current two spellings per definition, never typed queries.
+local headings = {}
+local function FoldHeading(def, label, detail)
+    local entry = headings[def]
+    if not entry or entry.label ~= label or entry.detail ~= detail then
+        local name = FoldText(label)
+        entry = { label = label, detail = detail, name = name, more = label == detail and name or FoldText(detail) }
+        headings[def] = entry
+    end
+    return entry.name, entry.more
+end
+
+-- Give a named settings page its own first hit. A partial query still
+-- searches individual controls, without duplicating whole sections.
+local destinations = {}
+for _, link in ipairs({
+    { "scale", L.V1_LAYOUT, L.TAB_SCALE }, { "scale", L.TAB_SCALE, L.V1_LAYOUT },
+    { "placement", L.TAB_POSITION, L.V1_LAYOUT }, { "look", L.TAB_STYLE, L.V1_LAYOUT },
+    { "sounds", L.MOD_AREA_SOUNDS }, { "log", L.TAB_LOG },
+}) do destinations[FoldText(link[2])] = link end
+destinations[FoldText(L.PAGE_PLACEMENT)] = destinations[FoldText(L.TAB_POSITION)]
 local function SearchMatches(query)
     local out = {}
     if type(query) ~= "string" or not (winCtx.pages and PAGES) then return out end
-    local q = FoldText(query):match("^%s*(.-)%s*$")
+    local q = FoldText(query)
     if q == "" then return out end
+    local exact, warning = "|" .. q .. "|", q:sub(1, 3) == "no "
     local tokens = {}
     for tok in q:gmatch("%S+") do tokens[#tokens + 1] = tok end
     if #tokens == 0 then return out end
     local order, own = 0, WK.PlayerPage()
+    local link = destinations[q]
+    if link then
+        local dest, def = WK.IndexOf(link[1])
+        if PageShown(def) then
+            order = 1
+            out[1] = { destination = true, pageIndex = dest, pageKey = def.key, row = def,
+                label = link[2], breadcrumb = link[3] or "", sub = "", score = 1000, order = order }
+        end
+    end
     -- Module names and familiar aliases are direct destinations, even when
     -- their settings are collapsed or excluded by the current list filter.
     for _, def in ipairs(ns.Modules.list) do
-        local dest = ns.Modules.Destination(def)
         local label = ns.Modules.Name(def)
-        local name, terms = FoldText(label), FoldText(def.terms)
-        local matches = dest ~= nil and ns.Modules.Available(def)
+        local name, terms = FoldHeading(def, label, def.terms)
+        local matches = not warning
         for _, tok in ipairs(tokens) do
             if not (name:find(tok, 1, true) or terms:find(tok, 1, true)) then matches = false; break end
         end
-        if matches and q:sub(1, 3) ~= "no " then
+        local dest = matches and ns.Modules.Available(def) and ns.Modules.Destination(def)
+        if dest then
             order = order + 1
             out[#out + 1] = {
                 module = def, pageIndex = dest, pageKey = PAGES[dest].key, row = winCtx.nav.entries[def.key],
@@ -3857,23 +4513,19 @@ local function SearchMatches(query)
         end
     end
     for pageIdx, pageDef in ipairs(PAGES) do
-        local page = winCtx.pages[pageIdx]
+        local page = PageShown(pageDef) and WK.EnsurePage(pageIdx, true)
         local sItems = page and rawget(page, "searchItems")
-        if sItems and PageShown(pageDef) then
+        if sItems then
             local crumb = PageBreadcrumb(pageDef)
-            local crumbLow = FoldText(crumb)
-            local pageNameLow = FoldText(tostring(pageDef.name or ""))
+            local crumbLow, pageNameLow = FoldHeading(pageDef, crumb, pageDef.name)
             for _, item in ipairs(sItems) do
                 if not item.visible or item.visible() == true then
-                    local label = type(item.label) == "string" and item.label or ""
-                    local hint = type(item.hint) == "string" and item.hint or ""
-                    local tip = type(item.tip) == "string" and item.tip or ""
-                    local sec = type(item.section) == "string" and item.section or ""
                     local ix = IndexItem(pageDef, item)
                     local ok, score = true, 0
-                    for _, tok in ipairs(tokens) do
-                        if ix.name:sub(1, #tok) == tok then score = score + 100
-                        elseif ix.name:find(tok, 1, true) then score = score + 75
+                    for i = 1, #tokens do
+                        local tok = tokens[i]
+                        local at = ix.name:find(tok, 1, true)
+                        if at then score = score + (at == 1 and 100 or 75)
                         elseif ix.terms:find(tok, 1, true) then score = score + 70
                         elseif ix.detail:find(tok, 1, true) then score = score + 50
                         elseif crumbLow:find(tok, 1, true) or pageNameLow:find(tok, 1, true) then score = score + 40
@@ -3882,17 +4534,21 @@ local function SearchMatches(query)
                     end
                     -- "NO SCORCH" is one HUD cue. A stray "no" somewhere
                     -- in the tooltip of a raid debuff isn't that warning.
-                    if ok and q:sub(1, 3) == "no " then
+                    if ok and warning then
                         ok = ix.terms:find(q, 1, true) or ix.name:find(q, 1, true)
                             or ix.detail:find(q, 1, true) or ix.other:find(q, 1, true)
                     end
-                    if ix.terms:find("|" .. q .. "|", 1, true) then
+                    if ok and ix.terms:find(exact, 1, true) then
                         -- The same cue may have distinct switches for several specs; with no learned spec yet, prefer the default-on switch.
                         local defBoost = (own == nil and item.row and item.row.setting and ns.DEFAULTS and ns.DEFAULTS[item.row.setting] == true) and 10 or 0
                         score = score + 500 + (pageDef.key == own and 100 or 0) + defBoost
                     elseif ix.name == q then score = score + 400
-                    elseif ix.name:find(q, 1, true) then score = score + 80 end
-                    if ok and label ~= "" then
+                    elseif ok and ix.name:find(q, 1, true) then score = score + 80 end
+                    if ok and type(item.label) == "string" and item.label ~= "" then
+                        local label = item.label
+                        local hint = type(item.hint) == "string" and item.hint or ""
+                        local tip = type(item.tip) == "string" and item.tip or ""
+                        local sec = type(item.section) == "string" and item.section or ""
                         order = order + 1
                         out[#out + 1] = {
                             pageIndex = pageIdx, pageKey = pageDef.key, row = item.row,
@@ -3938,16 +4594,18 @@ local function FlashRow(row)
     if not rawget(row, "_searchFlash") then
         local fl = Fill(row, "BACKGROUND", COLOR.menuHover, 0.08)
         fl:SetAllPoints()
-        local bar = Fill(row, "ARTWORK", COLOR.menuMark, 1)
+        local bar = Fill(row, "ARTWORK", COLOR.lit, 1)
         bar:SetWidth(3)
         bar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
         bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 2)
+        UI.AddPulse(bar, 1)
         row._searchFlash, row._searchBar = fl, bar
     end
     row._searchSeq = (rawget(row, "_searchSeq") or 0) + 1
     local seq = row._searchSeq
     row._searchFlash:Show()
     row._searchBar:Show()
+    UI.Arrive(row._searchBar, row._searchBar)
     if ns.After then
         ns.After(1.8, function()
             if rawget(row, "_searchSeq") == seq then
@@ -3959,14 +4617,14 @@ local function FlashRow(row)
 end
 
 local function JumpToMatch(entry)
-    if not (entry and entry.pageIndex and winCtx.pages and winCtx.pages[entry.pageIndex]) then return false end
-    OpenPage(entry.pageIndex)
+    if not (entry and entry.pageIndex and winCtx.pages and PageShown(PAGES[entry.pageIndex])) then return false end
+    OpenPage(entry.pageIndex, entry.row)
     local page = winCtx.pages[entry.pageIndex]
+    if entry.destination then return true end
     if entry.module then
         FlashRow(winCtx.pageHead.power)
         return true
     end
-    Relayout(page)
     local rowY = 0
     for _, item in ipairs(page.items) do
         if item.frame == entry.row then rowY = item.y or 0; break end
@@ -3979,26 +4637,187 @@ local function JumpToMatch(entry)
     return true
 end
 
-local function BuildSearch(f, header, rightAnchor)
-    local wrap = CreateFrame("Frame", nil, header)
-    wrap:SetSize(220, WIN.BTN_H)
-    wrap:SetPoint("RIGHT", rightAnchor, "LEFT", -4, 0)
-    wrap.bg = Fill(wrap, "BACKGROUND", COLOR.inset, 0.95)
+function WK.OpenSize(key)
+    local index = WK.IndexOf("scale")
+    local page = WK.EnsurePage(index, true)
+    for _, item in ipairs(page.searchItems) do
+        if rawget(item.row, "setting") == key and (not item.visible or item.visible()) then
+            return JumpToMatch({ pageIndex = index, row = item.row })
+        end
+    end
+    return false
+end
+
+-- Each visit remembers its own scroll offset, even on a second trip to
+-- the same page. Zero denotes the guide. Nothing persists across windows.
+function WK.BuildHistory(header)
+    local pages, pos = {}, 0
+    local h = {}
+    local function Remember()
+        local visit = pages[pos]
+        if not visit then return end
+        local page = visit.index == 0 and winCtx.guideView or winCtx.pages[visit.index]
+        if not page then return end -- direct launch with an unvisited Back destination
+        visit.scroll = page.scroll
+        if visit.index == 0 then visit.selection, visit.spec = page:Selection() end
+        local example = rawget(page, "exampleControl")
+        visit.focusRow = example and example:GetParent()
+    end
+    local function Target(step)
+        local at = pos + step
+        while pages[at] do
+            local dest = pages[at].index
+            if dest == 0 or PageShown(PAGES[dest]) then return at, dest end
+            at = at + step
+        end
+    end
+    local function Arrow(step, point, icon, title)
+        local b = CreateFrame("Button", nil, header)
+        b:SetSize(32, 32)
+        b:SetPoint("LEFT", header, "LEFT", WIN.NAV_W + WIN.PAD + point, 0)
+        local hover = Fill(b, "BACKGROUND", COLOR.menuHover, 0)
+        hover:SetAllPoints()
+        b:SetScript("OnEnter", function()
+            local _, dest = Target(step)
+            if not dest then return end
+            Paint(hover, COLOR.menuHover, WIN.HOVER)
+            UI.ControlTint(b, COLOR.menuOn)
+            ShowTip(b, title, dest == 0 and ns.ClassGuide.title or PageBreadcrumb(PAGES[dest]))
+        end)
+        b:SetScript("OnLeave", function()
+            Paint(hover, COLOR.menuHover, 0)
+            UI.ControlTint(b, COLOR.text)
+            HideTip(b)
+        end)
+        b:SetScript("OnClick", function()
+            local at, dest = Target(step)
+            if not dest then return end
+            HideTip(b)
+            Paint(hover, COLOR.menuHover, 0)
+            Remember()
+            pos = at
+            local visit = pages[at]
+            if dest == 0 then winCtx.nav.OpenGuide(visit) else OpenPage(dest, visit.focusRow) end
+            -- Content can shrink while away. Fit clamps the old position.
+            local page = dest == 0 and winCtx.guideView or winCtx.pages[dest]
+            page.scroll = visit.scroll
+            page.viewport:Fit()
+        end)
+        function b:Fit()
+            local enabled = Target(step) ~= nil
+            self:SetEnabled(enabled)
+            self:SetAlpha(enabled and 1 or 0.35)
+            UI.Control(self, icon, 18, nil, COLOR.text, winCtx.PX)
+        end
+        return b
+    end
+    h.back = Arrow(-1, -6, "left", L.NAV_BACK)
+    h.forward = Arrow(1, 26, "right", L.NAV_FORWARD)
+
+    local home = CreateFrame("Button", nil, header)
+    h.home = home
+    home:SetHeight(40)
+    home:SetPoint("LEFT", h.forward, "RIGHT", 12, 0)
+    local emblem = home:CreateTexture(nil, "ARTWORK")
+    emblem:SetSize(28, 28)
+    emblem:SetPoint("LEFT", home, "LEFT", 6, 0)
+    emblem:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    UI.IconVignette(home, emblem)
+    local label = Text(home, "BUTTON", COLOR.text)
+    label:SetWordWrap(false)
+    local spec = Text(home, "META", COLOR.dim)
+    spec:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -2)
+    spec:SetWordWrap(false)
+    home.className, home.specName = label, spec
+    local lift = Fill(home, "BACKGROUND", COLOR.menuHover, 0)
+    lift:SetAllPoints()
+    home:SetScript("OnEnter", function()
+        Paint(lift, COLOR.menuHover, WIN.HOVER)
+        ShowTip(home, L.NAV_ACTIVE, "")
+    end)
+    home:SetScript("OnLeave", function() Paint(lift, COLOR.menuHover, 0); HideTip(home) end)
+    home:SetScript("OnClick", function()
+        local index = WK.ForClass()
+        if index then OpenPage(index) end
+    end)
+    function h:Fit()
+        self.back:Fit()
+        self.forward:Fit()
+        local token, index = PlayerClass(), WK.ForClass()
+        local path = UI.ClassIconPath(token)
+        home:SetShown(path ~= nil and index ~= nil)
+        if not (path and index) then return end
+        if token ~= self.class then emblem:SetTexture(path); self.class = token end
+        local name = L["NAV_" .. token]
+        local active = WK.PlayerPage() == PAGES[index].key
+        label:SetText(name)
+        label:ClearAllPoints()
+        label:SetPoint("LEFT", emblem, "RIGHT", 10, active and (WIN.META / 2 + 1) or 0)
+        Tint(label, ClassColor(token) or COLOR.text)
+        spec:SetText(active and PAGES[index].name or "")
+        spec:SetShown(active)
+        home:SetWidth(math.ceil(math.max(UI.TextWidth(label), UI.TextWidth(spec))) + 56)
+    end
+    function h:Visit(index)
+        if not pages[pos] or pages[pos].index ~= index then
+            Remember()
+            for i = #pages, pos + 1, -1 do pages[i] = nil end
+            local visit
+            if pos == 20 then visit = table.remove(pages, 1) else pos = pos + 1 end
+            visit = visit or {}
+            visit.index, visit.scroll, visit.selection, visit.focusRow = index, 0, nil, nil
+            pages[pos] = visit
+        end
+        self.back:Fit()
+        self.forward:Fit()
+    end
+    function h:Reset() pages, pos = {}, 0 end
+    function h:Counts() return math.max(0, pos - 1), #pages - pos end
+    return h
+end
+
+-- A result is a link, never a second control. Show only values that can
+-- be read from a regular binding without opening a page or scanning bags.
+local function SearchValue(row)
+    local item, key = rawget(row, "searchItem"), rawget(row, "setting")
+    if not item then return end
+    local v = ns.db[key]
+    if item.get then v = item.get() end
+    if item.toggle then return v == true and L.MOD_ON or L.MOD_OFF end
+    if item.format and type(v) == "number" then return item.format(v) end
+    if item.entries then return ns.MediaLabel(item.entries(), v) end
+    if item.sound then return ns.SoundLabel(v) end
+    if key == "font" then return ns.FontLabel(v) end
+    if item.choices then
+        for _, choice in ipairs(item.choices) do
+            if choice[1] == v then return choice[2] end
+        end
+    end
+end
+
+function WK.QueryField(parent, width, hint, media)
+    local wrap = CreateFrame("Frame", nil, parent)
+    wrap.bg = Fill(wrap, "BACKGROUND", COLOR.box)
     wrap.bg:SetAllPoints()
     wrap.border = Border(wrap, COLOR.line, winCtx.PX)
 
     local clearBtn = CreateFrame("Button", nil, wrap)
-    clearBtn:SetSize(24, 24)
+    clearBtn:SetSize(40, 24)
     clearBtn:SetPoint("RIGHT", wrap, "RIGHT", -2, 0)
-    clearBtn.label = Text(clearBtn, "ROW", COLOR.dim, "×")
-    clearBtn.label:SetPoint("CENTER", clearBtn, "CENTER", 0, 0)
-    clearBtn.restColor = COLOR.dim
-    UI.Action(clearBtn, "close", "only", 14)
+    local keyFill = Fill(clearBtn, "BACKGROUND", COLOR.menuRaised)
+    keyFill:SetPoint("TOPLEFT", 2, -2)
+    keyFill:SetPoint("BOTTOMRIGHT", -2, 2)
+    clearBtn.label = Text(clearBtn, "META", COLOR.navText, media and "×" or "Esc")
+    clearBtn.label:SetPoint("CENTER")
     clearBtn:SetScript("OnEnter", function(self)
-        Tint(self.label, COLOR.lit); UI.ControlTint(self, COLOR.lit); ShowTip(self, L.SEARCH_CLEAR_TIP, "")
+        Paint(keyFill, COLOR.selected)
+        Tint(self.label, COLOR.menuOn)
+        ShowTip(self, L.SEARCH_CLEAR_TIP, "")
     end)
     clearBtn:SetScript("OnLeave", function(self)
-        Tint(self.label, COLOR.dim); UI.ControlTint(self, COLOR.dim); HideTip(self)
+        Paint(keyFill, COLOR.menuRaised)
+        Tint(self.label, COLOR.navText)
+        HideTip(self)
     end)
     clearBtn:Hide()
 
@@ -4006,18 +4825,45 @@ local function BuildSearch(f, header, rightAnchor)
     wrap:EnableMouse(true)
     wrap:SetScript("OnMouseDown", function() box:SetFocus() end)
     if box.SetAutoFocus then box:SetAutoFocus(false) end
+    box:SetJustifyH("LEFT")
     if box.SetMaxLetters then box:SetMaxLetters(48) end
     if box.SetTextInsets then box:SetTextInsets(2, 2, 0, 0) end
     WK.Font(WK.Track(box, "META"), "META")
     if box.SetTextColor then box:SetTextColor(COLOR.text[1], COLOR.text[2], COLOR.text[3]) end
 
-    local ph = Body(wrap, "META", COLOR.dim, L.SEARCH_PLACEHOLDER or "Search options...")
+    local ph = Body(wrap, "META", COLOR.dim, hint)
     ph:SetPoint("LEFT", box, "LEFT", 2, 0)
     ph:SetPoint("RIGHT", box, "RIGHT", -2, 0)
     ph:SetJustifyH("LEFT")
     if ph.SetJustifyV then ph:SetJustifyV("MIDDLE") end
     ph:SetWordWrap(false)
 
+    local api = { wrap = wrap, box = box, clear = clearBtn, placeholder = ph }
+    box:SetScript("OnEditFocusGained", function()
+        StopKeybindCapture()
+        api.focus = true; PaintBorder(wrap.border, COLOR.menuMark); UI.ControlTint(wrap, COLOR.text)
+    end)
+    box:SetScript("OnEditFocusLost", function()
+        api.focus = false; PaintBorder(wrap.border, COLOR.line); UI.ControlTint(wrap, COLOR.dim)
+    end)
+    function api.Fit()
+        wrap:SetSize(width, WIN.BTN_H)
+        if media then UI.Action(clearBtn, "close", "only", 14) end
+        local side = ns.db.largeText and 18 or 16
+        api.icon = UI.Control(wrap, "search", side, 10, api.focus and COLOR.text or COLOR.dim, winCtx.PX)
+        box:ClearAllPoints()
+        box:SetPoint("TOPLEFT", wrap, "TOPLEFT", api.icon and side + 16 or 8, 0)
+        box:SetPoint("BOTTOMRIGHT", wrap, "BOTTOMRIGHT", -44, 0)
+    end
+    api.Fit()
+
+    return api
+end
+
+local function BuildSearch(f, header, rightAnchor)
+    local api = WK.QueryField(header, 220, L.SEARCH_PLACEHOLDER)
+    local wrap, box, clearBtn, ph = api.wrap, api.box, api.clear, api.placeholder
+    wrap:SetPoint("RIGHT", rightAnchor, "LEFT", -4, 0)
     -- Results overlay over the right content area (sidebar stays clickable, header search stays focused).
     local panel = CreateFrame("Frame", nil, f)
     panel:SetPoint("TOPLEFT", f, "TOPLEFT", WIN.NAV_W + 1, -WIN.HEADER_H)
@@ -4027,20 +4873,28 @@ local function BuildSearch(f, header, rightAnchor)
     panel:EnableMouse(true)
     panel:Hide()
 
+    local topInset = 48
     local head = CreateFrame("Frame", nil, panel)
-    head:SetPoint("TOPLEFT", panel, "TOPLEFT", WIN.PAD, -8)
-    head:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -WIN.PAD, -8)
-    head:SetHeight(24)
-    local countText = Text(head, "META", COLOR.dim, "")
+    head:SetPoint("TOPLEFT", panel, "TOPLEFT", WIN.PAD, 0)
+    head:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -WIN.PAD, 0)
+    head:SetHeight(topInset - 4)
+    local countText = Text(head, "NAV", COLOR.text, "")
     countText:SetPoint("LEFT", head, "LEFT", 4, 0)
-    local headRule = Fill(head, "ARTWORK", COLOR.line, 0.65)
-    headRule:SetHeight(winCtx.PX)
-    headRule:SetPoint("BOTTOMLEFT")
-    headRule:SetPoint("BOTTOMRIGHT")
-    winCtx.scaleTracked.h[#winCtx.scaleTracked.h + 1] = headRule
+    local function Hint(key, width, label, anchor, point, gap)
+        local text = Text(head, "META", COLOR.dim, label)
+        text:SetPoint("RIGHT", anchor, point, -gap, 0)
+        local cap = Fill(head, "BACKGROUND", COLOR.menuRaised)
+        cap:SetSize(width, 22)
+        cap:SetPoint("RIGHT", text, "LEFT", -6, 0)
+        local legend = Text(head, "META", COLOR.navText, key)
+        legend:SetPoint("CENTER", cap)
+        return cap
+    end
+    local enter = Hint("Enter", 48, L.SEARCH_OPEN, head, "RIGHT", 12)
+    Hint("Tab", 36, L.SEARCH_NEXT, enter, "LEFT", 20)
 
     local emptyTitle = Text(panel, "SECTION", COLOR.text, "")
-    emptyTitle:SetPoint("TOPLEFT", panel, "TOPLEFT", WIN.PAD + 8, -48)
+    emptyTitle:SetPoint("TOPLEFT", panel, "TOPLEFT", WIN.PAD + 8, -topInset - 16)
     emptyTitle:SetJustifyH("LEFT")
     emptyTitle:SetWordWrap(true)
     emptyTitle:Hide()
@@ -4052,14 +4906,19 @@ local function BuildSearch(f, header, rightAnchor)
     emptyHint:Hide()
 
     local vp = CreateFrame("Frame", nil, panel)
-    vp:SetPoint("TOPLEFT", panel, "TOPLEFT", WIN.PAD, -36)
+    vp:SetPoint("TOPLEFT", panel, "TOPLEFT", WIN.PAD, -topInset)
     vp:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -WIN.PAD, 8)
     vp:SetClipsChildren(true)
     local content = CreateFrame("Frame", nil, vp)
     content:SetPoint("TOPLEFT", vp, "TOPLEFT", 0, 0)
     content:SetPoint("TOPRIGHT", vp, "TOPRIGHT", 0, 0)
-    local scrollVal, contentH, viewH = 0, 0, 0
-    local FitResults
+    local scrollVal, contentH, pitch = 0, 0, 52
+    local pool, spare, currentResults = {}, {}, {}
+    local FitResults, DrawResults
+    local function ViewHeight()
+        -- Anchors can still report their previous extent on the first keypress.
+        return f:GetHeight() - WIN.HEADER_H - WIN.FOOTER_H - topInset - 8
+    end
     local sb = UI.Scrollbar(vp, {
         width = 4, minThumb = 24, edgeInset = 12,
         onScroll = function(v)
@@ -4071,11 +4930,8 @@ local function BuildSearch(f, header, rightAnchor)
     sb:SetPoint("BOTTOMRIGHT", vp, "BOTTOMRIGHT", 0, 0)
 
     FitResults = function()
-        -- The anchored viewport may still report its previous size on the
-        -- first keypress. The menu's height and both insets are already known.
-        local vh = f:GetHeight() - WIN.HEADER_H - WIN.FOOTER_H - 36 - 8
+        local vh = ViewHeight()
         local most = math.max(0, contentH - vh)
-        viewH = vh
         scrollVal = math.max(0, math.min(scrollVal, most))
         local scrolls = most > 0
         content:ClearAllPoints()
@@ -4083,82 +4939,118 @@ local function BuildSearch(f, header, rightAnchor)
         content:SetPoint("TOPRIGHT", vp, "TOPRIGHT", -12, scrollVal)
         vp:EnableMouseWheel(scrolls)
         sb:Update(scrollVal, most, vh, contentH)
+        DrawResults(math.floor(scrollVal / pitch) + 1, math.min(#currentResults, math.ceil((scrollVal + vh) / pitch)))
     end
     vp:SetScript("OnMouseWheel", function(_, delta)
         scrollVal = scrollVal - (tonumber(delta) or 0) * WIN.SCROLL_STEP
         FitResults()
     end)
 
-    local pool, currentResults = {}, {}
-    local api = { wrap = wrap, box = box, panel = panel, results = currentResults, pool = pool,
-        clear = clearBtn, placeholder = ph }
-    local tipOwner
+    api.panel, api.results, api.pool = panel, currentResults, pool
+    local tipOwner, arrow
     local function EndTip()
         if tipOwner then HideTip(tipOwner); tipOwner = nil end
     end
     local function PaintResult(btn)
         if not btn then return end
         local selected = btn.index == api.selected
-        Paint(btn.bg, btn.hovered and COLOR.selected or COLOR.raised, (selected or btn.hovered) and 1 or 0)
-        Paint(btn.bar, COLOR.menuMark, selected and 1 or 0)
-        Tint(btn.title, selected and COLOR.white or COLOR.text)
+        Paint(btn.bg, btn.hovered and COLOR.selected or COLOR.menuRaised, (selected or btn.hovered) and 1 or 0)
+        Paint(btn.bar, COLOR.lit, selected and 1 or 0)
+        UI.ControlTint(btn, selected and COLOR.menuOn or btn.hovered and COLOR.text or COLOR.muted)
+        Tint(btn.title, selected and COLOR.menuOn or COLOR.text)
     end
     local function Select(index)
         local old = api.selected
         api.selected = index
         PaintResult(pool[old])
-        local btn = pool[index]
-        if not btn then return end
-        PaintResult(btn)
-        if btn.top < scrollVal then scrollVal = btn.top
-        elseif btn.bottom > scrollVal + viewH then scrollVal = math.min(btn.top, btn.bottom - viewH) end
+        local top, bottom = (index - 1) * pitch, index * pitch
+        if top < scrollVal then scrollVal = top
+        elseif bottom > scrollVal + ViewHeight() then scrollVal = math.min(top, bottom - ViewHeight()) end
         FitResults()
+        PaintResult(pool[index])
     end
-    function api.Fit()
-        wrap:SetSize(220, WIN.BTN_H)
-        local side = ns.db.largeText and 18 or 16
-        api.icon = UI.Control(wrap, "search", side, 10, api.focus and COLOR.text or COLOR.dim, winCtx.PX)
-        box:ClearAllPoints()
-        box:SetPoint("TOPLEFT", wrap, "TOPLEFT", api.icon and side + 16 or 8, 0)
-        box:SetPoint("BOTTOMRIGHT", wrap, "BOTTOMRIGHT", -26, 0)
+    -- Keep exactly one result list recoverable after a jump. Typing again,
+    -- leaving the page or closing the window forgets the query.
+    local saved, writing
+    local resume = WK.Ghost(header, L.SEARCH_RETURN, 128, function()
+        if not saved then return end
+        local last = saved
+        writing = true
+        box:SetText(last.query)
+        writing = false
+        local results = api.Search(last.query)
+        for i, hit in ipairs(results) do
+            if hit.row == last.row then
+                scrollVal = last.scroll
+                Select(i)
+                break
+            end
+        end
+        box:SetFocus()
+        box:HighlightText()
+    end, L.SEARCH_RETURN)
+    WK.buttons[resume] = nil
+    resume:SetPoint("RIGHT", wrap, "LEFT", -8, 0)
+    resume:Hide()
+    api.resume = resume
+
+    local function Follow(entry)
+        if not entry then return end
+        local query, top, count = api.query, scrollVal, #currentResults
+        if not JumpToMatch(entry) then return end
+        saved = { query = query, row = entry.row, scroll = top }
+        resume.label:SetText(count == 1 and L.SEARCH_ONE or L.SEARCH_COUNT:format(count))
+        resume:SetSize(math.ceil(UI.TextWidth(resume.label)) + 44, WIN.BTN_H)
+        UI.Action(resume, "left")
+        resume:Show()
     end
-    api.Fit()
 
     function api.Clear(keepFocus)
+        saved = nil
+        resume:Hide()
         EndTip()
         api.selected = nil
         api.query = nil
         currentResults = {}
         api.results = currentResults
-        if box:GetText() ~= "" then box:SetText("") end
+        if box:GetText() ~= "" then
+            writing = true
+            box:SetText("")
+            writing = false
+        end
+        DrawResults(1, 0)
         ph:Show()
         clearBtn:Hide()
         panel:Hide()
-        if not keepFocus and box.ClearFocus then box:ClearFocus() end
+        if keepFocus then box:SetFocus() else box:ClearFocus() end
     end
 
-    local function ResultButton(i)
-        local btn = pool[i]
-        if btn then return btn end
-        btn = CreateFrame("Button", nil, content)
-        btn.index, btn.hovered = i, false
-        btn.bg = Fill(btn, "BACKGROUND", COLOR.raised, 0)
+    local retry = WK.Button(panel, L.SEARCH_CLEAR_TIP, 156, false, function() api.Clear(true) end)
+    retry:SetPoint("TOPLEFT", emptyHint, "BOTTOMLEFT", 0, -16)
+    api.retry = retry
+
+    -- Keep the same symbol at the destination and in the result list.
+    local textInset = 44
+    local function ResultButton()
+        local btn = CreateFrame("Button", nil, content)
+        btn.bg = Fill(btn, "BACKGROUND", COLOR.menuRaised, 0)
         btn.bg:SetAllPoints()
         btn.bar = Fill(btn, "ARTWORK", COLOR.menuMark, 0)
         btn.bar:SetWidth(2)
         btn.bar:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, -4)
         btn.bar:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 4)
-        btn.title = Text(btn, "ROW", COLOR.text, "")
-        btn.title:SetPoint("TOPLEFT", btn, "TOPLEFT", 10, -5)
+        btn.title = Text(btn, "NAV", COLOR.text, "")
         btn.title:SetJustifyH("LEFT")
         btn.title:SetWordWrap(false)
-        btn.crumb = Text(btn, "META", COLOR.dim, "")
-        btn.crumb:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -8, -6)
-        btn.crumb:SetJustifyH("RIGHT")
-        btn.crumb:SetWordWrap(false)
+        btn.title:SetWidth(WIN.PAGE_W - textInset - 64)
         btn.sub = Body(btn, "HINT", COLOR.muted, "")
         btn.sub:SetJustifyH("LEFT")
         btn.sub:SetWordWrap(false)
+        btn.sub:SetWidth(WIN.PAGE_W - textInset - 64)
+        btn.sub:SetPoint("LEFT", btn, "LEFT", textInset, -9)
+        btn.value = Text(btn, "BUTTON", COLOR.dim, "")
+        btn.value:SetPoint("RIGHT", btn, "RIGHT", -40, 0)
+        btn.value:SetWordWrap(false)
         btn:SetScript("OnEnter", function(self)
             self.hovered = true
             PaintResult(self)
@@ -4172,21 +5064,82 @@ local function BuildSearch(f, header, rightAnchor)
             PaintResult(self)
             if tipOwner == self then EndTip() end
         end)
-        btn:SetScript("OnClick", function(self)
-            local entry = self.entry
-            if not entry then return end
-            api.Clear(false)
-            JumpToMatch(entry)
-        end)
-        pool[i] = btn
+        UI.ClickEntry(btn, "row", Follow)
         return btn
     end
 
+    local function BindResult(btn, i, entry)
+        if btn == tipOwner then EndTip() end
+        btn.entry, btn.index, btn.hovered = entry, i, false
+        local path = entry.breadcrumb
+        if entry.module then
+            path = entry.sub
+        elseif entry.section and entry.section ~= "" and entry.section ~= entry.label
+            and not path:find(entry.section, 1, true) then
+            path = path == "" and entry.section or (path .. " › " .. entry.section)
+        end
+        btn.title:SetText(entry.label)
+        btn.title:ClearAllPoints()
+        btn.title:SetPoint("LEFT", btn, "LEFT", textInset, path == "" and 0 or 8)
+        btn.sub:SetText(path)
+        btn.sub:SetShown(path ~= "")
+        local value = SearchValue(entry.row)
+        btn.value:SetText(value or "")
+        local room = WIN.PAGE_W - textInset - 64
+        -- A long translation keeps priority over the optional value.
+        btn.value:SetShown(value ~= nil and math.max(UI.TextWidth(btn.title), UI.TextWidth(btn.sub))
+            + UI.TextWidth(btn.value) + 16 <= room)
+        btn.top, btn.bottom = (i - 1) * pitch, i * pitch
+        btn:SetHeight(pitch)
+        local def = entry.module or ns.Modules.ForPage(PAGES[entry.pageIndex])
+        local group = WIN.SUB_OF[entry.pageKey]
+        local nav = winCtx.nav.entries[def and def.key or group and group.key or entry.pageKey]
+        UI.Control(btn, nav and nav.icon or "layout", 20, 12, COLOR.muted, winCtx.PX)
+        PaintResult(btn)
+        btn:ClearAllPoints()
+        btn:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -btn.top)
+        btn:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -btn.top)
+        btn:Show()
+    end
+
+    -- The first letter often matches hundreds of options. WoW never frees
+    -- frames, so only bind the visible interval, including either partial row.
+    DrawResults = function(first, last)
+        for i, btn in pairs(pool) do
+            if i < first or i > last then
+                if btn == tipOwner then EndTip() end
+                btn:Hide()
+                btn.entry = nil
+                pool[i] = nil
+                spare[#spare + 1] = btn
+            end
+        end
+        for i = first, last do
+            local btn = pool[i] or table.remove(spare) or ResultButton()
+            pool[i] = btn
+            if btn.entry ~= currentResults[i] then BindResult(btn, i, currentResults[i]) end
+        end
+        local selected = pool[api.selected]
+        if selected then
+            if not arrow then
+                arrow = CreateFrame("Frame", nil, content)
+                arrow:SetSize(20, 20)
+                arrow:SetFrameLevel(content:GetFrameLevel() + 2)
+            end
+            UI.Control(arrow, "right", 16, nil, COLOR.menuOn, winCtx.PX)
+            arrow:ClearAllPoints()
+            arrow:SetPoint("RIGHT", selected, "RIGHT", -10, 0)
+            arrow:Show()
+        elseif arrow then arrow:Hide() end
+    end
+
     function api.Search(query, refresh)
+        saved = nil
+        resume:Hide()
         -- The sidebar stays live while a query is open. An option or
         -- talent change can alter both a result's status and its destination.
         local previous = refresh and currentResults[api.selected]
-        local previousTop = previous and pool[api.selected].top
+        local previousTop = previous and (api.selected - 1) * pitch
         EndTip()
         api.selected = nil
         query = type(query) == "string" and query or ""
@@ -4197,6 +5150,7 @@ local function BuildSearch(f, header, rightAnchor)
         if trimmed == "" then
             currentResults = {}
             api.results = currentResults
+            DrawResults(1, 0)
             panel:Hide()
             return currentResults
         end
@@ -4210,14 +5164,15 @@ local function BuildSearch(f, header, rightAnchor)
         api.results = matches
         if not previous then scrollVal = 0 end
         panel:Show()
+        head:SetShown(#matches > 0)
+        retry:SetShown(#matches == 0)
         if #matches == 0 then
-            countText:SetText((L.SEARCH_COUNT or "%d matching options"):format(0))
             emptyTitle:SetText((L.SEARCH_EMPTY or "No options match \"%s\""):format((trimmed:gsub("|", "||"))))
             WK.TextHeight(emptyTitle, WIN.PAGE_W - 16, WIN.SECTION)
             emptyTitle:Show()
             emptyHint:Show()
             vp:Hide()
-            for _, btn in ipairs(pool) do btn:Hide() end
+            DrawResults(1, 0)
             return matches
         end
         emptyTitle:Hide()
@@ -4225,60 +5180,20 @@ local function BuildSearch(f, header, rightAnchor)
         vp:Show()
         countText:SetText(#matches == 1 and (L.SEARCH_ONE or "1 matching option")
             or (L.SEARCH_COUNT or "%d matching options"):format(#matches))
-        local yOff, keep = 0, nil
-        for i, entry in ipairs(matches) do
-            if previous and entry.row == previous.row then keep = i end
-            local btn = ResultButton(i)
-            btn.entry = entry
-            btn.hovered = false
-            PaintResult(btn)
-            btn.title:SetText(entry.label)
-            btn.crumb:SetText(entry.breadcrumb)
-            btn.sub:SetText(entry.sub or "")
-            -- A long breadcrumb gets its own line. Keep the searchable label
-            -- intact at both menu sizes, even with a wide external typeface.
-            local available = WIN.PAGE_W - 24
-            local crumbW = UI.TextWidth(btn.crumb)
-            local below = UI.TextWidth(btn.title) + crumbW + 12 > available
-            local titleH = WK.TextHeight(btn.title, below and available or math.max(1, available - crumbW - 12), WIN.ROW)
-            local nextY = 6 + titleH + 2
-            btn.crumb:ClearAllPoints()
-            if below then
-                btn.crumb:SetPoint("TOPLEFT", btn, "TOPLEFT", 10, -nextY)
-                nextY = nextY + WK.TextHeight(btn.crumb, available, WIN.META) + 2
-            else
-                btn.crumb:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -8, -6)
-                btn.crumb:SetJustifyH("RIGHT")
-                btn.crumb:SetWidth(math.ceil(crumbW) + 2)
-                btn.crumb:SetWordWrap(false)
+        local keep
+        if previous then
+            for i, entry in ipairs(matches) do
+                if entry.row == previous.row then keep = i; break end
             end
-            btn.sub:ClearAllPoints()
-            btn.sub:SetPoint("TOPLEFT", btn, "TOPLEFT", 10, -nextY)
-            -- Keep the list scannable even for the longest translated hint.
-            -- Its full text remains available at the destination and on hover.
-            local subH = 0
-            if entry.sub ~= "" and UI.TextWidth(btn.sub) <= available then
-                subH = WK.TextHeight(btn.sub, available, WIN.HINT)
-            end
-            btn.sub:SetShown(subH > 0)
-            local height = 4 * math.ceil((nextY + subH + 6) / 4)
-            btn.top, btn.bottom = yOff, yOff + height
-            btn:SetHeight(height)
-            btn:ClearAllPoints()
-            btn:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -yOff)
-            btn:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -yOff)
-            btn:Show()
-            yOff = yOff + height
         end
-        for i = #matches + 1, #pool do pool[i]:Hide() end
-        contentH = yOff
-        content:SetHeight(math.max(contentH, 1))
-        FitResults()
-        if keep and pool[keep].top == previousTop then
+        pitch = ns.db.largeText and 56 or 52
+        contentH = #matches * pitch
+        content:SetHeight(contentH)
+        if keep and (keep - 1) * pitch == previousTop then
             -- Manual scrolling can leave the keyboard row outside the view.
             -- Don't pull the list back to it on a status-only change.
             api.selected = keep
-            PaintResult(pool[keep])
+            FitResults()
         else
             Select(keep or 1)
         end
@@ -4289,27 +5204,24 @@ local function BuildSearch(f, header, rightAnchor)
         if panel:IsShown() then api.Search(api.query, true) end
     end
 
-    clearBtn:SetScript("OnClick", function() api.Clear(false) end)
-    box:SetScript("OnTextChanged", function(self) api.Search(self:GetText() or "") end)
+    clearBtn:SetScript("OnClick", function() api.Clear(true) end)
+    box:SetScript("OnTextChanged", function(self)
+        if not writing then api.Search(self:GetText() or "") end
+    end)
+    box:SetScript("OnTabPressed", function()
+        if not api.selected or not panel:IsShown() then return end
+        local reverse = _G.IsShiftKeyDown and _G.IsShiftKeyDown()
+        Select((api.selected - 1 + (reverse and -1 or 1)) % #currentResults + 1)
+    end)
     box:SetScript("OnArrowPressed", function(_, key)
         if not api.selected or not panel:IsShown() then return end
         if key == "UP" then Select(math.max(1, api.selected - 1))
         elseif key == "DOWN" then Select(math.min(#currentResults, api.selected + 1)) end
     end)
     box:SetScript("OnEnterPressed", function()
-        if currentResults[api.selected] then
-            local hit = currentResults[api.selected]
-            api.Clear(false)
-            JumpToMatch(hit)
-        end
+        Follow(currentResults[api.selected])
     end)
     box:SetScript("OnEscapePressed", function() api.Clear(false) end)
-    box:SetScript("OnEditFocusGained", function()
-        api.focus = true; PaintBorder(wrap.border, COLOR.menuMark); UI.ControlTint(wrap, COLOR.text)
-    end)
-    box:SetScript("OnEditFocusLost", function()
-        api.focus = false; PaintBorder(wrap.border, COLOR.line); UI.ControlTint(wrap, COLOR.dim)
-    end)
     f.search = api
     return api
 end
@@ -4328,47 +5240,65 @@ local function SaveWindowPos(self)
     end
 end
 
-local function IndexPageWidgets(builtPages)
-    local pageByFrame = {}
-    local pageWidgets = {}
-    local pageDirty = {}
-    for i = 1, #builtPages do
-        local p = builtPages[i]
-        pageByFrame[p] = p
-        if p.content then pageByFrame[p.content] = p end
-        pageDirty[p] = true
-    end
-    local globalWidgets = {}
-    for i = 1, #widgets do
-        local w = widgets[i]
-        local owner
-        local cur = w
-        for _ = 1, 16 do
-            if type(cur) ~= "table" then break end
-            owner = pageByFrame[cur]
-            if owner then break end
-            local gp = cur.GetParent
-            cur = type(gp) == "function" and gp(cur) or nil
-        end
-        if owner then
-            local list = pageWidgets[owner]
-            if not list then list = {}; pageWidgets[owner] = list end
-            list[#list + 1] = w
-        else
-            globalWidgets[#globalWidgets + 1] = w
-        end
-    end
-    winCtx.pageWidgets = pageWidgets
-    winCtx.pageDirty = pageDirty
-    winCtx.globalWidgets = globalWidgets
-end
+local pageBuilders = {
+    messages = BuildMessagesPage, placement = BuildPlacementPage, scale = BuildScalePage,
+    misses = WK.BuildMisses, sounds = BuildSoundsPage, log = CombatLogRows,
+    seals = BuildRetPage, look = BuildLookPage, reminders = BuildShamanPage,
+}
 
 local function RefreshWidgetList(list)
-    if not list then return end
     for i = 1, #list do list[i]:Refresh() end
 end
 
-OpenPage = function(index)
+function WK.RunBuilder(page, build)
+    local ok, err = pcall(build, page, SpecKit)
+    if not ok then
+        ns.lastError = "options " .. page.key .. ": " .. tostring(err)
+        ns.NoteError("options", err)
+    end
+end
+
+-- Construct a page once. A search also needs the rows of available pages,
+-- but never shows a viewport, runs its OnShow or builds a stage sample.
+function WK.EnsurePage(index, searching)
+    local page = winCtx.pages[index]
+    if not page then
+        local def = PAGES[index]
+        if not def then return end
+        page = NewPage(winCtx.window, -WIN.HEADER_H - WIN.HEAD_H)
+        page:SetShown(false)
+        page.items, page.key, page.module = {}, def.key, ns.Modules.ForPage(def)
+        page.optionWidgets = {}
+        if searching then page.pendingControls = {} end
+        winCtx.pages[index] = page
+        local spec = def.spec
+        if spec and spec.segW then page.segW = spec.segW end
+        local build = spec and spec.build or pageBuilders[def.key]
+        if build then WK.RunBuilder(page, build) end
+        page.dirty = true
+    end
+    local pending = rawget(page, "pendingControls")
+    if not searching and pending then
+        page.pendingControls = nil
+        for _, item in ipairs(rawget(page, "searchItems") or {}) do
+            if rawget(item.row, "searchItem") then WK.DrawRow(item.row) end
+        end
+        local count = #page.items
+        for _, block in ipairs(pending) do
+            page.insertAt = block.pos + #page.items - count
+            WK.RunBuilder(page, block.build)
+            page.insertAt = nil
+        end
+        page.dirty = true
+    end
+    if page.dirty then
+        page.dirty = false
+        RefreshWidgetList(page.optionWidgets)
+    end
+    return page
+end
+
+OpenPage = function(index, focusRow)
     WK.EndExample()
     if winCtx.disarmReset then winCtx.disarmReset() end
     local f = winCtx.window
@@ -4377,45 +5307,28 @@ OpenPage = function(index)
     if winCtx.nav then winCtx.nav:CloseGuide() end
     CloseList()
     StopKeybindCapture()
+    local previous = winCtx.pages[winCtx.shownPage]
+    if previous and winCtx.shownPage ~= index then previous:SetShown(false) end
+    local curPage = WK.EnsurePage(index)
+    if winCtx.shownPage ~= index then winCtx.lastHeadProbeW = nil end
     winCtx.shownPage = index
-    local builtPages = winCtx.pages
-    for i = 1, #builtPages do builtPages[i]:SetShown(i == index) end
-    local curPage = builtPages[index]
-    if curPage and winCtx.pageDirty and winCtx.pageDirty[curPage] then
-        winCtx.pageDirty[curPage] = false
-        RefreshWidgetList(winCtx.pageWidgets[curPage])
+    f.history:Visit(index)
+    curPage:SetShown(true)
+    if rawget(curPage, "examples") then
+        local control = focusRow and (rawget(focusRow, "slider") or rawget(focusRow, "control"))
+        if control and rawget(control, "example") then WK.SelectExample(control, true)
+        elseif curPage.key == "placement" then WK.SelectExample(nil, true) end
     end
     winCtx.stage:Pick(PAGES[index])
-    winCtx.pageHead:ShowPage(PAGES[index])
     winCtx.nav:Mark(index)
-    WK.PlacePage()
+    WK.PlacePage(winCtx.pageHead:ShowPage(PAGES[index]))
     if winCtx.stage:IsShown() then winCtx.stage:Refresh() end
     Relayout(curPage)
     PageOpened(curPage)
 end
 
-local function BuildAllPages(builtPages)
-    local byKey = {}
-    for i, page in ipairs(builtPages) do
-        byKey[page.key] = page
-        page.module = ns.Modules.ForPage(PAGES[i])
-    end
-    local messages, placement, sounds, log = byKey.messages, byKey.placement, byKey.sounds, byKey.log
-    local look, seals, reminders, scalePage = byKey.look, byKey.seals, byKey.reminders, byKey.scale
-    BuildMessagesPages(messages, placement, scalePage)
-    WK.BuildMisses(byKey.misses)
-    -- Sounds, all on one page: a paladin's seals and twist among them.
-    BuildSoundsPage(sounds)
-    -- Combat log: how it is written for exact numbers, and its extra lines one by one.
-    CombatLogRows(log)
-    BuildRetPage(seals)
-    -- Tile look: the tile, its highlight and the active seal, the preview above showing every choice.
-    BuildLookPage(look)
-    BuildSpecPages(builtPages)
-    BuildShamanPage(reminders)
-end
-
 local function OnWindowHide(self, prevHide, ...)
+    listed = {}
     WK.EndExample()
     if winCtx.disarmReset then winCtx.disarmReset() end
     if prevHide then prevHide(self, ...) end
@@ -4425,7 +5338,8 @@ local function OnWindowHide(self, prevHide, ...)
     if srch and srch.Clear then srch.Clear(false) end
     CloseList()
     StopKeybindCapture()
-    if winCtx.guideView and winCtx.guideView:IsShown() then OpenPage(winCtx.shownPage) end
+    if not self:IsShown() then winCtx.nav:CloseGuide() end
+    self.history:Reset()
 end
 
 -- Keep outer contours and all 1px hairlines/borders crisp after resolution or UI scale changes (lazy OOC watcher).
@@ -4438,6 +5352,7 @@ local function ApplyWindowScale(ctx)
     local px, tracked = ctx.PX, ctx.scaleTracked
     UI.ApplyBrand(f.header, px)
     f.search.Fit()
+    f.history:Fit()
     UI.ResizeOutline(f.outline, px)
     for i = 1, #tracked.borders do UI.ResizeBorder(tracked.borders[i], px) end
     for i = 1, #tracked.h do tracked.h[i]:SetHeight(px) end
@@ -4450,16 +5365,16 @@ local function ApplyWindowScale(ctx)
     if ctx.list then
         ctx.list:SetScale(ctx.scale)
         UI.ResizeOutline(ctx.list.outline, px)
+        if rawget(ctx.list, "filter") then ctx.list.filter.Fit() end
     end
-    -- An open class guide: its scenes stand in a fight's pixels, their world at 1 / scale (OpenScenes keys them by
-    -- it); built anew for the new scale and measured again, out of a fight.
+    -- Keep open scenes at 1 / scale, in the same units as a fight.
     if not InCombatLockdown() then
         if ctx.guideView and ctx.guideView:IsShown() then
-            ctx.guideView:Scenes()
-            ctx.guideView:Relayout()
+            if not ctx.guideView:Scenes() then ctx.guideView:Relayout() end
         elseif ctx.shownPage and ctx.pages then
             WK.PlacePage()
             Relayout(ctx.pages[ctx.shownPage])
+            if ctx.stage.sizing and f:IsShown() then ctx.stage:Refresh() end
         end
     end
 end
@@ -4483,11 +5398,6 @@ local function BuildWindow()
     side:SetPoint("TOPLEFT")
     side:SetPoint("BOTTOMLEFT")
     side:SetWidth(WIN.NAV_W)
-    local edge = Fill(f, "BORDER", COLOR.line)
-    edge:SetPoint("TOPRIGHT", side)
-    edge:SetPoint("BOTTOMRIGHT", side)
-    edge:SetWidth(winCtx.PX)
-    winCtx.scaleTracked.v[#winCtx.scaleTracked.v + 1] = edge
     f:Hide()
 
     -- Head: the window drags by it (OnHide automatically ends any active drag).
@@ -4502,6 +5412,7 @@ local function BuildWindow()
     WK.Brand(header, { pad = WIN.NAV_X })
     f.header = header
     f.close = WK.Close(header, WIN.PAD, function() f:Hide() end)
+    f.history = WK.BuildHistory(header)
     Search.Build(f, header, f.close)
 
     winCtx.pageHead = BuildPageHead(f)
@@ -4509,47 +5420,40 @@ local function BuildWindow()
     winCtx.stage = BuildStage(f)
     f.stage = winCtx.stage
     winCtx.pages = {}
-    for i = 1, #PAGES do
-        local page = NewPage(f, -WIN.HEADER_H - WIN.HEAD_H)
-        page.items, page.key = {}, PAGES[i].key
-        winCtx.pages[i] = page
-    end
-    BuildAllPages(winCtx.pages)
     winCtx.nav = BuildNav(f, OpenPage)
     f.sidebar = winCtx.nav
     f.footer = BuildFooter(f)
-    IndexPageWidgets(winCtx.pages)
     WatchFights(f)
     local prevHide = f.GetScript and f:GetScript("OnHide")
     f:SetScript("OnHide", function(self, ...) OnWindowHide(self, prevHide, ...) end)
     UI.WatchScale(function() ApplyWindowScale(winCtx) end)
-    winCtx.nav:Relayout()
-    for i = 1, #widgets do widgets[i]:Refresh() end
-    for _, page in ipairs(winCtx.pages) do
-        winCtx.pageDirty[page] = false
-        Relayout(page)
-    end
     winCtx.window = f
-    OpenPage((WK.FirstPage()))
     if UISpecialFrames then table.insert(UISpecialFrames, "HIVECombatWindow") end
     return f
 end
 
 -- A setting changed, or the window came up: every control and the stage take the settings anew.
 -- What the player's class shows is looked at again too: the class is known only a moment after login.
-function ns.OptionsChanged(refreshAll)
+function WK.RefreshWindow(refreshAll, opening)
     local typeChanged = WK.SyncType()
     if typeChanged then CloseList() end
     if ns.Intro and ns.Intro.Refresh then ns.Intro.Refresh() end
     if not (winCtx.window and winCtx.nav) then return end
     if not winCtx.window:IsShown() then
-        -- Mark all pages dirty so the next open refreshes them without doing work while hidden.
-        if winCtx.pages and winCtx.pageDirty then
-            for i = 1, #winCtx.pages do winCtx.pageDirty[winCtx.pages[i]] = true end
-        end
+        for _, page in pairs(winCtx.pages) do page.dirty = true end
         return
     end
     winCtx.window.search.Fit()
+    winCtx.window.history:Fit()
+    RefreshWidgetList(globalWidgets)
+    if opening then
+        -- OpenPage refreshes the destination and measures it once, after
+        -- the window and its fonts are ready. Keep all other pages lazy.
+        for _, page in pairs(winCtx.pages) do page.dirty = true end
+        winCtx.nav:Relayout()
+        if opening == 0 then return winCtx.nav.OpenGuide() end
+        return OpenPage(opening)
+    end
     if typeChanged then refreshAll = true end
     if not refreshAll and winCtx.pageHead and winCtx.pageHead.title and winCtx.pageHead.title.GetStringWidth then
         local pw = winCtx.pageHead.title:GetStringWidth()
@@ -4558,30 +5462,14 @@ function ns.OptionsChanged(refreshAll)
         end
         winCtx.lastHeadProbeW = pw
     end
-    if not refreshAll and winCtx.globalWidgets and winCtx.pageWidgets and winCtx.pageDirty then
-        RefreshWidgetList(winCtx.globalWidgets)
-        local pages = winCtx.pages
-        local shown = winCtx.shownPage
-        for i = 1, #pages do
-            local p = pages[i]
-            if i == shown then
-                winCtx.pageDirty[p] = false
-                RefreshWidgetList(winCtx.pageWidgets[p])
-            else
-                winCtx.pageDirty[p] = true
-            end
-        end
-    else
-        for i = 1, #widgets do widgets[i]:Refresh() end
-        if winCtx.pages and winCtx.pageDirty then
-            for i = 1, #winCtx.pages do winCtx.pageDirty[winCtx.pages[i]] = false end
-        end
+    for index, page in pairs(winCtx.pages) do
+        page.dirty = not refreshAll and index ~= winCtx.shownPage
+        if not page.dirty then RefreshWidgetList(page.optionWidgets) end
     end
     winCtx.nav:Relayout()
     winCtx.window.search.Refresh()
     if winCtx.guideView and winCtx.guideView:IsShown() then
-        winCtx.guideView:Scenes()
-        winCtx.guideView:Relayout()
+        if not winCtx.guideView:Scenes() then winCtx.guideView:Relayout() end
         return
     end
     if winCtx.shownPage then
@@ -4593,44 +5481,39 @@ function ns.OptionsChanged(refreshAll)
         OpenPage((WK.FirstPage()))   -- where the window opens
     else
         winCtx.stage:Pick(PAGES[winCtx.shownPage])
-        winCtx.pageHead:ShowPage(PAGES[winCtx.shownPage])
         winCtx.nav:Mark(winCtx.shownPage)
-        WK.PlacePage()
+        WK.PlacePage(winCtx.pageHead:ShowPage(PAGES[winCtx.shownPage]))
         if winCtx.stage:IsShown() then winCtx.stage:Refresh() end
     end
 end
 
--- The running text set anew (Media.lua, ns.RefreshBodyFonts: another font chosen, or a font that came a frame later):
--- what this window lays out by the width of its texts follows it, the footer's tour button and an open class guide.
--- Media.lua offers no callback of its own, so its function is wrapped here, once Media.lua has made it;
--- its delayed refresh asks for ns.RefreshBodyFonts by name and so comes through here as well.
-do
-    local refreshBody = ns.RefreshBodyFonts
-    if refreshBody then
-        function ns.RefreshBodyFonts(...)
-            refreshBody(...)
-            if WK.FitAddOns then WK.FitAddOns() end
-            if ns.CheckWindow and ns.CheckWindow.IsShown and ns.CheckWindow.IsShown() then ns.CheckWindow.RefreshFont() end
-            if not winCtx.window then return end
-            if not winCtx.window:IsShown() or InCombatLockdown() then return end
-            if winCtx.guideView and winCtx.guideView:IsShown() then
-                winCtx.guideView:Relayout()
-            elseif winCtx.shownPage then
-                for _, widget in ipairs(widgets) do
-                    if rawget(widget, "Fit") then widget:Fit() end
-                end
-                winCtx.nav:Relayout()
-                winCtx.pageHead:ShowPage(PAGES[winCtx.shownPage])
-                WK.PlacePage()
-                local page = winCtx.pages[winCtx.shownPage]
-                if rawget(page, "FitContents") then page.FitContents() end
-                Relayout(page)
-            end
-            local search = rawget(winCtx.window, "search")
-            if search then search.Refresh() end
-        end
-    end
+function ns.OptionsChanged(refreshAll)
+    WK.RefreshWindow(refreshAll)
 end
+
+-- Font availability can change a frame after the menu was built. Keep this
+-- notification separate from the media loader and refit only visible content.
+ns.WatchBodyFonts(function()
+    if WK.FitAddOns then WK.FitAddOns() end
+    if ns.CheckWindow and ns.CheckWindow.IsShown and ns.CheckWindow.IsShown() then ns.CheckWindow.RefreshFont() end
+    if not winCtx.window then return end
+    if not winCtx.window:IsShown() or InCombatLockdown() then return end
+    if winCtx.guideView and winCtx.guideView:IsShown() then
+        if not winCtx.guideView:Scenes() then winCtx.guideView:Relayout() end
+    elseif winCtx.shownPage then
+        for _, widget in ipairs(winCtx.pages[winCtx.shownPage].optionWidgets) do
+            if rawget(widget, "Fit") then widget:Fit() end
+        end
+        for _, page in pairs(winCtx.pages) do page.dirty = true end
+        winCtx.nav:Relayout()
+        WK.PlacePage(winCtx.pageHead:ShowPage(PAGES[winCtx.shownPage]))
+        local page = winCtx.pages[winCtx.shownPage]
+        if rawget(page, "FitContents") then page.FitContents() end
+        Relayout(page)
+    end
+    local search = rawget(winCtx.window, "search")
+    if search then search.Refresh() end
+end)
 
 -- Refreshes the Combat log page's status line when the player switches filters while that page is open.
 function ns.RefreshLogStatus()
@@ -4647,25 +5530,28 @@ end
 function ns.OpenOptionsPage(key)
     if not (winCtx.window and winCtx.nav) then return false end
     if key == "twist" then key = "seals" end   -- the twist tile lives on the Retribution page
-    for i, page in ipairs(PAGES) do
-        if page.key == key and PageShown(page) then
-            OpenPage(i)
-            return true
-        end
-    end
-    return false
+    local index, page = WK.IndexOf(key)
+    if not PageShown(page) then return false end
+    OpenPage(index)
+    return true
 end
 
 -- The window up, at that page where the player's class has it (the tour's lines, Intro.lua).
 function ns.ShowOptionsPage(key)
-    if not (winCtx.window and winCtx.window:IsShown()) then ns.ToggleOptions() end
+    if key == "twist" then key = "seals" end
+    local shown = winCtx.window and winCtx.window:IsShown()
+    if not shown then ns.ToggleOptions(key) end
     if winCtx.window and winCtx.window.Raise then winCtx.window:Raise() end
-    return ns.OpenOptionsPage(key)
+    if shown then return ns.OpenOptionsPage(key) end
+    return winCtx.window ~= nil and winCtx.pageHead.pageKey == key
 end
 
 -- Opens the settings window directly on the read-only Class guide (/hc guide, Intro, AddOns panel).
 function ns.ShowClassGuide()
-    if not (winCtx.window and winCtx.window:IsShown()) then ns.ToggleOptions() end
+    if not (winCtx.window and winCtx.window:IsShown()) then
+        ns.ToggleOptions("guide")
+        return winCtx.guideView ~= nil and winCtx.guideView:IsShown()
+    end
     if winCtx.window and winCtx.nav and winCtx.nav.OpenGuide then winCtx.nav.OpenGuide(); return true end
     return false
 end
@@ -4687,6 +5573,7 @@ local function AddSpecPages()
         end
         PAGES[#PAGES + 1] = { key = page.key, group = page.group, name = page.name, spec = page, visible = visible,
             icon = page.icon, drawIcon = page.drawIcon, sub = page.sub }
+        pageIndex[page.key] = #PAGES
     end
     local class = WIN.SUB_GROUPS[1]
     for _, page in ipairs(PAGES) do
@@ -4695,7 +5582,7 @@ local function AddSpecPages()
             WIN.SUB_OF[page.key] = class
         end
     end
-    class.tabs[#class.tabs + 1] = { "classExtras", L.MOD_MORE }
+    class.tabs[#class.tabs + 1] = { "classExtras" }
     WIN.SUB_OF.classExtras = class
     for _, sg in ipairs(WIN.SUB_GROUPS) do
         for _, tab in ipairs(sg.tabs) do
@@ -4705,7 +5592,7 @@ local function AddSpecPages()
     end
 end
 
-function ns.ToggleOptions()
+function ns.ToggleOptions(destination)
     winCtx.returnFromPlacement = nil
     if ns.unlocked and not CombatLocked() then
         ns.SetUnlocked(false)
@@ -4726,7 +5613,15 @@ function ns.ToggleOptions()
     end
     if not winCtx.window:IsShown() then
         local last = winCtx.shownPage
-        OpenPage(last and PageShown(PAGES[last]) and last or (WK.FirstPage()))
+        local cls, active = PlayerClass(), WK.ForClass(true)
+        if cls ~= winCtx.lastClass or winCtx.lastActive ~= active then
+            winCtx.lastClass, winCtx.lastActive = cls, active
+            WIN.LAST_SUB.class, last = nil, nil
+        end
+        local index, page = WK.IndexOf(destination)
+        local home = last and PageShown(PAGES[last]) and last or (WK.FirstPage())
+        winCtx.openAt = destination == "guide" and 0 or page and PageShown(page) and index or home
+        if winCtx.openAt ~= home then winCtx.window.history:Visit(home) end
         if ns.Intro and ns.Intro.OnMenuOpen then ns.Intro.OnMenuOpen() end
     end
     winCtx.window:SetShown(not winCtx.window:IsShown())
@@ -4870,8 +5765,15 @@ function ns.Options.CheckLines()
     end
     local changed = S and S.ChangedOptions and S.ChangedOptions(keys) or {}
     lines[3] = "changed=" .. (#changed > 0 and table.concat(changed, " ") or "none")
+    local visited, indexed, back, forward = 0, 0, 0, 0
+    if winCtx.window then back, forward = winCtx.window.history:Counts() end
+    for _, page in pairs(winCtx.pages or {}) do
+        if rawget(page, "pendingControls") then indexed = indexed + 1 else visited = visited + 1 end
+    end
     lines[4] = "window=" .. (winCtx.window and (winCtx.window:IsShown() and "shown" or "built") or "none")
-        .. " pages=" .. #PAGES .. " specPages=" .. #(S and S.pages or {})
+        .. " pages=" .. #PAGES .. "/" .. #(S and S.pages or {})
+        .. " built=" .. visited .. " indexed=" .. indexed .. " history=" .. back .. "/" .. forward
+        .. " return=" .. (winCtx.window and winCtx.window.search.resume:IsShown() and "T" or "F")
     -- The class guide's scenes: how many were built, empty, put off by a fight or failed (which), and how many classes
     -- were opened. No class's module is asked: the scenes are samples.
     local total, built, empty, failed, waiting, scales, stacked = 0, 0, 0, {}, 0, {}, 0
@@ -4898,10 +5800,26 @@ function ns.Options.CheckLines()
         total = ns.ClassGuide.totalSpecs or 0
     end
     -- waiting: scenes waiting for the fight's end now; deferred: how often one had to wait since login.
-    lines[5] = ("guide scenes=%d/%d empty=%d waiting=%d deferred=%d opened=%d failed=%s k=%s stacked=%d"):format(built,
-        total, empty, waiting, guideCheck.deferred, guideCheck.opened,
-        #failed > 0 and table.concat(failed, ","):sub(1, 60) or "none", #scales > 0 and table.concat(scales, ",") or "-",
-        stacked)
+    lines[5] = ("guide scenes=%d/%d waiting=%d deferred=%d failed=%s k=%s"):format(built, total, waiting,
+        guideCheck.deferred, #failed > 0 and table.concat(failed, ","):sub(1, 60) or "none",
+        #scales > 0 and table.concat(scales, ",") or "-")
+    if empty > 0 then lines[5] = lines[5] .. " empty=" .. empty end
+    -- Keep the common case within two report lines, even after visiting all classes.
+    lines[6] = ("opened=%d stacked=%d cardPreview=%s"):format(guideCheck.opened, stacked,
+        winCtx.stage and rawget(winCtx.stage, "world") and "built" or "-")
+    local jump = winCtx.pageHead and rawget(winCtx.pageHead, "jump")
+    if jump and jump:IsVisible() then lines[6] = lines[6] .. (jump.dest == 0 and " jump=top" or " jump=list") end
+    local control = winCtx.pageHead and winCtx.pageHead.pageKey == "scale"
+        and rawget(winCtx.pages[winCtx.shownPage], "exampleControl")
+    if control then lines[6] = lines[6] .. " size=" .. control:GetParent().setting end
+    if winCtx.pageHead and winCtx.pageHead.pageKey == "placement" then
+        lines[6] = lines[6] .. (winCtx.stage.specPage and winCtx.stage.specPage.key == "platePlacement" and " pos=icons" or " pos=cards")
+    end
+    local list = winCtx.list
+    if list and list:IsShown() and rawget(list, "filter") and list.filter.wrap:IsShown() then
+        lines[6] = lines[6] .. " media=" .. (list.owner.audible and "sound" or "font")
+            .. (list.filter.clear:IsShown() and "/filter" or "/all")
+    end
     return lines
 end
 -- The key of the page the window opens at (WK.FirstPage: the sidebar's first entry).

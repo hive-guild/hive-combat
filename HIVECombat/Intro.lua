@@ -352,13 +352,8 @@ local function SizeButton(b, least, text, icon)
     if icon then ns.UI.Action(b, icon) end
 end
 
--- The stage as the menu's: black, one line round it, the example in its middle at its own size where it fits.
-local function BuildStage(f, px)
-    local UI, C = ns.UI, ns.UI.COLOR
-    local stage = CreateFrame("Frame", nil, f)
-    stage:SetClipsChildren(true)
-    UI.Fill(stage, "BACKGROUND", C.stage):SetAllPoints()
-    stage.edges = UI.Border(stage, C.line, px)
+local function BuildStage(f)
+    local stage = ns.UI.PreviewStage(f, CFG.PAD)
     stage.samples, stage.sample, stage.tile = {}, false, false
     -- Returns the words that go with the example.
     function stage:Refresh()
@@ -373,7 +368,7 @@ local function BuildStage(f, px)
         local w, h = FrameSize(sample)
         local room = CFG.W - 2 * CFG.PAD
         local height = 4 * math.ceil(math.max(CFG.STAGE_H, math.min(CFG.STAGE_MAX, h + 24)) / 4)
-        self:SetSize(room, height)
+        self:FitScene(room, height)
         sample:SetScale(math.min(1, (room - 24) / math.max(w, 1), (height - 24) / math.max(h, 1)))
         sample:ClearAllPoints()
         sample:SetPoint("CENTER", self, "CENTER", 0, 0)
@@ -499,11 +494,12 @@ local function Build()
 
     f.head = WK.Text(f, "PAGE_TITLE", C.text)
     f.head:SetPoint("LEFT", f, "TOPLEFT", CFG.PAD, -(CFG.HEADER_H + 18))
+    f.steps = {}
     f.body = WK.Body(f, "BODY", C.text)
     f.body:SetPoint("TOPLEFT", f, "TOPLEFT", CFG.PAD, -(CFG.HEADER_H + CFG.HEAD_H))
     f.note = WK.Body(f, "HINT", C.dim)
     f.note:SetPoint("TOPLEFT", f.body, "BOTTOMLEFT", 0, -8)
-    f.stage = BuildStage(f, px)
+    f.stage = BuildStage(f)
 
     -- Foot, as the menu's: the version and /hc, then the ways on. One main action per step, the rest ghosts.
     local rule = UI.Fill(f, "ARTWORK", C.line)
@@ -537,7 +533,8 @@ local function Build()
         end
     end)
 
-    local edges = { UI.Border(f, C.line, px), f.stage.edges, f.next.edges, f.later.edges, f.open.edges, f.unlock.edges }
+    f.edges = UI.Border(f, C.line, px)
+    local edges = { f.edges, f.next.edges, f.later.edges, f.open.edges, f.unlock.edges }
     UI.WatchScale(function()
         local nextScale = UI.WindowScale()
         f:SetScale(nextScale)
@@ -570,6 +567,20 @@ local function Render()
     local due = I.ReloadDue()
     local room = CFG.W - 2 * CFG.PAD
     f.header.context:SetText(HeaderContext())
+    local tour = #ST.pages > 1 and not ST.quick
+    for i = 1, 3 do
+        local step = f.steps[i]
+        if tour then
+            if not step then
+                step = ns.UI.Fill(f, "ARTWORK", ns.UI.COLOR.line)
+                step:SetSize(20, 4)
+                step:SetPoint("RIGHT", f, "TOPRIGHT", -CFG.PAD - (3 - i) * 24, -(CFG.HEADER_H + 18))
+                f.steps[i] = step
+            end
+            ns.UI.Paint(step, i == ST.at and ns.UI.COLOR.lit or ns.UI.COLOR.line)
+        end
+        if step then step:SetShown(tour) end
+    end
 
     -- The words, and under them the example or what else the log's step has to say.
     local head, words, note
@@ -586,7 +597,7 @@ local function Render()
     f.body:SetText(words)
     f.note:SetText(note or "")
     f.note:SetShown(note ~= nil)
-    f.stage:SetShown(page == "class")
+    f.stage:ShowScene(page == "class")
     local y = CFG.HEADER_H + CFG.HEAD_H + WK.TextHeight(f.body, room, win.BODY)
     if note then y = y + 8 + WK.TextHeight(f.note, room, win.HINT) end
     if page == "class" then

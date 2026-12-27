@@ -1,5 +1,59 @@
 # Changelog
 
+## 1.9.0
+
+**Please restart WoW completely after this update.** It comes with new image files. Your settings and positions stay as they are.
+
+**New settings menu**
+
+- `/hc` has a new dark look and opens faster. Most pages show you what a setting does right above it.
+- **Back and forward** arrows take you to where you were, including your spot on the page.
+- **Search** shows the current value next to each result. Use the arrow keys or Tab, then Enter.
+- **Crit Style** · See all four styles side by side in the colour of your main card and click the one you like.
+- **Layout → Sizes** · Click a name to preview that part at its real size.
+- **Class Guide** · Click any spec to go straight to it.
+- Long font and sound lists have their own search.
+
+**Trinket Menu**
+
+- More than twelve trinkets in your bags? You can now page through all of them, in the list and in the priority editor.
+- Cooldowns in the open list keep counting down.
+- Auto-Queue could pick the wrong trinket right after you sorted your bags, or still swap after you had paused it. Both are fixed. After a loading screen it waits five seconds.
+- If the list re-sorts while you're clicking, you no longer equip the trinket that slipped under your mouse.
+- **Clear List** and copying over a list you've already set up ask for a second click.
+
+**Also fixed**
+
+- Changing sizes over and over used up more and more memory until you logged out.
+- Without a target, the preview cards could cover your warnings.
+
+---
+
+**Bitte starte WoW nach dem Update einmal komplett neu.** Es sind neue Bilddateien dabei. Deine Einstellungen und Positionen bleiben, wie sie sind.
+
+**Neues Einstellungsmenü**
+
+- `/hc` hat einen neuen, dunklen Look und öffnet schneller. Auf den meisten Seiten siehst du direkt darüber, was eine Einstellung bewirkt.
+- Mit den Pfeilen für **Zurück und Vorwärts** landest du wieder da, wo du warst, auch an derselben Stelle der Seite.
+- Die **Suche** zeigt neben jedem Treffer den aktuellen Wert. Mit Pfeiltasten oder Tab auswählen, mit Enter öffnen.
+- **Crit-Stil** · Du siehst alle vier Stile nebeneinander in der Farbe deiner Hauptkarte und klickst einfach deinen Favoriten an.
+- **Layout → Größen** · Klick auf einen Namen, dann siehst du diese Anzeige in echter Größe.
+- **Klassenübersicht** · Ein Klick auf eine Spielweise bringt dich direkt hin.
+- Lange Listen mit Schriften und Tönen haben eine eigene Suche.
+
+**Trinket-Menü**
+
+- Mehr als zwölf Trinkets in den Taschen? Du kannst jetzt durch alle blättern, in der Auswahl und im Editor für die Prioritäten.
+- In der offenen Auswahl laufen die Abklingzeiten weiter.
+- Die Automatik konnte direkt nach dem Taschensortieren das falsche Trinket anlegen oder noch wechseln, obwohl du sie pausiert hattest. Beides ist behoben. Nach einem Ladebildschirm wartet sie fünf Sekunden.
+- Sortiert sich die Auswahl um, während du klickst, legst du nicht mehr das Trinket an, das gerade unter die Maus gerutscht ist.
+- **Liste leeren** und das Überschreiben einer eingerichteten Liste brauchen einen zweiten Klick.
+
+**Außerdem behoben**
+
+- Wer oft an den Größen gedreht hat, verbrauchte bis zum Ausloggen immer mehr Speicher.
+- Ohne Ziel konnten die Beispielkarten deine Warnungen verdecken.
+
 ## 1.8.4
 
 - **Combat log repair** · If **My actions** needed a repair while the combat log was on **What happened to me?**, HIVE only offered to switch back, and you still got no cards. Now you get **Fix & /reload** right away. One click repairs the filter and selects it. It also turns off **Show Timestamp**, which used to stop your numbers without a card telling you.

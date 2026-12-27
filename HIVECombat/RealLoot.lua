@@ -603,7 +603,7 @@ local function RefreshTodayUI()
             if got >= total and total > 0 then
                 row.count:SetTextColor(COL.okText[1], COL.okText[2], COL.okText[3])
             elseif got > 0 then
-                row.count:SetTextColor(COL.goldText[1], COL.goldText[2], COL.goldText[3])
+                row.count:SetTextColor(COL.text[1], COL.text[2], COL.text[3])
             else
                 row.count:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
             end
@@ -614,7 +614,7 @@ local function RefreshTodayUI()
         -- Daily lockouts count bosses. One boss can drop more than one Real.
         ui.totalCount:SetText(tostring(total))
         if total > 0 then
-            ui.totalCount:SetTextColor(COL.goldText[1], COL.goldText[2], COL.goldText[3])
+            ui.totalCount:SetTextColor(COL.text[1], COL.text[2], COL.text[3])
         else
             ui.totalCount:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
         end
@@ -1631,6 +1631,125 @@ end
 
 local function SecsLabel(v) return ("%d s"):format(math.floor(v + 0.5)) end
 
+local function BuildLedger(page, kit)
+    local L2 = kit.L
+    local sec = kit.Heading(page, L2.REAL_SEC_TODAY, "INV_Misc_Coin_16")
+    local text = ns.WinKit.Text
+    local resetText = text(sec, "META", COL.dim, FormatResetLeft())
+    resetText:SetPoint("RIGHT", sec, "BOTTOMRIGHT", -8, 14)
+
+    -- Compact 2-column daily lockout summary box (8 dungeons + full-width today total footer), 8 px aligned.
+    local box = CreateFrame("Frame", nil, page)
+    local rowsPerCol = math.ceil(#DUNGEONS / 2)
+    local gridH = rowsPerCol * 24
+    local boxH = gridH + 44
+    box:SetHeight(boxH)
+    local inner = CreateFrame("Frame", nil, box)
+    inner:SetHeight(boxH)
+    inner:SetPoint("TOPLEFT", box, "TOPLEFT", 8, 0)
+    inner:SetPoint("TOPRIGHT", box, "TOPRIGHT", -8, 0)
+    local bg = UI.Fill(inner, "BACKGROUND", COL.inset, 1, 0)
+    bg:SetAllPoints()
+    if UI and UI.Border then UI.Border(inner, COL.line, 1) end
+
+    local rows = {}
+    local german = German()
+    for i = 1, #DUNGEONS do
+        local d = DUNGEONS[i]
+        local col = i <= rowsPerCol and 0 or 1
+        local rIdx = i <= rowsPerCol and i or (i - rowsPerCol)
+        local y = -(6 + (rIdx - 1) * 24)
+        local row = CreateFrame("Frame", nil, inner)
+        row:SetHeight(24)
+        if col == 0 then
+            row:SetPoint("TOPLEFT", inner, "TOPLEFT", 12, y)
+            row:SetPoint("TOPRIGHT", inner, "TOP", -10, y)
+        else
+            row:SetPoint("TOPLEFT", inner, "TOP", 10, y)
+            row:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -12, y)
+        end
+        local nameFs = text(row, "META", COL.text, german and d.nameDE or d.name)
+        nameFs:SetPoint("LEFT", row, "LEFT", 0, 0)
+        nameFs:SetJustifyH("LEFT")
+        local countFs = text(row, "META", COL.dim, "0 / " .. #d.bosses)
+        countFs:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+        countFs:SetJustifyH("RIGHT")
+        nameFs:SetPoint("RIGHT", countFs, "LEFT", -8, 0)
+        nameFs:SetWordWrap(false)
+        rows[i] = { name = nameFs, count = countFs }
+    end
+
+    -- Divider and full-width boss count.
+    local sep = UI.Divider and UI.Divider(inner, COL.line, 0.7, 0) or UI.Fill(inner, "BORDER", COL.line, 0.7, 0)
+    sep:SetPoint("TOPLEFT", inner, "TOPLEFT", 10, -(gridH + 8))
+    sep:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -10, -(gridH + 8))
+    sep:SetHeight(1)
+
+    local totRow = CreateFrame("Frame", nil, inner)
+    totRow:SetHeight(24)
+    totRow:SetPoint("TOPLEFT", inner, "TOPLEFT", 12, -(gridH + 13))
+    totRow:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -12, -(gridH + 13))
+    local totLabel = text(totRow, "BUTTON", COL.dim, L2.REAL_TOTAL)
+    totLabel:SetPoint("LEFT", totRow, "LEFT", 0, 0)
+    local totCount = text(totRow, "BUTTON", COL.text, "0")
+    totCount:SetPoint("RIGHT", totRow, "RIGHT", 0, 0)
+
+    kit.Place(page, box, boxH + 4)
+
+    -- Allow the large button height and room for both translated reset labels with icons.
+    local actions = CreateFrame("Frame", nil, page)
+    actions:SetHeight(32)
+    local previewBtn = kit.Button(actions, L2.REAL_PREVIEW, 120, false, function() RL.Demo() end, L2.REAL_PREVIEW_TIP)
+    previewBtn:SetPoint("LEFT", actions, "LEFT", 8, 0)
+    -- Clearing a list takes a second click on the same action, just like
+    -- resetting the whole menu. Never keep it armed across page changes.
+    local armed
+    local function Disarm()
+        if not armed then return end
+        local b = armed.button
+        b.label:SetText(armed.label)
+        b:SetPrimary(false)
+        ns.UI.Action(b, "restore")
+        armed = nil
+    end
+    local function Confirm(label, clear)
+        return function(self)
+            local confirmed = armed and armed.button == self
+            Disarm()
+            if confirmed then clear(); return end
+            local token = { button = self, label = label }
+            armed = token
+            self.label:SetText(label .. "?")
+            self:SetPrimary(true, true)
+            ns.UI.Action(self, "check")
+            ns.After(4, function() if armed == token then Disarm() end end)
+        end
+    end
+    actions:SetScript("OnHide", Disarm)
+    page:HookScript("OnHide", Disarm)
+    local resetBtn = kit.Button(actions, L2.REAL_RESET_TODAY, 192, false,
+        Confirm(L2.REAL_RESET_TODAY, RL.ResetToday), L2.REAL_RESET_TODAY_TIP)
+    resetBtn:SetPoint("LEFT", previewBtn, "RIGHT", 8, 0)
+    local learnedBtn = kit.Button(actions, L2.REAL_RESET_LEARNED, 188, false,
+        Confirm(L2.REAL_RESET_LEARNED, RL.ResetLearned), L2.REAL_RESET_LEARNED_TIP)
+    learnedBtn:SetPoint("LEFT", resetBtn, "RIGHT", 8, 0)
+    ns.UI.Action(previewBtn, "eye")
+    ns.UI.Action(resetBtn, "restore")
+    ns.UI.Action(learnedBtn, "restore")
+    kit.Place(page, actions, 36)
+    actions.resetToday, actions.resetLearned = resetBtn, learnedBtn
+
+    st.todayUI = {
+        page = page,
+        resetText = resetText,
+        rows = rows,
+        totalCount = totCount,
+        learnedBtn = learnedBtn,
+    }
+    page:HookScript("OnShow", RefreshTodayUI)
+    RefreshTodayUI()
+end
+
 S.Page({
     key = "realLoot",
     group = "all",
@@ -1645,121 +1764,7 @@ S.Page({
         kit.SliderRow(page, "realDuration", L2.REAL_DURATION, L2.REAL_DURATION_TIP, 30, 180, 10, SecsLabel, true).dimBy = Off
         kit.ToggleRow(page, "realAutoLearn", L2.REAL_AUTOLEARN, L2.REAL_AUTOLEARN_TIP, L2.REAL_AUTOLEARN_HINT).dimBy = Off
 
-        local sec = kit.Heading(page, L2.REAL_SEC_TODAY, "INV_Misc_Coin_16")
-        local text = ns.WinKit.Text
-        local resetText = text(sec, "META", COL.dim, FormatResetLeft())
-        resetText:SetPoint("RIGHT", sec, "BOTTOMRIGHT", -8, 14)
-
-        -- Compact 2-column daily lockout summary box (8 dungeons + full-width today total footer), 8 px aligned.
-        local box = CreateFrame("Frame", nil, page)
-        local rowsPerCol = math.ceil(#DUNGEONS / 2)
-        local gridH = rowsPerCol * 24
-        local boxH = gridH + 44
-        box:SetHeight(boxH)
-        local inner = CreateFrame("Frame", nil, box)
-        inner:SetHeight(boxH)
-        inner:SetPoint("TOPLEFT", box, "TOPLEFT", 8, 0)
-        inner:SetPoint("TOPRIGHT", box, "TOPRIGHT", -8, 0)
-        local bg = UI.Fill(inner, "BACKGROUND", COL.inset, 1, 0)
-        bg:SetAllPoints()
-        if UI and UI.Border then UI.Border(inner, COL.line, 1) end
-
-        local rows = {}
-        local german = German()
-        for i = 1, #DUNGEONS do
-            local d = DUNGEONS[i]
-            local col = i <= rowsPerCol and 0 or 1
-            local rIdx = i <= rowsPerCol and i or (i - rowsPerCol)
-            local y = -(6 + (rIdx - 1) * 24)
-            local row = CreateFrame("Frame", nil, inner)
-            row:SetHeight(24)
-            if col == 0 then
-                row:SetPoint("TOPLEFT", inner, "TOPLEFT", 12, y)
-                row:SetPoint("TOPRIGHT", inner, "TOP", -10, y)
-            else
-                row:SetPoint("TOPLEFT", inner, "TOP", 10, y)
-                row:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -12, y)
-            end
-            local nameFs = text(row, "META", COL.text, german and d.nameDE or d.name)
-            nameFs:SetPoint("LEFT", row, "LEFT", 0, 0)
-            nameFs:SetJustifyH("LEFT")
-            local countFs = text(row, "META", COL.dim, "0 / " .. #d.bosses)
-            countFs:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-            countFs:SetJustifyH("RIGHT")
-            nameFs:SetPoint("RIGHT", countFs, "LEFT", -8, 0)
-            nameFs:SetWordWrap(false)
-            rows[i] = { name = nameFs, count = countFs }
-        end
-
-        -- Divider and full-width boss count.
-        local sep = UI.Divider and UI.Divider(inner, COL.line, 0.7, 0) or UI.Fill(inner, "BORDER", COL.line, 0.7, 0)
-        sep:SetPoint("TOPLEFT", inner, "TOPLEFT", 10, -(gridH + 8))
-        sep:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -10, -(gridH + 8))
-        sep:SetHeight(1)
-
-        local totRow = CreateFrame("Frame", nil, inner)
-        totRow:SetHeight(24)
-        totRow:SetPoint("TOPLEFT", inner, "TOPLEFT", 12, -(gridH + 13))
-        totRow:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -12, -(gridH + 13))
-        local totLabel = text(totRow, "BUTTON", COL.dim, L2.REAL_TOTAL)
-        totLabel:SetPoint("LEFT", totRow, "LEFT", 0, 0)
-        local totCount = text(totRow, "BUTTON", COL.goldText, "0")
-        totCount:SetPoint("RIGHT", totRow, "RIGHT", 0, 0)
-
-        kit.Place(page, box, boxH + 4)
-
-        -- Allow the large button height and room for both translated reset labels with icons.
-        local actions = CreateFrame("Frame", nil, page)
-        actions:SetHeight(32)
-        local previewBtn = kit.Button(actions, L2.REAL_PREVIEW, 120, false, function() RL.Demo() end, L2.REAL_PREVIEW_TIP)
-        previewBtn:SetPoint("LEFT", actions, "LEFT", 8, 0)
-        -- Clearing a list takes a second click on the same action, just like
-        -- resetting the whole menu. Never keep it armed across page changes.
-        local armed
-        local function Disarm()
-            if not armed then return end
-            local b = armed.button
-            b.label:SetText(armed.label)
-            b:SetPrimary(false)
-            ns.UI.Action(b, "restore")
-            armed = nil
-        end
-        local function Confirm(label, clear)
-            return function(self)
-                local confirmed = armed and armed.button == self
-                Disarm()
-                if confirmed then clear(); return end
-                local token = { button = self, label = label }
-                armed = token
-                self.label:SetText(label .. "?")
-                self:SetPrimary(true, true)
-                ns.UI.Action(self, "check")
-                ns.After(4, function() if armed == token then Disarm() end end)
-            end
-        end
-        actions:SetScript("OnHide", Disarm)
-        page:HookScript("OnHide", Disarm)
-        local resetBtn = kit.Button(actions, L2.REAL_RESET_TODAY, 192, false,
-            Confirm(L2.REAL_RESET_TODAY, RL.ResetToday), L2.REAL_RESET_TODAY_TIP)
-        resetBtn:SetPoint("LEFT", previewBtn, "RIGHT", 8, 0)
-        local learnedBtn = kit.Button(actions, L2.REAL_RESET_LEARNED, 188, false,
-            Confirm(L2.REAL_RESET_LEARNED, RL.ResetLearned), L2.REAL_RESET_LEARNED_TIP)
-        learnedBtn:SetPoint("LEFT", resetBtn, "RIGHT", 8, 0)
-        ns.UI.Action(previewBtn, "eye")
-        ns.UI.Action(resetBtn, "restore")
-        ns.UI.Action(learnedBtn, "restore")
-        kit.Place(page, actions, 36)
-        actions.resetToday, actions.resetLearned = resetBtn, learnedBtn
-
-        st.todayUI = {
-            page = page,
-            resetText = resetText,
-            rows = rows,
-            totalCount = totCount,
-            learnedBtn = learnedBtn,
-        }
-        page:HookScript("OnShow", RefreshTodayUI)
-        RefreshTodayUI()
+        ns.WinKit.OnVisit(page, function() BuildLedger(page, kit) end)
     end,
 })
 

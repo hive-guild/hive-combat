@@ -5912,7 +5912,8 @@ end
 -- own lines say of it (see the top of the file): true, false, or nil for nothing told.
 function D.OnTargetHit(now, action, flag, amount, school, own, lineKind, spellProof, hitSpell)
     -- The record: that a result came on the target, its kind and whether physical; no amount.
-    if Plain(action) and Plain(school) and RecCanNote(now) then
+    local readable = Plain(action) and Plain(school)
+    if readable and RecCanNote(now) then
         -- With what the player's own line told of it: C or R a seal's spell, o another named spell,
         -- t the ground, ' the line's kind only (/hc check). Never an amount.
         local base = K.U_HIT_TOKENS[action == "WOUND"][type(school) == "number" and (school % 2 == 1 and "p" or (school % 4 >= 2 and "h" or "m")) or "?"]
@@ -5932,7 +5933,7 @@ function D.OnTargetHit(now, action, flag, amount, school, own, lineKind, spellPr
     if ns.sealClass or (state.weaponBatch and state.weaponBatch.record == observed) then
         dead = ObserveTargetDeath(observed)
     end
-    if not (Plain(action) and Plain(school)) then return end
+    if not readable then return end
     if dead == false and action == "WOUND" and observed.ownKillAt and now > observed.ownKillAt + K.BURST_GAP then
         observed.survivedKillAt = observed.ownKillAt
     end

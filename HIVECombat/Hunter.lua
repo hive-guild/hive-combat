@@ -2395,13 +2395,7 @@ do
         if PL.wrap then PL.wrap:SetSize(w, N.H) end
     end
 
-    local prevRefresh = ns.RefreshBodyFonts
-    if prevRefresh then
-        function ns.RefreshBodyFonts(...)
-            prevRefresh(...)
-            PL.RefreshFonts()
-        end
-    end
+    ns.WatchBodyFonts(PL.RefreshFonts)
 
     function PL.Build()
         if PL.wrap or PL.failed then return end

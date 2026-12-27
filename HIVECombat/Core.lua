@@ -10,7 +10,7 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.8.4"
+ns.VERSION = "1.9.0"
 -- The class tiles as a row: known before their files run, since the client loads the settings first (the TOC's
 -- LoadSavedVariablesFirst). Another choice stands after a reload.
 ns.tileRow = type(_G.HIVECombatDB) == "table" and _G.HIVECombatDB.tileLayout == "row"
@@ -1202,21 +1202,26 @@ do
     -- Derive the allowlist from the registered anchors. The options window, scales, tile order and
     -- individual switches are deliberately independent of the layout trial.
     local function PositionKeys()
+        local S = ns.Specs
+        if S and S.positionKeys then return S.positionKeys, S.positionCount end
         local keys = { "layoutV3", "x", "y", "pos", "ox", "oy", "rx", "ry", "tx", "ty", "tileSideDock",
             "remX", "remY", "coverX", "coverY", "shieldX", "shieldY", "consumablesWrap" }
-        local S = ns.Specs
-        if not (S and S.MAIN_TILES and S.anchors) then return keys end
+        if not (S and S.MAIN_TILES and S.anchors) then return keys, #keys end
         for class in pairs(S.MAIN_TILES) do
             local x, y = S.MainKeys(class)
             if class ~= "PALADIN" then keys[#keys + 1], keys[#keys + 2] = x, y end
-            keys[#keys + 1] = "mainSet" .. class
         end
         for key, a in pairs(S.anchors) do
             keys[#keys + 1], keys[#keys + 2] = key .. "X", key .. "Y"
             if a.side then keys[#keys + 1] = key .. "Link" end
             if a.relClass then keys[#keys + 1], keys[#keys + 2] = key .. "DX", key .. "DY" end
         end
-        return keys
+        -- Compare only actual positions. Backups also include the trailing
+        -- first-visit flags. S.Anchor invalidates this list on registration.
+        local count = #keys
+        for class in pairs(S.MAIN_TILES) do keys[#keys + 1] = "mainSet" .. class end
+        S.positionKeys, S.positionCount = keys, count
+        return keys, count
     end
 
     local function ApplyPositions()
@@ -1243,10 +1248,11 @@ do
         if type(db.anchorDocks) == "table" and next(db.anchorDocks) then return false end
         if type(db.chipAutoDrop) == "table" and next(db.chipAutoDrop) then return false end
         local old, new = true, true   -- an earlier profile's defaults are defaults as well
-        for _, key in ipairs(PositionKeys()) do
-            if key:sub(1, 7) ~= "mainSet" then
-                old, new = old and db[key] == ns.DEFAULTS[key], new and db[key] == ns.FreshOf(key)
-            end
+        local keys, count = PositionKeys()
+        for i = 1, count do
+            local key = keys[i]
+            old, new = old and db[key] == ns.DEFAULTS[key], new and db[key] == ns.FreshOf(key)
+            if not (old or new) then return false end
         end
         return old or new
     end

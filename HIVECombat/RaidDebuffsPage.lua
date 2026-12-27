@@ -21,7 +21,7 @@ S.Text({
         "Nothing picked yet. Choose below or take a preset.",
         "Noch nichts ausgewählt. Such dir unten was aus oder nimm eine Vorlage.",
     },
-    RD_COUNT_FMT = { "%d active", "%d aktiv" },
+    RD_COUNT_FMT = { "%d selected", "%d ausgewählt" },
     RD_CAT_ALL = { "All", "Alle" },
     RD_CAT_GROUPS_SHORT = { "One Counts", "Einer zählt" },
     RD_CAT_RAID_SHORT = { "Raid", "Raid" },
@@ -167,7 +167,7 @@ local function BuildDebuffManager(page, kit, debuffsHead)
         b.sep:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -4)
         b.sep:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 4)
         b.sep:SetShown(i > 1)
-        b.accent = UI.Fill(b, "OVERLAY", COL.menuMark, 1)
+        b.accent = UI.Fill(b, "OVERLAY", COL.lit, 1)
         b.accent:SetHeight(2)
         b.accent:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 1, 0)
         b.accent:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 0)
@@ -224,7 +224,7 @@ local function BuildDebuffManager(page, kit, debuffsHead)
         tb.sep:SetPoint("TOPLEFT", tb, "TOPLEFT", 0, -4)
         tb.sep:SetPoint("BOTTOMLEFT", tb, "BOTTOMLEFT", 0, 4)
         tb.sep:SetShown(i > 1)
-        tb.accent = UI.Fill(tb, "OVERLAY", COL.menuMark, 1)
+        tb.accent = UI.Fill(tb, "OVERLAY", COL.lit, 1)
         tb.accent:SetHeight(2)
         tb.accent:SetPoint("BOTTOMLEFT", tb, "BOTTOMLEFT", 1, 0)
         tb.accent:SetPoint("BOTTOMRIGHT", tb, "BOTTOMRIGHT", -1, 0)
@@ -270,14 +270,7 @@ local function BuildDebuffManager(page, kit, debuffsHead)
     end
     kit.Place(page, pNote, C.PERSONAL_NOTE_H, function() return state.cat == "personal" end)
 
-    -- Pre-allocated searchable debuff rows (0 dynamic frame allocations after build).
-    for i = 1, C.MAX_ROWS do
-        local idx = i
-        local r = kit.Row(page, "", nil, " ", function() return state.flat[idx] ~= nil end, C.ROW_H)
-        r.setting = "rdPicked,rdOrder,rdSplit,rdOwn"
-        local sItems = rawget(page, "searchItems")
-        r._searchItem = sItems and sItems[#sItems] or nil
-
+    local function BuildControls(r, idx)
         -- Subtle hairline between debuff rows.
         local rowRule = UI.Fill(r, "BACKGROUND", COL.line, 0.35)
         rowRule:SetHeight(1)
@@ -313,7 +306,7 @@ local function BuildDebuffManager(page, kit, debuffsHead)
         chk.bg = UI.Fill(chk, "BACKGROUND", COL.track, 1)
         chk.bg:SetAllPoints()
         chk.rim = UI.Border(chk, COL.line, 1, "BORDER", 1)
-        chk.dot = UI.Fill(chk, "ARTWORK", COL.white, 1)
+        chk.dot = UI.Fill(chk, "ARTWORK", COL.inset, 1)
         chk.dot:SetSize(6, 6)
         chk.dot:SetPoint("CENTER", chk, "CENTER", 0, 0)
         chk.dot:Hide()
@@ -397,6 +390,15 @@ local function BuildDebuffManager(page, kit, debuffsHead)
 
         r.upBtn, r.dnBtn, r.branchV, r.branchH = upBtn, dnBtn, branchV, branchH
         r.chk, r.icoBox, r.ico, r.classPip, r.ownBtn, r.splitBtn = chk, icoBox, ico, classPip, ownBtn, splitBtn
+    end
+
+    -- The search index keeps the same row objects through filtering and splits.
+    for i = 1, C.MAX_ROWS do
+        local idx = i
+        local r = WK.IndexRow(page, "", nil, " ", function() return state.flat[idx] ~= nil end, C.ROW_H)
+        r.setting = "rdPicked,rdOrder,rdSplit,rdOwn"
+        local sItems = rawget(page, "searchItems")
+        r._searchItem = sItems and sItems[#sItems] or nil
         state.rows[i] = r
     end
 
@@ -416,6 +418,67 @@ local function BuildDebuffManager(page, kit, debuffsHead)
         end
     end
 
+    local function BindControls(r, item, def, isSplitHead, name, sub, class)
+        local isMember = item.isMember == true
+        local isGroup = item.groupKey ~= nil
+        local picked = not isSplitHead and RD.IsPicked(def.key) or false
+        local own = RD.IsOwn(def.key)
+        local canApply = Data.CanClassApply(def, class)
+
+        r.upBtn:SetShown(not isMember)
+        r.dnBtn:SetShown(not isMember)
+        if not isMember then
+            r.upBtn:SetAlpha((item.topPos or 1) > 1 and 1 or 0.30)
+            r.dnBtn:SetAlpha((item.topPos or 1) < (item.topTotal or 1) and 1 or 0.30)
+        end
+        r.branchV:SetShown(isMember)
+        r.branchH:SetShown(isMember)
+
+        r.chk:SetShown(not isSplitHead)
+        if not isSplitHead then
+            UI.Paint(r.chk.bg, picked and COL.menuMark or COL.track, 1)
+            UI.PaintBorder(r.chk.rim, picked and COL.menuMark or COL.line, 1)
+            r.chk.dot:SetShown(picked)
+        end
+
+        local tex = Data.ResolveIcon(def, class)
+        if tex then r.ico:SetTexture(tex) end
+        local litIcon = isSplitHead or picked
+        if r.ico.SetDesaturated then r.ico:SetDesaturated(not litIcon) end
+        r.ico:SetVertexColor(litIcon and 1 or 0.62, litIcon and 1 or 0.62, litIcon and 1 or 0.62, 1)
+        if r.classPip then r.classPip:SetShown(canApply and not isSplitHead) end
+
+        r.label:SetText(name)
+        UI.Tint(r.label, (picked or isSplitHead) and COL.text or COL.dim)
+        r.hint:SetText(sub)
+        UI.Tint(r.hint, canApply and SIG.now.text or COL.muted)
+
+        -- Right buttons: Split/Group for groups, Any/Own/Own-only for tracked rows.
+        r.ownBtn:SetShown(not isSplitHead and not def.personal)
+        r.ownOnly:SetShown(not isSplitHead and def.personal == true)
+        r.splitBtn:SetShown(isGroup)
+        if isGroup then
+            r.splitBtn:ClearAllPoints()
+            if isSplitHead then
+                r.splitBtn:SetPoint("RIGHT", r, "RIGHT", -8, 0)
+                if r.splitBtn.label then r.splitBtn.label:SetText(L.RD_GROUP) end
+                SetBtnColor(r.splitBtn, SIG.guard.text)
+            else
+                r.splitBtn:SetPoint("RIGHT", r.ownBtn, "LEFT", -4, 0)
+                if r.splitBtn.label then r.splitBtn.label:SetText(L.RD_SPLIT) end
+                SetBtnColor(r.splitBtn, COL.text)
+            end
+        end
+        if not isSplitHead and not def.personal then
+            r.ownBtn.label:SetText(own and L.RD_OWN or L.RD_ANY)
+            SetBtnColor(r.ownBtn, own and SIG.guard.text or COL.dim)
+        end
+        r.textInset = 16 + (isSplitHead and 0 or C.OWN_W) +
+            (isGroup and (C.SPLIT_W + (isSplitHead and 0 or 4)) or 0)
+        r._tipTitle = name
+        r._tipText = BuildUserTip(def, isSplitHead, canApply)
+    end
+
     RefreshAll = function(noRelayout)
         local entries = RD.GetEntries()
         local class = ClassNow()
@@ -424,7 +487,7 @@ local function BuildDebuffManager(page, kit, debuffsHead)
 
         if countFs then
             countFs:SetText(L.RD_COUNT_FMT:format(activeCount))
-            UI.Tint(countFs, activeCount > 0 and SIG.run.text or COL.dim)
+            UI.Tint(countFs, activeCount > 0 and not Off() and SIG.run.text or COL.dim)
         end
 
         -- Update Role Presets strip.
@@ -493,42 +556,13 @@ local function BuildDebuffManager(page, kit, debuffsHead)
         end
         state.flat = flat
 
-        -- Bind pre-allocated row pool in-place (0 allocations) & keep page.searchItems live.
+        -- Keep the search text current even before the controls are needed.
         for i = 1, C.MAX_ROWS do
             local r = state.rows[i]
             local item = flat[i]
             if item and item.def then
                 local def = item.def
                 local isSplitHead = item.splitHeader == true
-                local isMember = item.isMember == true
-                local isGroup = item.groupKey ~= nil
-                local picked = not isSplitHead and RD.IsPicked(def.key) or false
-                local own = RD.IsOwn(def.key)
-                local canApply = Data.CanClassApply(def, class)
-
-                r.upBtn:SetShown(not isMember)
-                r.dnBtn:SetShown(not isMember)
-                if not isMember then
-                    r.upBtn:SetAlpha((item.topPos or 1) > 1 and 1 or 0.30)
-                    r.dnBtn:SetAlpha((item.topPos or 1) < (item.topTotal or 1) and 1 or 0.30)
-                end
-                r.branchV:SetShown(isMember)
-                r.branchH:SetShown(isMember)
-
-                r.chk:SetShown(not isSplitHead)
-                if not isSplitHead then
-                    UI.Paint(r.chk.bg, picked and COL.menuMark or COL.track, 1)
-                    UI.PaintBorder(r.chk.rim, picked and COL.menuMark or COL.line, 1)
-                    r.chk.dot:SetShown(picked)
-                end
-
-                local tex = Data.ResolveIcon(def, class)
-                if tex then r.ico:SetTexture(tex) end
-                local litIcon = isSplitHead or picked
-                if r.ico.SetDesaturated then r.ico:SetDesaturated(not litIcon) end
-                r.ico:SetVertexColor(litIcon and 1 or 0.62, litIcon and 1 or 0.62, litIcon and 1 or 0.62, 1)
-                if r.classPip then r.classPip:SetShown(canApply and not isSplitHead) end
-
                 local name = Data.EntryName(def)
                 local sub
                 if isSplitHead and def.members then
@@ -536,40 +570,13 @@ local function BuildDebuffManager(page, kit, debuffsHead)
                 else
                     sub = Data.EntrySub(def)
                 end
-
-                r.label:SetText(name)
-                UI.Tint(r.label, (picked or isSplitHead) and COL.text or COL.dim)
-                r.hint:SetText(sub)
-                UI.Tint(r.hint, canApply and SIG.now.text or COL.muted)
-
-                -- Right buttons: Split/Group for groups, Any/Own/Own-only for tracked rows.
-                r.ownBtn:SetShown(not isSplitHead and not def.personal)
-                r.ownOnly:SetShown(not isSplitHead and def.personal == true)
-                r.splitBtn:SetShown(isGroup)
-                if isGroup then
-                    r.splitBtn:ClearAllPoints()
-                    if isSplitHead then
-                        r.splitBtn:SetPoint("RIGHT", r, "RIGHT", -8, 0)
-                        if r.splitBtn.label then r.splitBtn.label:SetText(L.RD_GROUP) end
-                        SetBtnColor(r.splitBtn, SIG.guard.text)
-                    else
-                        r.splitBtn:SetPoint("RIGHT", r.ownBtn, "LEFT", -4, 0)
-                        if r.splitBtn.label then r.splitBtn.label:SetText(L.RD_SPLIT) end
-                        SetBtnColor(r.splitBtn, COL.text)
-                    end
-                end
-                if not isSplitHead and not def.personal then
-                    r.ownBtn.label:SetText(own and L.RD_OWN or L.RD_ANY)
-                    SetBtnColor(r.ownBtn, own and SIG.guard.text or COL.dim)
-                end
-                r.textInset = 16 + (isSplitHead and 0 or C.OWN_W) +
-                    (isGroup and (C.SPLIT_W + (isSplitHead and 0 or 4)) or 0)
-                r._tipTitle = name
-                r._tipText = BuildUserTip(def, isSplitHead, canApply)
                 if r._searchItem then
                     r._searchItem.label = name
                     r._searchItem.hint = sub
                     r._searchItem.tip = BuildSearchTip(def, sub)
+                end
+                if rawget(r, "upBtn") then
+                    BindControls(r, item, def, isSplitHead, name, sub, class)
                 end
             else
                 r._tipTitle = nil
@@ -612,6 +619,10 @@ local function BuildDebuffManager(page, kit, debuffsHead)
         end
     end)
 
+    WK.OnVisit(page, function()
+        for i, row in ipairs(state.rows) do BuildControls(row, i) end
+        if rawget(page, "_rdState") then RefreshAll(true) end
+    end)
     RefreshAll(true)
     page._rdState = state
     page._rdPresetBar = presetBar
@@ -708,7 +719,7 @@ S.Page({
         kit.ToggleRow(page, "rdClassMark", L.RD_CLASS_MARK, L.RD_CLASS_MARK_TIP).dimBy = Off
 
         -- Section 5: Tracked Debuffs (Presets + Categories + Searchable Rows)
-        local debuffsHead = kit.Heading(page, L.RD_SEC_DEBUFFS, "INV_Misc_Note_01")
+        local debuffsHead = kit.Heading(page, L.RD_SEC_DEBUFFS, nil, L.RD_SEC_DEBUFFS)
         BuildDebuffManager(page, kit, debuffsHead)
     end,
 })

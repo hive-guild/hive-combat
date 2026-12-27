@@ -559,8 +559,8 @@ function Crit.End(fs, left)
 end
 -- The word or the spark behind an amount, where it has one: what follows in the row hangs on it. raise: its foot over the foot of a
 -- normal hit's box.
-function Crit.Word(f, figures, i)
-    local style = Crit.Style()
+function Crit.Word(f, figures, i, style)
+    style = style or Crit.Style()
     if style ~= "word" and style ~= "star" or i < 1 then return nil end
     local fs, crit, push = Crit.At(f, figures, i)
     if not crit or push then return nil end
@@ -596,8 +596,8 @@ function Crit.RowKey(f, figures, lines, compact)
     end
     return key
 end
-function Crit.PlaceWord(f, figures, i, near, far, dir, compact)
-    local tag = Crit.Word(f, figures, i)
+function Crit.PlaceWord(f, figures, i, near, far, dir, compact, style)
+    local tag = Crit.Word(f, figures, i, style)
     if not tag then return nil end
     local fs = Crit.At(f, figures, i)
     local at, off = Crit.End(fs, dir < 0)
@@ -674,8 +674,9 @@ function Crit.PaintHead(f, lost)
     if lost and star and cap.shown == 0 and (f.hasKind or f.hasSub) then Spark("lostStar", f.head, 1, f.hpMirrored) end
 end
 -- Drawn once the row stands. Returns whether a critical amount had no place for its mark (Crit.PaintHead).
-function Crit.Paint(f, color, figures, lines, compact)
-    local style, lost = Crit.Style(), false
+function Crit.Paint(f, color, figures, lines, compact, style)
+    style = style or Crit.Style()
+    local lost = false
     if style == "size" then return false end
     for i = 1, figures + lines do
         local fs, crit, push = Crit.At(f, figures, i)
@@ -699,6 +700,66 @@ function Crit.Paint(f, color, figures, lines, compact)
         end
     end
     return lost
+end
+
+-- The card a class sees for its own damage, as a sample: a rogue's Death Mark or sword hit, a hunter's Raptor Strike,
+-- a warrior's sword hit. nil where the seals, Windfury or an item's proc are the main card.
+function ns.ClassCardSample()
+    local S, db, class = ns.Specs, ns.db, PlayerClass()
+    if not (S and S.Has and db) then return nil end
+    local title, spell, color
+    if class == "ROGUE" and S.Has("deathMark") and db.rogueDeathMark ~= false then
+        title, spell = "Death Mark", 1316709
+    elseif class == "HUNTER" and S.Knows("raptorStrike") ~= false and db.hunterRaptorCard ~= false then
+        title, spell = "Raptor Strike", 2973
+    elseif ns.ExtraAttacks and ns.ExtraAttacks.SwordSample then
+        title, spell, color = ns.ExtraAttacks.SwordSample()
+    end
+    if not title then return nil end
+    return { title = title, icon = ns.UI.SpellTexture(spell), color = color or ns.UI.ClassColor(class),
+        hits = { { amount = 398, crit = true } }, crit = true, preview = true, still = true }
+end
+
+-- The colour of the main card's amounts, the same as on the stage above the settings. A paladin's is Command's, also
+-- while the seal cards are off.
+function ns.MainCardColor()
+    local class = PlayerClass()
+    if class == "PALADIN" then
+        return D_LAY.COMMAND_COLORS[ns.SealPreviewKind(true) == "command" and 1 or 2]
+    end
+    local card = ns.ClassCardSample()
+    if card then return card.color end
+    if (class == "MAGE" or class == "PRIEST" or class == "WARLOCK") and ns.RaidAssist and ns.RaidAssist.ItemProcColor then
+        return ns.RaidAssist.ItemProcColor()
+    end
+    return D_LAY.WINDFURY_COLOR
+end
+
+-- Compare styles side by side without changing the saved style or emitting
+-- a card. Use the actual amount font, baseline and marks of a critical hit.
+function ns.CritExample(parent, style)
+    local f = CreateFrame("Frame", nil, parent)
+    local base = D_LAY.DAMAGE_SIZE
+    local amount = NewText(f, base)
+    amount:SetText("398")
+    f.amounts, f.critWords, f.critFigures, f.critLines = { amount }, {}, {}, {}
+    f.critPieces, f.critShown = {}, {}
+    function f:Refresh()
+        local font = FigureFont(ns.FontPath(ns.db.font))
+        local px = HitSize(base, true)
+        local color = ns.MainCardColor()
+        amount:SetTextColor(color[1], color[2], color[3])
+        SetFont(amount, px, nil, font, true)
+        Crit.Set(amount, ns.FontSize(font, px), ns.FontSize(font, base))
+        Crit.Clear(self)
+        self.critFigures[1] = true
+        local tag = Crit.PlaceWord(self, 1, 1, "LEFT", "RIGHT", 1, false, style)
+        local extra = tag and tag.wide + tag.gap or 0
+        amount:ClearAllPoints()
+        amount:SetPoint("CENTER", self, "CENTER", -math.floor(extra / 2), -Crit.Mid(amount))
+        Crit.Paint(self, color, 1, 0, false, style)
+    end
+    return f
 end
 
 -- parent: the settings window builds its samples from the same frame the fight uses.
@@ -2248,95 +2309,84 @@ function ns.HidePreviewMessages()
     end)
 end
 
--- Keep stand-in preview cards clear of visible HUD previews and open HIVE windows
--- without modifying the player's saved StandIn coordinates (db.x, db.y).
+-- A collision-free position nearest the requested point is either at
+-- that point or flush with a screen or obstacle edge on each axis.
+-- Try the usual gutter first. Only a crowded screen can lose that space.
+local function PreviewSpace(cx, by, hw, hh, l, b, r, t, obs)
+    local minX, maxX = math.ceil(-hw + l), math.floor(hw - r)
+    local minY, maxY = math.ceil(-hh + b), math.floor(hh - t)
+    if minX > maxX then minX, maxX = (l - r) / 2, (l - r) / 2 end
+    if minY > maxY then minY, maxY = (b - t) / 2, (b - t) / 2 end
+    local x0, y0 = math.max(minX, math.min(maxX, cx)), math.max(minY, math.min(maxY, by))
+    local function area(x, y, gap)
+        local total = 0
+        for i = 1, #obs do
+            local o = obs[i]
+            local dx = math.min(x + r, o[3] + gap) - math.max(x - l, o[1] - gap)
+            if dx > 0 then
+                local dy = math.min(y + t, o[4] + gap) - math.max(y - b, o[2] - gap)
+                if dy > 0 then total = total + dx * dy end
+            end
+        end
+        return total
+    end
+    if area(x0, y0, 12) == 0 then return x0, y0 end
+    local xs, ys = { x0, minX, maxX }, { y0, maxY, minY }
+    local bestX, bestY = x0, y0
+    for gap = 12, 0, -12 do
+        local nx, ny = 3, 3
+        for i = 1, #obs do
+            local o = obs[i]
+            local left, right = math.floor(o[1] - gap - r), math.ceil(o[3] + gap + l)
+            local up, down = math.ceil(o[4] + gap + b), math.floor(o[2] - gap - t)
+            if left >= minX and left <= maxX then nx = nx + 1; xs[nx] = left end
+            if right >= minX and right <= maxX then nx = nx + 1; xs[nx] = right end
+            if up >= minY and up <= maxY then ny = ny + 1; ys[ny] = up end
+            if down >= minY and down <= maxY then ny = ny + 1; ys[ny] = down end
+        end
+        local least, distance = math.huge, math.huge
+        for i = 1, nx do
+            local x = xs[i]
+            for j = 1, ny do
+                local y = ys[j]
+                local d = math.abs(x - cx) + math.abs(y - by)
+                if least > 0 or d < distance then
+                    local covered = area(x, y, gap)
+                    if covered < least or (covered == least and d < distance) then
+                        bestX, bestY, least, distance = x, y, covered, d
+                    end
+                end
+            end
+        end
+        if least == 0 then break end
+    end
+    return bestX, bestY
+end
+
+-- A preview can reuse any combat frame. Never measure its text, even
+-- for a sample. Reserve the full two-hit backing (including its fade)
+-- and room for the entrance and rise of both cards in the stack.
 local function PreviewStandInPos(ms, slots)
     if previewSpot and previewSpot.gen == previewGeneration then
         return previewSpot.cx, previewSpot.by, previewSpot.moved
     end
     local db = ns.db or {}
-    local defCx = tonumber(db.x) or 260
-    local defBy = (tonumber(db.y) or 40) - math.floor(13 * ms + 0.5)
-    local obs = ns.Specs and ns.Specs.PreviewObstacles and ns.Specs.PreviewObstacles()
-    if not (obs and #obs > 0) then
-        previewSpot = { gen = previewGeneration, cx = defCx, by = defBy, moved = false }
-        return defCx, defBy, false
-    end
+    local cx = tonumber(db.x) or 260
+    local by = (tonumber(db.y) or 40) - math.floor(13 * ms + 0.5)
+    local obs = ns.Specs and ns.Specs.PreviewObstacles and ns.Specs.PreviewObstacles() or {}
     local sw, sh = UIParent and UIParent.GetWidth and UIParent:GetWidth(), UIParent and UIParent.GetHeight and UIParent:GetHeight()
     local hw = (Plain(sw) and type(sw) == "number" and sw >= 480) and (sw / 2 - 8) or 632
     local hh = (Plain(sh) and type(sh) == "number" and sh >= 320) and (sh / 2 - 8) or 352
-    local leftOff = (D_LAY.FRAME_W / 2 + D_LAY.CARD_LEAD) * ms
-    local rightOff = (D_LAY.CARD_W - D_LAY.FRAME_W / 2 - D_LAY.CARD_LEAD) * ms
-    local botOff = (D_LAY.CARD_PAD + ExtraPad(false)) * ms
-    local topOff = (((slots or 1) - 1) * SlotHeight(false) + D_LAY.ICON_SIZE + D_LAY.CARD_PAD + ExtraPad(false)) * ms
-    local pad = 12
-
-    local function boxOf(cx, by)
-        return cx - leftOff, by - botOff, cx + rightOff, by + topOff
-    end
-    local function inScreen(cx, by)
-        local l, b, r, t = boxOf(cx, by)
-        return l >= -hw and r <= hw and b >= -hh and t <= hh
-    end
-    local function overlapArea(cx, by)
-        local l, b, r, t = boxOf(cx, by)
-        local area, hitTop, hitLeft, hitRight = 0, nil, nil, nil
-        for i = 1, #obs do
-            local o = obs[i]
-            local ox = math.min(r, o[3] + pad) - math.max(l, o[1] - pad)
-            local oy = math.min(t, o[4] + pad) - math.max(b, o[2] - pad)
-            if ox > 0 and oy > 0 then
-                area = area + ox * oy
-                if not hitTop or o[4] > hitTop then hitTop = o[4] end
-                if not hitLeft or o[1] < hitLeft then hitLeft = o[1] end
-                if not hitRight or o[3] > hitRight then hitRight = o[3] end
-            end
-        end
-        return area, hitTop, hitLeft, hitRight
-    end
-
-    local area0, hitTop, hitLeft, hitRight = overlapArea(defCx, defBy)
-    if area0 == 0 and inScreen(defCx, defBy) then
-        previewSpot = { gen = previewGeneration, cx = defCx, by = defBy, moved = false }
-        return defCx, defBy, false
-    end
-
-    local cands = {}
-    local function add(cx, by)
-        cx = math.max(-hw + leftOff, math.min(hw - rightOff, math.floor(cx + 0.5)))
-        by = math.max(-hh + botOff, math.min(hh - topOff, math.floor(by + 0.5)))
-        cands[#cands + 1] = { cx, by }
-    end
-    if hitTop then add(defCx, hitTop + pad + botOff) end
-    if hitLeft then add(hitLeft - pad - rightOff, defBy) end
-    if hitRight then add(hitRight + pad + leftOff, defBy) end
-    if hitTop then
-        add(0, hitTop + pad + botOff)
-        add(-defCx, hitTop + pad + botOff)
-    end
-    for _, y in ipairs({ 160, 220, 80, -40, 260 }) do
-        for _, x in ipairs({ defCx, 0, -math.abs(defCx), 160, -160 }) do
-            add(x, y)
-        end
-    end
-
-    local bestCx, bestBy, bestScore = defCx, defBy, area0 + (inScreen(defCx, defBy) and 0 or 1e9)
-    for i = 1, #cands do
-        local cx, by = cands[i][1], cands[i][2]
-        local a = overlapArea(cx, by)
-        if a == 0 and inScreen(cx, by) then
-            bestCx, bestBy = cx, by
-            break
-        end
-        local dist = math.abs(cx - defCx) + math.abs(by - defBy)
-        local score = a * 100 + dist + (inScreen(cx, by) and 0 or 1e9)
-        if score < bestScore then
-            bestCx, bestBy, bestScore = cx, by, score
-        end
-    end
-    local moved = bestCx ~= defCx or bestBy ~= defBy
-    previewSpot = { gen = previewGeneration, cx = bestCx, by = bestBy, moved = moved }
-    return bestCx, bestBy, moved
+    local near = D_LAY.FRAME_W / 2 + D_LAY.CARD_LEAD
+    local far = D_LAY.CARD_SOLID_PAIR + (D_LAY.CARD_W - D_LAY.CARD_SOLID) - near
+    local left, right = near * D_LAY.POP_STRONG, far * D_LAY.POP_STRONG
+    if db.pos == "left" then left, right = right, left end
+    local pad = D_LAY.CARD_PAD + ExtraPad(false)
+    local top = (slots - 1) * SlotHeight(false) + D_LAY.ICON_SIZE + pad + D_LAY.RISE
+    local x, y = PreviewSpace(cx, by, hw, hh, left * ms, pad * ms, right * ms, top * ms, obs)
+    local moved = x ~= cx or y ~= by
+    previewSpot = { gen = previewGeneration, cx = x, by = y, moved = moved }
+    return x, y, moved
 end
 
 function ns.RevokeMessage(payload)

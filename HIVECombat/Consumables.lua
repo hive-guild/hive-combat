@@ -62,7 +62,6 @@ S.Text({
     CONS_PAGE = { "Consumables", "Verbrauchsgüter" },
     CONS_PAGE_SUB = { "Your flasks, food and oils in one bar", "Fläschchen, Essen und Öle in einer Leiste" },
     CONS_ANCHOR = { "Consumables", "Verbrauchsgüter" },
-    CONS_SEC_MAIN = { "Bar", "Leiste" },
     CONS_ENABLE = { "Consumables Bar", "Verbrauchsgüter-Leiste" },
     CONS_ENABLE_HINT = { "", "" },
     CONS_ENABLE_TIP = {
@@ -4316,27 +4315,9 @@ function ux.KeyLayout(slots, iconSize, bar)
     return labels, width
 end
 
-RebuildBar = function()
-    if S.Locked() then st.pendingRebuild = true; return end
-    -- Keep warnings tied to the live buttons during combat. UpdateAll retires
-    -- their hints, and only items leaving the bar may sound again when readded.
-    for id in pairs(st.soundFired) do
-        if not HasSlotId(id) then st.soundFired[id] = nil end
-    end
-    st.pendingRebuild, st.listPending, st.barLearned = false, false, nil
-    if st.dragSlotIdx then ux.CancelDrag() end
-    if not Enabled() then
-        if st.quickBind then ux.SetQuickBind(false, false) end
-        ApplySlotBindings(nil)
-        st.barSlots = nil
-        anchor.scaleCap, anchor.fitArea = nil, nil
-        st.layoutInfo = nil
-        st.noDropBandRects = nil
-        if ui.bar then ui.bar:Hide() end
-        return
-    end
-    local bar = EnsureBar()
-    local slots = CS.GetSlots()
+-- Only the geometry depends on the available room. Secure actions, native
+-- aura containers and key bindings live until the loadout itself changes.
+function ux.LayoutBar(bar, slots)
     local iconSize = SlotSize()
     local labels, sz = ux.KeyLayout(slots, iconSize, bar)
     local inset = (sz - iconSize) / 2
@@ -4524,6 +4505,75 @@ RebuildBar = function()
     bar:ClearAllPoints()
     bar:SetPoint("TOPLEFT", anchor.frame, "TOPLEFT", 0, 0)
 
+    if showDrop and ui.dropBtn then
+        ui.dropBtn._targetRow = dropRow
+        ui.dropBtn:ClearAllPoints()
+        ui.dropBtn:SetPoint("TOPLEFT", bar, "TOPLEFT", (dropX or C.PAD) + inset, dropY or -C.PAD)
+        ui.dropBtn:SetSize(iconSize, iconSize)
+        local addIcon = ns.UI.Control(ui.dropBtn, "plus", math.floor(iconSize / 2), nil, ns.UI.SIGNAL.now.text)
+        ui.dropBtn.plus:SetAlpha(addIcon and 0 or 1)
+        ui.dropBtn:Show()
+    elseif ui.dropBtn then
+        ui.dropBtn._targetRow = nil
+        ui.dropBtn:Hide()
+    end
+
+    return slotXY, inset, labels, timed
+end
+
+function ux.PlaceSlot(btn, bar, pos, inset)
+    local x = pos and pos[1] or C.PAD
+    local y = pos and pos[2] or -C.PAD
+    btn:ClearAllPoints()
+    btn:SetPoint("TOPLEFT", bar, "TOPLEFT", x + inset, y)
+end
+
+function ux.UpdateFitLabel()
+    local fitted = CS.FittedPercent()
+    if fitted ~= st.shownFit then
+        st.shownFit = fitted
+        if CS.RefreshScaleLabel then CS.RefreshScaleLabel() end
+        if ns.unlocked and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+    end
+end
+
+function CS.Resize()
+    if S.Locked() then st.pendingRebuild = true; return end
+    local slots, info = st.barSlots, st.layoutInfo
+    if not (ui.bar and slots and info and Enabled()) or st.pendingRebuild or st.dragSlotIdx
+        or info.style ~= BarStyle() or info.iconSize ~= SlotSize()
+        or st.cursorItem or st.quickBind or slots ~= CS.GetSlots() then return RebuildBar() end
+    for i, entry in ipairs(slots) do
+        if not ui.slots[i] or ui.slots[i]._itemID ~= entry.id then return RebuildBar() end
+    end
+    local slotXY, inset = ux.LayoutBar(ui.bar, slots)
+    for i = 1, #slots do ux.PlaceSlot(ui.slots[i], ui.bar, slotXY[i], inset) end
+    ux.UpdateFitLabel()
+end
+
+RebuildBar = function()
+    if S.Locked() then st.pendingRebuild = true; return end
+    -- Keep warnings tied to the live buttons during combat. UpdateAll retires
+    -- their hints, and only items leaving the bar may sound again when readded.
+    for id in pairs(st.soundFired) do
+        if not HasSlotId(id) then st.soundFired[id] = nil end
+    end
+    st.pendingRebuild, st.listPending, st.barLearned = false, false, nil
+    if st.dragSlotIdx then ux.CancelDrag() end
+    if not Enabled() then
+        if st.quickBind then ux.SetQuickBind(false, false) end
+        ApplySlotBindings(nil)
+        st.barSlots = nil
+        anchor.scaleCap, anchor.fitArea = nil, nil
+        st.layoutInfo = nil
+        st.noDropBandRects = nil
+        if ui.bar then ui.bar:Hide() end
+        return
+    end
+    local bar = EnsureBar()
+    local slots = CS.GetSlots()
+    local slotXY, inset, labels, timed = ux.LayoutBar(bar, slots)
+    local info = st.layoutInfo
     st.instKind = InstanceKind()
     for k in pairs(st.nativeBuilt) do st.nativeBuilt[k] = nil end
     for k in pairs(st.nativeFailed) do st.nativeFailed[k] = nil end
@@ -4541,12 +4591,8 @@ RebuildBar = function()
             end
             btn._slotIdx = i
             btn._itemID = entry.id
-            local pos = slotXY[i]
-            local x = pos and pos[1] or C.PAD
-            local y = pos and pos[2] or -C.PAD
-            btn:ClearAllPoints()
-            btn:SetPoint("TOPLEFT", bar, "TOPLEFT", x + inset, y)
-            CS.LayoutFace(btn, style, iconSize, sz, labels and labels[i], timed and timed[i])
+            ux.PlaceSlot(btn, bar, slotXY[i], inset)
+            CS.LayoutFace(btn, info.style, info.iconSize, info.sz, labels and labels[i], timed and timed[i])
 
             -- Configure SecureActionButton click attributes (OOC only)
             local kind, meta = ResolveKind(entry.id)
@@ -4615,29 +4661,11 @@ RebuildBar = function()
     end
     if S.RelinkWarnStack then S.RelinkWarnStack() end
 
-    if showDrop and ui.dropBtn then
-        ui.dropBtn._targetRow = dropRow
-        ui.dropBtn:ClearAllPoints()
-        ui.dropBtn:SetPoint("TOPLEFT", bar, "TOPLEFT", (dropX or C.PAD) + inset, dropY or -C.PAD)
-        ui.dropBtn:SetSize(iconSize, iconSize)
-        local addIcon = ns.UI.Control(ui.dropBtn, "plus", math.floor(iconSize / 2), nil, ns.UI.SIGNAL.now.text)
-        ui.dropBtn.plus:SetAlpha(addIcon and 0 or 1)
-        ui.dropBtn:Show()
-    elseif ui.dropBtn then
-        ui.dropBtn._targetRow = nil
-        ui.dropBtn:Hide()
-    end
-
     st.barSlots = slots
     ApplySlotBindings(slots)
     if st.quickBind then ux.SyncQuickBindSlots() end
     if st.aurasClosed then ScheduleOocRetry() end
-    local fitted = CS.FittedPercent()
-    if fitted ~= st.shownFit then
-        st.shownFit = fitted
-        if CS.RefreshScaleLabel then CS.RefreshScaleLabel() end
-        if ns.unlocked and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
-    end
+    ux.UpdateFitLabel()
 end
 
 -- ---------------------------------------------------------------------------------------------

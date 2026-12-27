@@ -197,11 +197,11 @@ local function EndingPulse(region)
     return group
 end
 
-local function BuildRow(parent, index)
+local function BuildRow(parent, index, still)
     local UI = ns.UI
     local f
     if UI and UI.Signet then
-        f = UI.Signet(parent, { size = SIG, tone = "guard" })
+        f = UI.Signet(parent, { size = SIG, tone = "guard", pop = not still })
         f.timer, f.bar = f.time, f.foot
     else
         -- UI.lua missing until the game restarts: a black square, the icon and the seconds, nothing more.
@@ -224,7 +224,8 @@ local function BuildRow(parent, index)
     f.timer:SetTextColor(WHITE[1], WHITE[2], WHITE[3])
     -- ENDING pulses on (the edge, never the time): the lines' own frame where it has one.
     f.pulseRegion = rawget(f, "rim") or f
-    f.pulse = EndingPulse(f.pulseRegion)
+    f.pulse = not still and EndingPulse(f.pulseRegion)
+    f.pulsing = false
     f:Hide()
     return f
 end
@@ -277,8 +278,8 @@ local function PaintRow(row, label, tagText, iconTex, left, total, kind, expirin
     local arriving = not shown
     if arriving then row:Show() end
     -- Arriving: the pop and two pulses of its lines; ENDING then pulses on until it goes or is renewed.
-    if arriving and ns.UI and ns.UI.Arrive then ns.UI.Arrive(row) end
-    if expiring then
+    if arriving and row.pulse and ns.UI and ns.UI.Arrive then ns.UI.Arrive(row) end
+    if expiring and row.pulse then
         -- ENDING's steady pulse owns the lines: the arrival's two pulses on the same region stop first.
         local twice = row.rim and rawget(row.rim, "hpPulse")
         if twice and twice.Stop then twice:Stop() end
@@ -315,8 +316,7 @@ function CD.ActiveLeft(key)
     return left, e.dur
 end
 
-local function PaintSamples()
-    if not ui.built then return end
+local function Examples()
     local class = Class()
     local list = SPELLS[class] or SPELLS.WARRIOR
     -- Every tone the class has, soonest end first as in a fight (ending, a mass taunt, a defensive).
@@ -329,6 +329,12 @@ local function PaintSamples()
     local last = samples[#samples]
     if #samples >= 3 and last and not last.sp.absorb then last.left, last.exp, last.at = 2.1, true, 1 end
     table.sort(samples, function(a, b) return a.at < b.at end)
+    return samples
+end
+
+local function PaintSamples()
+    if not ui.built then return end
+    local samples = Examples()
     local shown = 0
     for i = 1, math.min(MAX_ROWS, #samples) do
         local e = samples[i]
@@ -339,6 +345,20 @@ local function PaintSamples()
     for i = shown + 1, MAX_ROWS do StopRow(ui.rows[i]) end
     local wantFrame = shown > 0
     if ui.frame:IsShown() ~= wantFrame then ui.frame:SetShown(wantFrame) end
+end
+
+-- A still preview owns no timers, never borrows a live signet and does
+-- not enter the tank profile or build the HUD.
+function CD.Sample(parent)
+    local samples = Examples()
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(#samples * (SIG + SIG_GAP) - SIG_GAP, SIG)
+    for i, e in ipairs(samples) do
+        local row = BuildRow(f, i, true)
+        PaintRow(row, e.sp.fallback, e.sp.tag, SpellIcon(e.sp.key), e.left, e.sp.dur, e.sp.kind, e.exp == true)
+    end
+    function f.Scale() return ns.TankCdScale() end
+    return f
 end
 
 -- The running timers, soonest end first: one list and one order kept, not made anew ten times a second.

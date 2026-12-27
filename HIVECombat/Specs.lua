@@ -462,12 +462,9 @@ end
 -- (a rank not in the list yet). An unreadable ID is none. Answers by name are kept per
 -- ID once the client named it; an ID without a name yet is asked again.
 local byId, matched = {}, {}
-for key, list in pairs(S.RANKS) do
-    local set = {}
-    for _, id in ipairs(list) do set[id] = true end
-    byId[key] = set
-    matched[key] = {}
-end
+-- Remember which rank families are matchable. A spec that never checks
+-- another class's abilities needs neither their ID sets nor their misses.
+for key in pairs(S.RANKS) do byId[key] = false end
 -- The rank S.Rank found per key, kept until the spellbook changes (S.ForgetRanks: SPELLS_CHANGED and the
 -- other reads below, a rank told by its name, another IsPlayerSpell). Every tile asks it several times a
 -- tenth of a second, each answer up to a dozen IsPlayerSpell calls.
@@ -476,7 +473,12 @@ function S.ForgetRanks() rankOf = {} end
 function S.Is(key, id)
     if type(id) ~= "number" or not Plain(id) then return false end
     local set = byId[key]
-    if not set then return false end
+    if set == nil then return false end
+    if not set then
+        set = {}
+        for _, rank in ipairs(S.RANKS[key]) do set[rank] = true end
+        byId[key], matched[key] = set, {}
+    end
     if set[id] then return true end
     local seen = matched[key][id]
     if seen ~= nil then return seen end
@@ -981,7 +983,7 @@ function S.Refresh()
     if Locked() then S.refreshPending = true; return false end
     S.refreshPending = false
     local newClass = ns.PlayerClass()
-    local treeRead, bookRead = false, false
+    local treeRead, bookRead, scan = false, false, {}
     if type(ns.TalentKnown) == "function" then
         -- Another class's talent is not learned: its tree is not searched (at login and on every
         -- spellbook change).
@@ -990,7 +992,7 @@ function S.Refresh()
             if newClass and owner[key] and owner[key] ~= newClass then
                 S.talent[key], talentRank[key] = false, nil
             else
-                local ok, known, rank = pcall(ns.TalentKnown, t[1], t[2], true)
+                local ok, known, rank = pcall(ns.TalentKnown, t[1], t[2], true, scan)
                 if ok and (known == true or known == false) then S.talent[key] = known else S.talent[key] = nil end
                 if owner[key] == newClass and S.talent[key] ~= nil then treeRead = true end
                 talentRank[key] = ok and known == true and type(rank) == "number" and rank or nil
@@ -1026,7 +1028,7 @@ function S.Refresh()
     -- A dual-spec change can finish after the initial talent event. Let
     -- RetShock and Twist pick the same profile before creating native frames.
     if newClass == "PALADIN" and ns.sealClass and ns.ReadWrath and S.talent.unsealedWrath ~= ns.wrathKnown then
-        ns.ReadWrath()
+        ns.ReadWrath(scan)
     end
     SyncAuraMotion(true)
     -- The warnings' anchor made and placed out of combat, where a feature of the class has warnings.
@@ -1056,7 +1058,7 @@ function S.Refresh()
     end
     -- The class's main tiles anew: which of them stand decides which stands under which (S.MainDrop).
     if newClass and ns.db then pcall(S.PlaceMains, newClass) end
-    if ns.ApplyEvents and ns.db then pcall(ns.ApplyEvents) end
+    if ns.ApplyEvents and ns.db then pcall(ns.ApplyEvents, scan) end
     -- A respec can add or remove the last need for the player's own log
     -- lines. Refresh the prompt before the next pull, leaving the filter alone.
     if ns.db and ns.RefreshLogHint then ns.RefreshLogHint() end
@@ -1543,9 +1545,10 @@ local function ProfileChanged()
     -- Probing an empty book or tree must not reinitialise timers, apply
     -- saved settings or switch a consumable set until data really arrived.
     if missing == "tree" and ns.TalentKnown then
+        local scan = {}
         for key, t in pairs(S.TALENTS) do
             if S.TALENT_CLASS[key] == class then
-                local ok, known = pcall(ns.TalentKnown, t[1], t[2], true)
+                local ok, known = pcall(ns.TalentKnown, t[1], t[2], true, scan)
                 if ok and (known == true or known == false) then return true end
             end
         end
@@ -1654,6 +1657,15 @@ frame:SetScript("OnEvent", function(_, event, ...)
         S.combatSince = nil
         S.inCombat = okC and Plain(combat) and combat == true or false
         ns.inCombat = S.inCombat
+        -- Invalidate zone-specific state before the profile can act on it.
+        -- This phase runs even when a fight defers the actual profile read.
+        for i = 1, #S.modules do
+            local m = S.modules[i]
+            if m.BeforeWorld and ActiveFor(m, ClassNow()) then
+                local ok, err = pcall(m.BeforeWorld, m)
+                if not ok then Fail(m, err) end
+            end
+        end
         RegisterWanted()
         S.Refresh()
         for _, a in pairs(S.anchors) do S.PlaceAnchor(a) end
@@ -1979,6 +1991,7 @@ function S.Anchor(key, label, x, y, w, h)
         ns.DEFAULTS[key .. "DX"], ns.DEFAULTS[key .. "DY"] = rel[2], rel[3]
     end
     S.anchors[key] = a
+    S.positionKeys, S.positionCount = nil, nil
     return a
 end
 
@@ -2387,6 +2400,48 @@ local function ReflowViewport()
     if S.class == "SHAMAN" and ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
 end
 S._reflowViewport = ReflowViewport
+
+-- Layout edits geometry. Reposition the already prepared frames
+-- without rereading talents, gear, bags or chat subscriptions on every tick.
+-- Global, class and warning scales affect native children and still go
+-- through the full option path, as does any change during lockdown.
+function S.Resize(key)
+    if not ns.db or ns.unlocked or Locked() or S.inCombat or S.refreshPending or ns.eventsPending then return false end
+    if key == "plateSignetSize" or key == "plateDockSide" or key == "plateTargetGap" or key == "plateDockGap" then
+        ns.Plates.UpdateAll()
+    elseif key == "trinketScale" then
+        S.PlaceAnchor(S.anchors.trinkets)
+        ns.Trinkets.RefreshFlyout()
+    elseif key == "rdBarScale" then
+        -- This scale also belongs to the native container's applied settings.
+        ns.RaidDebuffs.Apply()
+    elseif key == "gearProcScale" then
+        S.PlaceAnchor(S.anchors.endgameProc)
+    elseif key == "dotScale" then
+        S.PlaceAnchor(S.anchors.multiDotList)
+    elseif key == "scale" or key == "pullScale" or key == "bannerScale" or key == "realScale"
+        or key == "combatTimerScale" or key == "tankCdScale" or key == "consumableScale" then
+        -- The timer, loot card, banner and light share their space. Their
+        -- edges and the tank cooldowns can also change the item bar's wrap.
+        if key == "scale" then ns.PlaceAnchor() end
+        if key == "tankCdScale" then S.PlaceAnchor(S.anchors.tankCDs) end
+        if ns.db.layoutV3 then
+            ReflowViewport()
+        else
+            for name in pairs(centreFrames) do
+                local a = S.anchors[name]
+                if a and a.frame then S.PlaceAnchor(a) end
+            end
+        end
+        if ns.CombatTimer then ns.CombatTimer.Sync(false, true) end
+        local bar = S.anchors.consumables
+        if bar and bar.frame and bar.enabled() then ns.Consumables.Resize() end
+    else
+        return false
+    end
+    if ns.UI and ns.UI.Unlock then ns.UI.Unlock.ReflowDocks() end
+    return true
+end
 
 function S.AnchorFrame(a)
     if a.frame then return a.frame end
@@ -3801,10 +3856,10 @@ function S.Hinting(id) return hints.words[id] ~= nil end
 
 -- A warning as a preview draws it (the class guide's scenes, Options.lua): the same notice, painted as Lay paints it,
 -- on a parent of the caller's; no anchor, no timer, no click, nothing of the live warnings touched.
-function S.SampleHint(parent, word, sub, tone, icon)
-    local holder = CreateFrame("Frame", nil, parent)
+function S.SampleHint(parent, word, sub, tone, icon, reuse)
+    local holder = reuse or CreateFrame("Frame", nil, parent)
     if not (ns.UI and ns.UI.Notice) then holder:SetSize(1, HINT_H); return holder end
-    local plate = HintPlate(holder, 1)
+    local plate = rawget(holder, "plate") or HintPlate(holder, 1)
     local pw = plate:SetNotice(word, sub, HintTone(tone), SpellTexture(icon))
     plate:SetWidth(pw)
     plate:EnableMouse(false)
@@ -3817,18 +3872,22 @@ end
 -- live (RAKE/RIP, MF/IS, COR/BOA/SL, NO REND, NO FLAME ...), here as the same chip (UI.Chip), side by side
 -- with the tiles' gap. words: { { word, width, spellIcon, tone }, ... } (width: without the icon; the icon adds its
 -- room, the word's own width at 12 is the least); no container, nothing read, nothing registered.
-function S.SampleTags(parent, words)
+function S.SampleTags(parent, words, reuse)
     local UI = ns.UI
-    local holder = CreateFrame("Frame", nil, parent)
+    local holder = reuse or CreateFrame("Frame", nil, parent)
     if not (UI and UI.Chip) then holder:SetSize(1, S.TILE.TAG_H); return holder end
+    local chips = rawget(holder, "chips") or {}
+    holder.chips = chips
     local C = UI.CHIP
     local gap, x = S.TILE.GAP, 0
     for i, def in ipairs(words) do
         local tex = def[3] ~= nil and SpellTexture(def[3]) or nil
-        local chip = UI.Chip(holder, { tone = def[4] or "miss" })
+        local chip = chips[i] or UI.Chip(holder, { tone = def[4] or "miss" })
+        chips[i] = chip
         local natural = chip:SetChip(def[1], def[4] or "miss", tex)
         local w = math.max((def[2] or 36) + (tex and (C.TEXT_X - C.TEXT_BARE) or 0), natural)
         chip:SetWidth(w)
+        chip:ClearAllPoints()
         chip:SetPoint("TOPLEFT", holder, "TOPLEFT", x, 0)
         x = x + w + (i < #words and gap or 0)
     end

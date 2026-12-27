@@ -1496,6 +1496,7 @@ function CG.Sample(parent, withMelee)
         f.count = math.min(#list, 2)
         if width > 0 then f:SetWidth(width) end
     end
+    function f.Scale() return ns.WarningScale() end
     function f.Extent() return 0, 2, 0, 2 end
     f.Refresh()
     f.p1, f.p2 = p1, p2

@@ -12,49 +12,51 @@ local UI = {}
 ns.UI = UI
 
 -- ---------------------------------------------------------------------------------------------
--- Design tokens: HIVE's obsidian graphite surfaces, ember crimson primary accent, warm gold.
+-- Design tokens: Graphite and silver for controls, ember for focus, gold for combat signals and the wordmark.
 -- ---------------------------------------------------------------------------------------------
 local COLOR = {
-    bg       = { 0.043, 0.051, 0.067 },   -- the window, #0b0d11
-    side     = { 0.055, 0.067, 0.086 },   -- its menu, #0e1116
-    box      = { 0.055, 0.071, 0.094 },   -- a box of settings, #0e1218
-    stage    = { 0.027, 0.035, 0.047 },   -- what a page shows of the HUD, #07090c
-    inset    = { 0.043, 0.051, 0.067 },   -- void
-    raised   = { 0.098, 0.118, 0.153 },   -- stone2
-    hover    = { 0.125, 0.149, 0.192 },   -- lifted row surface
-    line     = { 0.153, 0.180, 0.224 },   -- edge
-    edge2    = { 0.212, 0.251, 0.302 },   -- hover border (Guild Tools)
-    track    = { 0.133, 0.157, 0.200 },   -- stone3
-    text     = { 0.933, 0.941, 0.953 },
-    navText  = { 0.835, 0.855, 0.886 },
-    dim      = { 0.686, 0.722, 0.780 },   -- text3, light enough to read on the dark ground
-    muted    = { 0.565, 0.608, 0.675 },
-    accent   = { 0.941, 0.176, 0.294 },   -- ember
-    solid    = { 0.784, 0.102, 0.224 },   -- emberSolid
-    lit      = { 1.000, 0.420, 0.478 },   -- emberText
-    onAccent = { 1, 1, 1 },
-    white    = { 1, 1, 1 },
-    black    = { 0, 0, 0 },
-    plate    = { 0.07, 0.06, 0.04 },
-    health   = { 0.78, 0.25, 0.30 },
-    gold     = { 1.000, 0.812, 0.329 },   -- HIVE's gold, the edge of the logo's card
-    selected = { 0.153, 0.173, 0.212 },   -- graphite under the selected label
-    menuMark = { 0.941, 0.176, 0.294 },   -- thin lines on dark surfaces: the accent
-    menuOn   = { 0.941, 0.176, 0.294 },   -- a slider's fill
-    menuHover = { 0.867, 0.710, 0.733 },  -- a warm lift at 5%, control tip titles at full opacity
-    ok       = { 0.227, 0.816, 0.471 },   -- green status bar when the HIVE combat log is active
-    info     = { 0.302, 0.639, 1.000 },   -- calm blue bar for supported foreign filter (MSBT)
-    warnInk  = { 0.090, 0.100, 0.120 },   -- warning/card dark ground
-    sealInk  = { 0.373, 0.082, 0.141 },   -- missing seal, fading to ink under the word
-    warnEdge = { 0.940, 0.180, 0.290 },   -- warning left accent
-    goldText = { 1.000, 0.860, 0.450 },
-    goldEdge = { 1.000, 0.760, 0.200 },
+    bg         = { 0.031, 0.035, 0.051 },   -- #08090D
+    side       = { 0.059, 0.067, 0.090 },   -- #0F1117
+    box        = { 0.086, 0.098, 0.125 },   -- #161920
+    inset      = { 0.043, 0.051, 0.071 },   -- #0B0D12
+    menuRaised = { 0.137, 0.157, 0.200 },   -- #232833
+    raised     = { 0.098, 0.118, 0.153 },   -- HUD chips and bars
+    hover      = { 0.165, 0.188, 0.247 },   -- #2A303F
+    line       = { 0.196, 0.220, 0.267 },   -- #323844
+    edge2      = { 0.333, 0.392, 0.482 },   -- #55647B
+    track      = { 0.133, 0.157, 0.200 },   -- stone3
+    text       = { 0.933, 0.941, 0.953 },
+    navText    = { 0.894, 0.906, 0.937 },   -- #E4E7EF
+    dim        = { 0.686, 0.722, 0.780 },
+    muted      = { 0.651, 0.690, 0.761 },   -- #A6B0C2
+    accent     = { 0.941, 0.176, 0.294 },   -- ember
+    solid      = { 0.784, 0.102, 0.224 },   -- emberSolid
+    lit        = { 1.000, 0.420, 0.478 },   -- emberText
+    onAccent   = { 1, 1, 1 },
+    white      = { 1, 1, 1 },
+    black      = { 0, 0, 0 },
+    plate      = { 0.07, 0.06, 0.04 },
+    health     = { 0.78, 0.25, 0.30 },
+    gold       = { 1.000, 0.812, 0.329 },   -- HIVE's gold, the edge of the logo's card
+    selected   = { 0.188, 0.220, 0.278 },   -- #303847
+    menuMark   = { 0.835, 0.882, 0.949 },   -- #D5E1F2
+    menuOn     = { 0.957, 0.973, 1.000 },   -- #F4F8FF
+    menuHover  = { 0.902, 0.933, 1.000 },   -- #E6EEFF
+    switchOff  = { 0.380, 0.427, 0.506 },   -- #616D81
+    switchHover = { 0.400, 0.447, 0.529 },  -- #667287
+    ok         = { 0.227, 0.816, 0.471 },   -- green status bar when the HIVE combat log is active
+    info       = { 0.302, 0.639, 1.000 },   -- calm blue bar for supported foreign filter (MSBT)
+    warnInk    = { 0.090, 0.100, 0.120 },   -- warning/card dark ground
+    sealInk    = { 0.373, 0.082, 0.141 },   -- missing seal, fading to ink under the word
+    warnEdge   = { 0.940, 0.180, 0.290 },   -- warning left accent
+    goldText   = { 1.000, 0.860, 0.450 },
+    goldEdge   = { 1.000, 0.760, 0.200 },
     -- The Signal design: the material every HUD part is made of.
-    ink      = { 0.055, 0.067, 0.086 },   -- #0E1116 obsidian ground (opacity by use, see UI.INK_ALPHA)
-    key      = { 0, 0, 0 },               -- the black 1px key line around a part
-    rule     = { 0.153, 0.180, 0.224 },   -- #272E39 hairline
-    cardEmber = { 1.000, 0.420, 0.478 },  -- #FF6B7A the one ember of a card's miss line
-    neutral  = { 0.700, 0.720, 0.760 },   -- #B2B8C2 an extra attack's card of no known source (Extra.lua)
+    ink        = { 0.055, 0.067, 0.086 },   -- #0E1116 obsidian ground (opacity by use, see UI.INK_ALPHA)
+    key        = { 0, 0, 0 },               -- the black 1px key line around a part
+    rule       = { 0.153, 0.180, 0.224 },   -- #272E39 hairline
+    cardEmber  = { 1.000, 0.420, 0.478 },  -- #FF6B7A the one ember of a card's miss line
+    neutral    = { 0.700, 0.720, 0.760 },   -- #B2B8C2 an extra attack's card of no known source (Extra.lua)
 }
 UI.COLOR = COLOR
 
@@ -112,6 +114,9 @@ local WORDMARK = { right = 153 / 256, bottom = 36 / 64, ratio = 153 / 36, height
 UI.BRAND = BRAND
 UI.WORDMARK = WORDMARK
 local SHAPE = {
+    dungeon  = SHAPE_DIR .. "scholomance.tga",
+    circle   = SHAPE_DIR .. "circle.tga",
+    switch   = SHAPE_DIR .. "switch.tga",
     sheen    = SHAPE_DIR .. "sheen.tga",
     divider  = SHAPE_DIR .. "divider.tga",
     vignette = SHAPE_DIR .. "vignette.tga",
@@ -329,28 +334,76 @@ UI.PaintBorder = PaintBorder
 
 -- One small accent per control. Position and underline still convey selection
 -- without colour, and hovering another choice never moves the underline.
+function UI.Shape(parent, layer, path, sublevel)
+    local tex = UI.Unsnap(parent:CreateTexture(nil, layer, nil, sublevel or 0))
+    if tex:SetTexture(path) == false then
+        -- A newly installed texture can be unavailable until the next client start.
+        local control = path == SHAPE.switch or path == SHAPE.circle
+        Paint(tex, COLOR.white, control and 1 or 0)
+    end
+    return tex
+end
+
 function UI.PaintSwitch(t, on, hover)
-    Paint(t.track, on and COLOR.solid or COLOR.track)
-    PaintBorder(t.rim, hover and COLOR.lit or on and COLOR.solid or COLOR.edge2)
-    Paint(t.knob, on and COLOR.white or (hover and COLOR.text or COLOR.dim))
+    local track = on and (hover and COLOR.menuOn or COLOR.menuMark) or (hover and COLOR.switchHover or COLOR.switchOff)
+    local knob = on and COLOR.inset or (hover and COLOR.white or COLOR.text)
+    t.track:SetVertexColor(track[1], track[2], track[3])
+    t.knob:SetVertexColor(knob[1], knob[2], knob[3])
+    if t.lastOn == on then return end
+    t.lastOn = on
     t.knob:ClearAllPoints()
-    if on then t.knob:SetPoint("RIGHT", t, "RIGHT", -3, 0)
-    else t.knob:SetPoint("LEFT", t, "LEFT", 3, 0) end
+    if on then t.knob:SetPoint("RIGHT", t, "RIGHT", -2, 0)
+    else t.knob:SetPoint("LEFT", t, "LEFT", 2, 0) end
+end
+
+-- Rounded ends use the same opaque fill and the four quarters of the
+-- switch knob. They remain attached when a translated label wraps.
+function UI.PanelEnds(parent, body, color, radius)
+    local ends = {}
+    local function End(edge, base, mirror)
+        local span = Fill(parent, "BACKGROUND", color)
+        span:SetPoint(edge .. "LEFT", body, base .. "LEFT", radius, 0)
+        span:SetPoint(edge .. "RIGHT", body, base .. "RIGHT", -radius, 0)
+        span:SetHeight(radius)
+        ends[#ends + 1] = span
+        for i = 0, 1 do
+            local side = i == 0 and "LEFT" or "RIGHT"
+            local cap = UI.Shape(parent, "BACKGROUND", SHAPE.circle)
+            cap:SetSize(radius, radius)
+            cap:SetPoint(edge .. side, body, base .. side)
+            cap:SetTexCoord(i / 2, (i + 1) / 2, mirror, mirror + 0.5)
+            cap:SetVertexColor(color[1], color[2], color[3])
+            ends[#ends + 1] = cap
+        end
+    end
+    End("BOTTOM", "TOP", 0)
+    End("TOP", "BOTTOM", 0.5)
+    return ends
 end
 
 function UI.PaintChoice(b, chosen, hover)
     b.chosen = chosen
-    Paint(b.fill, chosen and COLOR.selected or COLOR.menuHover, chosen and 1 or (hover and 0.05 or 0))
-    Paint(b.mark, hover and COLOR.menuOn or COLOR.menuMark)
+    local tab = b.pageTab
+    if tab then
+        b.fill:SetVertexColor(COLOR.menuHover[1], COLOR.menuHover[2], COLOR.menuHover[3], chosen and 1 or hover and 0.6 or 0)
+    else
+        Paint(b.fill, chosen and COLOR.selected or COLOR.menuHover, chosen and 1 or hover and 0.08 or 0)
+    end
+    Paint(b.mark, hover and COLOR.menuOn or (tab and COLOR.lit or COLOR.menuMark))
     b.mark:SetShown(chosen)
-    Tint(b.label, (chosen or hover) and COLOR.text or COLOR.dim)
+    Tint(b.label, chosen and COLOR.menuOn or hover and COLOR.text or COLOR.dim)
 end
 
-function UI.SetupChoice(b)
-    local mark = Fill(b, "ARTWORK", COLOR.menuMark, 1, 1)
+function UI.SetupChoice(b, pageTab)
+    b.pageTab = pageTab == true
+    if pageTab then
+        b.fill:SetTexture(SHAPE.sheen)
+        b.fill:SetTexCoord(0, 1, 1, 0)
+    end
+    local mark = Fill(b, "ARTWORK", COLOR.lit, 1, 1)
     mark:SetPoint("BOTTOMLEFT", b.fill, "BOTTOMLEFT")
     mark:SetPoint("BOTTOMRIGHT", b.fill, "BOTTOMRIGHT")
-    mark:SetHeight(2)
+    mark:SetHeight(pageTab and 2 or 1)
     mark:Hide()
     b.mark = mark
     b:SetScript("OnEnter", function(self) UI.PaintChoice(self, self.chosen, true) end)
@@ -583,6 +636,23 @@ function UI.ShowItemTip(owner, title, fill, lines)
     tt:Show()
 end
 
+-- A pooled row may change while a mouse button is down. A live value
+-- update is harmless, but a new destination needs a new click.
+function UI.ClickEntry(button, identity, pick)
+    local function Target(entry) return entry and (identity and entry[identity] or entry) or false end
+    button:SetScript("OnMouseDown", function(self, key)
+        if key == "LeftButton" or key == "RightButton" then
+            self[key == "RightButton" and "heldRight" or "heldLeft"] = Target(rawget(self, "entry"))
+        end
+    end)
+    button:SetScript("OnClick", function(self, key)
+        local field = key == "RightButton" and "heldRight" or "heldLeft"
+        local held, entry = rawget(self, field), rawget(self, "entry")
+        self[field] = nil
+        if entry and (held == nil or held == Target(entry)) then pick(entry, key) end
+    end)
+end
+
 function UI.Button(parent, text, width, primary, onClick, tip, px)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(width, 22)
@@ -599,14 +669,14 @@ function UI.Button(parent, text, width, primary, onClick, tip, px)
     b.label:SetJustifyV("MIDDLE")
     b.glow = Fill(b, "ARTWORK", COLOR.white, 0)
     b.glow:SetAllPoints()
-    -- Reserve a solid fill for replacing a binding, settings or slots.
+    -- Reserve red for replacing a binding, settings or slots.
     function b:SetPrimary(on, destructive)
         self.primary = on == true
         self.destructive = self.primary and destructive == true
-        self.primaryColor = self.primary and (self.destructive and COLOR.onAccent or COLOR.text)
+        self.primaryColor = self.primary and (self.destructive and COLOR.onAccent or COLOR.inset)
         local bgAlpha = self.primary and 1 or (self.ghost and 0 or self.restAlpha)
-        local edgeAlpha = self.primary and 1 or (self.ghost and 0 or 1)
-        Paint(self.bg, self.destructive and COLOR.solid or self.primary and COLOR.selected or COLOR.track, bgAlpha)
+        local edgeAlpha = self.primary and 1 or 0
+        Paint(self.bg, self.destructive and COLOR.solid or self.primary and COLOR.menuMark or COLOR.menuRaised, bgAlpha)
         PaintBorder(self.edges, self.destructive and COLOR.solid or self.primary and COLOR.menuMark or COLOR.line, edgeAlpha)
         Tint(self.label, self.primaryColor or self.restColor)
         UI.ControlTint(self, self.primaryColor or self.restColor)
@@ -639,8 +709,8 @@ function UI.Button(parent, text, width, primary, onClick, tip, px)
             PaintBorder(self.edges, COLOR.line, 0)
             Tint(self.label, self.restColor)
         else
-            Paint(self.bg, COLOR.track, self.restAlpha)
-            PaintBorder(self.edges, COLOR.line, 1)
+            Paint(self.bg, COLOR.menuRaised, self.restAlpha)
+            PaintBorder(self.edges, COLOR.line, 0)
             Tint(self.label, self.restColor)
         end
         UI.ControlTint(self, self.primaryColor or self.restColor)
@@ -979,9 +1049,9 @@ local function StrW(fs)
     local get = fs.GetUnboundedStringWidth or fs.GetStringWidth
     if not get then return 0 end
     local ok, w = pcall(get, fs)
-    if not (ok and PlainNum(w) and w > 0) and get ~= fs.GetStringWidth and fs.GetStringWidth then
-        ok, w = pcall(fs.GetStringWidth, fs)
-    end
+    if ok and PlainNum(w) and w > 0 then return w end
+    if get == fs.GetStringWidth or not fs.GetStringWidth then return 0 end
+    ok, w = pcall(fs.GetStringWidth, fs)
     return (ok and PlainNum(w) and w > 0) and w or 0
 end
 UI.TextWidth = StrW
@@ -1142,6 +1212,30 @@ function UI.Divider(parent, color, alpha, sublevel)
     t:SetVertexColor(c[1], c[2], c[3], a)
     t:SetHeight(1)
     return UI.Unsnap(t)
+end
+
+-- Combat frames stay clipped to the sample area. The photo sits on the
+-- window itself, so its dark upper edge can run behind the page title.
+function UI.PreviewStage(parent, pad)
+    local stage = CreateFrame("Frame", nil, parent)
+    stage:SetClipsChildren(true)
+    local scene = UI.Shape(parent, "BACKGROUND", SHAPE.dungeon, 2)
+    scene:SetPoint("BOTTOM", stage, "BOTTOM", 0, -6)
+    stage.previewScene = scene
+    function stage:FitScene(width, height)
+        self:SetSize(width, height)
+        local w = width + 2 * pad
+        local h = math.max(height, w / 4)
+        -- Crop the sides equally for a tall intro sample. Never stretch it.
+        local u = w / (8 * h)
+        scene:SetSize(w, h)
+        scene:SetTexCoord(0.5 - u, 0.5 + u, 0, 1)
+    end
+    function stage:ShowScene(on)
+        self:SetShown(on)
+        scene:SetShown(on)
+    end
+    return stage
 end
 
 -- Subtle inner icon depth shadow + top catchlight using Media/Shapes/vignette.tga (sits over icon ARTWORK, under OVERLAY text/chips).
@@ -2197,7 +2291,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------
 -- Out-of-combat handles. Names remain legible at every HUD scale. The selected
--- frame and its caption share one gold highlight, linked groups are blue.
+-- frame and its caption share one silver highlight, linked groups are blue.
 UI.MOVER = { FILL = 0.05, HOVER = 0.14, TAB_H = 20, TAB_PAD = 7, TAB_SIZE = 13 }
 local movers = setmetatable({}, { __mode = "k" })
 UI.movers = movers
@@ -2217,7 +2311,7 @@ local function MarkChrome(t) if t then t.hpChrome = true end return t end
 function UI.MoverChrome(frame, opts)
     opts = opts or {}
     local MV = UI.MOVER
-    local edgeColor = opts.color or COLOR.gold
+    local edgeColor = opts.color or COLOR.menuMark
     local fillAlpha = opts.fillAlpha or MV.FILL
     local hoverAlpha = opts.hoverAlpha or (opts.fillAlpha and (fillAlpha + 0.08) or MV.HOVER)
     local edgeAlpha = opts.edgeAlpha or 1
@@ -2253,7 +2347,7 @@ function UI.MoverChrome(frame, opts)
         PaintBorder(edges, ink, chosen and 1 or edgeAlpha * 0.82)
         if chrome.tab then
             Paint(chrome.tab.fill, chosen and edgeColor or COLOR.inset, 0.98)
-            Paint(chrome.tab.mark, chosen and COLOR.goldText or ink)
+            Paint(chrome.tab.mark, chosen and COLOR.menuOn or ink)
             Tint(chrome.label, chosen and COLOR.ink or (chrome.linked and SIGNAL.guard.text or COLOR.text))
         end
     end
@@ -3316,7 +3410,7 @@ do
         bar.list.rows = {}
         UI.Slab(bar.list, { alpha = 1, rule = true })
         bar.list:Hide()
-        bar.selName = Text(bar, 18, COLOR.goldText, "")
+        bar.selName = Text(bar, 18, COLOR.menuOn, "")
         bar.selName:SetPoint("LEFT", bar.names, "RIGHT", 12, 0)
         bar.selName:SetWidth(324)
         bar.selName:SetJustifyH("LEFT")
@@ -3782,16 +3876,11 @@ do
     end
 end
 
-do
-    local prevRefresh = ns.RefreshBodyFonts
-    if prevRefresh then
-        function ns.RefreshBodyFonts(...)
-            prevRefresh(...)
-            UI.RefreshActions()
-            if ns.unlocked and not CombatLocked() then
-                UI.LayMoverTabs()
-                UI.Unlock.RefreshToolbar()
-            end
-        end
+local function RefreshMenuFonts()
+    UI.RefreshActions()
+    if ns.unlocked and not CombatLocked() then
+        UI.LayMoverTabs()
+        UI.Unlock.RefreshToolbar()
     end
 end
+if ns.WatchBodyFonts then ns.WatchBodyFonts(RefreshMenuFonts) end

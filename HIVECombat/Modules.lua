@@ -32,7 +32,7 @@ local TEXTS = {
     MOD_FOOD_DESC    = { "A bar for flasks, elixirs, food and oils.", "Eine Leiste für Fläschchen, Elixiere, Essen und Öle." },
     MOD_TRINKET      = { "Trinket Menu", "Trinket-Menü" },
     MOD_TRINKET_DESC = { "Your two trinkets on screen, swapped with a click.", "Deine zwei Trinkets auf dem Schirm, per Klick gewechselt." },
-    MOD_GEAR         = { "Potions & Buffs", "Tränke & Buffs" },
+    MOD_GEAR         = { "Buff Timers", "Buff-Timer" },
     MOD_GEAR_DESC    = { "Time left on item procs, combat potions and Fear Ward.", "Restzeit von Item-Procs, Kampftränken und Furchtzauberschutz." },
     MOD_REAL         = { "Undermine Reals", "Undermine Reals" },
     MOD_REAL_DESC    = { "A coin after bosses that still owe you a Real today.", "Eine Münze nach Bossen, die dir heute noch einen Real schulden." },
@@ -48,7 +48,6 @@ local TEXTS = {
 
     PO_TEST_6S       = { "Show", "Zeigen" },
     PO_TEST_SILENT   = { "6 seconds, without sound.", "6 Sekunden, ohne Ton." },
-    MOD_MORE         = { "More", "Weitere" },
     MOD_INTERRUPT    = { "Interrupts", "Unterbrecher" },
     MOD_TAUNT        = { "Taunt", "Spott" },
     MOD_TEST         = { "Try it", "Ausprobieren" },
@@ -86,7 +85,7 @@ local list = {
     { key = "trinketMenu", page = "trinkets", group = 3, title = "TRINKET", icon = "gem",
         terms = "trinket trinkets schmuck schmuckstueck swap queue autoqueue flyout mount carrot" },
     { key = "gearTimers", page = "raidAssist", group = 3, title = "GEAR", icon = "potion",
-        terms = "procs buffs potions ausrüstung gear equipment potions tränke trank raid assist raid tools" },
+        terms = "procs potions & buffs ausrüstung gear equipment tränke & buffs trank raid assist raid tools" },
     { key = "realLoot", page = "realLoot", group = 3, title = "REAL", icon = "coins",
         terms = "undermine real reals reel reels coin münze loot beute" },
 }

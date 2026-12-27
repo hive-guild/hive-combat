@@ -999,6 +999,19 @@ local function Shared(mediaType)
     return out
 end
 
+-- A single search result doesn't need to enumerate other addons' shared media.
+function ns.SoundLabel(key)
+    if type(key) ~= "string" or key == "none" then return L.NONE end
+    local kind, name = key:match("^(%a+):(.+)$")
+    local list = kind == "own" and OWN_SOUNDS or kind == "kit" and GAME_SOUNDS
+    if list then
+        for _, entry in ipairs(list) do
+            if tostring(entry[1]) == name then return entry[2] end
+        end
+    end
+    return name or L.NONE
+end
+
 -- Entries of a picker: { key, label, group }, group naming where the entry comes from.
 function ns.SoundList()
     local list = { { key = "none", label = L.NONE } }
@@ -1104,6 +1117,12 @@ end
 -- Every text set by SetBodyFont, with what was asked for it: set anew when a font comes
 -- (RefreshBodyFonts), so that a window made before its font stood is not left in the game's own font. Weak: a text gone is gone from here too.
 local body = setmetatable({}, { __mode = "k" })
+local bodyListeners = {}
+-- One subscription per module at load, in TOC order. Consumers never need
+-- to replace RefreshBodyFonts or wrap callbacks scheduled by another module.
+function ns.WatchBodyFonts(fn)
+    bodyListeners[#bodyListeners + 1] = fn
+end
 local samePathCache = {}
 local function SamePath(path)
     if type(path) ~= "string" then return nil end
@@ -1152,11 +1171,23 @@ function ns.SetBodyFont(fs, size, flags, face)
     if ns.ForgetFont then ns.ForgetFont(fs) end
     ApplyBody(fs, size, flags, face)
 end
--- Every window text set anew, after a font came.
-function ns.RefreshBodyFonts()
+-- Explicit invalidations reapply every face. Reopening a window only retries
+-- missing files and rejected requests. ApplyBody checks the current face first.
+function ns.RefreshBodyFonts(retryOnly)
+    local changed = not retryOnly
     for fs, kept in pairs(body) do
-        fs.bodyWanted = nil
-        pcall(ApplyBody, fs, kept[1], kept[2], kept[3])
+        local before = fs.bodyWanted
+        if not retryOnly or not before or not menuStands[MENU[kept[3] or "body"]] then
+            if not retryOnly then fs.bodyWanted = nil end
+            pcall(ApplyBody, fs, kept[1], kept[2], kept[3])
+            if before ~= fs.bodyWanted then changed = true end
+        end
+    end
+    if changed then
+        for i = 1, #bodyListeners do
+            local ok, err = pcall(bodyListeners[i])
+            if not ok then ns.NoteError("bodyFont", err) end
+        end
     end
 end
 -- Small heads and titles stand in capitals. string.upper knows ASCII alone: the Latin letters of the
@@ -1168,8 +1199,15 @@ function ns.Upper(text)
     return (text:gsub("\195[\160-\190]", UPPER_C3))
 end
 -- A frame on: a font is told in the middle of setting one.
+local refreshPending = false
+local function RefreshReadyFaces()
+    refreshPending = false
+    ns.RefreshBodyFonts()
+end
 RefreshSoon = function()
-    if ns.After then ns.After(0, ns.RefreshBodyFonts) else ns.RefreshBodyFonts() end
+    if refreshPending then return end
+    refreshPending = true
+    if ns.After then ns.After(0, RefreshReadyFaces) else RefreshReadyFaces() end
 end
 
 -- /hc check (Events.lua): the font chosen, the one the cards stand in now and the running text's (the files' names
@@ -1201,6 +1239,20 @@ function ns.Fonts.CheckLines()
     }
 end
 
+-- A closed picker only needs the selected name. Shared names are present
+-- in the key even when the file is unavailable or still loading.
+function ns.FontLabel(key)
+    if key == ns.DEFAULT_FONT then return "HIVE Highway" end
+    if key == ns.OVERPASS_FONT then return "Overpass" end
+    local name = type(key) == "string" and key:match("^%a+:(.+)$")
+    if name and key:sub(1, 5) == "game:" then
+        for _, entry in ipairs(GAME_FONTS) do
+            if entry[1] == name then return entry[2] end
+        end
+    end
+    return name or L.NONE
+end
+
 -- Each entry carries its path, so a picker can show every name in its own font.
 function ns.FontList()
     local list, seen = {}, {}
@@ -1213,8 +1265,8 @@ function ns.FontList()
     -- The house font by its own name and file, whether it stands yet or not (a picker row in a font
     -- that does not stand yet shows in the addon's font as it stands: Display.lua, SetFont).
     ns.HouseFont()
-    add(ns.DEFAULT_FONT, "HIVE Highway", HIGHWAY, ns.TITLE)
-    add(ns.OVERPASS_FONT, "Overpass", OVERPASS, ns.TITLE)
+    add(ns.DEFAULT_FONT, ns.FontLabel(ns.DEFAULT_FONT), HIGHWAY, ns.TITLE)
+    add(ns.OVERPASS_FONT, ns.FontLabel(ns.OVERPASS_FONT), OVERPASS, ns.TITLE)
     for i = 1, #GAME_FONTS do
         add("game:" .. GAME_FONTS[i][1], GAME_FONTS[i][2], GAME_FONTS[i][1], L.GROUP_GAME)
     end
@@ -1228,7 +1280,7 @@ end
 -- What a picker shows for a key that is set.
 function ns.MediaLabel(list, key)
     for i = 1, #list do
-        if list[i].key == key then return list[i].label end
+        if list[i].key == key then return list[i].label, list[i].icon end
     end
     local name = type(key) == "string" and key:match("^%a+:(.+)$")
     return name or L.NONE

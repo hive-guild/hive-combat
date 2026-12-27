@@ -705,6 +705,14 @@ local function Decide(p)
     Decision("shown", source or unknownWhy)
 end
 
+-- The settings' sample of a sword talent's hit: its title, icon and colour, nil without the talent or with its card off.
+function X.SwordSample()
+    local db, class = Db(), Class()
+    if not db or db.xaShow == false or db[SETTING.sword] == false then return nil end
+    if class == "ROGUE" and S.Has("hackAndSlash") then return TITLE.sword, SPELL_ICON.sword, CardColor("sword") end
+    if class == "WARRIOR" and S.Has("weaponmaster") then return TITLE.swordWarrior, SPELL_ICON.swordWarrior, CardColor("sword") end
+end
+
 -- The picture of an extra attack nobody can name: the main hand's weapon, never Windfury's (Display.lua, FillWindfury).
 function X.UnnamedIcon() return Icon(nil) or ns.UI.SpellTexture(674) end
 

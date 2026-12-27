@@ -1188,6 +1188,12 @@ end
 
 -- The group as plain frames, for the preview and the unlocked tile: Hammer of Wrath ready, Exorcism
 -- cooling down, Holy Wrath ready; the spells switched off left out. Hidden until shown.
+function M.SampleKey()
+    local db, key = ns.db or {}, 0
+    for _, spell in ipairs(SPELLS) do key = key * 2 + (db[spell.setting] ~= false and 1 or 0) end
+    return key
+end
+
 function M.Sample(parent)
     local db = ns.db or {}
     local group = CreateFrame("Frame", nil, parent)
@@ -1242,12 +1248,10 @@ local function PlaceUnlockSample()
     if holder.group then M.Refit(holder.group) end
 end
 function M.SetUnlocked(unlock)
-    local db = ns.db or {}
     local specs = ns.Specs
     local free = specs and specs.SideDockMode and specs.SideDockMode("holySpellsDock") == "free"
     local show = unlock == true and ns.sealClass == true and M.SampleWidth() > 0
-    local key = ""
-    for _, spell in ipairs(SPELLS) do key = key .. (db[spell.setting] ~= false and "1" or "0") end
+    local key = M.SampleKey()
     for k, holder in pairs(unlockSamples) do
         if not (show and k == key) then
             if holder.chromeFrame then holder.chromeFrame:Hide() end
@@ -1394,7 +1398,9 @@ do
 
     local lastPlainClass
     local function CurrentClass()
-        local class = ns.PlayerClass and ns.PlayerClass()
+        local specs = ns.Specs
+        local class = inFight and specs and specs.inCombat and specs.class
+        if not class then class = ns.PlayerClass and ns.PlayerClass() end
         if class then lastPlainClass = class end
         return class or lastPlainClass
     end

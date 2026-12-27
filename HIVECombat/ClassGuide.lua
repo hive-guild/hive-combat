@@ -13,6 +13,7 @@ ns.Specs.Text({
         "Die Vorschau siehst du nach diesem Kampf.",
     },
     CLASS_GUIDE_ACTIVE = { "Active", "Aktiv" },
+    CLASS_GUIDE_ALL = { "All classes", "Alle Klassen" },
     CLASS_GUIDE_PALADIN = {
         "Hammer of Wrath at low target health, Exorcism and Holy Wrath against undead and demons. NO BLESSING and "
             .. "NO AURA when one is missing.",
@@ -371,7 +372,7 @@ local function BuildClasses()
         return { title = "Raptor Strike", text = "486", color = "class", icon = 2973 }
     end
     local SCENES = {
-    ret = { tile = function(parent) return ns.Twist and ns.Twist.Sample and ns.Twist.Sample(parent, "ready") end,
+    ret = { tile = function(parent) return ns.Twist.Sample(parent, "ready", { reusable = true }) end,
         cards = { "seal" } },
     prot = { tile = function(parent)
             if ns.Prot and ns.Prot.GuideSample then return ns.Prot.GuideSample(parent) end

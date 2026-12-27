@@ -73,10 +73,10 @@ S.Text({
         "Try 36 to 40 px if your UI shows target arrows next to the bar.",
         "Nimm 36 bis 40 px, wenn dein UI Zielpfeile neben dem Balken zeigt.",
     },
-    PLATE_DOCK_GAP = { "Gap at Other Nameplates", "Abstand an anderen Plaketten" },
-    PLATE_DOCK_GAP_TIP = { "", "" },
-    PLATE_SIGNET_SIZE = { "Icon Size", "Symbolgröße" },
-    PLATE_SIGNET_SIZE_TIP = { "", "" },
+    PLATE_DOCK_GAP = { "Other Enemies", "Andere Gegner" },
+    PLATE_DOCK_GAP_TIP = { "Gap at all other nameplates.", "Abstand an allen anderen Namensplaketten." },
+    PLATE_EXAMPLE_TARGET = { "Your target", "Dein Ziel" },
+    PLATE_EXAMPLE_OTHER = { "Other enemy", "Anderer Gegner" },
 })
 
 local C = {
@@ -2033,6 +2033,59 @@ function P.SampleTankSignet(parent, threat, size)
     return s
 end
 
+-- Use the same class icon, gap and side as a real plate, without looking
+-- up or registering a unit. On Position the plates stay put as icons move.
+local function SamplePlate(parent, isTarget, name)
+    local f = CreateFrame("Frame", nil, parent)
+    local execute = E.Supported()
+    local health = isTarget and 0.18 or 0.12
+    local plate = ns.WinKit.SamplePlate(f, name, execute and health or nil)
+    local signet = execute and P.BuildExecSignet(f) or BuildThreatSignet(f)
+    function f.Refresh()
+        local size, gap = SignetSize(), GapFor(isTarget)
+        if execute then
+            P.PaintExecSignet(signet, E.Word(), E.Icon(), size)
+        else
+            PaintThreatFace(signet, { pct = 97, hot = true }, size)
+        end
+        local side = DockSide()
+        local left = (execute and ExecSide(side, isTarget) or side) == "left"
+        local near, far = left and "RIGHT" or "LEFT", left and "LEFT" or "RIGHT"
+        local reach = gap + signet:GetWidth()
+        f:SetSize(plate:GetWidth() + (name and 2 or 1) * reach, math.max(plate:GetHeight(), size))
+        plate:ClearAllPoints()
+        if name then plate:SetPoint("CENTER", f, "CENTER", 0, 0)
+        else plate:SetPoint(near, f, near, 0, 0) end
+        signet:ClearAllPoints()
+        signet:SetPoint(near, plate, far, left and -gap or gap, 0)
+        signet:Show()
+    end
+    function f.Scale() return 1 end -- SignetSize already includes the global scale.
+    f.plate, f.signet = plate, signet
+    f.Refresh()
+    return f
+end
+
+function P.SizeSample(parent)
+    return SamplePlate(parent, true)
+end
+
+function P.PlacementSample(parent)
+    local f = CreateFrame("Frame", nil, parent)
+    local target = SamplePlate(f, true, L.PLATE_EXAMPLE_TARGET)
+    local other = SamplePlate(f, false, L.PLATE_EXAMPLE_OTHER)
+    target:SetPoint("TOP", f, "TOP", 0, 0)
+    other:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
+    function f.Refresh()
+        target.Refresh()
+        other.Refresh()
+        f:SetSize(math.max(target:GetWidth(), other:GetWidth()), target:GetHeight() + other:GetHeight() + 16)
+    end
+    f.target, f.other, f.Scale = target, other, target.Scale
+    f.Refresh()
+    return f
+end
+
 local function Paint(slot, word, info, inPass)
     local prevState = slot.state
     local wasShown = slot.tagShown == true
@@ -2734,11 +2787,12 @@ local function InstallMultiDot()
             "Deine DoTs und Blutungen auf bis zu vier weiteren Gegnern mit sichtbarer Namensplakette. "
                 .. "Pro Gegner siehst du, was zuerst ausläuft.",
         },
-        DOTS_SIZE = { "List size", "Größe der Liste" },
         DOTS_SIZE_TIP = {
             "Move the list with /hc unlock.", "Mit /hc unlock kannst du die Liste verschieben.",
         },
         DOTS_SAMPLE = { "Blackhand Veteran", "Veteran der Schwarzfaust" },
+        DOTS_GUARD = { "Risen Guard", "Totenwache" },
+        DOTS_ACOLYTE = { "Acolyte", "Akolyth" },
     })
     local spells = {
         DRUID = { "rake", "rip", "moonfire", "insectSwarm", "lacerate" },
@@ -3254,6 +3308,16 @@ local function InstallMultiDot()
         time:SetText((tostring(seconds):gsub("%.", L.NUMBER_DOT or ".")))
         if seconds < 3 then ns.UI.Tint(time, ns.UI.SIGNAL.amber.text) end
         line:SetValue(seconds / total)
+        return f
+    end
+    function D.SizeSample(parent)
+        local keys = spells[ns.PlayerClass()]
+        if not keys then return end
+        local f = CreateFrame("Frame", nil, parent)
+        f:SetSize(W, STEP + H)
+        D.Sample(f, 1, L.DOTS_GUARD, 37, keys[1], 2.4, 12)
+        D.Sample(f, 2, L.DOTS_ACOLYTE, 72, keys[1], 8, 12)
+        function f.Scale() return ns.ElementScale("dotScale") end
         return f
     end
     function anchor.OnUnlock(on)

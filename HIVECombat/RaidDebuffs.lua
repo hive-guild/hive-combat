@@ -39,7 +39,7 @@ S.Text({
     RD_SEC_MISSING = { "Missing Debuffs", "Fehlende Debuffs" },
     RD_SEC_LAYOUT = { "Layout", "Layout" },
     RD_SEC_DISPLAY = { "Icons", "Symbole" },
-    RD_SEC_DEBUFFS = { "Debuffs", "Debuffs" },
+    RD_SEC_DEBUFFS = { "Debuff List", "Debuff-Liste" },
     RD_SHOW = { "Show in", "Zeigen in" },
     RD_SHOW_TIP = { "Party & Raid leaves out solo play and PvP.", "Gruppe & Raid lässt Solo und PvP aus." },
     RD_SHOW_ALWAYS = { "Always", "Immer" },

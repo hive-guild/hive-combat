@@ -57,6 +57,38 @@ local SAMPLE_DEFS = {
     { icon = "Interface\\Icons\\INV_Misc_Rune_04", state = "zero", time = "",   count = 0,  foot = 0 },
 }
 
+-- The header and the actual sample use the same flow and timer lanes.
+local function SampleRows(layout, style, sz)
+    local buckets
+    if layout == "col" then
+        buckets = {}
+        for i = 1, #SAMPLE_DEFS do
+            local col, row = CS.FlowCell(i, 3, true)
+            buckets[row + 1] = buckets[row + 1] or {}
+            buckets[row + 1][col + 1] = i
+        end
+    elseif layout == "grid3" then
+        buckets = { { 1 }, { 2, 3 }, { 4, 5 } }
+    elseif layout == "grid2" then
+        buckets = { { 1, 2 }, { 3, 4, 5 } }
+    else
+        buckets = { { 1, 2, 3, 4, 5 } }
+    end
+    local cols = 1
+    for _, row in ipairs(buckets) do cols = math.max(cols, #row) end
+    local timed
+    if style == "bar" then
+        timed = {}
+        for i, def in ipairs(SAMPLE_DEFS) do timed[i] = def.state ~= "zero" end
+    end
+    return buckets, cols, CS.RowTops(#buckets, sz, timed, false, cols, buckets)
+end
+
+local function SampleHeight()
+    local buckets, _, tops = SampleRows(CS.BarLayout(), CS.BarStyle(), CS.SlotSize())
+    return tops[#buckets + 1] + 2
+end
+
 function CS.Sample(parent)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(360, 62)
@@ -65,9 +97,8 @@ function CS.Sample(parent)
     local band = CS.BuildSteppedBand and CS.BuildSteppedBand(bar) or nil
     if not band then UI.Slab(bar, { alpha = UI.INK_ALPHA.band, rule = true }) end
 
-    local slots, timers = {}, {}
+    local slots = {}
     for i = 1, #SAMPLE_DEFS do
-        timers[i] = SAMPLE_DEFS[i].state ~= "zero"
         slots[i] = CreateFrame("Frame", nil, bar)
         CS.BuildFace(slots[i])
         slots[i].icon:SetTexture(SAMPLE_DEFS[i].icon)
@@ -81,37 +112,15 @@ function CS.Sample(parent)
     p2:SetNotice("MONGOOSE", "3m", "amber", "Interface\\Icons\\INV_Potion_32")
 
     function f.Refresh()
-        local sz = math.min(38, CS.SlotSize())
+        local sz = CS.SlotSize()
         local style = CS.BarStyle()
         local layout = CS.BarLayout()
         local align = CS.RowAlign and CS.RowAlign() or "left"
-        local timed = style == "bar" and timers or nil
-        local buckets
-        if layout == "col" then
-            -- Three positions fit vertically on the sample stage. Fill the
-            -- first column from the top before wrapping, just like the HUD.
-            buckets = {}
-            for i = 1, #slots do
-                local col, row = CS.FlowCell(i, 3, true)
-                buckets[row + 1] = buckets[row + 1] or {}
-                buckets[row + 1][col + 1] = i
-            end
-        elseif layout == "grid3" then
-            buckets = { { 1 }, { 2, 3 }, { 4, 5 } }
-        elseif layout == "grid2" then
-            buckets = { { 1, 2 }, { 3, 4, 5 } }
-        else
-            buckets = { { 1, 2, 3, 4, 5 } }
-        end
-        local cols = 1
-        for r = 1, #buckets do
-            if #buckets[r] > cols then cols = #buckets[r] end
-        end
+        local buckets, cols, tops = SampleRows(layout, style, sz)
         local rows = #buckets
         local pad, gap = 4, 4
         local innerW = cols * sz + (cols - 1) * gap
         local bw = pad * 2 + innerW
-        local tops = CS.RowTops(rows, sz, timed, false, cols, buckets)
         local bh = tops[rows + 1]
         bar:SetSize(bw, bh)
         local rowRects = {}
@@ -132,7 +141,7 @@ function CS.Sample(parent)
                 s:ClearAllPoints()
                 s:SetPoint("TOPLEFT", bar, "TOPLEFT", x0 + (c - 1) * (sz + gap), y)
                 local def = SAMPLE_DEFS[b[c]]
-                CS.LayoutFace(s, style, sz, sz, timed and ("F" .. b[c]) or nil, timers[b[c]])
+                CS.LayoutFace(s, style, sz, sz, style == "bar" and ("F" .. b[c]) or nil, def.state ~= "zero")
                 CS.PaintFace(s, def.state, def.time, def.foot, def.count, style)
             end
         end
@@ -157,7 +166,7 @@ function CS.Sample(parent)
         end
         f:SetSize(totalW, totalH)
     end
-    function f.Scale() return math.min(1.2, CS.Scale()) end
+    function f.Scale() return CS.Scale() end
     function f.Extent() return 0, 2, 0, 2 end
     f.Refresh()
     f.slots, f.p1, f.p2, f.band = slots, p1, p2, band
@@ -168,12 +177,12 @@ local MAX_TABS = 5
 
 -- The specs of the player's class side by side (this page and TrinketsPage.lua): onPick(key) on a click. Returns the
 -- frame to place, the bar, its tabs and Paint(choices, picked).
-function CS.SpecStrip(page, onPick, tipActive, tipOther)
+function CS.SpecStrip(page, onPick, tipActive, tipOther, host)
     local COL, SIG = UI.COLOR, UI.SIGNAL
     local WK = ns.WinKit
     local picked
     -- Segmented spec strip: single icon per spec, emerald dot for active, 2px ember underline for selected.
-    local specWrap = CreateFrame("Frame", nil, page)
+    local specWrap = host or CreateFrame("Frame", nil, page)
     specWrap:SetHeight(40)
     local specBar = CreateFrame("Frame", nil, specWrap)
     specBar:SetHeight(36)
@@ -193,7 +202,7 @@ function CS.SpecStrip(page, onPick, tipActive, tipOther)
         tb.sep:SetPoint("TOPLEFT", tb, "TOPLEFT", 0, -4)
         tb.sep:SetPoint("BOTTOMLEFT", tb, "BOTTOMLEFT", 0, 4)
         tb.sep:SetShown(i > 1)
-        tb.accent = UI.Fill(tb, "OVERLAY", COL.menuMark, 1)
+        tb.accent = UI.Fill(tb, "OVERLAY", COL.lit, 1)
         tb.accent:SetHeight(2)
         tb.accent:SetPoint("BOTTOMLEFT", tb, "BOTTOMLEFT", 1, 0)
         tb.accent:SetPoint("BOTTOMRIGHT", tb, "BOTTOMRIGHT", -1, 0)
@@ -304,7 +313,7 @@ local function ItemTip(row)
     UI.ShowTip(row, row.nameFs:GetText(), effect and (effect .. "\n\n" .. tip) or tip)
 end
 
-local function BuildSlotManager(page, kit, slotsHead, quickBindBtn)
+local function BuildSlotManager(page, kit, head)
     local COL, SIG = UI.COLOR, UI.SIGNAL
     local WK = ns.WinKit
     local ROW_H, DETAIL_H, MAX_VIS = 48, 44, 4
@@ -357,12 +366,29 @@ local function BuildSlotManager(page, kit, slotsHead, quickBindBtn)
         if not refreshing then RefreshList() end
     end
 
-    -- Subtle right-aligned slot counter directly inside the "Your slots" section heading (no duplicate icon row).
-    local specCounter
-    if slotsHead then
-        specCounter = WK.Text(slotsHead, "META", COL.dim, "")
-        specCounter:SetPoint("RIGHT", slotsHead, "BOTTOMRIGHT", -8, 14)
-        specCounter:SetJustifyH("RIGHT")
+    -- Moving to a different section or typing into the menu search ends
+    -- capture even if the row is still inside the scrollable page.
+    page.stopKeyCapture = StopKeyCapture
+
+    -- One line for the list title, the current spec's capacity and Quick Bind.
+    -- The latter always works on the active bar, even while editing another spec.
+    local quickBindBtn = kit.Button(head, L.CONS_KB_BTN, 148, false, function() CS.ToggleQuickBind() end, L.CONS_KB_TIP)
+    head.control = quickBindBtn
+    local label = head.label
+    WK.Font(WK.Track(label, "SECTION"), "SECTION")
+    UI.Tint(label, COL.navText)
+    label:SetText(ns.Upper(L.CONS_SEC_SLOTS))
+    local specCounter = WK.Text(head, "META", COL.dim, "")
+    specCounter:SetPoint("LEFT", label, "RIGHT", 12, 0)
+    function head:measure()
+        local h = WK.WIN.BTN_H + 20
+        local lh = WK.TextHeight(label, math.ceil(UI.TextWidth(label)) + 2, WK.WIN.SECTION)
+        label:ClearAllPoints()
+        label:SetPoint("TOPLEFT", self, "TOPLEFT", 8, -math.floor((h - lh) / 2))
+        quickBindBtn:ClearAllPoints()
+        quickBindBtn:SetPoint("RIGHT", self, "TOPRIGHT", -8, -h / 2)
+        self.stacked, self.controlWidth = false, quickBindBtn:GetWidth()
+        return h
     end
 
     local specWrap, specBar, specTabs, PaintSpecs = CS.SpecStrip(page, function(key)
@@ -475,7 +501,7 @@ local function BuildSlotManager(page, kit, slotsHead, quickBindBtn)
     for i = 1, MAX_VIS do
         local r = CreateFrame("Button", nil, listBox)
         r:SetHeight(ROW_H)
-        r.bg = UI.Fill(r, "BACKGROUND", COL.raised, 0)
+        r.bg = UI.Fill(r, "BACKGROUND", COL.menuRaised, 0)
         r.bg:SetAllPoints()
         r.rule = UI.Fill(r, "BORDER", COL.line, 0.65)
         r.rule:SetPoint("TOPLEFT", r, "TOPLEFT", 10, 0)
@@ -486,7 +512,7 @@ local function BuildSlotManager(page, kit, slotsHead, quickBindBtn)
         detail:SetPoint("TOPLEFT", r, "BOTTOMLEFT", 0, 0)
         detail:SetPoint("TOPRIGHT", r, "BOTTOMRIGHT", 0, 0)
         detail:SetHeight(DETAIL_H)
-        UI.Fill(detail, "BACKGROUND", COL.raised, 0.65):SetAllPoints()
+        UI.Fill(detail, "BACKGROUND", COL.menuRaised, 0.65):SetAllPoints()
         detail:Hide()
         r.detail = detail
         local visIdx = i
@@ -506,7 +532,7 @@ local function BuildSlotManager(page, kit, slotsHead, quickBindBtn)
             ItemTip(self)
         end)
         r:SetScript("OnLeave", function(self)
-            UI.Paint(self.bg, COL.raised, self.detail:IsShown() and 0.65 or 0)
+            UI.Paint(self.bg, COL.menuRaised, self.detail:IsShown() and 0.65 or 0)
             UI.HideTip()
         end)
         local ico = r:CreateTexture(nil, "ARTWORK")
@@ -679,7 +705,7 @@ local function BuildSlotManager(page, kit, slotsHead, quickBindBtn)
         cb:SetHeight(32)
         cb:SetPoint("TOPLEFT", copyMenu, "TOPLEFT", 4, -(4 + (i - 1) * 34))
         cb:SetPoint("TOPRIGHT", copyMenu, "TOPRIGHT", -4, -(4 + (i - 1) * 34))
-        cb.bg = UI.Fill(cb, "BACKGROUND", COL.raised, 0.6)
+        cb.bg = UI.Fill(cb, "BACKGROUND", COL.menuRaised, 0.6)
         cb.bg:SetAllPoints()
         cb.ico = cb:CreateTexture(nil, "ARTWORK")
         cb.ico:SetSize(20, 20)
@@ -690,7 +716,7 @@ local function BuildSlotManager(page, kit, slotsHead, quickBindBtn)
         cb.lbl:SetPoint("RIGHT", cb, "RIGHT", -6, 0)
         cb.lbl:SetJustifyH("LEFT")
         cb:SetScript("OnEnter", function(self) UI.Paint(self.bg, COL.selected, 1) end)
-        cb:SetScript("OnLeave", function(self) UI.Paint(self.bg, COL.raised, 0.6) end)
+        cb:SetScript("OnLeave", function(self) UI.Paint(self.bg, COL.menuRaised, 0.6) end)
         cb:SetScript("OnClick", function(self)
             StopKeyCapture(false)
             if self._srcKey then RequestChange(self._srcKey) end
@@ -773,13 +799,9 @@ local function BuildSlotManager(page, kit, slotsHead, quickBindBtn)
     RefreshList = function(fitting)
         ReleaseDeferredKeyBtn()
         local kbOn = CS.IsQuickBind()
-        if quickBindBtn then
-            if quickBindBtn.label then
-                quickBindBtn.label:SetText(kbOn and L.CONS_KB_STOP or L.CONS_KB_BTN)
-            end
-            if quickBindBtn.SetPrimary then quickBindBtn:SetPrimary(kbOn) end
-            UI.Action(quickBindBtn, kbOn and "check" or "keyboard")
-        end
+        quickBindBtn.label:SetText(kbOn and L.CONS_KB_STOP or L.CONS_KB_BTN)
+        if quickBindBtn.SetPrimary then quickBindBtn:SetPrimary(kbOn) end
+        UI.Action(quickBindBtn, kbOn and "check" or "keyboard")
         local active = CS.ActiveSpec and CS.ActiveSpec() or "default"
         if kbOn then pending = nil end
         if active ~= lastActiveSpec or (kbOn and editSpec ~= active) then
@@ -812,17 +834,14 @@ local function BuildSlotManager(page, kit, slotsHead, quickBindBtn)
         if captureBtn and (kbOn or not slots[captureSlotIdx] or slots[captureSlotIdx].id ~= captureItem) then
             StopKeyCapture(false, true)
         end
-        if specCounter then
-            local isAct = editSpec == active
-            if isAct then
-                local count = L.CONS_SPEC_COUNT_FMT:format(n, CS.CONST.MAX_SLOTS)
-                local deferred = CS.state.listPending
-                specCounter:SetText(deferred and (L.V1_AFTER .. " · " .. count) or count)
-                UI.Tint(specCounter, deferred and SIG.now.text or COL.dim)
-            else
-                specCounter:SetText(L.CONS_SPEC_INACTIVE_FMT:format(n, CS.CONST.MAX_SLOTS))
-                UI.Tint(specCounter, SIG.now.text)
-            end
+        if editSpec == active then
+            local count = L.CONS_SPEC_COUNT_FMT:format(n, CS.CONST.MAX_SLOTS)
+            local deferred = CS.state.listPending
+            specCounter:SetText(deferred and (L.V1_AFTER .. " · " .. count) or count)
+            UI.Tint(specCounter, deferred and SIG.now.text or COL.dim)
+        else
+            specCounter:SetText(L.CONS_SPEC_INACTIVE_FMT:format(n, CS.CONST.MAX_SLOTS))
+            UI.Tint(specCounter, SIG.now.text)
         end
 
         if pageOffset >= n and pageOffset > 0 then
@@ -903,7 +922,7 @@ local function BuildSlotManager(page, kit, slotsHead, quickBindBtn)
                 r.nameFs:SetText(name or ("Item #" .. tostring(s.id)))
                 r.count:SetText(cnt ~= nil and ("×" .. tostring(cnt)) or "")
                 UI.Tint(r.count, cnt == 0 and SIG.miss.text or COL.text)
-                UI.Paint(r.bg, COL.raised, expanded and 0.65 or 0)
+                UI.Paint(r.bg, COL.menuRaised, expanded and 0.65 or 0)
                 r.detail:SetShown(expanded)
                 SetButton(r.edit, expanded and "^" or "v", expanded and COL.text or COL.dim)
                 UI.Action(r.edit, expanded and "up" or "down", "only", 16)
@@ -1044,25 +1063,15 @@ S.Page({
     order = 18,
     icon = "INV_Potion_41",
     sample = CS.Sample,
+    sampleHeight = SampleHeight,
     build = function(page, kit)
         local L2 = kit.L
-        -- Keep the live bar's switch and actions in one measured row. Editing
-        -- another spec below never changes what Quick bind targets on the HUD.
-        local main = kit.Row(page, L2.CONS_SEC_MAIN, L2.CONS_ENABLE_TIP)
-        local kb = kit.Button(main, L2.CONS_KB_BTN, 148, false, function()
-            if CS.ToggleQuickBind then CS.ToggleQuickBind() end
-        end, L2.CONS_KB_TIP)
-        main.control, main.setting = kb, "consumables"
-        if rawget(main, "searchItem") then
-            main.searchItem.section = L2.CONS_ACTIONS .. " · " .. L2.CONS_KB_BTN
-            main.searchItem.label = L2.CONS_ENABLE
-        end
+        local main = ns.WinKit.IndexRow(page, L2.CONS_ENABLE, L2.CONS_ENABLE_TIP)
+        main.setting = "consumables"
+        main.searchItem.section = L2.CONS_ACTIONS .. " · " .. L2.CONS_KB_BTN
+        ns.WinKit.OnVisit(page, function() BuildSlotManager(page, kit, main) end)
 
-        local slotsHead = kit.Heading(page, L2.CONS_SEC_SLOTS, "INV_Misc_Bag_08")
-        if slotsHead then slotsHead.measure = function() return 32 end end
-        BuildSlotManager(page, kit, slotsHead, kb)
-
-        kit.Heading(page, L2.CONS_CHECKS, "INV_Potion_41")
+        kit.Heading(page, L2.CONS_CHECKS, nil, L2.CONS_CHECKS .. " & " .. L2.CONS_SEC_LOOK)
         kit.SegmentRow(page, "consumableScope", L2.CONS_SCOPE, L2.CONS_SCOPE_TIP, 320, {
             { "raid", L2.CONS_SCOPE_RAID },
             { "both", L2.CONS_SCOPE_BOTH },

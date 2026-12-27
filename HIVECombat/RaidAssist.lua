@@ -645,6 +645,12 @@ local PROC_SAMPLE = {
     FLAME = { id = 11809, school = 4, title = "FLAME WRATH", spellIcon = 16559 },   -- EndgameProcs.lua's own entry
     OTHER = 278957,   -- Buriza-Do Kyanon, with Flame Wrath's cards switched off: it chains to three targets too
 }
+local function SampleProc()
+    local db, ep = Db(), ns.EndgameProcs
+    return db.flameWrath == false and db.trinketDamageProcs ~= false and ep.TRINKET_DAMAGE_PROCS[PROC_SAMPLE.OTHER]
+        or PROC_SAMPLE.FLAME
+end
+function R.ItemProcColor() return ns.EndgameProcs.DAMAGE_SCHOOLS[SampleProc().school].color end
 function R.ItemProcSample(parent)
     local WK, ep = ns.WinKit, ns.EndgameProcs
     local f = CreateFrame("Frame", nil, parent)
@@ -656,12 +662,16 @@ function R.ItemProcSample(parent)
         f.groups[i] = g
     end
 
-    function f.Refresh()
+    function f.Refresh(_, sizing)
         local db = Db()
-        local def = db.flameWrath == false and db.trinketDamageProcs ~= false and ep.TRINKET_DAMAGE_PROCS[PROC_SAMPLE.OTHER]
-            or PROC_SAMPLE.FLAME
+        local def = SampleProc()
         local icon = S.ItemTexture and S.ItemTexture(def.id) or S.SpellTexture(def.spellIcon)
-        for i, g in ipairs(f.groups) do
+        for i = 2, 3 do
+            f.groups[i].plate:SetShown(not sizing)
+            if sizing then f.groups[i].card:Hide() end
+        end
+        for i = 1, sizing and 1 or 3 do
+            local g = f.groups[i]
             ns.AnchorMessage(g.card, 1, g.plate, g.compact)
             g.card:SetScale(ns.MessageScale())
             ns.FillMessage(g.card, "spec", {
@@ -669,13 +679,13 @@ function R.ItemProcSample(parent)
                 hits = { { amount = PROC_SAMPLE.AMOUNTS[i] } }, compact = g.compact or nil, preview = true, still = true,
             })
             -- The plate and its card, around the plate's middle.
-            local x0, y0, x1, y1 = WK.CardBox(g.card, 1, 0, 0, g.compact)
+            local x0, y0, x1, y1 = WK.CardBox(g.card, 1, g.compact)
             local pw, ph = WK.WIN.PLATE_W / 2, WK.WIN.PLATE_H / 2
             g.x0, g.y0, g.x1, g.y1 = math.min(x0, -pw), math.min(y0, -ph), math.max(x1, pw), math.max(y1, ph)
         end
         -- Cards over the plates: one row, the target in the middle. Else the target above the other two.
         local main, one, two = f.groups[1], f.groups[2], f.groups[3]
-        local rows = db.pos == "top" and { { one, main, two } } or { { main }, { one, two } }
+        local rows = sizing and { { main } } or db.pos == "top" and { { one, main, two } } or { { main }, { one, two } }
         local width, height = 0, (#rows - 1) * PROC_SAMPLE.GAP_Y
         for _, row in ipairs(rows) do
             row.w, row.y0, row.y1 = (#row - 1) * PROC_SAMPLE.GAP_X, 0, 0
@@ -748,20 +758,19 @@ S.Page({
     sample = function(parent) return R.ItemProcSample(parent) end,
     build = function(page, kit)
         local L2 = kit.L
-        if ns.EndgameProcs then
-            if L2.FLAME_WRATH_OPT then
-                kit.ToggleRow(page, "flameWrath", L2.FLAME_WRATH_OPT, L2.FLAME_WRATH_TIP).dimBy = "enabled"
-            end
-            if L2.DP_TRINKET_OPT and ns.EndgameProcs.GetCustomDamageProcs then
-                local ep = ns.EndgameProcs
-                local dpDim = function()
+        local ep, UI = ns.EndgameProcs, ns.UI
+        if not ep then return end
+        if L2.FLAME_WRATH_OPT then
+            kit.ToggleRow(page, "flameWrath", L2.FLAME_WRATH_OPT, L2.FLAME_WRATH_TIP).dimBy = "enabled"
+        end
+        if L2.DP_TRINKET_OPT and ep.GetCustomDamageProcs then
+            kit.ToggleRow(page, "trinketDamageProcs", L2.DP_TRINKET_OPT, L2.DP_TRINKET_TIP).dimBy = "enabled"
+            if not (UI and kit.Button and kit.Place) then return end
+            ns.WinKit.OnVisit(page, function()
+                local function dpDim()
                     local db = ns.db or ns.DEFAULTS
                     return not ns.ProcCardsOn(db) or db.trinketDamageProcs == false
                 end
-                kit.ToggleRow(page, "trinketDamageProcs", L2.DP_TRINKET_OPT, L2.DP_TRINKET_TIP).dimBy = "enabled"
-
-                local UI = ns.UI
-                if UI and kit.Button and kit.Place then
                 local mkText = ns.WinKit.Text
                 local COL, SIG = UI.COLOR, UI.SIGNAL
                 local schools = ep.DAMAGE_SCHOOL_ORDER or { 4, 64, 8, 16, 32 }
@@ -908,23 +917,20 @@ S.Page({
                 ep.OnCustomProcChange(RefreshCustom)
                 page:HookScript("OnShow", function() RefreshCustom() end)
                 RefreshCustom()
-                end
-            end
+            end)
         end
-
     end,
 })
 
 S.Page({
-    key = "classExtras", group = "all", name = L.MOD_MORE, order = 17, icon = 12051,
+    key = "classExtras", group = "all", name = L.MOD_SPEC, order = 17, icon = 12051,
+    tabName = function() return ManaClassSupported() and L.RAID_SEC_MANA or L.RAID_SEC_EXEC end,
     visible = function() return ManaClassSupported() or ExecClassSupported() end,
     build = function(page, kit)
         local L2 = kit.L
-        kit.Section(page, L2.RAID_SEC_MANA, ManaClassSupported, nil, 12051)
         kit.ToggleRow(page, "raidMana", L2.RAID_MANA, L2.RAID_MANA_TIP, L2.RAID_MANA_HINT, ManaClassSupported)
         kit.SliderRow(page, "raidManaAt", L2.RAID_MANA_AT, L2.RAID_MANA_AT_TIP, 0.10, 0.80, 0.05,
             kit.Percent, true, nil, ManaClassSupported).dimBy = "raidMana"
-        kit.Section(page, L2.RAID_SEC_EXEC, ExecClassSupported, nil, 5308)
         kit.ToggleRow(page, "plateExecute", L2.PLATE_EXEC, L2.PLATE_EXEC_TIP, L2.PLATE_EXEC_HINT, ExecClassSupported)
     end,
     sample = R.Sample,

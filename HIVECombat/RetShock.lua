@@ -734,19 +734,11 @@ end
 
 local function SyncUnlockExtras(t, show)
     if not t then return end
-    if show then
+    if not (ns.Twist and ns.Twist.UpdateSampleSeal) then return end
+    if show or t.unlockSeals then
         t.unlockSeals = t.unlockSeals or {}
-        local wantSeal = ns.Twist and ns.Twist.SealSample and ns.SealChipOn and ns.SealChipOn()
-        local skey = wantSeal and ((ns.Twist.SampleKey and ns.Twist.SampleKey() or "") .. ":" .. tostring(t.width)) or nil
-        for k, f in pairs(t.unlockSeals) do f:SetShown(skey ~= nil and k == skey) end
-        if skey then
-            if not t.unlockSeals[skey] then
-                t.unlockSeals[skey] = ns.Twist.SealSample(t.parent, t.parent, false, t.width, C.H)
-            end
-            if t.unlockSeals[skey] then t.unlockSeals[skey]:Show() end
-        end
-    elseif t.unlockSeals then
-        for _, f in pairs(t.unlockSeals) do f:Hide() end
+        local wantSeal = show and ns.SealChipOn and ns.SealChipOn()
+        ns.Twist.UpdateSampleSeal(t.unlockSeals, t.parent, t.parent, wantSeal, false, t.width, C.H)
     end
 end
 
@@ -995,13 +987,8 @@ function RS.Sample(parent, withSeal)
         local wing = math.max(leftPad, wantVeng and ns.Twist.RowGap() + C.SIDE or 0)
         holder:ClearAllPoints()
         holder:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", wing, 0)
-        local skey = wantSeal and ((ns.Twist.SampleKey and ns.Twist.SampleKey() or "") .. ":" .. tostring(t.width)) or nil
-        for k, sf in pairs(sealSamples) do sf:SetShown(skey ~= nil and k == skey) end
-        if skey then
-            if not sealSamples[skey] then
-                sealSamples[skey] = ns.Twist.SealSample(f, holder, false, t.width, C.H)
-            end
-            if sealSamples[skey] then sealSamples[skey]:Show() end
+        if ns.Twist and ns.Twist.UpdateSampleSeal then
+            ns.Twist.UpdateSampleSeal(sealSamples, f, holder, wantSeal, false, t.width, C.H)
         end
         if wantVeng then
             local face, on, level = rawget(vengSample, "face"), ns.Twist.PlaceVengeance(vengSample, holder)

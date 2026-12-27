@@ -56,7 +56,7 @@ S.Text({
         "JUDGE kommt kurz vor dem Twist: erst richten, dann wechseln. Durchgestrichen heißt: Warte auf den Wechsel zurück.",
     },
     SEC_BAR = { "On the Bar", "In der Leiste" },
-    TWIST_JUDGE_HINT = { "JUDGE: judge, then twist. Struck out: wait.", "JUDGE: richten, dann twisten. Durchgestrichen: warten." },
+    TWIST_JUDGE_HINT = { "JUDGE before switching. Crossed out? Wait.", "Bei JUDGE richten. Durchgestrichen? Warten." },
 })
 
 S.WatchKnown("judgement")
@@ -353,9 +353,10 @@ function TJ.Sample(tile, state, mode)
     mode = mode or state == "swing" and "no" or nil
     if not mode then return end
     local _, _, at = Sides(ns.db)
-    tile.judge = T.JudgeFace(tile, tile)
+    tile.judge = rawget(tile, "judge") or T.JudgeFace(tile, tile)
     T.DressJudgeFace(tile.judge, tile, at == 1)
     T.PaintJudgeFace(tile.judge, mode, Icon())
+    tile.judge:Show()
     return tile.judge
 end
 

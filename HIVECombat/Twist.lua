@@ -77,7 +77,7 @@ M.TEXT_DROP = (ns.UI and ns.UI.FigureDrop) and ns.UI.FigureDrop(M.BADGE_SIZE) or
 -- The client rounds every letter's advance up to a whole unit, so that a word's own field ends one or two after its last
 -- letter and a centred one stands that much too far left (measured in the client at 12 to 16).
 M.TEXT_NUDGE = 1
-local moverTiles = {}   -- the sample the mover shows, one per look
+local moverTiles = {}   -- a tile and a standalone seal for the mover
 local rules = {}        -- the two halves of the pattern: { from, to, at, base = {...}, ready = {...} }
 local pending = false   -- settings changed in combat: applied when it ends
 
@@ -1612,29 +1612,41 @@ function T.Sample(parent, state, opts)
     -- The ready face lies over the base, as in the game.
     local bar = CreateFrame("StatusBar", nil, f)
     local base = BaseFace(f, bar, style)
-    LayMarks(bar, at)
-    Dress({ base.icon }, a)
-    if base.target then Dress({ base.target }, b) end
     if empty then Unlit(base) end
     base.time:SetText((empty or due) and "" or "12")
-    -- Copies being stored: one short of the side's number.
-    bar:SetMinMaxValues(0, at)
-    bar:SetValue(due and at or empty and 0 or math.max(at - 1, 0))
-    f.parts = { time = base.time, bar = bar }
-    if base.name and not due then
-        SetName(base.name, T.ShortName(a))
-        f.parts.name = base.name
-    end
+    f.parts = { time = base.time, bar = bar, name = not due and base.name or nil }
     -- The name measured anew: a font can stand only a moment after the addon loads.
     function f.Refit() if f.parts.name then SetName(base.name, T.ShortName(a)) end end
+    local ready, swing
+    local function PaintPattern()
+        LayMarks(bar, at)
+        Dress({ base.icon }, a)
+        if base.target then Dress({ base.target }, b) end
+        -- Copies being stored: one short of the side's number.
+        bar:SetMinMaxValues(0, at)
+        bar:SetValue(due and at or empty and 0 or math.max(at - 1, 0))
+        f.Refit()
+        if ready then
+            Dress({ ready.icon }, b)
+            if ready.full then LayMarks(ready.full, at) end
+        end
+        if swing then
+            Dress({ rawget(swing, "icon") }, b)
+            if rawget(swing, "full") then LayMarks(swing.full, at) end
+            if f.parts.fresh then f.parts.fresh.Dress(b, db.twistAtB or 3) end
+            if ns.TwistJudge and ns.TwistJudge.Shows() then
+                ns.TwistJudge.Sample(f, state)
+            elseif rawget(f, "judge") then
+                f.judge:Hide()
+            end
+        end
+    end
     if due then
         -- Over the base's own parts, whatever levels they have.
         local face = CreateFrame("Frame", nil, f)
         face:SetAllPoints(f)
         face:SetFrameLevel(f:GetFrameLevel() + 6)
-        local ready = ReadyFace(face, nil, style)
-        Dress({ ready.icon }, b)
-        if ready.full then LayMarks(ready.full, at) end
+        ready = ReadyFace(face, nil, style)
         f.parts.badge, f.parts.target = ready.badge, ready.icon
         local fresh = state == "swing" and (db.twistAtB or 3) > 1
         if style.right then
@@ -1651,15 +1663,13 @@ function T.Sample(parent, state, opts)
             over:SetAllPoints(face)
             over:SetFrameLevel(face:GetFrameLevel() + 20)
             local up, word, frame = DueFace(over, "swing", style)
-            Dress({ rawget(up, "icon") }, b)
-            if rawget(up, "full") then LayMarks(up.full, at) end
+            swing = up
             f.parts.swing, armed = word, frame
             if not style.right then ClockShade(up, style, f) end
             if fresh then
                 -- Stayed on: its own count begins.
                 up:Hide()
                 f.parts.fresh = FreshFace(over, style)
-                f.parts.fresh.Dress(b, db.twistAtB or 3)
             end
         end
         f.SetGlow = function(_, kind, color)
@@ -1668,14 +1678,39 @@ function T.Sample(parent, state, opts)
         end
         f:SetGlow(db.twistGlow, db.twistGlowColor)
     end
-    local withSeal = opts.seal ~= false and check.SealChipOn()
-    if withSeal then f.seal = T.SealSample(f, f, nil, nil, nil, state == "swing" and b or nil) end
-    if not empty and ns.TwistJudge and ns.TwistJudge.Shows() then ns.TwistJudge.Sample(f, state) end
-    if opts.veng ~= false and ns.RetShock and ns.RetShock.TwistDocked() then
-        f.veng = ns.RetShock.VengeanceFace(f)
-        local face = f.veng.face
-        local on, level = T.PlaceVengeance(f.veng, f)
-        if face and face.cell then JoinLeft(face.cell, face.frame, on, level) end
+    local withSeal, veng
+    local seals = opts.reusable and {} or nil
+    local function PaintSides()
+        withSeal = opts.seal ~= false and check.SealChipOn()
+        if seals then
+            f.seal = T.UpdateSampleSeal(seals, f, f, withSeal)
+        elseif withSeal then
+            f.seal = T.SealSample(f, f, nil, nil, nil, state == "swing" and b or nil)
+        end
+        if opts.veng ~= false and ns.RetShock and ns.RetShock.TwistDocked() then
+            veng = veng or ns.RetShock.VengeanceFace(f)
+            f.veng = veng
+            local face = veng.face
+            local on, level = T.PlaceVengeance(veng, f)
+            if face and face.cell then JoinLeft(face.cell, face.frame, on, level) end
+            veng:Show()
+        elseif veng then
+            veng:Hide()
+            f.veng = nil
+        end
+    end
+    PaintPattern()
+    PaintSides()
+    -- One sample per face. The preview keeps separate swing and fresh
+    -- faces, as only the former has an echo clock.
+    if opts.reusable then
+        function f:RefreshTile()
+            db = ns.db
+            a, b = sealByKey[db.twistA] or T.SEALS[1], sealByKey[db.twistB] or T.SEALS[2]
+            at = db.twistAtA or 3
+            PaintPattern()
+            PaintSides()
+        end
     end
     function f.Extent()
         local l, r, t, bb = T.SampleExtent(state == "swing" and "ready" or state, withSeal)
@@ -2012,26 +2047,31 @@ function T.SetUnlocked(unlock)
         else
             mover:SetSize(style.w, style.h)
         end
-        local key = T.SampleKey()
-        for k, tile in pairs(moverTiles) do tile:SetShown((twistOn or soloSeal) and k == key) end
         local l, r, t, b = 0, 0, 0, 0
         if twistOn then
-            if not moverTiles[key] then
+            local tile = moverTiles.tile
+            if tile then
+                tile:RefreshTile()
+            else
                 -- Vengeance has a frame and a mover of its own (RetShock.lua).
-                local tile = T.Sample(mover, "ready", { veng = false })
+                tile = T.Sample(mover, "ready", { veng = false, reusable = true })
                 tile:SetAllPoints()
-                moverTiles[key] = tile
+                moverTiles.tile = tile
             end
-            moverTiles[key]:SetGlow(db.twistGlow, db.twistGlowColor)
+            tile:SetGlow(db.twistGlow, db.twistGlowColor)
             l, r, t, b = T.SampleExtent("ready", true)
         elseif soloSeal then
-            if not moverTiles[key] then
-                local holder = CreateFrame("Frame", nil, mover)
+            local holder = moverTiles.holder
+            if not holder then
+                holder = CreateFrame("Frame", nil, mover)
                 holder:SetAllPoints()
-                holder.seal = T.SealSample(holder, holder, true)
-                moverTiles[key] = holder
+                holder.shapes = {}
+                moverTiles.holder = holder
             end
+            holder.seal = T.UpdateSampleSeal(holder.shapes, holder, holder, true, true)
         end
+        if moverTiles.tile then moverTiles.tile:SetShown(twistOn) end
+        if moverTiles.holder then moverTiles.holder:SetShown(soloSeal) end
         local name = twistOn and L.TWIST_TILE or (soloSeal and (L.SEC_ACTIVE_SEAL or "Active seal") or L.PALADIN_CUES)
         if mover.chrome and mover.chrome.SetLabel then mover.chrome.SetLabel(name) else mover.label:SetText(name) end
         mover.chromeFrame:ClearAllPoints()
@@ -2344,6 +2384,14 @@ local function ShapeScale(hostW)
     return math.min(k, (hostW or check.SealHostSize() or M.CAPTION_W) / M.CAPTION_MIN)
 end
 check.ShapeScale = ShapeScale
+
+-- A standalone seal keeps its own preference. The icon in a joined row
+-- follows the tile, while a caption can only grow to the host's width.
+function T.SealSizeLimit()
+    if ns.db.sealStyle ~= "caption" then return T.Whole() and 1 or nil end
+    local limit = (check.SealHostSize() or M.CAPTION_W) / M.CAPTION_MIN
+    if limit < 2.5 then return limit end
+end
 
 -- Width occupied on the Twist / Holy Shock tile's left edge by the active seal indicator (in tile units),
 -- so Hammer.lua in tileSideDock="left" mode clears the seal cleanly without overlapping.
@@ -2724,41 +2772,58 @@ end
 
 -- The seal's display as plain frames beside a sample tile (or standalone), for the settings: Command, 24 seconds.
 -- up: the seal shown, the pattern's first unless given.
-local function SealSample(parent, tile, standalone, hostW, hostH, up)
+local function SealSample(parent, tile, standalone, hostW, hostH, up, shapes)
     local db = ns.db
     local want = standalone and (db and db.sealChip == true) or check.SealChipOn()
     if not want then return nil end
-    local style = SealStyle()
-    local f = CreateFrame("Frame", nil, parent)
-    PlaceSeal(f, style, tile, standalone == true, hostW, hostH)
-    f:SetFrameLevel(tile:GetFrameLevel() + 5)
-    f.hpCardW, f.hpSeal = M.LABEL_W, true   -- a field of the row, as measured by the tests
+    local style, key = SealStyle()
+    local f = shapes and shapes[key]
     local main = up or sealByKey[db.twistA] or T.SEALS[1]
     local color = SEAL_FAMILIES[2].color
     for i = 1, #SEAL_FAMILIES do
         if SEAL_FAMILIES[i][1] == main.seal then color = SEAL_FAMILIES[i].color end
     end
-    local icon, time, bar = style.face(f, color, main.seal)
-    if icon then
-        icon:SetTexture(Icon(main))
+    if not f then
+        f = CreateFrame("Frame", nil, parent)
+        PlaceSeal(f, style, tile, standalone == true, hostW, hostH)
+        f:SetFrameLevel(tile:GetFrameLevel() + 5)
+        f.hpCardW, f.hpSeal = M.LABEL_W, true
+        local icon, time, bar = style.face(f, color, main.seal)
+        f.sampleIcon, f.sampleBar = icon, bar
+        if bar then bar:SetValue(0.8) end
+        time:SetText("24")
+        if shapes then shapes[key] = f end
+    else
+        PlaceSeal(f, style, tile, standalone == true, hostW, hostH)
+        if rawget(f, "sampleBar") then f.sampleBar:SetStatusBarColor(color[1], color[2], color[3]) end
     end
-    if check.Joined(standalone) then
-        check.Join({ f })
-        f.seam = T.Seam(f)
-        T.PlaceSeam(f.seam, tile)
-        f.seam:SetFrameLevel(f:GetFrameLevel() + 8)
+    if rawget(f, "sampleIcon") then f.sampleIcon:SetTexture(Icon(main)) end
+    if key == "label" then
+        local joined = check.Joined(standalone)
+        Join(check.cells[f], joined)
+        if joined and not rawget(f, "seam") then
+            f.seam = T.Seam(f)
+            f.seam:SetFrameLevel(f:GetFrameLevel() + 8)
+        end
+        if rawget(f, "seam") then T.PlaceSeam(f.seam, tile) end
     end
-    if bar then bar:SetValue(0.8) end
-    time:SetText("24")
     return f
 end
-function T.SealSample(parent, tile, standalone, hostW, hostH, up)
+function T.SealSample(parent, tile, standalone, hostW, hostH, up, shapes)
     -- Beside another tile's sample (Holy Shock's) it is sized and placed by that one, whatever tile this player has.
     M.other = hostH and { hostW, hostH, T.Fields().h } or nil
-    local ok, seal = pcall(SealSample, parent, tile, standalone, hostW, hostH, up)
+    local ok, seal = pcall(SealSample, parent, tile, standalone, hostW, hostH, up, shapes)
     M.other = nil
     if not ok then error(seal, 0) end
     return seal
+end
+
+-- One icon and one caption per host. Their contents and geometry are mutable.
+function T.UpdateSampleSeal(shapes, parent, tile, enabled, standalone, hostW, hostH)
+    local active
+    if enabled then active = T.SealSample(parent, tile, standalone, hostW, hostH, nil, shapes) end
+    for _, f in pairs(shapes) do f:SetShown(f == active) end
+    return active
 end
 
 -- The copies of a seal the player's swings have stored, as Detect.lua counts them along. When
@@ -2805,13 +2870,13 @@ end
 -- they stand, in the look and with the settings chosen, as plain frames of the addon's own beside the
 -- damage cards. The game's buttons are not touched and nothing is registered. Copies being stored
 -- (seconds and count, the active seal with its time), then time to twist with the highlight chosen,
--- then the name of the seal that is up; Hammer of Wrath's tile and NO BLESSING beside, each only where it is switched on. Gone
+-- then the name of the seal that is up; the holy row above. Specs.Preview owns the warnings. Gone
 -- after a few seconds, and at once as a fight starts; nothing of it in a fight. A display of the same
 -- kind that is up for real is not covered: its preview is left out (an aura that cannot be read counts
 -- as up), so that nothing stands twice (else three TWIST plaques at once).
 M.PREVIEW_STEP = 2
 M.PREVIEW_RESERVE = 1   -- the hard end: the whole run and this much more, whatever became of its steps
-local preview, previewFor, previewRun = nil, nil, 0
+local preview, previewRun = nil, 0
 
 local function AuraUp(id)
     local auras = C_UnitAuras
@@ -2864,44 +2929,43 @@ function T.PreviewStates()
     return { "build", "ready", "swing" }
 end
 
-local function BuildPreview(key)
-    local style = Style()
-    if preview then
-        for _, part in pairs(preview.parts) do part:Hide() end
-    else
+-- A slider can visit dozens of values in one drag. Keep only the four
+-- distinct faces, the two seal shapes and one group per holy spell selection.
+local function BuildPreview(states)
+    if not preview then
+        local style = Style()
         preview = CreateFrame("Frame", "HIVECombatTwistPreview", UIParent)
         preview:SetFrameStrata("TOOLTIP")
         preview:SetScript("OnUpdate", function(self)
             if not self.hpUntil or ns.Now() >= self.hpUntil then T.HidePreview() end
         end)
-        preview.samples = {}
+        preview:SetSize(style.w, style.h)
+        preview.parts, preview.faces, preview.seals, preview.spells = {}, {}, {}, {}
     end
-    preview:SetSize(style.w, style.h)
-    -- Frames cannot be destroyed. Reuse a previously shown configuration,
-    -- just as the unlocked mover does, rather than leak another set each time
-    -- the player returns to it. The key includes the neighbours' clearances.
-    if preview.samples[key] then
-        preview.parts = preview.samples[key]
-        return
-    end
-    local parts = {}
-    for _, state in ipairs(T.PreviewStates()) do
-        -- The seal's display and Vengeance are previews of their own beside it.
-        parts[state] = T.Sample(preview, state, { seal = false, veng = false })
-        parts[state]:SetAllPoints(preview)
-    end
-    local soloSeal = not TwistOn() and not check.RetShockOn() and check.SealChipOn()
-    parts.seal = (TwistOn() or soloSeal) and T.SealSample(preview, preview, soloSeal) or nil
-    if ns.Hammer and ns.Hammer.Sample then
-        parts.hammer = ns.Hammer.Sample(preview)
-    end
-    -- NO BLESSING as in a fight: a notice.
-    local hintPlate = NoticePlate(preview)
-    hintPlate:SetWidth(PaintNotice(hintPlate, "NO BLESSING"))
-    parts.hint = hintPlate
+    local parts = preview.parts
     for _, part in pairs(parts) do part:Hide() end
-    preview.parts = parts
-    preview.samples[key] = parts
+    for _, state in ipairs(states) do
+        local key = state == "swing" and (ns.db.twistAtB or 3) > 1 and "fresh" or state
+        local face = preview.faces[key]
+        if face then
+            face:RefreshTile()
+        else
+            face = T.Sample(preview, state, { seal = false, veng = false, reusable = true })
+            face:SetAllPoints(preview)
+            face:Hide()
+            preview.faces[key] = face
+        end
+        parts[state] = face
+    end
+    local active = TwistOn()
+    local solo = not active and not check.RetShockOn() and check.SealChipOn()
+    parts.seal = T.UpdateSampleSeal(preview.seals, preview, preview, active or solo, solo)
+    if parts.seal then parts.seal:Hide() end
+    if ns.Hammer and ns.Hammer.Sample then
+        local key = ns.Hammer.SampleKey()
+        parts.hammer = preview.spells[key] or ns.Hammer.Sample(preview)
+        preview.spells[key] = parts.hammer
+    end
 end
 
 local function PreviewStep(run, state)
@@ -2937,10 +3001,6 @@ local function PreviewStep(run, state)
         end
         parts.hammer:SetShown(hammer)
     end
-    -- Paladin NO BLESSING / NO SEAL live in Specs.lua's unified specHint column;
-    -- Specs.Preview() renders them there (respecting combatWarnings and combatHint), so hide legacy parts.hint
-    -- here to avoid showing duplicate NO BLESSING banners at two different screen positions.
-    if parts.hint then parts.hint:SetShown(false) end
 end
 
 -- Ends the preview, whoever asks: everything of it hangs on the one frame hidden here.
@@ -2969,18 +3029,13 @@ function T.Preview()
     T.HidePreview()
     if not ns.ClassDisplaysOn() then return end
     local run = previewRun
-    local _, hostName = ns.Hammer.Host()
-    local key = T.SampleKey() .. " " .. hostName
-    if previewFor ~= key then
-        BuildPreview(key)
-        previewFor = key
-    end
+    local states = T.PreviewStates()
+    BuildPreview(states)
     preview:SetScale(ns.TwistScale())
     if preview.parts and preview.parts.hammer and ns.Hammer.Refit then ns.Hammer.Refit(preview.parts.hammer) end
     preview:ClearAllPoints()
     preview:SetPoint("CENTER", UIParent, "CENTER", T.MainPlace())
     -- The hard end, kept by the frame itself while it shows: no timer of the steps is needed for it.
-    local states = T.PreviewStates()
     preview.states = states
     preview.hpUntil = ns.Now() + #states * M.PREVIEW_STEP + M.PREVIEW_RESERVE
     preview:Show()

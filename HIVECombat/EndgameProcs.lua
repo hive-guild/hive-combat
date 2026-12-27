@@ -1909,10 +1909,11 @@ for school, casts in pairs(SCHOOL_CASTS) do
         for i = 1, #keys do
             local key = keys[i]
             local clsGate = (key == "shadowBolt" and "WARLOCK") or (key == "frostbolt" and "MAGE") or nil
+            -- All ranks of this cast share the same immutable rule.
+            local rec = { sch = school, kind = kind, dur = dur, cls = clsGate }
             for _, id in ipairs(S.RANKS[key] or {}) do
                 -- A multi-school spell needs the full match below.
                 vetoSchools[id] = vetoSchools[id] and SCHOOL_CASTS or single
-                local rec = { sch = school, kind = kind, dur = dur, cls = clsGate }
                 local prev = vetoAction[id]
                 if not prev then vetoAction[id] = rec
                 elseif prev.sch then vetoAction[id] = { prev, rec }

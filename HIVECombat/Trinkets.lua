@@ -54,7 +54,8 @@ local C = {
     RETRY_PAUSE = 5,        -- then a new round of tries this long after the last one
     REFUSED_PAUSE = 30,     -- one single try this often where the client gave the trinket back
     FLYOUT_GRACE = 0.36,
-    MAX_FLYOUT = 36,
+    MAX_FLYOUT = 36,       -- per page of icons
+    LIST_ROWS = 12,
     MAX_QUEUE = 12,
     MAX_PRESETS = 4,
     ICON_FALLBACK = "Interface\\Icons\\INV_Jewelry_Talisman_01",
@@ -110,14 +111,14 @@ S.Text({
     TRK_SLOT_SIZE_TIP = { "", "" },
     TRK_BG = { "Background", "Hintergrund" },
     TRK_BG_TIP = { "", "" },
-    TRK_TRIGGER = { "Open List with", "Auswahl öffnen mit" },
+    TRK_TRIGGER = { "Open List", "Öffnen mit" },
     TRK_TRIGGER_TIP = {
-        "The list has the trinkets from your bags.",
-        "In der Auswahl stehen die Trinkets aus deinen Taschen.",
+        "The list shows the trinkets in your bags. For Shift, hold the key as you move over a slot.",
+        "Die Auswahl zeigt die Trinkets aus deinen Taschen. Bei Shift hältst du die Taste beim Drüberfahren gedrückt.",
     },
     TRK_TRIG_HOVER = { "Mouse Over", "Drüberfahren" },
     TRK_TRIG_CLICK = { "Right-click", "Rechtsklick" },
-    TRK_TRIG_SHIFT = { "Hold Shift", "Shift halten" },
+    TRK_TRIG_SHIFT = { "Shift", "Shift" },
     TRK_VIEW = { "List Style", "Auswahl zeigt" },
     TRK_VIEW_TIP = {
         "With names you also see which ones are ready.",
@@ -169,12 +170,13 @@ S.Text({
     TRK_AQ_ADD_EQUIP = { "+ Equipped", "+ Angelegtes" },
     TRK_AQ_ADD_BAG = { "+ From Bags", "+ Aus Taschen" },
     TRK_AQ_STOP = { "Stop", "Stopp" },
-    TRK_AQ_STOP_LABEL = { "STOP · nothing below gets equipped", "STOPP · darunter wird nichts angelegt" },
+    TRK_AQ_STOP_LABEL = { "Auto-swap stops here", "Automatik endet hier" },
     TRK_AQ_EMPTY = {
         "Still empty. Put trinkets you click on top and a passive one last.",
         "Noch leer. Trinkets zum Anklicken nach oben, ein passives ans Ende.",
     },
     TRK_AQ_CLEAR = { "Clear List", "Liste leeren" },
+    TRK_AQ_CLEAR_NOW = { "Clear Now", "Jetzt leeren" },
     TRK_AQ_LIST = { "Priority List", "Prioritätsliste" },
     TRK_AQ_LIST_TIP = {
         "The first ready one from the top gets equipped. Stop ends the search there.",
@@ -254,7 +256,7 @@ S.Text({
     TRK_TIP_OPEN = { "Right-click for your other trinkets", "Rechtsklick für deine anderen Trinkets" },
     TRK_TIP_FAV_HIDE = { "Ctrl+Click marks a favorite, Alt+Click hides it", "Strg+Klick merkt es als Favorit, Alt+Klick versteckt es" },
     TRK_TIP_PRESET = { "Right-click saves the pair you're wearing", "Rechtsklick speichert dein angelegtes Paar" },
-    TRK_FLY_SWAP_BTN = { "1<>2", "1<>2" },
+    TRK_FLY_SWAP_BTN = { "1 ↔ 2", "1 ↔ 2" },
     TRK_FLY_SWAP_TIP = {
         "Trinket 1 and 2 trade places. In combat right after the fight.",
         "Trinket 1 und 2 tauschen die Plätze. Im Kampf direkt danach.",
@@ -263,7 +265,7 @@ S.Text({
         "Empty. Right-click saves your two current trinkets.",
         "Leer. Rechtsklick speichert deine zwei aktuellen Trinkets.",
     },
-    TRK_AQ_PICK_HINT = { "Click a trinket to add it:", "Klick ein Trinket an:" },
+    TRK_AQ_PICK_HINT = { "Add a Trinket", "Trinket hinzufügen" },
 })
 
 TRK.BIND_13 = "CLICK HIVECombatTrinketSlot13:LeftButton"
@@ -567,6 +569,7 @@ local function EquippedID(invSlot)
     if ok and Num(id) and id > 0 then return id end
     return nil
 end
+TRK.EquippedID = EquippedID
 
 local function EquippedIcon(invSlot, itemID)
     if _G.GetInventoryItemTexture then
@@ -671,6 +674,8 @@ do
     local fmtH, fmtM, fmtMS, fmtS, fmtT = {}, {}, {}, {}, {}
     FormatCD = function(sec)
         if not sec or sec <= 0 then return "" end
+        -- (start + duration) - start can fall just below a whole second.
+        sec = sec + 1e-7
         if sec >= 3600 then
             local h = math.floor(sec / 3600 + 0.5)
             local s = fmtH[h]
@@ -694,7 +699,7 @@ do
             if not s then s = ("%ds"):format(sc); fmtS[sc] = s end
             return s
         else
-            local tenths = math.floor(sec * 10 + 1e-6)
+            local tenths = math.floor(sec * 10)
             if tenths >= 100 then return "10s" end
             if tenths <= 0 then return "0.1" end
             local s = fmtT[tenths]
@@ -798,14 +803,28 @@ local function CanSwapNow()
     return true, "ok"
 end
 
-local function NotifyList()
-    if type(st.onListChange) == "function" then pcall(st.onListChange) end
+-- Only edits to a profile invalidate a pending copy. Background bag
+-- updates and ordinary refreshes can leave the question on screen.
+local function NotifyList(editedSpec)
+    if type(st.onListChange) == "function" then pcall(st.onListChange, editedSpec) end
 end
 function TRK.OnListChange(fn) st.onListChange = fn end
 
 -- ---------------------------------------------------------------------------------------------
 -- Bag scanning (on-demand + BAG_UPDATE_DELAYED; zero idle CPU)
 -- ---------------------------------------------------------------------------------------------
+local function BagSlot(infoFn, idFn, bag, slot)
+    if type(infoFn) == "function" then
+        local ok, info = pcall(infoFn, bag, slot)
+        if ok and Plain(info) and type(info) == "table" and Num(info.itemID) and info.itemID > 0 then
+            return info.itemID, not Plain(info.isLocked) or info.isLocked == true, info
+        end
+    elseif type(idFn) == "function" then
+        local ok, id = pcall(idFn, bag, slot)
+        if ok and Num(id) and id > 0 then return id, false end
+    end
+end
+
 local function ScanBags(force)
     if not force and not st.bagDirty then return st.bagCache end
     st.bagDirty = false
@@ -822,19 +841,7 @@ local function ScanBags(force)
             local okN, n = pcall(numSlotsFn, bag)
             if okN and Num(n) and n > 0 then
                 for slot = 1, n do
-                    local itemID, icon, quality, locked
-                    if type(infoFn) == "function" then
-                        local okI, info = pcall(infoFn, bag, slot)
-                        if okI and type(info) == "table" and Num(info.itemID) and info.itemID > 0 then
-                            itemID = info.itemID
-                            icon = Plain(info.iconFileID) and info.iconFileID or nil
-                            quality = Num(info.quality) and info.quality or nil
-                            locked = Bool(info.isLocked) and info.isLocked or false
-                        end
-                    elseif type(idFn) == "function" then
-                        local okId, id = pcall(idFn, bag, slot)
-                        if okId and Num(id) and id > 0 then itemID = id end
-                    end
+                    local itemID, locked, info = BagSlot(infoFn, idFn, bag, slot)
                     if itemID then
                         local isTrinket = false
                         local invKnown = false
@@ -855,6 +862,8 @@ local function ScanBags(force)
                         end
                         if isTrinket then
                             local cdS, cdD = ItemCooldown(itemID, bag, slot)
+                            local icon = info and Plain(info.iconFileID) and info.iconFileID or nil
+                            local quality = info and Num(info.quality) and info.quality or nil
                             list[#list + 1] = {
                                 itemID = itemID,
                                 bag = bag,
@@ -878,29 +887,51 @@ local function ScanBags(force)
 end
 TRK.ScanBags = ScanBags
 
+-- Sorting can move an item before BAG_UPDATE_DELAYED. Slot cooldowns and
+-- tooltips must follow its ID. Only a pickup needs the full lock state.
+local function ConfirmBagSlot(entry, checkLock)
+    local cont = _G.C_Container
+    local idFn = (cont and cont.GetContainerItemID) or _G.GetContainerItemID
+    local infoFn = cont and cont.GetContainerItemInfo
+    if not checkLock and type(idFn) == "function" then infoFn = nil end
+    local id, locked = BagSlot(infoFn, idFn, entry.bag, entry.slot)
+    if id ~= entry.itemID then return false end
+    if checkLock then entry.locked = locked end
+    return true
+end
+
 local function RefreshBagCooldowns()
     if st.bagDirty then return ScanBags(true) end
     local list = st.bagCache
     for i = 1, #list do
         local e = list[i]
+        if not ConfirmBagSlot(e) then return ScanBags(true) end
         local cdS, cdD = ItemCooldown(e.itemID, e.bag, e.slot)
         e.cdStart, e.cdDur = cdS, cdD
     end
     return list
 end
 
+local function BagMatch(itemID, force)
+    local bags = ScanBags(force)
+    for i = 1, #bags do
+        if bags[i].itemID == itemID then return bags[i] end
+    end
+end
+
 local function FindInBags(itemID)
     if not itemID or itemID <= 0 then return nil end
-    local bags = ScanBags(false)
-    for i = 1, #bags do
-        if bags[i].itemID == itemID then return bags[i] end
-    end
-    -- Re-scan once if cache might have missed a fresh bag move.
-    bags = ScanBags(true)
-    for i = 1, #bags do
-        if bags[i].itemID == itemID then return bags[i] end
-    end
-    return nil
+    local fresh = st.bagDirty
+    local entry = BagMatch(itemID)
+    if not entry and not fresh then return BagMatch(itemID, true) end
+    return entry
+end
+
+local function PickupEntry(itemID)
+    local entry = FindInBags(itemID)
+    -- Cached locks already defer the pickup to ITEM_UNLOCKED or the slow retry.
+    if entry and not entry.locked and not ConfirmBagSlot(entry, true) then return BagMatch(itemID, true) end
+    return entry
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -946,7 +977,7 @@ local function TrySwap(invSlot, itemID)
             return false, "locked"
         end
     end
-    local entry = FindInBags(itemID)
+    local entry = PickupEntry(itemID)
     if not entry then return false, "missing" end
     if entry.locked then Waits("bagLock"); return false, "locked" end
 
@@ -1009,7 +1040,6 @@ function ux.CancelQueue(invSlot)
         st.queue[13], st.queue[14] = nil, nil
     end
     ux.UpdateSlots()
-    if st.flyoutOpen then fly.Refresh() end
 end
 TRK.CancelQueue = ux.CancelQueue
 
@@ -1055,7 +1085,6 @@ function ux.RequestSwap(invSlot, itemID, source)
     if source == "flyout" and st.queue[invSlot] == itemID then
         st.queue[invSlot] = nil
         ux.UpdateSlots()
-        if st.flyoutOpen then fly.Refresh() end
         S.Note(m, "cancelQ:" .. invSlot)
         return true, "cancelled"
     end
@@ -1064,7 +1093,6 @@ function ux.RequestSwap(invSlot, itemID, source)
         Waits(why)
         st.queue[invSlot] = itemID
         ux.UpdateSlots()
-        if st.flyoutOpen then fly.Refresh() end
         S.Note(m, "queue:" .. invSlot .. ":" .. why)
         return true, "queued"
     end
@@ -1073,7 +1101,6 @@ function ux.RequestSwap(invSlot, itemID, source)
         st.queue[invSlot] = nil
         st.retryCount = 0
         ux.UpdateSlots()
-        if st.flyoutOpen then fly.Refresh() end
         S.Note(m, "swap:" .. invSlot .. ":" .. (source or "manual"))
         return true, res
     elseif res == "locked" then
@@ -1100,7 +1127,6 @@ function ux.SwapSlots()
         st.queue[13] = id14
         st.queue[14] = id13
         ux.UpdateSlots()
-        if st.flyoutOpen then fly.Refresh() end
         S.Note(m, "swapSlotsQ:" .. why)
         return true, "queued"
     end
@@ -1109,7 +1135,6 @@ function ux.SwapSlots()
         st.queue[13], st.queue[14] = nil, nil
         st.retryCount = 0
         ux.UpdateSlots()
-        if st.flyoutOpen then fly.Refresh() end
         S.Note(m, "swapSlots")
         return true, res
     elseif res == "locked" then
@@ -1187,7 +1212,6 @@ function ux.FlushQueue(now)
         Waits(nil)
     end
     ux.UpdateSlots()
-    if st.flyoutOpen then fly.Refresh() end
 end
 TRK.FlushQueue = ux.FlushQueue
 
@@ -1317,14 +1341,14 @@ local function ReadSlotState(invSlot, now)
     local cdS, cdD = InventoryCooldown(invSlot)
     local cdRem = Remaining(cdS, cdD, now)
     local isUse = IsItemOnUse(itemID)
-    local otherSlot = invSlot == 13 and 14 or 13
-    local otherID = EquippedID(otherSlot)
-    local otherMeta = otherID and LookupTrinketMeta(otherID) or nil
 
     -- Distinguish 30s Equip-CD vs Shared-CD vs real Item-CD (order-independent across Slot 13 & 14).
     local isShared = false
     local isEquip = false
     if cdRem > 0 and cdD > 1.5 then
+        local otherSlot = invSlot == 13 and 14 or 13
+        local otherID = EquippedID(otherSlot)
+        local otherMeta = otherID and LookupTrinketMeta(otherID) or nil
         local sharedDur = (otherMeta and otherMeta.s and otherMeta.s > 0) and otherMeta.s
             or (meta and meta.s or 0)
         if meta and meta.g and sharedDur > 0 and cdD <= (sharedDur + 1.5)
@@ -1447,23 +1471,37 @@ function aq.SlotConfig(invSlot, specKey)
     return sp.queue[invSlot]
 end
 
+-- Only an automatic choice belongs to the list. A manual selection on
+-- the same slot must survive a pause, an edit or a profile change.
+function aq.Discard(slot)
+    if st.queue[slot] and st.queue[slot] == st.queueAuto[slot] then
+        st.queue[slot], st.queueAuto[slot] = nil, nil
+    end
+end
+
+function aq.Changed(slot, specKey, keepPick)
+    if not specKey or specKey == SpecKey() then
+        if not keepPick then aq.Discard(slot) end
+        ux.UpdateSlots()
+        local cfg = aq.PeekSlotConfig(slot)
+        if cfg and cfg.enabled and #cfg.items > 0 and not st.aqPaused[slot] then aq.Evaluate() end
+    end
+    NotifyList(specKey or SpecKey())
+end
+
 function aq.SetEnabled(invSlot, on, specKey)
     local cfg = aq.SlotConfig(invSlot, specKey)
     cfg.enabled = on == true
     if not specKey or specKey == SpecKey() then st.aqPaused[invSlot] = nil end
-    ux.UpdateSlots()
-    if cfg.enabled then aq.Evaluate() end
-    NotifyList()
+    aq.Changed(invSlot, specKey, cfg.enabled)
 end
 TRK.SetAutoQueueEnabled = aq.SetEnabled
 
--- Another list counts from here on: no pause, and nothing the old one still had waiting. A pick of the player stays.
-function aq.Reset()
+-- Replacing the profile also ends its pause. Loading a zone keeps it.
+function aq.Reset(keepPause)
     for _, slot in ipairs(C.SLOTS) do
-        st.aqPaused[slot] = nil
-        if st.queue[slot] and st.queue[slot] == st.queueAuto[slot] then
-            st.queue[slot], st.queueAuto[slot] = nil, nil
-        end
+        if not keepPause then st.aqPaused[slot] = nil end
+        aq.Discard(slot)
     end
 end
 
@@ -1471,6 +1509,7 @@ function aq.TogglePause(invSlot)
     local cfg = aq.PeekSlotConfig(invSlot)
     if not (cfg and cfg.enabled) then return false end
     st.aqPaused[invSlot] = not st.aqPaused[invSlot]
+    if st.aqPaused[invSlot] then aq.Discard(invSlot) end
     ux.UpdateSlots()
     if not st.aqPaused[invSlot] then aq.Evaluate() end
     S.Note(m, "aqPause:" .. invSlot .. ":" .. (st.aqPaused[invSlot] and "1" or "0"))
@@ -1486,8 +1525,7 @@ function aq.AddItem(invSlot, itemID, specKey)
         if cfg.items[i] == itemID then return false end
     end
     cfg.items[#cfg.items + 1] = itemID
-    NotifyList()
-    aq.Evaluate()
+    aq.Changed(invSlot, specKey, true)
     return true
 end
 TRK.AddQueueItem = aq.AddItem
@@ -1496,8 +1534,9 @@ function aq.RemoveItem(invSlot, index, specKey)
     local cfg = aq.SlotConfig(invSlot, specKey)
     if index < 1 or index > #cfg.items then return false end
     table.remove(cfg.items, index)
+    if index < cfg.stopAt then cfg.stopAt = cfg.stopAt - 1 end
     if cfg.stopAt > #cfg.items then cfg.stopAt = #cfg.items end
-    NotifyList()
+    aq.Changed(invSlot, specKey)
     return true
 end
 TRK.RemoveQueueItem = aq.RemoveItem
@@ -1507,8 +1546,7 @@ function aq.MoveItem(invSlot, index, delta, specKey)
     local target = index + delta
     if index < 1 or index > #cfg.items or target < 1 or target > #cfg.items then return false end
     cfg.items[index], cfg.items[target] = cfg.items[target], cfg.items[index]
-    NotifyList()
-    aq.Evaluate()
+    aq.Changed(invSlot, specKey)
     return true
 end
 TRK.MoveQueueItem = aq.MoveItem
@@ -1516,8 +1554,7 @@ TRK.MoveQueueItem = aq.MoveItem
 function aq.SetStopAt(invSlot, index, specKey)
     local cfg = aq.SlotConfig(invSlot, specKey)
     if cfg.stopAt == index then cfg.stopAt = 0 else cfg.stopAt = math.max(0, math.min(index, #cfg.items)) end
-    NotifyList()
-    aq.Evaluate()
+    aq.Changed(invSlot, specKey)
 end
 TRK.SetStopAt = aq.SetStopAt
 
@@ -1525,7 +1562,7 @@ function aq.ClearSlot(invSlot, specKey)
     local cfg = aq.SlotConfig(invSlot, specKey)
     cfg.items = {}
     cfg.stopAt = 0
-    NotifyList()
+    aq.Changed(invSlot, specKey)
 end
 TRK.ClearQueueSlot = aq.ClearSlot
 
@@ -1582,6 +1619,10 @@ function aq.Rem(itemID, start, dur, now)
 end
 TRK.cdEnd, TRK.state = st.cdEnd, st
 
+local function ClearSkipped(skipped)
+    for id in pairs(skipped) do skipped[id] = nil end
+end
+
 function aq.Evaluate()
     if not Enabled() then return end
     local can = CanSwapNow()
@@ -1606,8 +1647,11 @@ function aq.Evaluate()
     if not st.specSure or st.specAt and now - st.specAt < C.SPEC_SETTLE then return end
     local sp, cp = EnsureSpecProfile()
     local threshold = (Db().trinketPreSwap30 ~= false) and 30 or 0
-    local reserved = {}
-    local didSwap = false
+    -- Both slots use the same readiness threshold. A swap can trigger a
+    -- nested evaluation, so lend each pass its own empty set.
+    local skipped = aq.spare or {}
+    aq.spare = nil
+    local didSwap, scanned = false, false
 
     for _, slot in ipairs(C.SLOTS) do
         local cfg = sp.queue[slot]
@@ -1628,16 +1672,25 @@ function aq.Evaluate()
                 local best
                 for i = 1, limit do
                     local id = cfg.items[i]
-                    if id and id ~= otherID and not reserved[id] and (id == curID or not (st.asked[id] or aq.TooHigh(id))) then
-                        local avail = (id == curID) or (FindInBags(id) ~= nil)
-                        if avail then
+                    if id and id ~= otherID and not skipped[id] and (id == curID or not (st.asked[id] or aq.TooHigh(id))) then
+                        local entry
+                        if id ~= curID then
+                            -- Both lists share one inventory pass. Missing items
+                            -- are common when sets are stored in the bank.
+                            scanned = scanned or st.bagDirty
+                            entry = BagMatch(id)
+                            if not scanned and (not entry or not ConfirmBagSlot(entry)) then
+                                entry = BagMatch(id, true)
+                                scanned = true
+                            end
+                        end
+                        if id == curID or entry then
                             local rem
                             if id == curID then
                                 rem = (curState.isEquip or curState.isShared) and 0
                                     or aq.Rem(id, curState.cdStart, curState.cdDur, now)
                             else
-                                local e = FindInBags(id)
-                                local s0, d0 = ItemCooldown(id, e and e.bag, e and e.slot)
+                                local s0, d0 = ItemCooldown(id, entry.bag, entry.slot)
                                 rem = aq.Rem(id, s0, d0, now)
                             end
                             local meta = LookupTrinketMeta(id)
@@ -1646,15 +1699,19 @@ function aq.Evaluate()
                                 best = id
                                 break
                             end
+                            if slot == 13 and entry then skipped[id] = true end
                         end
                     end
                 end
                 if best and best ~= curID then
-                    reserved[best] = true
                     if didSwap then
                         st.queue[slot], st.queueAuto[slot] = best, best
                         ScheduleRetry()
                     else
+                        -- Inventory can change here. Only the reservation
+                        -- for this item still applies to the second slot.
+                        ClearSkipped(skipped)
+                        skipped[best], scanned = true, false
                         ux.RequestSwap(slot, best, "auto")
                         didSwap = true
                     end
@@ -1662,6 +1719,8 @@ function aq.Evaluate()
             end
         end
     end
+    ClearSkipped(skipped)
+    aq.spare = skipped
 end
 TRK.EvaluateAutoQueue = aq.Evaluate
 
@@ -1699,7 +1758,7 @@ function TRK.SavePreset(index, name)
     p.s13 = EquippedID(13) or 0
     p.s14 = EquippedID(14) or 0
     if Str(name) then p.name = name end
-    NotifyList()
+    NotifyList(SpecKey())
     if st.flyoutOpen then fly.Refresh() end
     return true
 end
@@ -1709,7 +1768,7 @@ function TRK.ToggleFavorite(itemID)
     local sp = EnsureSpecProfile()
     sp.favorites[itemID] = not sp.favorites[itemID] or nil
     if st.flyoutOpen then fly.Refresh() end
-    NotifyList()
+    NotifyList(SpecKey())
 end
 
 function TRK.ToggleHidden(itemID)
@@ -1717,7 +1776,7 @@ function TRK.ToggleHidden(itemID)
     local sp = EnsureSpecProfile()
     sp.hidden[itemID] = not sp.hidden[itemID] or nil
     if st.flyoutOpen then fly.Refresh() end
-    NotifyList()
+    NotifyList(SpecKey())
 end
 
 function TRK.HiddenCount(specKey)
@@ -1730,7 +1789,7 @@ function TRK.ClearHidden(specKey)
     EnsureSpecProfile(specKey).hidden = {}
     st.showHidden = false
     if st.flyoutOpen then fly.Refresh() end
-    NotifyList()
+    NotifyList(specKey or SpecKey())
 end
 
 -- The class's specs for the options page, with the number of trinkets on their two lists.
@@ -1754,9 +1813,12 @@ end
 -- Whether a spec has anything of its own that a copy would replace.
 function TRK.SpecInUse(specKey)
     local sp = EnsureSpecProfile(specKey)
-    if next(sp.hidden) or next(sp.favorites) or #sp.queue[13].items > 0 or #sp.queue[14].items > 0 then return true end
-    for _, p in ipairs(sp.presets) do
-        if p.s13 > 0 or p.s14 > 0 then return true end
+    if next(sp.hidden) or next(sp.favorites) then return true end
+    for _, slot in ipairs(C.SLOTS) do
+        if sp.queue[slot].enabled or #sp.queue[slot].items > 0 then return true end
+    end
+    for i, p in ipairs(sp.presets) do
+        if p.s13 > 0 or p.s14 > 0 or (p.name and p.name ~= DEFAULT_PRESET_NAMES[i]) then return true end
     end
     return false
 end
@@ -1767,11 +1829,10 @@ function TRK.CopySpec(from, to)
     cp.bySpec[to] = CopyProfile(source, cp)
     if to == SpecKey() then
         aq.Reset()
-        if st.flyoutOpen then fly.Refresh() end
         ux.UpdateSlots()
         aq.Evaluate()
     end
-    NotifyList()
+    NotifyList(to)
 end
 
 function TRK.GetMountItem()
@@ -2002,7 +2063,7 @@ local function BuildDockSlot(parent, invSlot)
 
     btn.rim = UI.Lines(btn.overlay, SIG.wait.line, 0, "OVERLAY", 2, "tlrb", 1)
     -- Subtle target-slot indicator bar along top edge while the flyout targets this slot
-    btn.flyMark = UI.Fill(btn.overlay, "OVERLAY", SIG.now.line, 1, 5)
+    btn.flyMark = UI.Fill(btn.overlay, "OVERLAY", COL.lit, 1, 5)
     btn.flyMark:SetPoint("TOPLEFT", btn.overlay, "TOPLEFT", 4, 0)
     btn.flyMark:SetPoint("TOPRIGHT", btn.overlay, "TOPRIGHT", -4, 0)
     btn.flyMark:SetHeight(2)
@@ -2115,7 +2176,7 @@ local function ShowFlyoutItemTooltip(btn, entry)
     if qSlot then lines[1] = { L.TRK_TIP_QUEUED:format(qSlot), "info" } end
     lines[#lines + 1] = { L.TRK_TIP_FAV_HIDE, "hint" }
     ns.UI.ShowItemTip(btn, entry.name, function(tt)
-        if entry.bag and entry.slot then return tt:SetBagItem(entry.bag, entry.slot) end
+        if entry.bag and entry.slot and ConfirmBagSlot(entry) then return tt:SetBagItem(entry.bag, entry.slot) end
         return tt:SetItemByID(entry.itemID)
     end, lines)
 end
@@ -2130,10 +2191,21 @@ local function ShowPresetTooltip(btn, idx)
         and { { table.concat(names, " + ") }, { L.TRK_TIP_PRESET, "hint" } } or { { L.TRK_PRESET_EMPTY_TIP, "hint" } })
 end
 
+function fly.PaintItem(b)
+    local UI = ns.UI
+    local colors, hover = UI.COLOR, b._hovered
+    local id = b.entry and b.entry.itemID
+    local queued = id and (st.queue[13] == id or st.queue[14] == id)
+    UI.Paint(b.bg, hover and colors.hover or (b.list and colors.box or colors.inset), hover and 0.98 or 0.96)
+    UI.PaintBorder(b.rim, hover and colors.menuMark or (queued and UI.SIGNAL.guard.line or colors.line),
+        (hover or queued or not b.list) and 1 or 0)
+end
+
 local function MakeFlyoutButton(parent, idx)
     local UI = ns.UI
     local COL, SIG = UI.COLOR, UI.SIGNAL
     local b = CreateFrame("Button", nil, parent)
+    b._hovered = false
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b.bg = UI.Fill(b, "BACKGROUND", COL.inset, 0.96)
     b.bg:SetAllPoints()
@@ -2156,11 +2228,12 @@ local function MakeFlyoutButton(parent, idx)
     if UI.Shadow then UI.Shadow(b.timeFs, true) end
     b.nameFs = UI.Text(b, UI.TYPE.MICRO, COL.text, "")
     b.nameFs:SetJustifyH("LEFT")
+    b.nameFs:SetWordWrap(false)
     b.statFs = UI.Text(b, UI.TYPE.MICRO, SIG.run.text, "")
     b.statFs:SetJustifyH("RIGHT")
 
     -- Crisp Signal favorite accent bar (replaces raw ASCII asterisk) + subtle On-Use ready corner pip
-    b.favBar = UI.Fill(b, "OVERLAY", SIG.now.line, 1, 3)
+    b.favBar = UI.Fill(b, "OVERLAY", COL.lit, 1, 3)
     b.favBar:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
     b.favBar:SetSize(2, 12)
     b.favBar:Hide()
@@ -2170,9 +2243,7 @@ local function MakeFlyoutButton(parent, idx)
     b.usePip:SetSize(4, 4)
     b.usePip:Hide()
 
-    b:SetScript("OnClick", function(self, button)
-        local entry = self.entry
-        if not entry then return end
+    UI.ClickEntry(b, "itemID", function(entry, button)
         if _G.IsControlKeyDown and _G.IsControlKeyDown() == true then
             TRK.ToggleFavorite(entry.itemID)
             return
@@ -2191,16 +2262,13 @@ local function MakeFlyoutButton(parent, idx)
     b:SetScript("OnEnter", function(self)
         self._hovered = true
         st.closeToken = st.closeToken + 1
-        UI.Paint(self.bg, COL.hover, 0.98)
-        UI.PaintBorder(self.rim, SIG.now.line, 1)
+        fly.PaintItem(self)
         if self.entry then ShowFlyoutItemTooltip(self, self.entry) end
     end)
 
     b:SetScript("OnLeave", function(self)
         self._hovered = false
-        local isQ = self.entry and (st.queue[13] == self.entry.itemID or st.queue[14] == self.entry.itemID)
-        UI.Paint(self.bg, COL.inset, 0.96)
-        UI.PaintBorder(self.rim, isQ and SIG.guard.line or COL.line, 1)
+        fly.PaintItem(self)
         HideTooltip(self)
         fly.ScheduleHide()
     end)
@@ -2208,16 +2276,27 @@ local function MakeFlyoutButton(parent, idx)
     return b
 end
 
+-- Hover and inventory updates can arrive in either order. Both use the
+-- actual slot/preset state and restore the same label when the mouse leaves.
+function fly.PaintChip(b)
+    local UI, colors = ns.UI, ns.UI.COLOR
+    local active, hover = b._active, b._hovered
+    UI.Paint(b.bg, active and (hover and colors.menuOn or colors.menuMark)
+        or (hover and colors.hover or colors.menuRaised))
+    UI.Tint(b.tx, active and colors.inset or (hover and colors.menuOn or b.idle))
+end
+
 local function MakeMiniChip(parent, w, text, onClick, onRight, tipFn)
     local UI = ns.UI
     local COL = UI.COLOR
     local b = CreateFrame("Button", nil, parent)
-    b:SetSize(w, 20)
+    b:SetSize(w, 24)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    b.bg = UI.Fill(b, "BACKGROUND", COL.raised, 0.95)
+    b.bg = UI.Fill(b, "BACKGROUND", COL.menuRaised)
     b.bg:SetAllPoints()
-    b.rim = UI.Border(b, COL.line, 1, "OVERLAY", 1)
-    b.tx = UI.Text(b, UI.TYPE.MICRO, COL.dim, text)
+    b._active, b._hovered = false, false
+    b.idle = COL.navText
+    b.tx = UI.Text(b, UI.TYPE.MICRO, b.idle, text)
     b.tx:SetPoint("CENTER", b, "CENTER", 0, 0)
     b:SetScript("OnClick", function(self, button)
         if button == "RightButton" and onRight then onRight(self)
@@ -2225,9 +2304,8 @@ local function MakeMiniChip(parent, w, text, onClick, onRight, tipFn)
     end)
     b:SetScript("OnEnter", function(self)
         st.closeToken = st.closeToken + 1
-        UI.Paint(self.bg, COL.hover, 0.98)
-        UI.PaintBorder(self.rim, COL.edge2, 1)
-        UI.Tint(self.tx, COL.text)
+        self._hovered = true
+        fly.PaintChip(self)
         if type(tipFn) == "function" then
             tipFn(self)
         elseif type(tipFn) == "string" and UI.ShowTip then
@@ -2235,13 +2313,61 @@ local function MakeMiniChip(parent, w, text, onClick, onRight, tipFn)
         end
     end)
     b:SetScript("OnLeave", function(self)
-        UI.Paint(self.bg, self._active and COL.selected or COL.raised, 0.95)
-        UI.PaintBorder(self.rim, self._active and COL.menuOn or COL.line, 1)
-        UI.Tint(self.tx, self._active and COL.white or COL.dim)
+        self._hovered = false
+        fly.PaintChip(self)
         HideTooltip(self)
         fly.ScheduleHide()
     end)
     return b
+end
+
+-- Spread a large inventory evenly. Reserve the same row count on the last
+-- page so that the controls stay under the pointer in both dock directions.
+function TRK.PageItems(total, capacity, current)
+    local pages = math.max(1, math.ceil(total / capacity))
+    local page = math.max(1, math.min(pages, current or 1))
+    local base, extra = math.floor(total / pages), total % pages
+    local offset = (page - 1) * base + math.min(page - 1, extra)
+    return offset, base + (page <= extra and 1 or 0), page, pages, math.ceil(total / pages)
+end
+
+function TRK.PageBar(parent, turn, floating)
+    local bar = CreateFrame("Frame", nil, parent)
+    bar:SetSize(112, 24)
+    local UI = ns.UI
+    local function Arrow(side, step, icon, fallback)
+        local b = UI.Button(bar, fallback, 30, false, function() turn(step) end)
+        b:SetHeight(24)
+        b:SetPoint(side, bar, side, 0, 0)
+        UI.Action(b, icon, "only", 16)
+        if floating then
+            b:HookScript("OnEnter", function() st.closeToken = st.closeToken + 1 end)
+            b:HookScript("OnLeave", function() fly.ScheduleHide() end)
+        end
+        return b
+    end
+    bar.prev = Arrow("LEFT", -1, "left", "<")
+    bar.next = Arrow("RIGHT", 1, "right", ">")
+    bar.label = UI.Text(bar, UI.TYPE.MICRO, UI.COLOR.text, "")
+    bar.label:SetPoint("CENTER", bar, "CENTER", 0, 0)
+    function bar:Fit(page, pages)
+        self.page, self.pages = page, pages
+        self.label:SetText(page .. " / " .. pages)
+        self.prev:SetEnabled(page > 1)
+        self.prev:SetAlpha(page > 1 and 1 or 0.35)
+        self.next:SetEnabled(page < pages)
+        self.next:SetAlpha(page < pages and 1 or 0.35)
+        self:SetShown(pages > 1)
+    end
+    return bar
+end
+
+function fly.Turn(step)
+    local f = ui.flyout
+    local page = f.page + step
+    if not st.flyoutOpen or page < 1 or page > f.pages then return end
+    f.page = page
+    fly.Refresh()
 end
 
 local function EnsureFlyout()
@@ -2260,24 +2386,23 @@ local function EnsureFlyout()
     f.headBg = UI.Fill(f, "BACKGROUND", COL.inset, 0.92, 1)
     f.headBg:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
     f.headBg:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
-    f.headBg:SetHeight(34)
     f.headRule = UI.Fill(f, "ARTWORK", COL.rule, 0.85, 0)
     f.headRule:SetHeight(1)
 
     f.footBg = UI.Fill(f, "BACKGROUND", COL.inset, 0.88, 1)
     f.footBg:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 1)
     f.footBg:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
-    f.footBg:SetHeight(26)
+    f.footBg:SetHeight(36)
     f.footRule = UI.Fill(f, "ARTWORK", COL.rule, 0.85, 0)
-    f.footRule:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 26)
-    f.footRule:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 26)
+    f.footRule:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 36)
+    f.footRule:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 36)
     f.footRule:SetHeight(1)
 
     f:SetScript("OnEnter", function() st.closeToken = st.closeToken + 1 end)
     f:SetScript("OnLeave", function() fly.ScheduleHide() end)
 
     -- Header row: 4 presets (with live pair tooltips) + View/Hidden/Pin chips
-    f.presets = {}
+    f.presets, f.page, f.pages = {}, 1, 1
     for i = 1, C.MAX_PRESETS do
         local idx = i
         local p = MakeMiniChip(f, 44, DEFAULT_PRESET_NAMES[i], function()
@@ -2295,11 +2420,13 @@ local function EnsureFlyout()
 
     f.viewBtn = MakeMiniChip(f, 58, L.TRK_FLY_GRID, function()
         local db = Db()
+        f.page = 1
         db.trinketFlyoutView = (db.trinketFlyoutView == "list") and "grid" or "list"
         fly.Refresh()
     end)
     f.hidBtn = MakeMiniChip(f, 68, "", function()
         st.showHidden = not st.showHidden
+        f.page = 1
         fly.Refresh()
     end)
     f.pinBtn = MakeMiniChip(f, 34, L.TRK_FLY_PIN, function()
@@ -2307,70 +2434,111 @@ local function EnsureFlyout()
         fly.Refresh()
     end)
 
-    -- Footer target-slot switcher pills ([T1] [T2]) + direct 1<>2 Slot Swap chip
+    -- Slot targets and a direct swap.
     f.slot1Btn = MakeMiniChip(f, 26, "1", function()
         st.hoverSlot = 13
         fly.Refresh()
         ux.UpdateFlyMarks()
     end)
-    f.slot1Btn:SetHeight(18)
     f.slot2Btn = MakeMiniChip(f, 26, "2", function()
         st.hoverSlot = 14
         fly.Refresh()
         ux.UpdateFlyMarks()
     end)
-    f.slot2Btn:SetHeight(18)
-    f.swapBtn = MakeMiniChip(f, 38, L.TRK_FLY_SWAP_BTN, function()
+    f.swapBtn = MakeMiniChip(f, 42, L.TRK_FLY_SWAP_BTN, function()
         ux.SwapSlots()
         if not st.flyoutPinned then fly.Hide(true) end
     end, nil, L.TRK_FLY_SWAP_TIP)
-    f.swapBtn:SetHeight(18)
+    -- The supplied menu font has the arrow even with a custom combat font.
+    ns.SetBodyFont(f.swapBtn.tx, UI.TYPE.MICRO, "", "strong")
 
     f.emptyFs = UI.Text(f, UI.TYPE.MICRO, COL.muted, L.TRK_FLY_EMPTY)
     f.footLeft = UI.Text(f, UI.TYPE.MICRO, COL.dim, "")
     f.footRight = UI.Text(f, UI.TYPE.MICRO, UI.SIGNAL.run.text, "")
-    f.buttons = {}
+    f.buttons, f.items = {}, {}
     f:Hide()
     ui.flyout = f
     return f
 end
 
-local function SortedFlyoutItems()
-    local sp = EnsureSpecProfile()
-    local hiddenMap, favMap = sp.hidden, sp.favorites
+local function Ahead(a, b)
+    if a.hidden ~= b.hidden then return not a.hidden end
+    if a.fav ~= b.fav then return a.fav end
+    if (a.rem <= 0) ~= (b.rem <= 0) then return a.rem <= 0 end
+    if a.isUse ~= b.isUse then return a.isUse end
+    if a.quality ~= b.quality then return a.quality > b.quality end
+    if a.name ~= b.name then return a.name < b.name end
+    if a.bag ~= b.bag then return a.bag < b.bag end
+    return a.slot < b.slot
+end
+
+-- ScanBags visits every physical slot once. Reuse the presentation records
+-- without sorting the inventory itself or adding per-spec marks to it.
+local function SortedFlyoutItems(out, sp, now)
     local eq13, eq14 = EquippedID(13), EquippedID(14)
     local raw = RefreshBagCooldowns()
-    local out = {}
-    local seen = {}
+    local n, soon = 0, math.huge
     for i = 1, #raw do
         local e = raw[i]
-        local isHidden = hiddenMap[e.itemID] == true
-        if (st.showHidden or not isHidden) and not seen[e.bag .. ":" .. e.slot] then
-            if e.itemID ~= eq13 and e.itemID ~= eq14 then
-                seen[e.bag .. ":" .. e.slot] = true
-                out[#out + 1] = {
-                    itemID = e.itemID, bag = e.bag, slot = e.slot, name = e.name,
-                    quality = e.quality, icon = e.icon, isUse = e.isUse,
-                    cdStart = e.cdStart, cdDur = e.cdDur, locked = e.locked,
-                    fav = favMap[e.itemID] == true,
-                    hidden = isHidden,
-                }
-            end
+        local hidden = sp.hidden[e.itemID] == true
+        if (st.showHidden or not hidden) and e.itemID ~= eq13 and e.itemID ~= eq14 then
+            n = n + 1
+            local row = out[n] or {}
+            row.itemID, row.bag, row.slot, row.name = e.itemID, e.bag, e.slot, e.name
+            row.quality, row.icon, row.isUse = e.quality, e.icon, e.isUse
+            row.cdStart, row.cdDur, row.locked = e.cdStart, e.cdDur, e.locked
+            row.fav, row.hidden = sp.favorites[e.itemID] == true, hidden
+            row.rem = Remaining(e.cdStart, e.cdDur, now)
+            if row.rem > 0 and row.rem < soon then soon = row.rem end
+            out[n] = row
         end
     end
+    for i = #out, n + 1, -1 do out[i] = nil end
+    table.sort(out, Ahead)
+    return soon
+end
+
+local function FlyoutTime(b, rem, refresh)
+    local txt = FormatCD(rem)
+    local near = rem <= 30
+    if not refresh and b.timeText == txt and b.near == near then return end
+    b.timeText, b.near = txt, near
+    local UI, e = ns.UI, b.entry
+    local SIG = UI.SIGNAL
+    if b.list then
+        if rem > 0 then
+            b.statFs:SetText(txt)
+            UI.Tint(b.statFs, near and SIG.amber.text or UI.COLOR.dim)
+        else
+            b.statFs:SetText(e.isUse and L.TRK_TIP_READY or L.TRK_TIP_PASSIVE)
+            UI.Tint(b.statFs, e.isUse and SIG.run.text or SIG.guard.text)
+        end
+    else
+        b.icon:SetDesaturation(e.hidden and 1 or (not near and C.CD_GRAY or 0))
+        b.usePip:SetShown(e.isUse and rem <= 0 and not e.hidden)
+        b.timeShade:SetShown(rem > 0)
+        b.timeFs:SetShown(rem > 0)
+        if rem > 0 then
+            b.timeFs:SetText(txt)
+            UI.Tint(b.timeFs, near and SIG.amber.text or UI.COLOR.white)
+        end
+    end
+end
+
+-- Bag cooldowns keep counting even when neither equipped slot needs a
+-- driver. Only a readiness change can reorder the list between events.
+local function TickFlyout(f, elapsed)
+    f.wait = f.wait - elapsed
+    if f.wait > 0 then return end
     local now = Now()
-    table.sort(out, function(a, b)
-        if a.hidden ~= b.hidden then return not a.hidden end
-        if a.fav ~= b.fav then return a.fav end
-        local ra = Remaining(a.cdStart, a.cdDur, now)
-        local rb = Remaining(b.cdStart, b.cdDur, now)
-        local aRdy, bRdy = ra <= 0, rb <= 0
-        if aRdy ~= bRdy then return aRdy end
-        if a.isUse ~= b.isUse then return a.isUse end
-        if a.quality ~= b.quality then return a.quality > b.quality end
-        return a.name < b.name
-    end)
-    return out
+    local soon = f.readyAt - now
+    if soon <= 0.05 then fly.Refresh(); return end
+    f.wait = soon < 10.2 and 0.1 or 0.5
+    for i = 1, f.visibleCount do
+        local b = f.buttons[i]
+        local e = b.entry
+        if e.rem > 0 then FlyoutTime(b, Remaining(e.cdStart, e.cdDur, now)) end
+    end
 end
 
 function fly.Refresh()
@@ -2378,9 +2546,10 @@ function fly.Refresh()
     local f = ui.flyout
     local UI = ns.UI
     local COL, SIG = UI.COLOR, UI.SIGNAL
-    local items = SortedFlyoutItems()
     local isList = Db().trinketFlyoutView == "list"
     local sp = EnsureSpecProfile()
+    local items, now = f.items, Now()
+    local soon = SortedFlyoutItems(items, sp, now)
     local hidN = TRK.HiddenCount()
 
     -- Header chips
@@ -2391,9 +2560,8 @@ function fly.Refresh()
         p.tx:SetText(def.name or DEFAULT_PRESET_NAMES[i])
         local hasItems = (def.s13 and def.s13 > 0) or (def.s14 and def.s14 > 0)
         p._active = hasItems and (def.s13 == EquippedID(13) and def.s14 == EquippedID(14))
-        UI.Paint(p.bg, p._active and COL.selected or COL.raised, 0.95)
-        UI.PaintBorder(p.rim, p._active and COL.menuOn or COL.line, 1)
-        UI.Tint(p.tx, p._active and COL.white or (hasItems and COL.text or COL.muted))
+        p.idle = hasItems and COL.text or COL.muted
+        fly.PaintChip(p)
         p:ClearAllPoints()
         p:SetPoint("TOPLEFT", f, "TOPLEFT", hx, -7)
         hx = hx + 48
@@ -2401,9 +2569,7 @@ function fly.Refresh()
 
     f.viewBtn.tx:SetText(isList and L.TRK_FLY_GRID or L.TRK_FLY_LIST)
     f.pinBtn._active = st.flyoutPinned
-    UI.Paint(f.pinBtn.bg, st.flyoutPinned and COL.selected or COL.raised, 0.95)
-    UI.PaintBorder(f.pinBtn.rim, st.flyoutPinned and COL.menuOn or COL.line, 1)
-    UI.Tint(f.pinBtn.tx, st.flyoutPinned and COL.white or COL.dim)
+    fly.PaintChip(f.pinBtn)
 
     f.hidBtn:SetShown(hidN > 0)
     if hidN > 0 then
@@ -2411,16 +2577,25 @@ function fly.Refresh()
         f.hidBtn.tx:SetText(hTxt)
         f.hidBtn:SetWidth(math.max(92, #hTxt * 7 + 16))
         f.hidBtn._active = st.showHidden
-        UI.Paint(f.hidBtn.bg, st.showHidden and COL.selected or COL.raised, 0.95)
-        UI.PaintBorder(f.hidBtn.rim, st.showHidden and COL.menuOn or COL.line, 1)
-        UI.Tint(f.hidBtn.tx, st.showHidden and COL.white or COL.dim)
+        fly.PaintChip(f.hidBtn)
     end
 
-    local count = math.min(#items, isList and 12 or C.MAX_FLYOUT)
+    local offset, count, page, pages, span = TRK.PageItems(#items, isList and C.LIST_ROWS or C.MAX_FLYOUT, f.page)
+    if pages > 1 and not rawget(f, "pager") then
+        f.pager = TRK.PageBar(f, fly.Turn, true)
+        f.pager:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -35)
+        f:SetScript("OnMouseWheel", function(_, delta)
+            if delta ~= 0 then fly.Turn(delta < 0 and 1 or -1) end
+        end)
+    end
+    if rawget(f, "pager") then
+        f.pager:Fit(page, pages)
+        f:EnableMouseWheel(pages > 1)
+    end
+    f.page, f.pages = page, pages
     local bodyW, bodyH
-    local now = Now()
-    local headH = hidN > 0 and 58 or 34
-    local footH = 26
+    local headH = (hidN > 0 or pages > 1) and 66 or 38
+    local footH = f.footBg:GetHeight()
     local bodyTop = headH + 8
 
     f.headBg:SetHeight(headH)
@@ -2437,20 +2612,20 @@ function fly.Refresh()
     else
         f.emptyFs:Hide()
         if isList then
-            local rowW, rowH, gap = 336, 28, 3
+            local rowW, rowH, gap = 336, span > 8 and 28 or 34, 2
             bodyW = rowW
-            bodyH = count * rowH + (count - 1) * gap
+            bodyH = span * rowH + (span - 1) * gap
             for i = 1, count do
                 local b = f.buttons[i]
                 if not b then b = MakeFlyoutButton(f, i); f.buttons[i] = b end
-                local e = items[i]
-                b.entry = e
+                local e = items[offset + i]
+                b.entry, b.list = e, isList
                 b:SetSize(rowW, rowH)
                 b:ClearAllPoints()
                 b:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -(bodyTop + (i - 1) * (rowH + gap)))
                 b.icon:ClearAllPoints()
-                b.icon:SetPoint("LEFT", b, "LEFT", 4, 0)
-                b.icon:SetSize(22, 22)
+                b.icon:SetPoint("LEFT", b, "LEFT", 6, 0)
+                b.icon:SetSize(24, 24)
                 b.icon:SetTexture(e.icon)
                 b.icon:SetDesaturation(e.hidden and 1 or 0)
                 b.timeShade:Hide()
@@ -2463,50 +2638,40 @@ function fly.Refresh()
                 end
                 b.timeFs:Hide()
                 b.nameFs:ClearAllPoints()
-                b.nameFs:SetPoint("LEFT", b, "LEFT", 32, 0)
+                b.nameFs:SetPoint("LEFT", b, "LEFT", 38, 0)
                 b.nameFs:SetPoint("RIGHT", b, "RIGHT", -64, 0)
                 b.nameFs:SetText(e.name)
                 UI.Tint(b.nameFs, QUALITY_COLOR[e.quality] or COL.text)
                 b.nameFs:Show()
-                local rem = Remaining(e.cdStart, e.cdDur, now)
                 b.statFs:ClearAllPoints()
                 b.statFs:SetPoint("RIGHT", b, "RIGHT", -7, 0)
-                if rem > 0 then
-                    b.statFs:SetText(FormatCD(rem))
-                    UI.Tint(b.statFs, rem <= 30 and SIG.amber.text or COL.dim)
-                else
-                    b.statFs:SetText(e.isUse and L.TRK_TIP_READY or L.TRK_TIP_PASSIVE)
-                    UI.Tint(b.statFs, e.isUse and SIG.run.text or SIG.guard.text)
-                end
+                FlyoutTime(b, e.rem, true)
                 b.statFs:Show()
-                local isQ = st.queue[13] == e.itemID or st.queue[14] == e.itemID
-                UI.Paint(b.bg, b._hovered and COL.hover or COL.inset, b._hovered and 0.98 or 0.96)
-                UI.PaintBorder(b.rim, b._hovered and SIG.now.line or (isQ and SIG.guard.line or COL.line), 1)
+                fly.PaintItem(b)
                 b:SetAlpha(e.hidden and 0.45 or 1)
                 b:Show()
             end
         else
-            local tile, gap = 40, 4
-            local cols = math.min(6, math.max(4, math.ceil(math.sqrt(count * 1.4))))
-            local rows = math.ceil(count / cols)
-            bodyW = math.max(336, cols * tile + (cols - 1) * gap)
+            local tile, gap = 48, 6
+            local rows = math.ceil(span / 6)
+            local cols = math.ceil(span / rows)
+            bodyW = 336
+            local left = 8 + math.floor((bodyW - cols * tile - (cols - 1) * gap) / 2)
             bodyH = rows * tile + (rows - 1) * gap
             for i = 1, count do
                 local b = f.buttons[i]
                 if not b then b = MakeFlyoutButton(f, i); f.buttons[i] = b end
-                local e = items[i]
-                b.entry = e
+                local e = items[offset + i]
+                b.entry, b.list = e, isList
                 local col = (i - 1) % cols
                 local row = math.floor((i - 1) / cols)
                 b:SetSize(tile, tile)
                 b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", f, "TOPLEFT", 8 + col * (tile + gap), -(bodyTop + row * (tile + gap)))
+                b:SetPoint("TOPLEFT", f, "TOPLEFT", left + col * (tile + gap), -(bodyTop + row * (tile + gap)))
                 b.icon:ClearAllPoints()
                 b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
                 b.icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
                 b.icon:SetTexture(e.icon)
-                local rem = Remaining(e.cdStart, e.cdDur, now)
-                b.icon:SetDesaturation(e.hidden and 1 or (rem > 30 and C.CD_GRAY or 0))
                 b.nameFs:Hide()
                 b.statFs:Hide()
                 b.favBar:SetShown(e.fav)
@@ -2515,21 +2680,10 @@ function fly.Refresh()
                     b.favBar:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
                     b.favBar:SetSize(2, 12)
                 end
-                b.usePip:SetShown(e.isUse and rem <= 0 and not e.hidden)
-                if rem > 0 then
-                    b.timeShade:Show()
-                    b.timeFs:ClearAllPoints()
-                    b.timeFs:SetPoint("TOP", b, "TOP", 0, -2)
-                    b.timeFs:SetText(FormatCD(rem))
-                    UI.Tint(b.timeFs, rem <= 30 and SIG.amber.text or COL.white)
-                    b.timeFs:Show()
-                else
-                    b.timeShade:Hide()
-                    b.timeFs:Hide()
-                end
-                local isQ = st.queue[13] == e.itemID or st.queue[14] == e.itemID
-                UI.Paint(b.bg, b._hovered and COL.hover or COL.inset, b._hovered and 0.98 or 0.96)
-                UI.PaintBorder(b.rim, b._hovered and SIG.now.line or (isQ and SIG.guard.line or COL.line), 1)
+                b.timeFs:ClearAllPoints()
+                b.timeFs:SetPoint("TOP", b, "TOP", 0, -2)
+                FlyoutTime(b, e.rem, true)
+                fly.PaintItem(b)
                 b:SetAlpha(e.hidden and 0.45 or 1)
                 b:Show()
             end
@@ -2537,7 +2691,16 @@ function fly.Refresh()
     end
     for i = count + 1, #f.buttons do
         f.buttons[i]._hovered = false
+        f.buttons[i].entry = nil
         f.buttons[i]:Hide()
+    end
+
+    f.visibleCount = count
+    if soon < math.huge then
+        f.readyAt, f.wait = now + soon, soon < 10.2 and 0.1 or 0.5
+        f:SetScript("OnUpdate", TickFlyout)
+    else
+        f:SetScript("OnUpdate", nil)
     end
 
     local totalW = math.max(352, bodyW + 16)
@@ -2550,19 +2713,17 @@ function fly.Refresh()
     f.viewBtn:ClearAllPoints(); f.viewBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", rx, -7)
     if hidN > 0 then
         -- Dedicated second toolbar row keeps presets (left) and view/pin (right) apart in EN & DE.
-        f.hidBtn:ClearAllPoints(); f.hidBtn:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -32)
+        f.hidBtn:ClearAllPoints(); f.hidBtn:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -35)
     end
 
-    -- Footer strip: interactive [1] [2] target slot pills + [1<>2] swap + L/R hint & live mode status
+    -- Footer strip: target slots, swap, mouse buttons and live mode.
     f.slot1Btn._active = st.hoverSlot ~= 14
     f.slot2Btn._active = st.hoverSlot == 14
     for idx = 1, 2 do
         local sb = idx == 1 and f.slot1Btn or f.slot2Btn
-        UI.Paint(sb.bg, sb._active and COL.selected or COL.raised, 0.95)
-        UI.PaintBorder(sb.rim, sb._active and SIG.now.line or COL.line, 1)
-        UI.Tint(sb.tx, sb._active and SIG.now.text or COL.dim)
+        fly.PaintChip(sb)
     end
-    f.slot1Btn:ClearAllPoints(); f.slot1Btn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 4)
+    f.slot1Btn:ClearAllPoints(); f.slot1Btn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 6)
     f.slot2Btn:ClearAllPoints(); f.slot2Btn:SetPoint("LEFT", f.slot1Btn, "RIGHT", 3, 0)
     f.swapBtn:ClearAllPoints(); f.swapBtn:SetPoint("LEFT", f.slot2Btn, "RIGHT", 6, 0)
     f.swapBtn:SetAlpha((EquippedID(13) and EquippedID(14)) and 1 or 0.45)
@@ -2570,19 +2731,21 @@ function fly.Refresh()
     f.footLeft:SetPoint("LEFT", f.swapBtn, "RIGHT", 8, 0)
     f.footLeft:SetText(st.hoverSlot == 14 and L.TRK_FLY_FOOT_14 or L.TRK_FLY_FOOT_13)
     f.footRight:ClearAllPoints()
-    f.footRight:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -8, 7)
+    f.footRight:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -8, 12)
     local inFight = S.inCombat or S.Locked()
     f.footRight:SetText(inFight and L.TRK_FLY_COMBAT or L.TRK_FLY_SWAP)
     UI.Tint(f.footRight, inFight and SIG.guard.text or SIG.run.text)
 
     -- 4-way screen-aware positioning (supports top/bottom, left/right screen halves & vertical dock)
     if ui.dock then
-        f:SetScale(ns.ElementScale and ns.ElementScale("trinketScale") or 1)
         f:ClearAllPoints()
         local dockTop = ui.dock.GetTop and ui.dock:GetTop()
         local dockLeft = ui.dock.GetLeft and ui.dock:GetLeft()
         local uiH = UIParent and UIParent.GetHeight and UIParent:GetHeight() or 768
         local uiW = UIParent and UIParent.GetWidth and UIParent:GetWidth() or 1366
+        local scale = ns.ElementScale and ns.ElementScale("trinketScale") or 1
+        if uiW > 16 and uiH > 16 then scale = math.min(scale, (uiW - 16) / totalW, (uiH - 16) / totalH) end
+        f:SetScale(scale)
         local high = Num(dockTop) and dockTop > uiH * 0.68
         local rightHalf = Num(dockLeft) and dockLeft > uiW * 0.55
         if Db().trinketLayout == "col" then
@@ -2612,11 +2775,14 @@ function ux.UpdateFlyMarks()
     end
 end
 
+TRK.RefreshFlyout = fly.Refresh
+
 function fly.Show(invSlot)
     if not ui.dock or st.unlocked or st.quickBind then return end
     st.hoverSlot = (invSlot == 14) and 14 or 13
     st.closeToken = st.closeToken + 1
     EnsureFlyout()
+    if not st.flyoutOpen then ui.flyout.page = 1 end
     st.flyoutOpen = true
     fly.Refresh()
     ui.flyout:Show()
@@ -2628,6 +2794,7 @@ function fly.Hide(force)
     if st.flyoutPinned and not force then return end
     st.flyoutOpen = false
     if ui.flyout then
+        ui.flyout:SetScript("OnUpdate", nil)
         for i = 1, #ui.flyout.buttons do ui.flyout.buttons[i]._hovered = false end
         ui.flyout:Hide()
     end
@@ -3018,7 +3185,7 @@ local function SetSlotTime(btn, cc, rem, col)
         cc.timeCol = col
         ns.UI.Tint(btn.timeFs, col)
     end
-    local key = rem < 10 and math.floor(rem * 10 + 1e-6) or (100 + math.floor(rem))
+    local key = rem < 10 and math.floor(rem * 10 + 1e-6) or (100 + math.floor(rem + 1e-7))
     if key ~= cc.timeKey then
         cc.timeKey = key
         local txt = FormatCD(rem):gsub("s$", "")   -- seconds are the rule here
@@ -3044,6 +3211,14 @@ local function ClearSlotCooldown(btn, cc)
     end
 end
 
+-- The driver only needs the latest end time per slot. Do not retain a
+-- borrowed ReadSlotState buffer or allocate a new timer on every refresh.
+local function LiveTimer(slot, kind, endAt, dur, color)
+    local timer = st.live[slot]
+    if not timer then timer = {}; st.live[slot] = timer end
+    timer.kind, timer.endAt, timer.dur, timer.barCol = kind, endAt, dur, color
+end
+
 local function PaintSlot(btn, invSlot, info)
     local UI = ns.UI
     local COL, SIG = UI.COLOR, UI.SIGNAL
@@ -3055,7 +3230,7 @@ local function PaintSlot(btn, invSlot, info)
         local sample13 = invSlot == 13
         local showBuff = sample13 and db.trinketShowBuff ~= false
         st.live[invSlot] = nil
-        cc.prevKind = nil
+        cc.prevKind, cc.idle = nil, false
         ClearSlotCooldown(btn, cc)
         local tex = EquippedIcon(invSlot, info.itemID)
         if cc.tex ~= tex then cc.tex = tex; btn.icon:SetTexture(tex) end
@@ -3081,7 +3256,13 @@ local function PaintSlot(btn, invSlot, info)
     end
 
     local tex = EquippedIcon(invSlot, info.itemID)
-    if cc.tex ~= tex then cc.tex = tex; btn.icon:SetTexture(tex) end
+    local key = EffectiveKey(invSlot)
+    local idle = not (info.queued or st.quickBind or st.flyoutOpen)
+        and (info.kind == "empty" or info.kind == "ready" or info.kind == "passive")
+    if idle and cc.idle and cc.prevKind == info.kind and cc.tex == tex
+        and cc.idleKey == key and cc.idleReady == db.trinketShowReady then return end
+    cc.idle = false
+    if cc.tex ~= tex then btn.icon:SetTexture(tex); cc.tex = tex end
     local gray = info.kind == "empty" and 1 or (info.kind == "cd" and C.DOCK_GRAY or 0)
     local look = info.kind == "cd" and "cd" or gray   -- an empty slot is gray too, but not dark
     if cc.gray ~= look then
@@ -3128,20 +3309,20 @@ local function PaintSlot(btn, invSlot, info)
         SetFootBar(btn, cc, SIG.run.line, info.buffRem / info.buffDur)
         SetSlotTime(btn, cc, info.buffRem, SIG.run.text)
         btn.timeFs:Show()
-        st.live[invSlot] = { kind = "run", endAt = info.buffEndAt, dur = info.buffDur, barCol = SIG.run.line }
+        LiveTimer(invSlot, "run", info.buffEndAt, info.buffDur, SIG.run.line)
     elseif info.kind == "equip" or info.kind == "shared" then
         local denom = info.cdDur > 0 and info.cdDur or 30
         btn.footTrack:Show()
         SetFootBar(btn, cc, SIG.amber.line, info.cdRem / denom)
         SetSlotTime(btn, cc, info.cdRem, COL.white)
         btn.timeFs:Show()
-        st.live[invSlot] = { kind = info.kind, endAt = info.cdEndAt, dur = denom, barCol = SIG.amber.line }
+        LiveTimer(invSlot, info.kind, info.cdEndAt, denom, SIG.amber.line)
     elseif info.cdRem > 0 then
         btn.footTrack:Hide()
         cc.footVal, cc.footCol = nil, nil
         SetSlotTime(btn, cc, info.cdRem, COL.white)
         btn.timeFs:Show()
-        st.live[invSlot] = { kind = "cd", endAt = info.cdEndAt, dur = 0, barCol = nil }
+        LiveTimer(invSlot, "cd", info.cdEndAt, 0)
     else
         btn.footTrack:Hide()
         cc.footVal, cc.footCol = nil, nil
@@ -3150,7 +3331,6 @@ local function PaintSlot(btn, invSlot, info)
         st.live[invSlot] = nil
     end
 
-    local key = EffectiveKey(invSlot)
     SetKey(btn, cc, Str(key) and ShortKey(key) or nil)
     if info.queued and cc.keyTxt then
         -- A long key gives way to the trinket to come.
@@ -3172,11 +3352,12 @@ local function PaintSlot(btn, invSlot, info)
     if btn.flyMark then
         btn.flyMark:SetShown(st.flyoutOpen and not st.quickBind and st.hoverSlot == invSlot)
     end
+    if idle then cc.idle, cc.idleKey, cc.idleReady = true, key, db.trinketShowReady end
 end
 
 local function NeedsOocWatch()
     if S.inCombat then return false end
-    if st.learnWatch ~= nil or st.mountHeld or st.flyoutOpen or st.queue[13] or st.queue[14] then return true end
+    if st.learnWatch ~= nil or st.mountHeld or st.queue[13] or st.queue[14] then return true end
     local sp = PeekSpecProfile()
     if sp and type(sp.queue) == "table" then
         for _, slot in ipairs(C.SLOTS) do
@@ -3251,7 +3432,6 @@ local function EnsureDriver()
                 if oocWatch then
                     if st.learnWatch then CheckLearnOOC() end
                     if not needsSync then aq.Evaluate() end
-                    if st.flyoutOpen then fly.Refresh() end
                 end
             end
         else
@@ -3304,9 +3484,6 @@ local function StopTicker()
     if ui.driver and ui.driver:IsShown() then ui.driver:Hide() end
 end
 
-local function StartTicker()
-    SyncDriver()
-end
 
 local function Activate()
     -- Never build SecureActionButtonTemplate dock or mutate secure attributes in combat lockdown!
@@ -3316,6 +3493,7 @@ local function Activate()
         return
     end
     local wasActive = st.active
+    if not wasActive then st.bagDirty = true end
     st.worldAt = st.worldAt or Now()   -- on from the login: this runs before PLAYER_ENTERING_WORLD
     st.pendingActivate = false
     ux.EnsureDock()
@@ -3325,7 +3503,6 @@ local function Activate()
     if not S.Locked() then ui.dock:Show() end
     ux.ApplyBindings()
     ux.UpdateSlots()
-    StartTicker()
     if not wasActive then
         if S.RegisterWanted then S.RegisterWanted()
         elseif S.Wants then S.Wants() end
@@ -3335,6 +3512,7 @@ local function Activate()
 end
 
 local function Deactivate()
+    if st.queue[13] or st.queue[14] then aq.Reset(true) end
     if st.quickBind then ux.SetQuickBind(false, true) end
     fly.Hide(true)
     st.pendingActivate = false
@@ -3399,12 +3577,22 @@ function m.WantsEvent()
         or st.mountRestore ~= nil or st.queue[13] ~= nil or st.queue[14] ~= nil
 end
 
+-- A loading screen can straddle the pre-swap deadline. The profile read
+-- itself evaluates the list, before the regular world event is dispatched.
+function m.BeforeWorld()
+    st.bagDirty = true
+    for id in pairs(st.zeroAt) do st.zeroAt[id] = nil end
+    aq.Reset(true)
+    if not (st.active or Enabled()) then return end
+    st.worldAt = Now()
+    ns.After(C.WORLD_SETTLE + 0.1, aq.Evaluate)
+end
+
 -- After every read of the talents, and so after every switch (Specs.lua, S.Refresh).
 function m.OnProfile()
     local changed = SyncSpec()
     if changed then
         aq.Reset()
-        if st.flyoutOpen then fly.Refresh() end
         ns.After(C.SPEC_SETTLE + 0.1, aq.Evaluate)
     end
     if Enabled() and st.specSure then
@@ -3415,7 +3603,6 @@ function m.OnProfile()
     if not Enabled() and not st.active and not ui.dock then return end
     TRK.Refresh()
     NotifyList()
-    if Enabled() then aq.Evaluate() end
 end
 
 function m.OnOption(_, key)
@@ -3500,6 +3687,7 @@ function m.OnEvent(_, ev, arg1, _, arg3)
         ux.FlushQueue()
         aq.Evaluate()
         ux.UpdateSlots()
+        NotifyList()
     elseif ev == "PLAYER_EQUIPMENT_CHANGED" then
         if arg1 == 13 or arg1 == 14 then
             st.equipAt[arg1] = Now()
@@ -3582,13 +3770,9 @@ function m.OnEvent(_, ev, arg1, _, arg3)
         end
     elseif ev == "UPDATE_BINDINGS" then
         ux.UpdateSlots()
-    elseif ev == "PLAYER_ENTERING_WORLD" then
-        st.worldAt = Now()
-        for id in pairs(st.zeroAt) do st.zeroAt[id] = nil end
-        ns.After(C.WORLD_SETTLE + 0.1, aq.Evaluate)
-        m.OnProfile()
-        st.bagDirty = true
-        mnt.Check()
+    elseif ev == "PLAYER_ENTERING_WORLD" and S.refreshPending then
+        -- A locked profile waits for combat to end. Only repaint a dock
+        -- that was already active when the loading screen started.
         ux.UpdateSlots()
     end
 end
@@ -3613,8 +3797,14 @@ function m.Check(_, add)
     local aq14 = q14 and q14.enabled and (st.aqPaused[14] and "p" or "1") or "0"
     local kb = (EffectiveKey(13) and 1 or 0) + (EffectiveKey(14) and 1 or 0)
     local mntFlag = db.trinketMountSwap and (st.mountRestore and "r" or st.mountHeld and "h" or "1") or "0"
-    add(("spec=%s%s list=%d/%d"):format(SpecKey(), st.specSure and "" or "?",
-        q13 and q13.items and #q13.items or 0, q14 and q14.items and #q14.items or 0))
+    local flyout = st.flyoutOpen and ui.flyout
+    local view = flyout and (" fly=" .. (db.trinketFlyoutView == "list" and "l" or "g")
+        .. flyout.page .. "/" .. flyout.pages) or ""
+    if TRK.pickPager and TRK.pickPager:IsVisible() then
+        view = view .. " pick=" .. TRK.pickPager.page .. "/" .. TRK.pickPager.pages
+    end
+    add(("spec=%s%s list=%d/%d%s"):format(SpecKey(), st.specSure and "" or "?",
+        q13 and q13.items and #q13.items or 0, q14 and q14.items and #q14.items or 0, view))
     add(("s13=%d:%s s14=%d:%s q=%d aq=%s/%s h=%d/%d m=%s kb=%d w=%s"):format(
         s13.itemID or 0, s13.kind, s14.itemID or 0, s14.kind, qn, aq13, aq14,
         aq.Holds(13, s13) and 1 or 0, aq.Holds(14, s14) and 1 or 0, mntFlag, kb, qn > 0 and st.waitWhy or "-"
@@ -3695,6 +3885,7 @@ function TRK.Sample(parent)
         shell.bg:SetShown(showBg)
         for _, e in ipairs(shell.rim) do e:SetShown(showBg) end
     end
+    function f.Scale() return ns.TrinketScale() end
     function f.Extent() return 0, 4, 0, 4 end
     f.Refresh()
     return f

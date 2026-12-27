@@ -528,7 +528,28 @@ local function ActiveTalentConfigID()
 end
 ns.ActiveTalentConfigID = ActiveTalentConfigID
 
-local function TalentKnown(talentID, fallbackName, committed)
+-- Zero is a readable absence. An undecided choice, a protected field or
+-- a mismatch with the committed rank cannot prove that a talent is absent.
+local function EntryRank(node, entryID, committed)
+    if not (Plain(node.activeRank) and type(node.activeRank) == "number" and Plain(node.activeEntry)) then return nil end
+    local active, rank = node.activeEntry, node.activeRank
+    if rank < 0 then return nil end
+    if committed and active ~= nil then
+        if type(active) ~= "table" or not Plain(active.rank) then return nil end
+        if active.rank ~= nil and (type(active.rank) ~= "number" or active.rank ~= rank) then return nil end
+    end
+    if rank > 0 then
+        if not (type(active) == "table" and Plain(active.entryID)) then return nil end
+        if active.entryID == entryID then return rank end
+        if committed then return nil end
+    end
+    return 0
+end
+
+-- A single query stops at its first conclusive match. A profile instead
+-- reads one ordered list of (id, localized name, rank) triples. Nothing
+-- survives the call to Refresh, including a failed or partial tree read.
+local function ReadTalentTree(committed, scan, talentID, name)
     local traits = _G.C_Traits
     if not traits then return nil end
     local configID = ActiveTalentConfigID()
@@ -540,9 +561,6 @@ local function TalentKnown(talentID, fallbackName, committed)
     end
     local config = TalentTable(traits.GetConfigInfo, configID)
     if not (config and Plain(config.treeIDs) and type(config.treeIDs) == "table") then return nil end
-    local spell = fallbackName and TalentTable(C_Spell.GetSpellInfo, fallbackName)
-    local name = SpellName(talentID) or (spell and Plain(spell.name) and type(spell.name) == "string" and spell.name or nil)
-    if not name and (GetLocale() == "enUS" or GetLocale() == "enGB") then name = fallbackName end
     local found = false
     for _, treeID in ipairs(config.treeIDs) do
         if not Plain(treeID) then return nil end
@@ -558,25 +576,49 @@ local function TalentKnown(talentID, fallbackName, committed)
                 if not (entry and Plain(entry.definitionID)) then return nil end
                 local def = TalentTable(traits.GetDefinitionInfo, entry.definitionID)
                 if not (def and Plain(def.spellID)) then return nil end
-                if def.spellID == talentID or (name and SpellName(def.spellID) == name) then
-                    if not (Plain(node.activeRank) and type(node.activeRank) == "number" and Plain(node.activeEntry)) then return nil end
-                    local active = node.activeEntry
-                    if node.activeRank < 0 then return nil end
-                    if committed and active ~= nil then
-                        if type(active) ~= "table" or not Plain(active.rank) then return nil end
-                        if active.rank ~= nil and (type(active.rank) ~= "number" or active.rank ~= node.activeRank) then return nil end
-                    end
-                    if node.activeRank > 0 then
-                        if not (type(active) == "table" and Plain(active.entryID)) then return nil end
-                        if active.entryID == entryID then return true, node.activeRank end
-                        if committed then return nil end -- unresolved active choice is no rank-zero proof
-                    end
+                if scan then
+                    local i = #scan
+                    scan[i + 1] = def.spellID or false
+                    scan[i + 2] = SpellName(def.spellID) or false
+                    scan[i + 3] = EntryRank(node, entryID, committed) or false
+                elseif def.spellID == talentID or (name and SpellName(def.spellID) == name) then
+                    local rank = EntryRank(node, entryID, committed)
+                    if not rank then return nil end
+                    if rank > 0 then return true, rank end
                     found = true
                 end
             end
         end
     end
+    if scan then scan.complete = true end
     if found then return false end
+end
+
+local function TalentKnown(talentID, fallbackName, committed, scan)
+    if scan and not scan.read then
+        scan.read = true
+        ReadTalentTree(committed, scan)
+    end
+    if scan and #scan == 0 then return nil end
+    local name = SpellName(talentID)
+    if not name and fallbackName then
+        local spell = TalentTable(C_Spell.GetSpellInfo, fallbackName)
+        if spell and Plain(spell.name) and type(spell.name) == "string" then name = spell.name
+        elseif GetLocale() == "enUS" or GetLocale() == "enGB" then name = fallbackName end
+    end
+    if not scan then return ReadTalentTree(committed, nil, talentID, name) end
+    local found = false
+    for i = 1, #scan, 3 do
+        if scan[i] == talentID or (name and scan[i + 1] == name) then
+            local rank = scan[i + 2]
+            if not rank then return nil end
+            if rank > 0 then return true, rank end
+            found = true
+        end
+    end
+    -- If a later node was unavailable the original visitor would already
+    -- have returned a learned rank, but never a tentative negative.
+    if found and scan.complete then return false end
 end
 
 local eyeKnown
@@ -624,14 +666,20 @@ local function EyeWhy(from, to)
     return nil
 end
 ns.EyeWhy = EyeWhy
-local function ReadWrath()
+local function ReadWrath(scan)
     if inCombat or InCombatLockdown() then return end
     local was = ns.wrathKnown
     if ns.sealClass then
-        local w = TalentKnown(C.WRATH_TALENT, "Unsealed Wrath")
+        -- A complete committed profile can answer both questions here.
+        -- Wrath also accepts uncommitted choices, so keep its own reader
+        -- when the stricter profile does not give a definite answer.
+        if not (scan and scan.complete) then scan = nil end
+        local w
+        if scan then w = TalentKnown(C.WRATH_TALENT, "Unsealed Wrath", true, scan) end
+        if w == nil then w = TalentKnown(C.WRATH_TALENT, "Unsealed Wrath") end
         ns.wrathKnown = w
         D.OnWrathKnown(w)
-        eyeKnown = TalentKnown(9799, "Eye for an Eye", true)
+        eyeKnown = TalentKnown(9799, "Eye for an Eye", true, scan)
     else ns.wrathKnown = false; D.OnWrathKnown(false); eyeKnown = nil end
     -- The twist tile is Unsealed Wrath's (Core.lua ns.TwistOn): a respec into or out of it shows or hides the tile, its
     -- seal display and mover at once, whichever of the talent events came first (Specs.lua S.Refresh does the same).
@@ -2206,10 +2254,6 @@ end
 
 C.LOG_STATE_KEYS = { "timestamp", "lineColoring", "lineColorPriority", "lineHighlighting",
     "fullText", "unitColoring", "amountColoring", "amountHighlighting" }
-C.WATCH_FILTER_KEYS = { "name", "quickButtonName", "isTemp" }
-C.WATCH_SETTINGS_KEYS = { "timestamp", "lineColoring", "lineColorPriority", "lineHighlighting",
-    "fullText", "unitColoring", "amountColoring", "amountHighlighting", "unitIcons" }
-C.WATCH_DB_KEYS = { "logSwingMisses", "logSpellMisses", "logExtraAttacks", "logShieldHits", "logColorsBackup" }
 
 local function LogState()
     if not LogLinesReady() then return "noaddon", nil, "addon" end
@@ -2315,6 +2359,48 @@ end
 -- Every use checks values, table replacements and added filter/event keys;
 -- no elapsed-time cache or unobserved mutation can authorize publication.
 local LogWatch = {cache=nil, secret=_G.issecretvalue, cdAtId={}, dmSummary=nil}
+-- Fixed groups can compare named fields directly. Capture the same public
+-- values once, including nils. Variable filter rows and event maps still
+-- take the general path below. Both paths run on every check.
+function LogWatch.Values(w, ...)
+    for i = 1, select("#", ...) do
+        if not Plain((select(i, ...))) then w.unsafe = true end
+    end
+    return ...
+end
+function LogWatch.Header(w)
+    local db, seal, mine, pet, name, current, saved = LogWatch.Values(w, ns.db, ns.sealClass,
+        _G.COMBATLOG_FILTER_MINE, _G.COMBATLOG_FILTER_MY_PET, _G.QUICKBUTTON_NAME_MY_ACTIONS,
+        _G.Blizzard_CombatLog_CurrentSettings, _G.Blizzard_CombatLog_Filters)
+    if not PublicTable(db) then w.unsafe = true; return end
+    local swing, spell, extra, shield, backup = LogWatch.Values(w, db.logSwingMisses, db.logSpellMisses,
+        db.logExtraAttacks, db.logShieldHits, db.logColorsBackup)
+    w.sameHeader = function()
+        return ns.db == db and ns.sealClass == seal and _G.COMBATLOG_FILTER_MINE == mine and _G.COMBATLOG_FILTER_MY_PET == pet
+            and _G.QUICKBUTTON_NAME_MY_ACTIONS == name and _G.Blizzard_CombatLog_CurrentSettings == current
+            and _G.Blizzard_CombatLog_Filters == saved and db.logSwingMisses == swing and db.logSpellMisses == spell
+            and db.logExtraAttacks == extra and db.logShieldHits == shield and db.logColorsBackup == backup
+    end
+    return PublicTable(current) and current or nil, PublicTable(saved) and saved or nil
+end
+function LogWatch.Appearance(w, filter)
+    local name, quick, temp, style, rows, colors = LogWatch.Values(w, filter.name, filter.quickButtonName,
+        filter.isTemp, filter.settings, filter.filters, filter.colors)
+    local settings = PublicTable(style) and style or {}
+    local stamp, line, order, mark, full, unit, amount, emphasis, icons = LogWatch.Values(w, settings.timestamp,
+        settings.lineColoring, settings.lineColorPriority, settings.lineHighlighting, settings.fullText,
+        settings.unitColoring, settings.amountColoring, settings.amountHighlighting, settings.unitIcons)
+    local function unchanged()
+        return filter.name == name and filter.quickButtonName == quick and filter.isTemp == temp
+            and filter.settings == style and filter.filters == rows and filter.colors == colors
+            and settings.timestamp == stamp and settings.lineColoring == line and settings.lineColorPriority == order
+            and settings.lineHighlighting == mark and settings.fullText == full and settings.unitColoring == unit
+            and settings.amountColoring == amount and settings.amountHighlighting == emphasis and settings.unitIcons == icons
+    end
+    -- Only the current and first saved filters supply display settings.
+    if w.sameFilter then w.sameOther = unchanged else w.sameFilter = unchanged end
+    return PublicTable(style) and style or nil, PublicTable(rows) and rows or nil, PublicTable(colors) and colors or nil
+end
 function LogWatch.Field(w, object, key)
     local v = object[key]
     if not Plain(v) then w.unsafe = true end
@@ -2344,15 +2430,7 @@ function LogWatch.Map(w, map)
 end
 function LogWatch.Filter(w, f)
     if not PublicTable(f) then return end
-    for i = 1, #C.WATCH_FILTER_KEYS do LogWatch.Field(w, f, C.WATCH_FILTER_KEYS[i]) end
-    local settings=LogWatch.Table(w,f,"settings")
-    if settings and not w.seenSettings[settings] then
-        w.seenSettings[settings] = true
-        for i = 1, #C.WATCH_SETTINGS_KEYS do
-            LogWatch.Field(w, settings, C.WATCH_SETTINGS_KEYS[i])
-        end
-    end
-    local filters=LogWatch.Table(w,f,"filters")
+    local settings, filters, colors = LogWatch.Appearance(w, f)
     LogWatch.Map(w,filters)
     if filters then
         for _,filter in pairs(filters) do
@@ -2363,7 +2441,6 @@ function LogWatch.Filter(w, f)
         end
         if PublicTable(filters[1]) then LogWatch.Map(w,LogWatch.Table(w,filters[1],"eventList")) end
     end
-    local colors=LogWatch.Table(w,f,"colors")
     if colors then
         local palette=LogWatch.Table(w,colors,"eventColoring")
         local highlights=LogWatch.Table(w,colors,"highlightedEvents")
@@ -2405,19 +2482,13 @@ end
 function LogWatch.Capture(why, entries, step, foreign)
     local w={objects={},keys={},values={},maps={},known={},sizes={},mK1={},mV1={},
         cPal={},cKey={},cObj={},cR={},cG={},cB={},why=why,entries=entries,step=step,
-        foreign=foreign, seenMaps={}, seenSettings={}, seenPalettes={}, seenHighlights={}}
+        foreign=foreign, seenMaps={}, seenPalettes={}, seenHighlights={}}
     -- A foreign filter's lines hold while the pet stays as it was (LogState: none out).
     if foreign then w.pet = Foreign.PetOut() end
     -- A valid, player-only filter stays native whether NameplateSCT loads
     -- or not. Its sources, like the MSBT rows, are checked on every event.
     if why or foreign == "nsctr" then w.nsctr = Foreign.NsctrLoaded() end
-    LogWatch.Field(w,ns,"db")
-    LogWatch.Field(w,ns,"sealClass")
-    LogWatch.Field(w,_G,"COMBATLOG_FILTER_MINE")
-    LogWatch.Field(w,_G,"COMBATLOG_FILTER_MY_PET")
-    LogWatch.Field(w,_G,"QUICKBUTTON_NAME_MY_ACTIONS")
-    local current=LogWatch.Table(w,_G,"Blizzard_CombatLog_CurrentSettings")
-    local saved=LogWatch.Table(w,_G,"Blizzard_CombatLog_Filters")
+    local current, saved = LogWatch.Header(w)
     LogWatch.Filter(w,current)
     if saved then
         LogWatch.Field(w,saved,"currentFilter")
@@ -2431,35 +2502,6 @@ function LogWatch.Capture(why, entries, step, foreign)
             if chosen and chosen~=current and chosen~=first then LogWatch.Field(w,chosen,"name") end
         end
     end
-    for i = 1, #C.WATCH_DB_KEYS do
-        LogWatch.Field(w, ns.db, C.WATCH_DB_KEYS[i])
-    end
-    -- Group watched object fields by owner table so ValidInner loads each table once instead of per key.
-    local objects, keys, values = w.objects, w.keys, w.values
-    local gObjs, gEnds, gKeys, gVals = {}, {}, {}, {}
-    local byObj = {}
-    for i = 1, #keys do
-        local o = objects[i]
-        local b = byObj[o]
-        if not b then
-            b = { k = {}, v = {} }
-            byObj[o] = b
-            gObjs[#gObjs + 1] = o
-        end
-        local bi = #b.k + 1
-        b.k[bi], b.v[bi] = keys[i], values[i]
-    end
-    local gi = 0
-    for g = 1, #gObjs do
-        local b = byObj[gObjs[g]]
-        local bk, bv = b.k, b.v
-        for i = 1, #bk do
-            gi = gi + 1
-            gKeys[gi], gVals[gi] = bk[i], bv[i]
-        end
-        gEnds[g] = gi
-    end
-    w.gObjs, w.gEnds, w.gKeys, w.gVals = gObjs, gEnds, gKeys, gVals
     -- Detect the common single-palette case so ValidInner skips cPal[i] indirection per color.
     local cPal = w.cPal
     local single = cPal[1]
@@ -2469,7 +2511,7 @@ function LogWatch.Capture(why, entries, step, foreign)
         end
     end
     w.cPalSingle = single
-    w.seenMaps, w.seenSettings, w.seenPalettes, w.seenHighlights = nil, nil, nil, nil
+    w.seenMaps, w.seenPalettes, w.seenHighlights = nil, nil, nil
     w.loaded=LogLinesReady() and true or false
     return w
 end
@@ -2477,15 +2519,11 @@ end
 -- Comparing a mutated secret against a plain reference raises in Forever (caught by pcall) or
 -- evaluates ~= true in Lua 5.1 mocks — eliminating ~161 per-call issecretvalue checks.
 function LogWatch.ValidInner(w)
-    local gObjs, gEnds, gKeys, gVals = w.gObjs, w.gEnds, w.gKeys, w.gVals
-    local start = 1
-    for g = 1, #gObjs do
-        local o = gObjs[g]
-        local stop = gEnds[g]
-        for i = start, stop do
-            if o[gKeys[i]] ~= gVals[i] then return false end
-        end
-        start = stop + 1
+    if not w.sameHeader() or w.sameFilter and not w.sameFilter() or w.sameOther and not w.sameOther() then return false end
+    -- Check the variable fields too, even where a captured value was nil.
+    local objects, keys, values = w.objects, w.keys, w.values
+    for i = 1, #keys do
+        if objects[i][keys[i]] ~= values[i] then return false end
     end
     local cObj = w.cObj
     local nC = #cObj
@@ -2505,6 +2543,7 @@ function LogWatch.ValidInner(w)
             end
         end
     end
+    local next = next
     local maps, knownList, sizes, mK1, mV1 = w.maps, w.known, w.sizes, w.mK1, w.mV1
     for i = 1, #maps do
         local map, sz = maps[i], sizes[i]
@@ -4503,7 +4542,7 @@ function LogWatch.SaveEvents()
     for _,key in ipairs(LogWatch.eventKeys) do saved[key]=ns.db[key] end
     LogWatch.eventSettings=saved
 end
-function ns.ApplyEvents()
+function ns.ApplyEvents(scan)
     if not ns.db then return end
     if not ns.DEV then ns.db.trace = false end
     local saved = InCombatLockdown() and LogWatch.eventSettings
@@ -4606,7 +4645,7 @@ function ns.ApplyEvents()
     local class = PlayerClass()
     check.class = class
     ns.sealClass = class == "PALADIN"
-    ReadWrath()
+    ReadWrath(scan)
     LogWatch.SaveEvents()
     if ns.Specs and ns.Specs.SyncClassEvents then ns.Specs.SyncClassEvents(class) end
     local seals = ns.sealClass and ns.ProcsOn(db) and db.seals

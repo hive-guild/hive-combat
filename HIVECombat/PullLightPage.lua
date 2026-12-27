@@ -187,7 +187,7 @@ S.Page({
             shownKey = key
         end
         f.Refresh()
-        function f.Scale() return tonumber(Db().pullScale) or 1 end
+        function f.Scale() return ns.ElementScale("pullScale") end
         return f
     end,
 })
