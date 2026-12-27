@@ -2634,7 +2634,11 @@ local function PublishCard(burst)
     -- unseen line could be a landed copy. Do not label that release 0/N.
     if p.whiff and not p.exactSplit and #p.hits == 1 then
         local f = p.hits[1].frame
-        if f and f.bothSeals and f.unbacked and f.lines > f.hits and not f.missed then
+        -- A target switch can split the two seals across enemies even when
+        -- both names arrived a frame before the damage lines.
+        local waiting = f and f.waiting
+        local ahead = waiting and waiting.C and waiting.R and not waiting.C.missed and not waiting.R.missed
+        if f and ((f.bothSeals and f.unbacked) or ahead) and f.lines > f.hits and not f.missed then
             SealTrace("SEALHOLD", "incomplete observation", p.count, p.eventAt)
             return
         end

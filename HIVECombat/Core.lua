@@ -10,7 +10,7 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.8.1"
+ns.VERSION = "1.8.2"
 -- The class tiles as a row: known before their files run, since the client loads the settings first (the TOC's
 -- LoadSavedVariablesFirst). Another choice stands after a reload.
 ns.tileRow = type(_G.HIVECombatDB) == "table" and _G.HIVECombatDB.tileLayout == "row"

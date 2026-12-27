@@ -216,6 +216,52 @@ function WL.Cast(now, id)
     if On() then Frame(now).cast[id] = true end
 end
 
+-- A paladin's Rotcleaver can hit several plates on both sides of the totem strike,
+-- then cleave again off that strike. The order of names cannot tell those rows apart.
+-- Keep the paired physical result, even if a later cleave has no target result.
+local function PaladinTotem(mine, window)
+    if not ns.sealClass or not mine.totem then return end
+    local physical, miss, cleave, hammer, command, landed, looseAt
+    local misses, loose = 0, 0
+    for i, f in ipairs(window) do
+        if f.at - mine.at > K.LEAD or f.weapon or (f.totem and f ~= mine) then return end
+        for _, token in ipairs(f.names) do
+            if token.kind and token.kind.school == 1 then return end
+        end
+        if f.has[1306622] or f.cast[1306622] then cleave = true end
+        if f.cast[24239] or f.cast[24274] or f.cast[24275] then hammer = f.at end
+        if f.cast[20424] then command, landed = f.at, nil end
+        for j, line in ipairs(f.lines) do
+            if line.school == 1 then
+                if physical or f.at < mine.at then return end
+                physical = { f = i, from = j, n = 1 }
+            elseif line.miss then
+                if f.at < mine.at or line.miss ~= "SPELL_MISSED_DODGE" then return end
+                misses = misses + 1
+                miss = miss or { f = i, from = j, n = 1 }
+                if miss.f ~= i then return end
+            elseif line.school == 2 and command and not miss then
+                landed = true
+            elseif not line.school and f.at >= mine.at then
+                loose, looseAt = loose + 1, f.at
+            end
+        end
+    end
+    if physical then
+        if cleave and not miss then return physical end
+        return
+    end
+    if not miss then return end
+    local at = window[miss.f].at
+    -- Both Command and the totem were dodged. Swapping the two identical
+    -- outcomes makes no difference to the card.
+    if misses == 2 and command == at and loose == 0 then return miss end
+    -- Command already landed. The projectile's damage line can precede
+    -- its Holy result and must not replace the totem's own dodge.
+    if misses == 1 and hammer and command and hammer < command and command < at
+        and landed and loose == 1 and looseAt > at then return miss end
+end
+
 -- Every way of giving the lines of these frames to the tokens. Returns the lines of one frame's totem and weapon.
 local function Shares(mine, now)
     local window = {}
@@ -225,6 +271,8 @@ local function Shares(mine, now)
             window[#window + 1] = f
         end
     end
+    local paired = PaladinTotem(mine, window)
+    if paired then return { T = paired }, window end
     local best, key, count, take, steps = math.huge, nil, 0, nil, 0
     local got = {}      -- what our tokens own so far
 

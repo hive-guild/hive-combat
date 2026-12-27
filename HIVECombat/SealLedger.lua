@@ -124,6 +124,7 @@ local function RecycleFrame(f)
     if f.casts then for k in pairs(f.casts) do f.casts[k] = nil end end
     if f.upTo then for k in pairs(f.upTo) do f.upTo[k] = nil end end
     f.at, f.epoch, f.hits, f.misses = nil, nil, 0, 0
+    f.physicalIndex, f.procAfter = nil, nil
     f.open, f.lined, f.kill, f.unread, f.strike, f.lost, f.dead, f.offs = nil, nil, nil, nil, nil, nil, nil, nil
     framePoolN = framePoolN + 1
     framePool[framePoolN] = f
@@ -190,6 +191,7 @@ function LG.Hit(now, flag, amount, school)
         if school == 2 then f.unread = true end
         return
     end
+    if school == 1 then f.physicalIndex = f.physicalIndex and -1 or #f.items end
     if school ~= 2 then item.kind = "else"; return end
     f.hits = f.hits + 1
     item.kind = "hit"
@@ -214,6 +216,7 @@ function LG.Cast(now, name, strike)
     if not On() or not name then return end
     local f = Frame(now)
     f.casts = f.casts or {}
+    if name == "C" then f.procAfter = (f.casts.C or f.open) and -1 or #f.items end
     f.casts[name] = true
     castAt[name] = now
     if strike then f.strike = name end
@@ -274,8 +277,11 @@ end
 local function Body(seq, n, ctx)
     for e = 0, math.min(#ctx.extras, n) do
         local ok = true
-        for i = n - e + 1, n do
-            if seq[i].seal ~= ctx.active or seq[i].at < ctx.extras[#ctx.extras - (n - i)].at then ok = false; break end
+        -- Extra attacks need not all proc. Match each hit to the earliest unused attack:
+        -- a later white swing cannot rule out Command from the totem just before it.
+        for k = 1, e do
+            local hit = seq[n - e + k]
+            if hit.seal ~= ctx.active or hit.at < ctx.extras[k].at then ok = false; break end
         end
         local c, r, changes = 0, 0, 0
         for i = 1, n - e do
@@ -333,6 +339,8 @@ local function ExAccept(cost)
     local ctx, seqN = exCtx, exSeqN
     local body = Body(exSeq, seqN, ctx)
     if not body then return end
+    -- A separately confirmed proc shares the copies' frame, but never their count or sound.
+    if body > 0 and exSeq[body].separate then body = body - 1 end
     if ctx.source == "R" and not ctx.uncertain then
         -- Every stored copy of Righteousness goes off (law 7).
         local r = 0
@@ -364,11 +372,39 @@ end
 
 local ExWalk, ExLine
 
+-- A proc's own name can follow the copies and still precede its damage (law 3).
+-- Require the complete named release, a physical result and the successful cast
+-- between the two Holy results. Never infer the proc from its cooldown alone.
+local function AfterCopies(f, j, seen)
+    local ctx = exCtx
+    return f.procAfter == j - 1 and f.physicalIndex == j - 1 and f.has.C and seen.R
+        and ctx.active == "C" and ctx.source == "R" and not ctx.uncertain and exUsed.R == ctx.counted
+end
+
+local function SeparateCommand(f, j, seen, waiting)
+    local ctx = exCtx
+    if not AfterCopies(f, j, seen) or ctx.cut or ctx.killed or ctx.ground or not waiting.R
+        or ctx.casts.C ~= 1 or #f.names ~= 1 or f.upTo.C ~= f.procAfter or exSeqN ~= ctx.counted
+        or f.hits ~= ctx.counted + 1 or f.items[j].hit.order ~= f.hits then return false end
+    for name in pairs(waiting) do if name ~= "R" then return false end end
+    for name, count in pairs(ctx.casts) do if name ~= "C" and exUsed[name] ~= count then return false end end
+    local totem = false
+    for _, other in ipairs(ctx.window) do
+        if other.misses > 0 or other.offs or other.has.T then return false end
+        if other.at == waiting.R.at and other.has.W then totem = true end
+        if other.at >= ctx.at and other ~= f and (other.hits > 0 or other.physicalIndex) then return false end
+    end
+    return totem
+end
+
 local function ExTry(i, j, f, item, kind, seen, waiting, cost, name)
     local seal = name == "C" or name == "R"
     if name == "j" or name == "W" then return end
     if seal and kind == "off" and not f.lost then return end
     if name == "R" and item.melee then return end
+    -- Losing the target or seeing a miss can leave Command unanswered. That does
+    -- not turn the result behind its cast into another stored copy.
+    if name == "R" and kind == "hit" and AfterCopies(f, j, seen) then return end
     if kind == "miss" and name == "T" and item.melee then return end
     if kind == "hit" and seal and f.strike and seen[f.strike] then return end
     local casts = f.casts
@@ -411,9 +447,14 @@ local function ExTry(i, j, f, item, kind, seen, waiting, cost, name)
         if name == "T" and seen.T then return end    -- the ground hits the target once
     end
     local more = behind
-    -- Behind its name: only a name that led the whole frame can have waited for this hit.
+    -- Behind its name: only a leading name or the proc's own cast could be waiting.
+    local separate = false
     if f.has[name] and j > f.upTo[name] then
-        if f.upTo[name] > 0 or kind ~= "hit" then return end
+        if kind ~= "hit" then return end
+        if f.upTo[name] > 0 then
+            if name ~= "C" or not SeparateCommand(f, j, seen, waiting) then return end
+            separate = true
+        end
         more = 1
     end
     -- Where names come ahead, one in the hit's own frame mostly belongs to the next.
@@ -449,7 +490,7 @@ local function ExTry(i, j, f, item, kind, seen, waiting, cost, name)
         exSeqN = exSeqN + 1
         local slot = exSeq[exSeqN]
         if not slot then slot = {}; exSeq[exSeqN] = slot end
-        slot.seal, slot.at, slot.item = name, f.at, item
+        slot.seal, slot.at, slot.item, slot.separate = name, f.at, item, separate
     end
     ExLine(i, j + 1, seen, waiting, cost + more)
     if put then exSeqN = exSeqN - 1 end
@@ -676,6 +717,43 @@ local ctxScratch = { extras = {}, window = {}, casts = {} }
 local extraSlotPool = {}
 local function SortExtraAt(a, b) return a.at < b.at end
 
+local function AddExtra(extras, at)
+    local i = #extras + 1
+    local slot = extraSlotPool[i]
+    if not slot then slot = {}; extraSlotPool[i] = slot end
+    slot.at = at
+    extras[i] = slot
+end
+
+-- The totem and the copies can be named together before the swing. Only
+-- credit the actual physical hit after all copies, followed by a distinct
+-- Command cast and hit. The early name alone could belong to Judgement.
+local function EarlyTotem(ctx, lead)
+    if ctx.active ~= "C" or ctx.source ~= "R" or ctx.uncertain or ctx.cut or ctx.killed
+        or ctx.ground or ctx.casts.C ~= 1 then return end
+    for name in pairs(ctx.casts) do if name ~= "C" and name ~= "J" then return end end
+    local landed, proc, command
+    for _, f in ipairs(ctx.window) do
+        if f.misses > 0 or f.offs or f.has.T or (f ~= lead and (f.has.W or f.has.R)) then return end
+        if f.at >= lead.at and (f.has.J or (f.casts and f.casts.J)) then return end
+        if f.physicalIndex then
+            local prior = f.items[f.physicalIndex - 1]
+            if landed or f.at < ctx.at or f.at - lead.at > K.LEAD or not prior or not prior.hit
+                or prior.hit.order ~= ctx.counted or f.hits ~= ctx.counted then return end
+            landed = f.at
+        end
+        if f.procAfter then
+            if not landed or f.at <= landed or f.procAfter ~= 0 or not f.has.C then return end
+            proc = f.at
+        end
+        if f.at >= ctx.at and f.at ~= landed and f.hits > 0 then
+            if not proc or command or f.hits ~= 1 or f.at - proc > K.LEAD then return end
+            command = f.at
+        end
+    end
+    if command then return landed end
+end
+
 local function Context(swing)
     local record = swing.record
     local active = record and (record.activeSeal or record.seal) or swing.seal
@@ -701,16 +779,9 @@ local function Context(swing)
     ctx.source, ctx.sourceSeal, ctx.counted, ctx.uncertain, ctx.n = srcFam, srcSeal, counted, uncertain, nCopies
     ctx.closed, ctx.spell, ctx.ground = ns.Now(), swing.spell, swing.ground
     ctx.cut, ctx.killed, ctx.proc, ctx.spared = nil, nil, nil, nil
-    local exN = 0
-    for i = 1, #swing.extras do
-        exN = exN + 1
-        local slot = extraSlotPool[exN]
-        if not slot then slot = {}; extraSlotPool[exN] = slot end
-        slot.at = swing.extras[i]
-        extras[exN] = slot
-    end
+    for i = 1, #swing.extras do AddExtra(extras, swing.extras[i]) end
     local last = swing.extras[#swing.extras] or swing.at
-    local winN = 0
+    local winN, early = 0, nil
     for fi = 1, #frames do
         local f = frames[fi]
         if f.at >= swing.at - K.CAST and f.casts then
@@ -731,19 +802,20 @@ local function Context(swing)
                 elseif it.kind == "off" then hasOff = true end
             end
             if f.lost then ctx.cut = true end
-            if f.has.W and f.at >= swing.at and not swing.spell and exN < 3 then
-                exN = exN + 1
-                local slot = extraSlotPool[exN]
-                if not slot then slot = {}; extraSlotPool[exN] = slot end
-                slot.at = f.at
-                extras[exN] = slot
+            if f.has.W and not swing.spell and #extras < 3 then
+                if f.at >= swing.at then AddExtra(extras, f.at)
+                elseif f.has.R then early = f end
             end
             f.offs = hasOff
             winN = winN + 1
             window[winN] = f
         end
     end
-    if exN > 1 then table.sort(extras, SortExtraAt) end
+    if early and #extras < 3 then
+        local at = EarlyTotem(ctx, early)
+        if at then AddExtra(extras, at) end
+    end
+    if #extras > 1 then table.sort(extras, SortExtraAt) end
     return ctx
 end
 

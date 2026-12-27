@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.2
+
+- **Retribution Paladin** · When Windfury and Hand of Justice proc together, your seal cards could disappear. With **Single Hits** on, a separate Command proc now gets its own card alongside the Righteousness release. With it off, you see just the release.
+- Switching targets mid-swing could show **0/3** even when Command hit. HIVE now leaves the count off when it can't tell how many copies landed.
+- **Windfury Totem** · On a Paladin, the card could pick up damage from Rotcleaver or Hammer of Wrath. It now keeps the Windfury hit or shows **Dodge** when the target dodges both Command and Windfury.
+
+---
+
+- **Vergelter-Paladin** · Wenn Windfury und Hand of Justice gleichzeitig auslösten, konnten deine Siegelkarten fehlen. Mit **Einzelne Treffer** bekommt der zusätzliche Command-Proc jetzt eine eigene Karte neben der Righteousness-Entladung. Schaltest du die Option aus, siehst du nur die Entladung.
+- Beim Zielwechsel konnte **0/3** erscheinen, obwohl Command getroffen hatte. Ist die Zahl der gelandeten Kopien unklar, lässt HIVE die Angabe jetzt weg.
+- **Windfury Totem** · Beim Paladin konnte auf der Karte der Schaden von Rotcleaver oder Hammer des Zorns stehen. Jetzt bleibt der Windfury-Treffer auf der Karte. Weicht das Ziel sowohl Command als auch Windfury aus, siehst du den Ausweicher.
+
 ## 1.8.1
 
 **Missing class tiles** · Since 1.5.2, you could see a black box or lose your tile entirely when you entered combat. I fixed the way HIVE puts the spell icon on the tile for Rogues, Shadow Priests, Fury Warriors, Feral Druids and Elemental Shamans. The fix covers both Card and Row.
