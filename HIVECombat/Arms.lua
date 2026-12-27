@@ -294,7 +294,7 @@ local function Decide(stance, enemy)
         opUsable, opNoPower = S.Usable("overpower")
         opInRange = S.InRange("overpower") ~= false
     end
-    local opReady = opUsable == true and opInRange
+    local opReady = stance == "battle" and opUsable == true and opInRange
     local spearKnown = S.Knows("spearingStrike") == true
     local spearStatus = spearKnown and S.Ready("spearingStrike") or nil
     local spearUsable, spearNoPower
@@ -315,22 +315,27 @@ local function Decide(stance, enemy)
     if execUsable == true then st.execPhase = true
     elseif execUsable == false and execNoPower ~= true then st.execPhase = nil end
     local dance = stance == "berserker" and not A.StanceLocked() and not execReady and not st.execPhase
-    local opDance = dance and opStatus == "ready" and not opReady and opNoPower ~= true and opInRange
+    local canSwap = dance and opStatus == "ready" and opNoPower ~= true and opInRange
+    local opDance = canSwap
         and ns.Plates ~= nil and ns.Plates.OverpowerWindow ~= nil and ns.Plates.OverpowerWindow() == true
     local spearDance = dance and spearStatus == "ready" and not spearReady
         and spearUsable == false and spearNoPower ~= true and spearInRange
     d.state, d.palette, d.why = "WAIT", "wait", "none ready"
     -- Waiting: Mortal Strike, or the first of the others that is learned.
     d.spell = (msKnown or not (spearKnown or opKnown)) and "mortalStrike" or spearKnown and "spearingStrike" or "overpower"
-    d.opCooling = opStatus == "cooling"
+    -- Keep the next strike underneath both native overlays. Rage never enters the decision table.
+    d.opDance = enemy ~= false and opDance
+    d.spearDance = false
+    d.btSwap = canSwap
+    d.btBattle = stance == "battle" and opStatus == "ready" and opNoPower ~= true and opInRange
     -- Forever's Arms order at 60 (wowsims/forever PR #1629, ui/specs/warrior/dps/apls/arms.apl.json: Overpower 15-16,
     -- Mortal Strike 20, Execute 21, Spearing Strike 25): in Execute phase (<= 20% HP) Execute comes ahead of
     -- Spearing Strike; right after spending rage on Execute (< 15 rage), free +15-rage Spearing Strike lights up.
     -- (Slam in the Execute phase, PR #1761, is left out like Slam everywhere: a plain cooldown button.)
     if enemy == false then
         d.why = "noEnemy"
-    elseif opReady or opDance then
-        d.state, d.palette, d.spell, d.why = "OVERPOWER", "twist", "overpower", opReady and "op:ready" or "op:dance"
+    elseif opReady then
+        d.state, d.palette, d.spell, d.why = "OVERPOWER", "twist", "overpower", "op:ready"
     elseif msReady then
         d.state, d.palette, d.spell, d.why = "MORTAL", "twist", "mortalStrike", "ms:ready"
     elseif execReady then
@@ -338,13 +343,68 @@ local function Decide(stance, enemy)
     elseif spearReady then
         d.state, d.palette, d.spell, d.why = "SPEAR", "twist", "spearingStrike", "spear:ready"
     elseif spearDance and (not msKnown or (S.CooldownLeft("mortalStrike") or 0) >= C.GCD) then
-        d.state, d.palette, d.spell, d.why = "SPEAR", "twist", "spearingStrike", "spear:dance"
+        d.spearDance, d.why = true, "spear:dance"
     end
     return d
 end
 A.Decide = Decide
 
 -- ---------------------------------------------------------------------------------------------
+-- The step is evaluated by the client. A failed curve leaves the underlying strike visible.
+local swapCurves = {}
+function A.SwapAlpha(frame, cap, costsFive)
+    local util, get = _G.C_CurveUtil, _G.UnitPowerPercent
+    local step = _G.Enum and _G.Enum.LuaCurveType and _G.Enum.LuaCurveType.Step
+    if swapCurves.util ~= util then swapCurves = { util = util } end
+    local key = costsFive and cap or -cap
+    if util and step and type(get) == "function" then
+        local cv = swapCurves[key]
+        if not cv then
+            local ok, curve = pcall(function()
+                local c = util.CreateCurve()
+                c:SetType(step)
+                c:AddPoint(0, costsFive and 0 or 1)
+                if costsFive then c:AddPoint(0.05, 1) end
+                c:AddPoint(cap + 0.005, 0)
+                c:AddPoint(1, 0)
+                return c
+            end)
+            if ok then cv, swapCurves[key] = curve, curve end
+        end
+        if cv then
+            local power = _G.Enum.PowerType and _G.Enum.PowerType.Rage or 1
+            local ok, value = pcall(get, "player", power, false, cv)
+            if ok and (not Plain(value) or type(value) == "number") and pcall(frame.SetAlpha, frame, value) then return true end
+        end
+    end
+    frame:SetAlpha(0)
+    return false
+end
+
+function A.SwapHead(parent, word, spell, level)
+    local face = S.Head(parent, S.Kit().PLAQUES.twist, word, "picture")
+    face:SetFrameLevel(parent:GetFrameLevel() + level)
+    face:SetAlpha(0)
+    return face, S.HeadPicture(face, spell)
+end
+
+-- One proc glow per card. A lit base or SPEAR already frames the whole picture.
+function A.SwapLights(t, spear, op)
+    local kind, color = S.GlowKind(), S.GlowColor()
+    local spKind = spear and kind or "none"
+    -- Fury can show OP below 20% even when health hides SPEAR. Split the two glows
+    -- at five rage so OP never needs to borrow a hidden glow or light twice.
+    local split = rawget(t, "spearGlowGate")
+    if split then
+        if spear and op and kind == "proc" then A.SwapAlpha(split, 0.04, false)
+        else split:SetAlpha(1) end
+    end
+    local opKind = op and (not spear or split) and kind or "none"
+    if t.swapGlowKind ~= spKind or t.swapGlowColor ~= color then t.swapGlow(spKind, color) end
+    if t.opGlowKind ~= opKind or t.swapGlowColor ~= color then t.opGlow(opKind, color) end
+    t.swapGlowKind, t.opGlowKind, t.swapGlowColor = spKind, opKind, color
+end
+
 -- Native Tactical Mastery Rage curve: alpha 1 when Rage > retained cap in Berserker Stance.
 -- ---------------------------------------------------------------------------------------------
 local rageCurve, rageShare
@@ -417,11 +477,11 @@ local function AttachBloodthrill(t)
     for _, id in ipairs(S.RANKS.bloodthrillBuff) do ids[id] = true end
     local half
     local ok, err = pcall(function()
-        local wrap = CreateFrame("Frame", nil, t.parent)
+        local wrap = CreateFrame("Frame", nil, t.swapLayer)
         half = wrap
         S.PlacePlaque(wrap, t.parent)
         wrap:SetSize(C.W, S.CARD.HEAD)
-        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 10)
+        wrap:SetFrameLevel(t.parent:GetFrameLevel() + 20)
         wrap:Show()
         local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
         box:SetSize(1, 1)
@@ -570,7 +630,14 @@ local function BuildTile(parent, isSample)
     end
 
     if not isSample then
-        t.giantView = A.GiantView(t.main)
+        t.swapLayer = CreateFrame("Frame", nil, parent)
+        t.swapLayer:SetAllPoints(parent)
+        t.opWrap = A.SwapHead(t.swapLayer, "OVERPOWER", "overpower", 20)
+        t.opGlow = select(2, S.CardGlow(t.opWrap, nil, t.main))
+        local wrap, picture = A.SwapHead(t.swapLayer, "SPEAR", "spearingStrike", 10)
+        t.spearWrap, t.swapGiant = wrap, A.GiantView(picture)
+        t.swapGlow = select(2, S.CardGlow(wrap, nil, t.main))
+        t.giantView = A.GiantView(S.CARD.ROW and t.card.hpMate or t.main)
         if t.giantView then st.giantWhy = "built" end
     end
 
@@ -669,6 +736,21 @@ local function RendHpCurve()
     return cv
 end
 
+-- A new target can already be in Execute range before we have the rage to use it.
+-- The parent takes health, the child takes rage. Neither alpha is read back.
+function A.SwapHealth(layer, outsideExecute)
+    if outsideExecute then
+        local get, cv = _G.UnitHealthPercent, RendHpCurve()
+        if type(get) == "function" and cv then
+            local ok, value = pcall(get, "target", false, cv)
+            if ok and (not Plain(value) or type(value) == "number") and pcall(layer.SetAlpha, layer, value) then return end
+            layer:SetAlpha(0)
+            return
+        end
+    end
+    layer:SetAlpha(1)
+end
+
 local function ApplyRendHpGate(armed, clock)
     local hpWrap = rendChip and rendChip.hpWrap
     if not hpWrap then return end
@@ -719,17 +801,39 @@ local function Paint(t, d, enemy)
     S.CardSpell(t.main, d.spell, S.inCombat and not t.isSample and d.spell ~= "execute")
     local due = kind ~= "wait"
     S.Lit(t.main, due)
-    -- Mask the native Bloodthrill OVERPOWER overlay while Overpower is on its 5 s cooldown.
+    local live = S.inCombat and enemy ~= false
+    st.opWhy = "off"
+    if t.opWrap then
+        local swap = live and d.spearDance
+        A.SwapHealth(t.swapLayer, swap or (live and d.btSwap))
+        t.spearWrap:SetAlpha(swap and 1 or 0)
+        A.SwapLights(t, swap, live and d.opDance and not due)
+        if t.swapGiant then st.swapGiant = A.DrawGiant(t.swapGiant, swap, enemy, st.revision) end
+        if live and d.opDance then
+            st.opWhy = A.SwapAlpha(t.opWrap, 0.30, true) and "rage5-30" or "noCurve"
+        else
+            t.opWrap:SetAlpha(0)
+        end
+    end
     if t.btWrap then
-        local cooling = d.opCooling
-        if cooling == nil then cooling = S.Ready("overpower") == "cooling" end
-        S.Visible(t.btWrap, S.inCombat and enemy ~= false and not cooling and not S.Far("overpower"))
+        if live and d.btSwap then
+            st.btGate = A.SwapAlpha(t.btWrap, 0.30, true) and "rage5-30" or "noCurve"
+        else
+            local battle = live and d.btBattle
+            t.btWrap:SetAlpha(battle and 1 or 0)
+            st.btGate = battle and "battle" or "off"
+        end
     end
     local glowKind, color = S.GlowKind(), S.GlowColor()
     -- Laid anew only where the highlight's kind changed, and out of a fight: the tile holds the game's containers.
     if t.Lay and t.layKind ~= glowKind and not S.Locked() then
         local w = t.Lay()
         if t.anchor then t.anchor.w = w end
+    end
+    -- The overlay covers the picture but not a proc animation outside it.
+    if S.CARD.ROW and glowKind == "proc" and d.spell == "mortalStrike"
+        and (d.opDance or (t.btWrap and (d.btSwap or d.btBattle) and S.Has("bloodthrill"))) then
+        glowKind = "corners"
     end
     if t.glowDue ~= due or t.glowKind ~= glowKind or t.glowColor ~= color then
         t.main.glow(due and glowKind or "none", color)
@@ -1048,13 +1152,14 @@ function m.Check(_, add)
     if RendOn() or rendChip.built or rendChip.failed or rendChip.pending then
         rendPart = rendPart .. " " .. rendChip.PosTag("pos")
     end
+    add("opWeave=" .. tostring(st.opWhy or "off") .. " btGate=" .. tostring(st.btGate or "off"))
     add("bt=" .. st.btWhy); add(rendPart); add("rage=" .. st.rageWhy)
     if RendOn() then
         add("rendTime=" .. (st.clock and (st.clock.time and "native" or "noText") or "idle"))
     end
     add("giant=" .. tostring(st.giantWhy or "none"))
-    add(("btMask=%s rendChip=%s/%s x2=%s rendKnown=%s"):format(Seen(tile and tile.btWrap), Seen(rendChip.win),
-        tostring(st.rendShow or "none"), tostring(st.giantDraw or "none"), TF(S.Knows("rend"))))
+    add(("btMask=%s rendChip=%s/%s x2=%s rendKnown=%s"):format(st.btGate == "rage5-30" and "native" or Seen(tile and tile.btWrap), Seen(rendChip.win),
+        tostring(st.rendShow or "none"), tostring(st.why == "spear:dance" and st.swapGiant or st.giantDraw or "none"), TF(S.Knows("rend"))))
     if st.rendSrc and st.rendSrc ~= "arms" and st.rendSrc ~= "option" and st.rendSrc ~= "tileHidden" then
         add("rendSrc=" .. tostring(st.rendSrc))
     end

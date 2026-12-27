@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.3
+
+- **Fury** · With one-handed weapons, the tile suggests switching to Battle Stance for OP or SPEAR up to 35 rage. Against a single target, Execute takes priority over both as soon as you can afford it. Fighting a pack? Turn on **Multiple enemies** under Fury to put Whirlwind first.
+- **Arms** · The tile suggests switching for Overpower at 5–30 rage. Already in Battle Stance? You can still use Overpower above 30.
+
+---
+
+- **Furor** · Mit Einhandwaffen zeigt die Kachel den Wechsel in die Kampfhaltung für OP oder SPEAR bis 35 Wut an. Am Einzelziel geht Hinrichten vor beiden, sobald die Wut reicht. Bei Gruppen kannst du unter Furor **Mehrere Gegner** einschalten. Dann kommt Wirbelwind zuerst.
+- **Waffen** · Für Überwältigen empfiehlt die Kachel den Wechsel bei 5 bis 30 Wut. Bist du schon in Kampfhaltung, bleibt Überwältigen auch über 30 Wut verfügbar.
+
 ## 1.8.2
 
 - **Retribution Paladin** · When Windfury and Hand of Justice proc together, your seal cards could disappear. With **Single Hits** on, a separate Command proc now gets its own card alongside the Righteousness release. With it off, you see just the release.

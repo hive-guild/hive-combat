@@ -70,10 +70,14 @@ S.Text({
     FURY_GORE_DRINKER_TIP = { "Your healing charges, up to 3.", "Deine Heilladungen, bis zu 3." },
     FURY_ROT = { "Next Strike", "Nächster Schlag" },
     FURY_ROT_TIP = {
-        "OP for Overpower, then BLOOD, WHIRL or EXECUTE in your order. In Berserker Stance OP only shows while a swap "
-            .. "costs you little rage.",
-        "OP für Überwältigen, danach BLOOD, WHIRL oder EXECUTE in deiner Reihenfolge. In Berserkerhaltung kommt OP nur, "
-            .. "wenn dich der Wechsel wenig Wut kostet.",
+        "Shows OP, BLOOD, WHIRL or EXECUTE. With one-handed weapons, use Execute before OP or SPEAR on a single target when you have the rage.",
+        "Zeigt OP, BLOOD, WHIRL oder EXECUTE. Mit Einhandwaffen geht Hinrichten am Einzelziel vor OP und SPEAR, sobald die Wut reicht.",
+    },
+    FURY_MULTI = { "Multiple enemies", "Mehrere Gegner" },
+    FURY_MULTI_HINT = { "One-handed weapons only", "Nur mit Einhandwaffen" },
+    FURY_MULTI_TIP = {
+        "Whirlwind comes first against packs. OP and, in Battle Stance, SPEAR take priority over Execute.",
+        "Bei Gruppen kommt Wirbelwind zuerst. OP und in Kampfhaltung auch SPEAR gehen vor Hinrichten.",
     },
     FURY_PRIO = { "First Strike", "Zuerst" },
     FURY_PRIO_TIP = {
@@ -86,10 +90,8 @@ S.Text({
     FURY_PRIO_BT = { "Bloodthirst", "Blutdurst" },
     FURY_SPEAR = { "Spearing Strike", "Spearing Strike" },
     FURY_SPEAR_TIP = {
-        "SPEAR, with x2 on giants and dragonkin. It comes first in Battle Stance, in Berserker Stance once Bloodthirst "
-            .. "and Whirlwind are on cooldown.",
-        "SPEAR, mit x2 bei Riesen und Drachkin. In Kampfhaltung kommt es zuerst, in Berserkerhaltung, sobald Blutdurst "
-            .. "und Wirbelwind abklingen.",
+        "SPEAR hits giants and dragonkin twice as hard. With one-handed weapons, swap stances for it at 35 rage or less.",
+        "SPEAR trifft Riesen und Drachkin doppelt so hart. Mit Einhandwaffen wechselst du dafür bis 35 Wut die Haltung.",
     },
     FURY_REND = { "Rend", "Verwunden" },
     FURY_REND_TIP = {
@@ -116,7 +118,7 @@ local m = S.Module({
     classes = { WARRIOR = true },
     tile = true,
     defaults = { furyTile = "auto", furyReckless = true, furyFlurry = true, furyGoreDrinker = true,
-        furyRotation = true, furySpear = true, furyRend = false, furyPrio = "ww" },
+        furyRotation = true, furySpear = true, furyRend = false, furyPrio = "ww", furyMulti = false },
     events = {
         UNIT_SPELLCAST_SUCCEEDED = true,
         PLAYER_SWING = true,
@@ -262,11 +264,8 @@ local function Say(slot, a, b)
     S.Note(m, slot .. " " .. tostring(a) .. (b ~= nil and (" " .. tostring(b)) or ""))
 end
 
--- Overpower while the target's dodge or Bloodthrill holds it open, before every other strike (fury.apl.json and
--- fury_2h.apl.json, "Overpower Weaving"). In Battle Stance the client's word is enough (NextFuryCue); out of it the swap
--- loses rage, so only up to 40, with a two-hander up to 70. The rage is protected: a curve of the game's sets the alpha of
--- a head and picture of their own over the card, never read back.
-local OP_RAGE, OP_RAGE_2H = 0.40, 0.70
+-- Only the standard build uses the single-target Execute override.
+local OP_RAGE, OP_RAGE_2H = 0.35, 0.70
 local twoHandLoc = {}
 local function OverpowerRage()
     local get, item = _G.GetInventoryItemID, _G.C_Item
@@ -280,25 +279,6 @@ local function OverpowerRage()
         twoHandLoc[id] = loc == "INVTYPE_2HWEAPON"
     end
     return twoHandLoc[id] and OP_RAGE_2H or OP_RAGE
-end
-local opCurves = {}
-local function OverpowerCurve(share)
-    local util = _G.C_CurveUtil
-    local step = _G.Enum and _G.Enum.LuaCurveType and _G.Enum.LuaCurveType.Step
-    if not (util and type(util.CreateCurve) == "function" and step) then return nil end
-    if opCurves.util ~= util then opCurves = { util = util } end
-    if opCurves[share] then return opCurves[share] end
-    local ok, cv = pcall(function()
-        local c = util.CreateCurve()
-        c:SetType(step)
-        c:AddPoint(0, 0)
-        c:AddPoint(0.05, 1)
-        c:AddPoint(share, 1)
-        c:AddPoint(share + 0.005, 0)
-        c:AddPoint(1, 0)
-        return c
-    end)
-    if ok then opCurves[share] = cv; return cv end
 end
 -- Whether the swap for Overpower is worth it, the rage aside, and why not.
 local function OverpowerWeave()
@@ -315,25 +295,18 @@ end
 local function ApplyOverpower(t, on)
     local wrap = t.opWrap
     local due, why = false, "off"
-    if on then due, why = OverpowerWeave() end
+    if on and st.wwFirst then why = "ww"
+    elseif on and st.execFirst then why = "exec"
+    elseif on then due, why = OverpowerWeave() end
     if due then
         local share = OverpowerRage()
-        local cv, get = OverpowerCurve(share), _G.UnitPowerPercent
-        local ok, value
-        if cv and type(get) == "function" then
-            local power = _G.Enum and _G.Enum.PowerType and _G.Enum.PowerType.Rage or 1
-            ok, value = pcall(get, "player", power, false, cv)
-        end
-        if ok and pcall(wrap.SetAlpha, wrap, value) then
-            t.opZero = false
-            why = share == OP_RAGE_2H and "rage5-70" or "rage5-40"
-        else
-            due, why = false, "noCurve"
-        end
+        why = ns.Arms.SwapAlpha(wrap, share, true) and (share == OP_RAGE_2H and "rage5-70" or "rage5-35") or "noCurve"
+    else
+        wrap:SetAlpha(0)
     end
-    if not due and t.opZero ~= true then wrap:SetAlpha(0); t.opZero = true end
     st.opWhy = why
     if S.inCombat and on then Say("op", why) end
+    return due
 end
 function F.OverpowerOn() return RotationTalent() and S.Knows("overpower") == true end
 
@@ -402,9 +375,8 @@ end
 -- while Bloodthirst remains strictly behind Execute (WW > Execute > BT); Bloodthirst first keeps Execute
 -- strictly ahead of Bloodthirst. In Defensive Stance Execute is unusable (SpellShapeshift 5308/20662: Battle and
 -- Berserker) and Whirlwind left out: Bloodthirst alone.
--- Before them Overpower, castable in Battle Stance only (ApplyOverpower for the swap to it), then Spearing Strike: at once in
--- Battle Stance; from Berserker Stance only with Bloodthirst and Whirlwind cooling (WeaveRoom) and not in the Execute phase: an
--- Execute spends the rage, the phase goes on until Execute is refused for more than rage or the target changes (as Arms.lua).
+-- A swap for SPEAR waits out the entire Execute phase. In Battle Stance only an affordable
+-- single-target Execute takes precedence. The number of enemies is a player choice.
 local function NextFuryCue(preDef, enemy, rot, spear)
     local def = preDef
     if def == nil then def = DefensiveStance() end
@@ -413,6 +385,7 @@ local function NextFuryCue(preDef, enemy, rot, spear)
     local btKnown = rot and S.Knows("bloodthirst") == true
     local wwKnown = rot and not def and S.Knows("whirlwind") == true
     local prio = Prio()
+    st.execFirst, st.spearSwap, st.wwFirst, st.spearWhy = false, false, false, nil
     if enemy == false then
         if wwKnown and S.Castable("whirlwind") then return "whirlwind", "WW", true, "ww:ready" end
         return btKnown and "bloodthirst" or "spearingStrike", "WAIT", false, "noTarget"
@@ -420,13 +393,25 @@ local function NextFuryCue(preDef, enemy, rot, spear)
     local usable, noPower = S.Usable("execute")
     if usable == true then st.execPhase = true
     elseif usable == false and noPower ~= true then st.execPhase = nil end
-    local execReady = rot and usable == true and S.Knows("execute") == true and S.InRange("execute") ~= false
-    if rot and not def and S.Knows("overpower") == true and S.Castable("overpower") and S.InRange("overpower") ~= false then
+    local affordable = usable == true and S.Knows("execute") == true and S.InRange("execute") ~= false
+    local execReady = rot and affordable
+    local standard = OverpowerRage() == OP_RAGE
+    st.execFirst = standard and not def and not ns.db.furyMulti and affordable
+    if standard and ns.db.furyMulti and wwKnown and S.Castable("whirlwind") and S.InRange("whirlwind") ~= false then
+        st.wwFirst, st.spearWhy = true, "ww"
+        return "whirlwind", "WW", true, "ww:ready"
+    end
+    if st.execFirst then st.spearWhy = "exec" end
+    if rot and not def and not st.execFirst and ns.Arms.Stance() == "battle"
+        and S.Knows("overpower") == true and S.Castable("overpower") and S.InRange("overpower") ~= false then
         return "overpower", "OP", true, "op:ready"
     end
-    if spear then
+    if spear and not st.execFirst then
         local lit, why = SpearReady(enemy)
         if lit and why == "weave" and st.execPhase then lit, why = false, "exec" end
+        if lit and why == "weave" and standard then
+            st.spearSwap, lit, why = true, false, "rage0-35"
+        end
         st.spearWhy = why
         if lit then return "spearingStrike", "SPEAR", true, why == "weave" and "spear:weave" or "spear:ready" end
     end
@@ -889,13 +874,17 @@ local function Build()
     S.CardLights(cue)
     cue:Hide()
     f.cue = cue
-    -- Overpower's own head and picture over the card, for the game's curve (ApplyOverpower).
-    f.opWrap = S.Head(f, S.Kit().PLAQUES.twist, "OVERPOWER", "picture")
-    f.opWrap:SetFrameLevel(f:GetFrameLevel() + 10)
-    S.HeadPicture(f.opWrap, "overpower")
-    f.opWrap:SetAlpha(0)
-    f.opZero = true
-    f.giantView = ns.Arms.GiantView(cue)
+    -- OP must cover the whole SPEAR overlay, including its x2 cells at level +17.
+    f.opWrap = ns.Arms.SwapHead(f, "OVERPOWER", "overpower", 20)
+    f.opGlow = select(2, S.CardGlow(f.opWrap, nil, cue))
+    f.spearLayer = CreateFrame("Frame", nil, f)
+    f.spearLayer:SetAllPoints(f)
+    local wrap, picture = ns.Arms.SwapHead(f.spearLayer, "SPEAR", "spearingStrike", 10)
+    f.spearWrap, f.swapGiant = wrap, ns.Arms.GiantView(picture)
+    f.spearGlowGate = CreateFrame("Frame", nil, wrap)
+    f.spearGlowGate:SetAllPoints(wrap)
+    f.swapGlow = select(2, S.CardGlow(f.spearGlowGate, nil, cue))
+    f.giantView = ns.Arms.GiantView(S.CARD.ROW and f.card.hpMate or cue)
     st.giantWhy = f.giantView and "built" or nil
     -- Shown from the start at alpha 0: a fight changes only its alpha (S.Visible); Flurry's container is in it.
     f:Show()
@@ -973,6 +962,8 @@ function F.Refresh(now)
     end
     if not show then
         if t.giantView then st.giantDraw = ns.Arms.DrawGiant(t.giantView, false) end
+        t.spearWrap:SetAlpha(0)
+        ns.Arms.SwapLights(t, false, false)
         ApplyOverpower(t, false)
         return
     end
@@ -1020,13 +1011,14 @@ function F.Refresh(now)
             if t.cueGlowLit ~= false then t.cue.glow("none"); t.cueGlowLit = false end
         elseif not showCue then SetHead(t, nil, nil) end
     end
-    local spear, enemy = false, nil
+    local spear, enemy, op = false, nil, false
     if showCue then
         local live = S.inCombat
         local spellKey, tag, lit, why
         if live then
             enemy = TargetEnemy()
             spellKey, tag, lit, why = NextFuryCue(def, enemy, rotOn, spOn)
+            op = ApplyOverpower(t, rotOn and not def and enemy ~= false)
             Say("cue", tag, why)
         else
             spellKey, lit, why = not rotTal and "spearingStrike" or Prio() == "ww" and "whirlwind" or "bloodthirst", true, "unlocked"
@@ -1037,13 +1029,24 @@ function F.Refresh(now)
         S.Lit(t.cue, lit)
         SetHead(t, HEAD[spellKey], lit and "twist" or "wait")
         local gKind, gCol = S.GlowKind(), S.GlowColor()
+        -- Inner corners disappear under the OP picture. An outer glow would still point to BLOOD.
+        if S.CARD.ROW and op and spellKey == "bloodthirst" and gKind == "proc" then gKind = "corners" end
         if t.cueGlowLit ~= lit or t.cueGlowK ~= gKind or t.cueGlowC ~= gCol then
             t.cue.glow(lit and gKind or "none", gCol)
             t.cueGlowLit, t.cueGlowK, t.cueGlowC = lit, gKind, gCol
         end
     end
     if not spOn then st.spearWhy = nil end
-    ApplyOverpower(t, S.inCombat and isCard and rotOn and not def and enemy ~= false)
+    local swap = showCue and S.inCombat and st.spearSwap
+    if swap then
+        ns.Arms.SwapHealth(t.spearLayer, true)
+        if not ns.Arms.SwapAlpha(t.spearWrap, OP_RAGE, false) then st.spearWhy = "noCurve" end
+    else
+        t.spearWrap:SetAlpha(0)
+    end
+    if t.swapGiant then st.swapGiant = ns.Arms.DrawGiant(t.swapGiant, swap, enemy, st.revision) end
+    if not showCue or not S.inCombat then ApplyOverpower(t, false) end
+    ns.Arms.SwapLights(t, swap, op and not t.cueGlowLit)
     if t.giantView then st.giantDraw = ns.Arms.DrawGiant(t.giantView, spear, enemy, st.revision) end
 end
 
@@ -1271,6 +1274,8 @@ function m.Check(_, add)
     add("rsWhy=" .. PartWhy("furyReckless", "recklessSwings") .. " armsSide=" .. TF(WithArms()))
     local flWhy = PartWhy("furyFlurry", "flurry")
     add("flWhy=" .. (flWhy == "on" and not F.FlurryPlaced() and "goreDrinker" or flWhy))
+    add("targets=" .. (ns.db.furyMulti and "multi" or "single") .. " execFirst=" .. TF(st.execFirst == true)
+        .. " build=" .. (OverpowerRage() == OP_RAGE_2H and "2h" or "standard"))
     add("prio=" .. Prio() .. " impWW=" .. TF(S.Talent("improvedWhirlwind")) .. " defTal=" .. TF(S.Talent("defiance")))
     add("gdWhy=" .. PartWhy("furyGoreDrinker", "goreDrinker"))
     add("cueWhy=" .. cueWhy)
@@ -1304,7 +1309,7 @@ function m.Check(_, add)
     add("rsReady=" .. tostring(S.Ready("recklessSwings") or "?"))
     if spOn or SpearTalent() or st.giantWhy then
         add("spState=" .. tostring(st.spearWhy or "none") .. " execPhase=" .. TF(st.execPhase == true)
-            .. " giant=" .. tostring(st.giantWhy or "none") .. " x2=" .. tostring(st.giantDraw or "none"))
+            .. " giant=" .. tostring(st.giantWhy or "none") .. " x2=" .. tostring(st.spearSwap and st.swapGiant or st.giantDraw or "none"))
     end
     -- What the field drew: the charges in its chip / the share of its 8 s on the foot line.
     if tile then
@@ -1353,6 +1358,7 @@ S.Page({
         kit.Needs(kit.ToggleRow(page, "furyRotation", L2.FURY_ROT, L2.FURY_ROT_TIP), "bloodthirst").dimBy = "furyTile"
         kit.Needs(kit.SegmentRow(page, "furyPrio", L2.FURY_PRIO, L2.FURY_PRIO_TIP, 180,
             { { "ww", L2.FURY_PRIO_WW }, { "bt", L2.FURY_PRIO_BT } }), "bloodthirst").dimBy = "furyTile"
+        kit.ToggleRow(page, "furyMulti", L2.FURY_MULTI, L2.FURY_MULTI_TIP, L2.FURY_MULTI_HINT).dimBy = "furyTile"
         kit.Needs(kit.ToggleRow(page, "furySpear", L2.FURY_SPEAR, L2.FURY_SPEAR_TIP), "spearingStrike").dimBy = "furyTile"
         kit.ToggleRow(page, "furyRend", L2.FURY_REND, L2.FURY_REND_TIP)
         if ns.Plates and ns.Plates.BuildOverpowerOption then
