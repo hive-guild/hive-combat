@@ -10,7 +10,7 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.8.3"
+ns.VERSION = "1.8.4"
 -- The class tiles as a row: known before their files run, since the client loads the settings first (the TOC's
 -- LoadSavedVariablesFirst). Another choice stands after a reload.
 ns.tileRow = type(_G.HIVECombatDB) == "table" and _G.HIVECombatDB.tileLayout == "row"
@@ -213,6 +213,7 @@ ns.DEFAULTS = {
     -- off leaves that line as the player had it. The shield line is added for a paladin only.
     logSwingMisses = true, logSpellMisses = true, logExtraAttacks = true, logShieldHits = true,
     logColorsBackup = false, -- saved fields and the exact values we installed; restored only while still ours
+    logRepair = "", -- what became of the last repair of "My actions" (Events.lua), kept over the reload for /hc check
     logColorsPrompted = false, -- the one installation reload notice, also retained across Blizzard resets
     totemHint = true,    -- a shaman's reminder in a fight: Windfury Totem not down or out of range (Reminders.lua)
     imbueHint = true,    -- a shaman's reminder in a fight: a weapon without its imbue (Reminders.lua)
@@ -248,7 +249,7 @@ ns.DEFAULTS = {
 -- What the addon keeps for itself, with no control in the window: going back to the defaults
 -- (Options.lua) leaves these alone. logColorsBackup holds what the player's combat log had before the
 -- HIVE log was written (Events.lua); lost, it could not be had again. One list, here.
-ns.INTERNAL_KEYS = { pullResume = true, introSeen = true, introShown = true, introPage = true, logColorsBackup = true, logColorsPrompted = true,
+ns.INTERNAL_KEYS = { pullResume = true, introSeen = true, introShown = true, introPage = true, logColorsBackup = true, logRepair = true, logColorsPrompted = true,
     totemBuff = true, minimapAngle = true, layoutV2 = true, scaleV2 = true, introV2 = true, rowHint = true,
     combatTimerSavedStart = true, combatTimerSavedWall = true }
 

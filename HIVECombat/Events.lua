@@ -1929,7 +1929,7 @@ local function RepairableMyActions()
         end
     end
     local s = f.settings
-    local badSettings = (s.unitColoring == true or s.amountColoring == true or s.amountHighlighting ~= true)
+    local badSettings = (s.timestamp == true or s.unitColoring == true or s.amountColoring == true or s.amountHighlighting ~= true)
     local badHighlights = HighlightClashes(f) ~= nil
     if not (badSources or badName or badEvents or badSettings or badHighlights) then return nil end
     local kind = badSources and "sources"
@@ -1972,6 +1972,7 @@ local function ApplyFilterRepair(f)
     f.settings.amountColoring = false
     f.settings.amountHighlighting = true
     f.settings.fullText = false
+    f.settings.timestamp = false
     local badH = HighlightClashes(f)
     if badH and PublicTable(f.colors) and PublicTable(f.colors.highlightedEvents) then
         for ev in pairs(badH) do f.colors.highlightedEvents[ev] = nil end
@@ -1991,15 +1992,43 @@ end
 function ns.LogFilterRepairable()
     if not ns.LogStatus then return false, nil end
     local ok, st = pcall(ns.LogStatus)
-    if not ok or (st ~= "filter" and st ~= "unsupported") then return false, nil end
+    if not ok or (st ~= "filter" and st ~= "unsupported" and st ~= "timestamps") then return false, nil end
     if ns.ForeignOwnSelected(_G.Blizzard_CombatLog_Filters) then return false, nil end
     local f, kind = RepairableMyActions()
     return f ~= nil, kind
 end
+-- For /hc check: everything in "My actions" the repair would change, whichever filter is selected.
+function ns.LogRepairFacts()
+    local f, kind = RepairableMyActions()
+    if not f then return nil end
+    local out, list, s = {}, f.filters[1].eventList, f.settings
+    local name = _G.QUICKBUTTON_NAME_MY_ACTIONS
+    if f.name ~= name or f.quickButtonName ~= name then out[#out + 1] = "renamed" end
+    local own, ownWhy = OwnSources(f.filters, _G.COMBATLOG_FILTER_MINE)
+    if not own then out[#out + 1] = tostring(ownWhy) end
+    if s.fullText == true then out[#out + 1] = "verbose" end
+    if s.timestamp == true then out[#out + 1] = "timestamp" end
+    for _, event in ipairs({ "SWING_DAMAGE", "SPELL_DAMAGE" }) do
+        if list[event] ~= true then out[#out + 1] = "-" .. event end
+    end
+    for event, on in pairs(list) do
+        if on and not C.TYPED_EVENTS[event] then out[#out + 1] = "+" .. event end
+    end
+    if s.unitColoring == true then out[#out + 1] = "unitColoring" end
+    if s.amountColoring == true then out[#out + 1] = "amountColoring" end
+    if s.amountHighlighting ~= true then out[#out + 1] = "amountHighlighting" end
+    for event in pairs(HighlightClashes(f) or {}) do out[#out + 1] = "light:" .. event end
+    if #out == 0 then out[1] = kind end
+    table.sort(out)
+    return out
+end
 function ns.RequestLogFilterRepair()
     if InCombatLockdown() or type(_G.ReloadUI) ~= "function" then return false end
-    if not ns.LogFilterRepairable() then return false end
+    local repairable, kind = ns.LogFilterRepairable()
+    if not repairable then return false end
     repairRequested = true
+    -- Kept over the reload, for /hc check: asked for, then what the logout made of it (SaveLogColors).
+    if ns.db then ns.db.logRepair = "asked:" .. tostring(kind) end
     local ok = pcall(_G.ReloadUI)
     if not ok then
         repairRequested = false
@@ -2021,11 +2050,16 @@ function SaveLogColors()
                 -- NameplateSCT Reforged's palette completely untouched.
                 candidate.settings.fullText = false
                 repairRequested = false
+                ns.db.logRepair = "done:verbose"
                 return
             elseif ApplyFilterRepair(candidate) then
-                f = MyActions()
+                local why
+                f, why = MyActions()
                 repaired = f ~= nil
+                ns.db.logRepair = repaired and "done:" .. tostring(repKind) or "failed:" .. tostring(why)
             end
+        else
+            ns.db.logRepair = "notNeeded"
         end
     end
     repairRequested = false
@@ -2671,7 +2705,7 @@ local function HintWanted()
     if not entered or not ns.db or not ns.LogWanted() then return false, false end
     local status = ns.LogStatus()
     local step = ns.LogStep()
-    if status == "unsupported" then
+    if status == "unsupported" or status == "timestamps" then
         if ns.LogFilterRepairable and ns.LogFilterRepairable() then return true, true end
         return false, false
     end
@@ -2681,6 +2715,8 @@ local function HintWanted()
         if step ~= "selected" and step ~= "temp" then return false, false end
         -- Another filter of the player's own actions is left to whoever chose it (SelectMyActions).
         if step == "selected" and ns.ForeignOwnSelected(saved) then return false, false end
+        -- The switch alone would end on a filter HIVE cannot read: the repair mends it and selects it too.
+        if ns.LogFilterRepairable() then return true, true end
         return QuickButtonForMine() ~= nil, false
     end
     -- While NameplateSCT Reforged is actively loaded and filter 1 carries MY_PET with a broken
@@ -4189,7 +4225,9 @@ do
                 ns.RefreshLogHint()
             end
         elseif event == "PLAYER_LOGOUT" then
-            SaveLogColors()
+            local okSave, saveErr = pcall(SaveLogColors)
+            -- The session ends here: a fault is told by the next one's /hc check.
+            if not okSave and ns.db then ns.db.logRepair = "error:" .. ns.ErrorText(saveErr):sub(-48) end
             weaponAPI.trusted = {}
             D.WeaponListening(nil, false)
         end
@@ -4820,6 +4858,8 @@ function HC.Head(add)
             coreParts[#coreParts + 1] = "logRep=" .. (type(repKind) == "string" and repKind or "T")
         end
     end
+    local logFix = ns.db and ns.db.logRepair
+    if Plain(logFix) and type(logFix) == "string" and logFix ~= "" then coreParts[#coreParts + 1] = "logFix=" .. logFix:gsub("%s", "_") end
     coreParts[#coreParts + 1] = "fct=" .. (fct == true and "T" or (fct == false and "F" or "?"))
     coreParts[#coreParts + 1] = "snd=" .. snd
     coreParts[#coreParts + 1] = "dm=" .. (LogWatch.dmSummary or (_G.C_DamageMeter and "none" or "off"))
@@ -4916,6 +4956,12 @@ function CheckReport()
     add("Log: " .. (logStatus == nil and (foreign and ("ready on " .. foreign .. " filter") or "HIVE ready") or CheckWhy(logStatus)) .. (step and (" (" .. step .. ")") or ""))
     local okFacts, facts = pcall(ns.LogFacts)
     add("Log filter: " .. (okFacts and CheckText(facts, 68) or "check failed"))
+    local okBad, bad = pcall(ns.LogRepairFacts)
+    if okBad and bad then
+        local out = {}
+        HC.Wrap(out, "log broken", bad)
+        for _, line in ipairs(out) do add(line) end
+    elseif not okBad then add("HC log broken: check failed") end
     add("Numbers: " .. ((CheckNumber(c.id) or 0) == 0 and "no fight sample" or CheckWhy(c.numbers))
         .. "; blank: " .. CheckTop(t))
     -- Where the fonts' check says no: what failed and what it measured (widths of made-up lines, no value

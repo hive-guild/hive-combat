@@ -38,7 +38,7 @@
 --   Forever short utility: Potion of Venomous Blood 1251986 (20 s)
 --   Classic combat potions: Mighty Rage 17528 (20 s), Free Action 6615 (30 s), Living Action 24364 (5 s),
 --     Limited Invulnerability 3169 (6 s), Restorative 11359 (30 s), Swiftness 2379 (15 s),
---     Lesser Stoneshield 4941 (90 s), Greater Stoneshield 17540 (120 s)
+--     Lesser Stoneshield 4941 (90 s), Greater Stoneshield 17540 (120 s), Oil of Immolation 11350 (15 s)
 -- Left out, with no buff on the player: Fiery, Lifestealing, Icy Chill, Unholy, Demonslaying, Dismantle, Recovery,
 -- Caustic Smog Potion (ground cloud), Dragonfire Potion (enemy cone DoT). Mongoose, Executioner and the like are not
 -- in Forever's table.
@@ -104,6 +104,8 @@ local POTION_IDS = {
     [2379]  = true, -- Swiftness Potion (15 s)
     [4941]  = true, -- Lesser Stoneshield Potion (90 s)
     [17540] = true, -- Greater Stoneshield Potion (120 s)
+    -- Drunk like a potion: Oil of Immolation 8956 (Fire Shield, 15 s; SpellMisc 1.60.1.71619)
+    [11350] = true,
 }
 EP.POTION_IDS = POTION_IDS
 
@@ -191,7 +193,7 @@ S.Text({
         "Restsekunden für Procs von Waffen, Verzauberungen und Setboni. Auto achtet nur auf das, was du trägst.",
     },
     EP_POTIONS = { "Combat Potions", "Kampftränke" },
-    EP_POTIONS_TIP = { "Seconds left until the potion runs out.", "Restsekunden, bis der Trank ausläuft." },
+    EP_POTIONS_TIP = { "Seconds left until the potion runs out. Includes Oil of Immolation.", "Restsekunden, bis der Trank ausläuft. Auch für Öl des Feuerbrandes." },
     EP_WARD = { "Fear Ward", "Furchtzauberschutz" },
     EP_WARD_TIP = {
         "Shows while Fear Ward is on you. Gone once a fear uses it up.",
@@ -1559,7 +1561,7 @@ local function BuildPotionContainer()
     local ids = {}
     for id in pairs(POTION_IDS) do ids[id] = true end
     -- Two slots so a longer Stoneshield (90/120 s) and a 30 s combat potion can show side by side.
-    -- All 27 combat potions are strictly self-only consumables; HELPFUL avoids dropping item-cast buffs.
+    -- All 28 combat potions are strictly self-only consumables; HELPFUL avoids dropping item-cast buffs.
     local ok, gWhy = AddSignetGroup(box, "potions", "HELPFUL", 2, ids, POTION_SAMPLE_ICON[Class()] or C.POTION_FALLBACK)
     if not ok then
         pcall(function() box:Hide() end)

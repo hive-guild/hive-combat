@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.4
+
+- **Combat log repair** · If **My actions** needed a repair while the combat log was on **What happened to me?**, HIVE only offered to switch back, and you still got no cards. Now you get **Fix & /reload** right away. One click repairs the filter and selects it. It also turns off **Show Timestamp**, which used to stop your numbers without a card telling you.
+- Still no cards after that? Please send me a fresh `/hc check`. It now lists everything that's wrong with the filter and whether the last repair went through.
+- **Oil of Immolation** · Under **Potions & Buffs**, you now see how many seconds it has left, right next to your combat potions.
+- **Rogue** · In the **Row** layout, Death Mark is back in its place: grayed out until you use it, with its cooldown on the icon. Venom, Adrenaline Rush and Blade Flurry stay visible there, too.
+
+---
+
+- **Kampflog-Reparatur** · War **Meine Aktionen** kaputt und im Kampflog gerade ein anderer Filter gewählt, bot HIVE nur das Umschalten an. Karten gab es danach trotzdem keine. Jetzt kommt gleich **Reparieren & /reload**. Ein Klick repariert den Filter und wählt ihn aus. Er nimmt auch den Zeitstempel heraus. Der hat die Zahlen bisher gestoppt, ohne dass eine Karte darauf hingewiesen hat.
+- Immer noch keine Karten? Dann schick mir bitte einen neuen `/hc check`. Darin steht jetzt alles, was am Filter nicht stimmt, und ob die letzte Reparatur geklappt hat.
+- **Öl des Feuerbrandes** · Bei **Tränke & Buffs** siehst du jetzt neben deinen Kampftränken, wie viele Sekunden es noch läuft.
+- **Schurke** · In der **Zeile** ist Death Mark wieder an seinem Platz: ausgegraut, bis du es benutzt, mit der Abklingzeit auf dem Symbol. Auch Venom, Adrenalinrausch und Klingenwirbel bleiben dort sichtbar.
+
 ## 1.8.3
 
 - **Fury** · With one-handed weapons, the tile suggests switching to Battle Stance for OP or SPEAR up to 35 rage. Against a single target, Execute takes priority over both as soon as you can afford it. Fighting a pack? Turn on **Multiple enemies** under Fury to put Whirlwind first.

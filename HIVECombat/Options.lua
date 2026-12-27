@@ -3795,7 +3795,7 @@ local TERMS = {
         .. "|crusaders wrath|the furious storm|divine protection|natures bounty|wild heart",
     combatPotions = "spellblasting|frenzy potion|menders potion|potion of venomous blood|mighty rage|maechtige wut|free action|freie aktion"
         .. "|living action|lebhafte aktion|limited invulnerability|begrenzte unverwundbarkeit|restorative|erholungstrank"
-        .. "|swiftness potion|hurtigkeit|stoneshield|steinschild",
+        .. "|swiftness potion|hurtigkeit|stoneshield|steinschild|oil of immolation|oel des feuerbrandes",
     fearWard = "fear ward|furchtzauberschutz|fear protection|furchtschutz",
     trinketDamageProcs = "rotcleaver|thunderfury|buriza do kyanon|wyrmthalak|highborne|forschungstafel|darkmoon card maelstrom|mahlstrom karte"
         .. "|prism of duality|deathbringer|secarealas|yjnraathma|soulrip|riftbite|rumination|shadow oil|schattenoel"

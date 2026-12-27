@@ -756,18 +756,22 @@ local function SetWindow(f, mode)
     f:SetShown(win ~= nil)
     f.window = win or false
     if not win then return end
-    S.CardSpell(f, win.spell)
+    S.CardSpell(f, win.spell, false)
 end
 
-local function PaintWindow(f, now, preview)
+-- stays: the field has the row's other end, whose picture never leaves. Between two windows it waits there, dark and
+-- with its spell's cooldown. Beside a card it is seen only while its window runs.
+local function PaintWindow(f, now, preview, stays)
     local win = f.window
     if not win then return end
     local left = preview and win.sample or win.Left(now)
     local active = left > 0
-    if active ~= f._lit then
+    if active ~= f._lit or f.stays ~= stays then
+        f.stays = stays
         S.Lit(f, active)
-        f:SetAlpha(active and 1 or 0)
+        f:SetAlpha((active or stays) and 1 or 0)
     end
+    S.CardSpell(f, win.spell, stays and not active)
     S.SetTime(f, active and left or nil)
     S.SetRun(f, active and left / win.dur or nil, "run")
 end
@@ -792,6 +796,7 @@ local function BuildTile(parent, spec, isSample, anchor)
         t.flurry = spec == "combat" and (isSample or S.Has("bladeFlurry"))
         SetWindow(t.left, t.window ~= "flurry" and t.window or nil)
         SetWindow(t.right, t.flurry and "flurry" or nil)
+        t.rowEnd = S.CARD.ROW and (t.left.window and t.left or t.right.window and t.right) or nil
         t.width = S.CardRow(parent, t.card, { t.left.window and t.left or nil }, { t.right.window and t.right or nil })
         for _, blank in ipairs(parent.hpBlanks) do blank:SetAlpha(0) end
         return t.width
@@ -818,8 +823,8 @@ end
 local function Paint(t, now, isPreview, shankReady, riposteReady, enemy)
     local K = S.Kit()
     Relay(t)
-    PaintWindow(t.left, now, isPreview)
-    PaintWindow(t.right, now, isPreview)
+    PaintWindow(t.left, now, isPreview, t.rowEnd == t.left)
+    PaintWindow(t.right, now, isPreview, t.rowEnd == t.right)
 
     local word, kind, spell, lit, why = "WAIT", "wait", "shank", false, nil
     if riposteReady then
@@ -904,7 +909,10 @@ R.anchor = anchors.sub
 
 local function Sweeps()
     if not ns.ClassDisplaysEnabled() then return end
-    for _, t in pairs(tiles) do S.CardSpell(t.main) end
+    for _, t in pairs(tiles) do
+        S.CardSpell(t.main)
+        if t.rowEnd then S.CardSpell(t.rowEnd) end
+    end
 end
 
 local function EnsureTile(spec)
