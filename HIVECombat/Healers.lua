@@ -356,18 +356,31 @@ local function SyncGateGlows(t)
     t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
 end
 
--- Every second timer is a normal square attached flush to the main picture. The
--- active spell alone gets the word and highlight. Both views are built before combat.
-local function Side(t, parent, spell)
+-- A native timer takes priority over a cooldown in the same square.
+-- Spent spells remain visible on the normal layer until they are ready.
+local function Square(t, parent, right)
     local f = S.Field(parent, S.CARD.FIELD)
     S.CardShape(f, nil, S.CARD.ROW and S.CARD.PIC or nil)
-    if S.CARD.ROW then f:SetFrameLevel(parent:GetFrameLevel() + 8) end
-    f:SetPoint("BOTTOM", t.cue, "BOTTOM", 0, 0)
-    S.Kit().Join(f.hpCell, f, S.CardRoom() < 0 and "left" or nil)
+    f:SetPoint("BOTTOM", right and t.cue or t.other, "BOTTOM", 0, 0)
+    f.join = right and "left" or "right"
+    S.Kit().Join(f.hpCell, f, S.CardRoom() < 0 and f.join or nil)
+    t.sides[#t.sides + 1] = f
+    return f
+end
+
+local function Side(t, parent, spell)
+    local f = Square(t, parent, true)
+    f:SetFrameLevel(parent:GetFrameLevel() + 8)
     S.Picture(f.icon, spell, nil, parent ~= t.manaCurveWrap and parent ~= t.cue)
     S.FieldRun(f, "run")
     S.FieldTime(f)
-    t.sides[#t.sides + 1] = f
+    return f
+end
+
+local function Cooldown(t, parent, right)
+    local f = Square(t, parent, right)
+    S.Visible(f, false)
+    t.cooldowns[#t.cooldowns + 1] = f
     return f
 end
 
@@ -425,6 +438,7 @@ local function AttachProc(t, cfg)
                 local face, okTime, okBar = S.BindTimedPlaque(b, wrap, cfg.procWord, "swing",
                     { over = "picture", picture = spell })
                 st.procTime, st.procBar = okTime, okBar
+                -- The game locks this aura button in combat. Mutable cooldowns belong on our own cue frames.
                 GateGlow(t, face, b, t.main)
             end,
         })
@@ -460,9 +474,8 @@ local SPEC_CFG = {
     },
 }
 
--- The two ends of a row (Specs.lua, S.CardPair): the window's timer has the one its picture waits at.
-local PAIR = { healDruid = { home = "right", mate = "wildGrowth" }, healShaman = { home = "right", mate = "riptide" },
-    healPriest = { home = "right", mate = "powerInfusion" }, healPaladin = { mate = "lightsVigil" } }
+local PAIR = { healDruid = { home = "right" }, healShaman = { home = "right" },
+    healPriest = { home = "right" }, healPaladin = {} }
 
 local function ManaCard(t, cfg)
     local ready = CreateFrame("Frame", nil, t.parent)
@@ -474,13 +487,15 @@ local function ManaCard(t, cfg)
     curve:SetAlpha(0)
     local card = { parent = curve }
     S.CardOnly(card, PAIR[t.specKey])
-    S.CardSpell(card.main, cfg.manaSpell)
+    S.CardSpell(card.main, cfg.manaSpell, false)
     S.Lit(card.main, true)
     local plate = S.Head(curve, S.Kit().PLAQUES.twist, cfg.manaWord)
     plate:SetFrameLevel(curve:GetFrameLevel() + 6)
     card.plate = plate
     card.main.glow(S.GlowKind(), S.GlowColor())
     t.manaReadyWrap, t.manaCurveWrap, t.manaCard = ready, curve, card
+    t.manaCD = Cooldown(t, curve)
+    if t.specKey == "healPriest" and not S.CARD.ROW then t.piCD = Cooldown(t, curve, true) end
     if cfg.timed then t.hot = Side(t, curve, "riptide") end
 end
 
@@ -494,10 +509,25 @@ local function BuildTile(root, key, isSample)
     parent:SetPoint("CENTER", root)
     local card = { parent = parent }
     S.CardOnly(card, PAIR[key])
+    if S.CARD.ROW then normal.hpRowCard = card.card end
     local t = { parent = root, primary = parent, main = card.main, card = card.card, specKey = key, isSample = isSample,
-        normal = normal, sides = {} }
+        normal = normal, sides = {}, cooldowns = {} }
     t.cue = CreateFrame("Frame", nil, root)
     t.cue:SetSize(S.CARD.ROW and S.CARD.PIC or S.CARD.FIELD, S.CARD.FIELD)
+    t.other = S.CARD.ROW and t.cue or CreateFrame("Frame", nil, root)
+    if not S.CARD.ROW then t.other:SetSize(S.CARD.FIELD, S.CARD.FIELD) end
+    -- The base WAIT tile can disappear while these spells are cooling.
+    -- The game owns the proc button above them, never the mutable timer.
+    t.mainCD = Cooldown(t, normal)
+    if key == "healShaman" and not S.CARD.ROW then t.tideCD = Cooldown(t, normal, true) end
+    if key == "healPriest" then
+        t.infusionCD = Cooldown(t, normal, true)
+        if S.CARD.ROW then
+            -- The active PI picture covers its own cooldown until the aura ends.
+            t.infusionCD:ClearAllPoints()
+            t.infusionCD:SetPoint("BOTTOMRIGHT", t.card, "BOTTOMRIGHT")
+        end
+    end
     if cfg.timed then S.FieldRun(t.main); S.FieldTime(t.main) end
 
     t.plates = {}
@@ -522,8 +552,10 @@ local function BuildTile(root, key, isSample)
             t.cue:SetPoint(at, t.card, at, 0, 0)
         else
             t.cue:SetPoint("BOTTOMLEFT", t.card, "BOTTOMRIGHT", gap, 0)
+            t.other:ClearAllPoints()
+            t.other:SetPoint("BOTTOMRIGHT", t.card, "BOTTOMLEFT", -gap, 0)
         end
-        for _, f in ipairs(t.sides) do K.Join(f.hpCell, f, gap < 0 and "left" or nil) end
+        for _, f in ipairs(t.sides) do K.Join(f.hpCell, f, gap < 0 and f.join or nil) end
         return t.width
     end
     t.Lay()
@@ -557,6 +589,50 @@ local function SetTimer(t, left, dur, tone)
     end
 end
 
+local function ShowSpell(f, spell, sample)
+    if not f then return end
+    local old = rawget(f, "activeSpell")
+    if spell and (sample or S.Knows(spell) == true) then
+        S.CardSpell(f, spell, not sample, true)
+        S.Lit(f, sample or S.Castable(spell))
+        if not old then S.Visible(f, true) end
+        f.activeSpell = spell
+    elseif old then
+        S.Visible(f, false)
+        f.activeSpell, f.hpSpell = nil, nil
+    end
+end
+
+local function Companions(t, d)
+    local key, sample = t.specKey, d.sample
+    if sample then
+        -- The other end of the sample row already has the running timer.
+        ShowSpell(t.mainCD, not S.CARD.ROW and d.beside, true)
+        ShowSpell(t.tideCD, nil)
+        ShowSpell(t.infusionCD, nil)
+        return
+    end
+    if key == "healPaladin" then
+        local beside = d.spell == "holyShock" and "lightsVigil" or "holyShock"
+        if d.state == "WAIT" then beside = S.Ready("holyShock") == "cooling" and "holyShock" end
+        ShowSpell(t.mainCD, beside)
+    elseif key == "healShaman" then
+        local combo = d.spell == "chainHeal"
+        local tide = (d.timer or S.Ready("manaTideTotem") == "cooling") and "manaTideTotem"
+        ShowSpell(t.mainCD, combo and "riptide" or S.CARD.ROW and tide)
+        ShowSpell(t.tideCD, tide)
+        ShowSpell(t.manaCD, not d.timer and "riptide")
+    else
+        local mana = SPEC_CFG[key].manaSpell
+        local heal = d.spell ~= mana and d.spell ~= "powerInfusion" and d.spell
+        local pi = S.CARD.ROW and key == "healPriest" and S.Knows("powerInfusion") == true
+        ShowSpell(t.mainCD, not d.manaCastable and S.Ready(mana) == "cooling" and mana)
+        ShowSpell(t.manaCD, pi and "powerInfusion" or heal)
+        ShowSpell(t.piCD, "powerInfusion")
+        if t.infusionCD then ShowSpell(t.infusionCD, S.Ready("powerInfusion") == "cooling" and "powerInfusion") end
+    end
+end
+
 local function Paint(t, d)
     local K = S.Kit()
     local kind = d.palette or "wait"
@@ -574,8 +650,9 @@ local function Paint(t, d)
     end
     -- A window's own time stands in the picture instead of the spell's cooldown.
     local window = (d.timer or 0) > 0
-    S.CardSpell(t.main, d.spell, not window and not t.isSample and not d.sample)
+    S.CardSpell(t.main, d.spell, false)
     S.Lit(t.main, d.lit == true)
+    Companions(t, d)
     -- Idle mana spells must not duplicate the cue, and no dark field should sit behind an absent proc.
     S.Visible(t.primary, d.state ~= "WAIT")
     if t.hot then
@@ -664,7 +741,12 @@ local function SyncIcons(t) if t then t.main.hpSpell = nil end end
 local function Sweeps()
     local spec = MySpec()
     local t = spec and tiles[spec.key]
-    if t then S.CardSpell(t.main) end
+    if t then
+        S.CardSpell(t.main)
+        for _, f in ipairs(t.cooldowns) do
+            if rawget(f, "activeSpell") then S.CardSpell(f) end
+        end
+    end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -746,11 +828,11 @@ end
 local SAMPLES = {
     healPaladin = {
         state = "SHOCK", palette = "twist", spell = "holyShock", lit = true, glow = true,
-        timer = 22.4, dur = C.VIGIL_DUR, tone = "now", sideTime = 8,
+        timer = 22.4, dur = C.VIGIL_DUR, tone = "now", sideTime = 8, beside = "lightsVigil",
     },
     healShaman = { state = "MANA TIDE", palette = "twist", spell = "manaTideTotem", lit = true, glow = true, sideTime = 11 },
-    healDruid = { state = "INNERVATE", palette = "twist", spell = "innervate", lit = true, glow = true, sideTime = 12 },
-    healPriest = { state = "INNER FOCUS", palette = "twist", spell = "innerFocus", lit = true, glow = true, sideTime = 9 },
+    healDruid = { state = "INNERVATE", palette = "twist", spell = "innervate", lit = true, glow = true, sideTime = 12, beside = "wildGrowth" },
+    healPriest = { state = "INNER FOCUS", palette = "twist", spell = "innerFocus", lit = true, glow = true, sideTime = 9, beside = "penance" },
 }
 for _, d in pairs(SAMPLES) do d.sample = true end
 
@@ -1117,6 +1199,9 @@ function m.Check(_, add)
             Box(t, st.procWhy), t.manaReadyWrap and "built" or "none",
             t.gateGlows and #t.gateGlows or 0))
         if t.procBuilt then add("sideTimer=" .. TF(st.sideTime) .. " sideBar=" .. TF(st.sideBar)) end
+        local function SideKey(f) return f and rawget(f, "activeSpell") or "-" end
+        add(("sides=%s/%s mana=%s/%s"):format(SideKey(t.mainCD), SideKey(t.tideCD), SideKey(t.manaCD), SideKey(t.piCD)))
+        if t.infusionCD then add("piCooldown=" .. SideKey(t.infusionCD)) end
         add(("anchor=%s,%s w=%s"):format(Coord(db[a.key .. "X"]), Coord(db[a.key .. "Y"]), Coord(t.width))
             .. (a.pending and " pending" or ""))
     end

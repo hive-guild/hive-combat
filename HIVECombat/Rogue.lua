@@ -759,11 +759,12 @@ local function SetWindow(f, mode)
     S.CardSpell(f, win.spell, false)
 end
 
--- stays: the field has the row's other end, whose picture never leaves. Between two windows it waits there, dark and
--- with its spell's cooldown. Beside a card it is seen only while its window runs.
+-- A running window takes precedence over its cooldown. Venom is a buff,
+-- so only keep its idle picture when it fills the other end of a row.
 local function PaintWindow(f, now, preview, stays)
     local win = f.window
     if not win then return end
+    stays = stays or win ~= WINDOWS.venom
     local left = preview and win.sample or win.Left(now)
     local active = left > 0
     if active ~= f._lit or f.stays ~= stays then
@@ -771,7 +772,7 @@ local function PaintWindow(f, now, preview, stays)
         S.Lit(f, active)
         f:SetAlpha((active or stays) and 1 or 0)
     end
-    S.CardSpell(f, win.spell, stays and not active)
+    S.CardSpell(f, win.spell, stays and not active, true)
     S.SetTime(f, active and left or nil)
     S.SetRun(f, active and left / win.dur or nil, "run")
 end
@@ -846,7 +847,7 @@ local function Paint(t, now, isPreview, shankReady, riposteReady, enemy)
         if K and K.FitPlaque then K.FitPlaque(text) end
         t.word, t.wordSpell = word, spell
     end
-    S.CardSpell(t.main, spell)
+    S.CardSpell(t.main, spell, not isPreview and not t.isSample and word == "WAIT", true)
     S.Lit(t.main, lit)
     local glow = lit
     local gk, gc = S.GlowKind(), S.GlowColor()
@@ -911,7 +912,8 @@ local function Sweeps()
     if not ns.ClassDisplaysEnabled() then return end
     for _, t in pairs(tiles) do
         S.CardSpell(t.main)
-        if t.rowEnd then S.CardSpell(t.rowEnd) end
+        if t.left.window then S.CardSpell(t.left) end
+        if t.right.window then S.CardSpell(t.right) end
     end
 end
 
@@ -1342,6 +1344,7 @@ function m.Check(_, add)
                     return win and (win.spell .. "/" .. TF(field._lit)) or "-"
                 end
                 add(spec .. ":left=" .. Timer(t.left) .. " right=" .. Timer(t.right))
+                add(spec .. ":sideCD=" .. TF(t.left.window and t.left.hpSweep) .. "/" .. TF(t.right.window and t.right.hpSweep))
                 if spec == "combat" then
                     add("combatGate:ar=" .. st.arWhy .. " rip=" .. st.riposteWhy)
                     if mode == "ar" then add("rushSlice=" .. Box(t, "rush", st.rushWhy)) end

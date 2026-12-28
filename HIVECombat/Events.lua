@@ -147,6 +147,10 @@ C.PASSIVE_PROCS = {
     [1309321] = "Left Tusk of Umbrinoth",
     [1309323] = "Right Tusk of Umbrinoth",
     [1290950] = "Brain Damage",
+    [18815]   = "Skullflame Shield",
+    [18816]   = "Skullflame Shield",
+    [18817]   = "Skullflame Shield",
+    [18818]   = "Skullflame Shield",
     [1305398] = "Deathbringer",
     [1306622] = "Wyr'raendor, the Rotcleaver",
     [1307696] = "Secare'alas",
@@ -3323,6 +3327,8 @@ function OnLine(now, text, r, g, b)
         end
         ln.lineAt = nil
         if event == "SWING_DAMAGE" then
+            local fw = ns.EndgameProcs and ns.EndgameProcs.flameWrathState
+            if identity ~= false and fw and fw.shield then fw.shield.swing = now end
             if LogWatch.fwSpellAt == now then
                 LogWatch.fwInterleaved = true
             elseif LogWatch.fwSpellAt ~= nil then
@@ -3775,6 +3781,7 @@ do
                 if not ap or next(ap) ~= nil then LogWatch.cdAtId[a1] = now end
                 if ep then
                     if ep.NoteObservedProc then ep.NoteObservedProc(now, a1, true) end
+                    if ep.NoteShieldSpell then ep.NoteShieldSpell(now, a1) end
                     if ep.NoteShadowName then ep.NoteShadowName(now, a1) end
                     if a1 == 1260198 and ep.NoteShadowProcVeto then ep.NoteShadowProcVeto(now) end
                 end
@@ -3966,6 +3973,10 @@ do
         if a1 == "player" then
             ln.lineAt, ln.killingLineAt = nil, nil
             if LogWatch.fwSpellAt ~= nil then LogWatch.ResetFw() end
+            local fw = ns.EndgameProcs and ns.EndgameProcs.flameWrathState
+            if fw and fw.shield and Plain(a2) and a2 == "WOUND" and Plain(a5) and a5 == 1 then
+                fw.shield.taken = ns.Now()
+            end
             OnPlayerCombat(a2, a3)
             return
         end

@@ -102,7 +102,7 @@ S.Text({
     },
 })
 
-S.WatchKnown("lightningBolt", "chainLightning", "lightningMastery", "flameShock",
+S.WatchKnown("fireNova", "lightningBolt", "chainLightning", "lightningMastery", "flameShock",
     "manaTideTotem", "searingTotem", "magmaTotem")
 S.Watch("chainLightning", C.CL_CD)
 S.Watch("lightningMastery", C.LM_CD)
@@ -599,7 +599,8 @@ local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    S.CardOnly(t, { own = { lightningBolt = true }, keep = "lightningBolt", mate = "chainLightning" })
+    S.CardOnly(t, { own = { lightningBolt = true, lightningMastery = true, fireNova = true }, mate = "chainLightning" })
+    S.CardSides(t, "lightningMastery", "chainLightning")
     -- Lightning Mastery's 15 s in the middle of the picture, its foot line in gold.
     t.seconds = S.FieldTime(t.main)
     t.run = S.FieldRun(t.main, "run")
@@ -834,8 +835,18 @@ local function Paint(t, d)
         if K and K.FitPlaque then K.FitPlaque(p.text) end
         t.word = d.state
     end
-    S.CardSpell(t.main, d.spell, false)
-    S.Lit(t.main, true)
+    -- Keep the window timer clear of the cooldown in the compact row.
+    local left = d.left or "lightningMastery"
+    local live = S.inCombat and not t.isSample and d.left ~= nil
+    S.CardSpell(t.main, S.CARD.ROW and not d.lmActive and left or d.spell, false)
+    local side = left ~= "lightningBolt"
+    S.SideSpells(t, left, "chainLightning", live and side, live and not d.lmActive)
+    S.Lit(t.main, not S.CARD.ROW or d.lmActive or d.leftLit)
+    if t.flankL then
+        S.Visible(t.flankL, side and (not live or S.Knows(left) ~= false))
+        S.Lit(t.flankL, not live or d.leftLit)
+        S.Lit(t.flankR, not live or d.lmActive or d.clReady)
+    end
     Relay(t)
     local glowKind, color = S.GlowKind(), S.GlowColor()
     if t.glowPrev ~= d.lmActive or t.glowPrevK ~= glowKind or t.glowPrevC ~= color then
@@ -921,7 +932,11 @@ local function Decide(now)
     dec.clReady = clReady
     dec.clHeld = clReady and not lmActive and (TargetEnemy() == false and "noEnemy"
         or S.Far("chainLightning") and "range" or S.Moving("chainLightning") and "moving") or nil
-    dec.totemUp = Db().eleFireTotem ~= false and FireTotemUp() or false
+    local nova = S.Knows("fireNova") == true
+    dec.totemUp = (nova or Db().eleFireTotem ~= false) and FireTotemUp() or false
+    dec.left = S.Has("lightningMastery") and "lightningMastery" or nova and "fireNova" or "lightningBolt"
+    dec.leftLit = dec.left == "lightningBolt" or (dec.left == "fireNova" and dec.totemUp and S.Castable("fireNova"))
+        or (dec.left == "lightningMastery" and not lmActive and S.Ready("lightningMastery") == "ready")
     dec.why = lmActive and "lm:window" or dec.clHeld or (clReady and "cl:ready" or "cl:cd")
     return dec
 end
@@ -981,6 +996,7 @@ Update = function(now)
     st.disabled = not enabled
     if t then
         local show = on and S.inCombat
+        local resume = show and not st.shown
         st.shown = show
         if show then
             local d = Decide(now)
@@ -989,6 +1005,8 @@ Update = function(now)
                 Say("tile", d.state .. " " .. d.why)
             end
             Paint(t, d)
+            -- The opening spell can start its cooldown before combat reveals the tile.
+            if resume then S.CardSpell(t.main) end
             if t.lmWrap then S.Visible(t.lmWrap, true) end
             if t.ccWrap then S.Visible(t.ccWrap, not d.lmActive) end
             ApplyManaGates(t, true, d.lmActive, d.clReady, d.clHeld)
@@ -1108,7 +1126,10 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     elseif not enabled then
         return
     elseif event == "SPELL_UPDATE_COOLDOWN" then
-        if TileOn() then S.CooldownEvent(a1, a2, a3, a4) end
+        if TileOn() then
+            S.CooldownEvent(a1, a2, a3, a4)
+            if tile and st.shown then S.CardSpell(tile.main) end
+        end
     elseif event == "PLAYER_TARGET_CHANGED" then
         if FlameOn() then flameChip.RefreshTarget() end
         if S.inCombat then Update(now) end
@@ -1175,6 +1196,7 @@ end
 local function Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
 
 function m.Check(_, add)
+    S.CheckSides(tile, add)
     local db = Db()
     add(("talents lm=%s ef=%s mt=%s tbf=%s"):format(TF(S.Talent("lightningMastery")), TF(S.Talent("elementalFocus")),
         TF(S.Talent("manaTideTotem")), TF(S.Talent("trialByFire"))))

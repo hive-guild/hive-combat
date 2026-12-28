@@ -152,7 +152,7 @@ local ENCHANTS = {
 EP.ENCHANTS = ENCHANTS
 EP.REV_CLASS = REV_CLASS
 local SLOTS = { 16, 17, 18 }
-local ARMOR_SLOTS = { 1, 3, 5, 6, 7, 8, 9, 10 }
+local ARMOR_SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 15 }
 
 local function ItemRange(a, b)
     local set = {}
@@ -209,8 +209,8 @@ S.Text({
     },
     DP_TRINKET_OPT = { "Item & Oil Damage", "Item- & Öl-Schaden" },
     DP_TRINKET_TIP = {
-        "Damage from trinkets, weapons and oils. No card when two of them share the same damage school.",
-        "Schaden von Trinkets, Waffen und Ölen. Keine Karte, wenn zwei davon dieselbe Schadensschule haben.",
+        "Damage from trinkets, weapons, shields and oils. No card when two of them share the same damage school.",
+        "Schaden von Trinkets, Waffen, Schilden und Ölen. Keine Karte, wenn zwei davon dieselbe Schadensschule haben.",
     },
     DP_CUSTOM_LABEL = { "Your Own Items", "Eigene Items" },
     DP_CUSTOM_PROMPT = { "Drop item or enter Item ID…", "Item reinziehen oder Item-ID…" },
@@ -363,6 +363,9 @@ local TRINKET_DAMAGE_PROCS = {
     [285278] = { id = 285278, school = 4,  title = "DARK IRON BOMB", spellIcon = 1318123, procSpells = { 1318123 } },      -- Satchel of Dark Iron Bombs (Fire)
     [278219] = { id = 278219, school = 8,  title = "FEATHERSTORM",   spellIcon = 1306765, procSpells = { 1306765 } },      -- Featherstorm Longbow (Nature)
     [278957] = { id = 278957, school = 16, title = "BURIZA-DO",      spellIcon = 1309005, procSpells = { 1309005 } },      -- Buriza-Do Kyanon (Frost, 3-target chain)
+    -- Skullflame Shield: Drain Life and Flamestrike can trigger independently on a melee hit taken.
+    [1168]   = { id = 1168, schools = { 32, 4 }, title = "SKULLFLAME", spellIcon = 18818, exactSpell = true,
+        procSpellsBySchool = { [32] = { 18817 }, [4] = { 18818 } } },
     -- Iconic endgame & Phase-1 raid proc weapons (slots 16/17)
     [19324]  = { id = 19324,  school = 32, title = "LOBOTOMIZER",    spellIcon = 1290950, exactSpell = true, procSpells = { 1290950 } }, -- Brain Damage
     [19019]  = { id = 19019,  school = 8,  title = "THUNDERFURY",    spellIcon = 21992,   procSpells = { 21992 } },        -- Thunderfury (Nature)
@@ -427,6 +430,7 @@ EP.DAMAGE_SCHOOLS = DAMAGE_SCHOOLS
 EP.DAMAGE_SCHOOL_ORDER = DAMAGE_SCHOOL_ORDER
 
 local FIRE_ENCHANTS = {
+    [36] = true, -- Fiery Blaze also triggers from non-damaging melee abilities
     [803] = true, [3] = true, [4] = true, [5] = true, [523] = true, [1665] = true, [1666] = true,
     [1803] = true, [1823] = true, [1824] = true, [1825] = true, -- Warlock Firestones
     [8700] = true, [8706] = true, [8713] = true, [8716] = true, -- Forever Fire Imbue scrolls
@@ -454,9 +458,14 @@ local NON_POISON_IMBUES = {
 -- Bulwark of Lost Seasons (278216) blocks with seasonal Fire (1306675), Nature (1306677), Shadow (1306678) or
 -- Winter Frost/Shadow (1306679: tooltip Frost, DB2 Shadow); Yjn'raathma (278224) deals Frost (1306933) + Snowy Fire (1306934).
 local SCHOOL_WEAPON_ITEMS = {
-    [4]  = { [11809] = true, [18816] = true, [17182] = true, [17193] = true, [14555] = true,
-        [12792] = true, [11803] = true, [11750] = true, [285277] = true, [285278] = true,
-        [278216] = true, [278224] = true },
+    [4]  = { [1168] = true, [11809] = true, [18816] = true, [17182] = true, [17193] = true, [14555] = true,
+        [12792] = true, [11803] = true, [11750] = true, [285275] = true, [285276] = true, [285277] = true, [285278] = true,
+        [278216] = true, [278224] = true,
+        -- Main-hand, one-hand and ranged Fire procs that can accompany Skullflame.
+        [1728] = true, [2099] = true, [2825] = true, [5243] = true, [6220] = true,
+        [7682] = true, [9386] = true, [9412] = true, [9419] = true, [10797] = true,
+        [12531] = true, [13146] = true, [18671] = true, [273003] = true, [275439] = true,
+        [275441] = true, [276631] = true, [281665] = true, [284386] = true },
     [8]  = { [19019] = true, [17223] = true, [12794] = true, [19100] = true, [18168] = true,
         [278216] = true, [278217] = true, [278219] = true, [278461] = true },
     [16] = { [13952] = true, [19099] = true, [274603] = true, [278216] = true, [278224] = true, [278957] = true },
@@ -479,8 +488,12 @@ local SCHOOL_RING_ITEMS = {
     [8]  = { [278506] = true }, -- Ring of Root and Star (Bramble Root 1307508, Nature damage shield)
     [64] = { [278506] = true }, -- Ring of Root and Star (Blazing Star 1307509, Arcane damage shield)
 }
+-- Red Whelp Gloves, Fiery Plate Gauntlets and Blazefury Medallion deal direct Fire damage.
+local FIRE_ARMOR = { [7284] = true, [12631] = true, [17111] = true }
 local SHADOW_ARMOR = { [11861] = true, [233837] = true, [233826] = true, [233833] = true }
+local NECROPILE = { [14626] = true, [14629] = true, [14631] = true, [14632] = true, [14633] = true }
 local SCHOOL_TRINKET_ITEMS = {
+    [4]  = { [12805] = true }, -- Orb of Fire
     [32] = { [273840] = true, [221307] = true }, -- Cursed Murloc Eye, Decay
     [36] = { [278990] = true }, -- Left Tusk of Umbrinoth
 }
@@ -570,7 +583,7 @@ local function SchoolEnchantConflict(school, tempIds, hasImbue, selfId, selfEid)
             if id and id ~= selfId and trinkets[id] then return "multi" end
         end
     end
-    if school == 32 and st.shadowArmor then return "armor" end
+    if (school == 32 and st.shadowArmor) or (school == 4 and st.fireArmor) then return "armor" end
     local wset = SCHOOL_WEAPON_ITEMS[school]
     if wset then
         for _, slot in ipairs({ 16, 17, 18 }) do
@@ -811,13 +824,22 @@ local function ScanEnchants()
         st.item[slot] = EquippedItem(get, getId, slot)
     end
     local classSets = SET_PROCS_BY_CLASS[Class()]
-    st.shadowArmor = nil
-    local nArmor = 0
+    st.shadowArmor, st.fireArmor = nil, nil
+    local nArmor, volcanic, necropile = 0, 0, 0
     for _, slot in ipairs(ARMOR_SLOTS) do
         local item = EquippedItem(get, getId, slot)
+        -- Three pieces grant a damage proc. Rider spans cloak, weapon and either ring slot.
+        if item and item >= 15053 and item <= 15055 then volcanic = volcanic + 1 end
+        if NECROPILE[item] then necropile = necropile + 1 end
+        if item == 284100 and st.item[16] == 284101 and (st.item[11] == 284102 or st.item[12] == 284102) then
+            st.shadowArmor = true
+        end
+        if FIRE_ARMOR[item] then st.fireArmor = true end
         if SHADOW_ARMOR[item] then st.shadowArmor = true end
         if item then nArmor = nArmor + 1; wornArmorBuf[nArmor] = item end
     end
+    if volcanic >= 3 then st.fireArmor = true end
+    if necropile >= 3 then st.shadowArmor = true end
     for i = nArmor + 1, #wornArmorBuf do wornArmorBuf[i] = nil end
     if classSets and type(get) == "function" then
         local hasSpell = type(_G.IsPlayerSpell) == "function" and _G.IsPlayerSpell or nil
@@ -889,34 +911,53 @@ local SCHOOL_CASTS = {
         channel = { "mindFlay", "wrack" },
     },
 }
--- Engineering explosives & Fire consumables whose delayed Fire damage lands up to ~1.5 s after cast.
+-- Fire items block attribution on use, without silencing a whole school while equipped.
+-- Seconds from cast success. Allow for the longest flight (30 yd at 14 yd/s,
+-- 45 yd at 25 yd/s, 40 yd at 14 yd/s for Goblin Mortar), or the last pulse.
 local FIRE_ITEM_VETO_IDS = {
-    [13241] = true, -- Goblin Sapper Charge
-    [19769] = true, -- Thorium Grenade
-    [4068]  = true, -- Iron Grenade
-    [23063] = true, -- Dense Dynamite
-    [12419] = true, -- Solid Dynamite
-    [12543] = true, -- Hi-Explosive Bomb
-    [4067]  = true, -- Big Bronze Bomb
-    [23000] = true, -- EZ-Thro Dynamite II
-    [12562] = true, -- The Big One
-    [19784] = true, -- Dark Iron Bomb
-    [11350] = true, -- Oil of Immolation (cast; pulses for 15 s)
-    [11351] = true, -- Oil of Immolation (periodic pulse effect)
-    [15851] = true, -- Dragonbreath Chili
-    [1252554] = true, -- Dragonfire Potion (Forever cone Fire hit + DoT)
+    -- Instant effects, short throws and triggered hits.
+    [1940] = 1.5, [4065] = 1.5, [4067] = 1.5, [4069] = 1.5, [10578] = 1.5,
+    [11351] = 1.5, [12278] = 1.5, [12543] = 1.5, [12562] = 1.5, [13184] = 1.5,
+    [13241] = 1.5, [15239] = 1.5, [15851] = 1.5, [17283] = 1.5, [18374] = 1.5,
+    [19784] = 1.5, [26789] = 1.5, [1252554] = 1.5, [1269192] = 1.5, [1269268] = 1.5,
+    [1269272] = 1.5, [1269334] = 1.5, [1284784] = 1.5, [1295039] = 1.5, [1326475] = 1.5,
+    -- Dynamite, grenades and other projectiles, including SAF-T and EZ-Thro.
+    [4054] = 2.4, [4061] = 2.4, [4062] = 2.4, [4064] = 1.7, [4066] = 1.7,
+    [4068] = 2.1, [8331] = 2.4, [12419] = 2.4, [12421] = 2.4, [13237] = 3.2,
+    [13808] = 2.4, [19769] = 2.1, [23000] = 2.4, [23063] = 2.4, [1269155] = 2.4,
+    [1269161] = 1.7, [1269216] = 1.7, [1269264] = 2.4, [1269270] = 2.4,
+    [1269278] = 2.4, [1269282] = 2.4, [1269330] = 2.1, [1284780] = 2.4,
+    [1298707] = 3.2, [1337177] = 1.8, [1309685] = 1.5,
+    [434488] = 30.6, [436445] = 1.5, -- Shawarmageddon: Spicy! and its Fire Strike
+    -- Oil of Immolation, Thunderbrew's Boot Flask, Goblin Dragon Gun and Cloak of Fire.
+    [11350] = 15.6, [12257] = 5.6, [13183] = 10.6, [18364] = 15.6,
 }
 local SHADOW_PROC_VETO_IDS = {
+    [16375] = true, -- Faintly Glowing Skull
     [1260198] = true, -- Undead Touch of the Grave (Forever)
 }
 local fw = {
     fireItemAt = nil, castUntil = {}, channelUntil = {}, channelFallback = {},
-    obsAt = {}, obsUsed = {}, obsConsumedAt = {},
+    obsAt = {}, obsUsed = {}, obsConsumedAt = {}, shield = {},
     shadowFrame = { at = nil, items = {} },
     hits = 0, dpHits = 0, plateHits = 0, batched = 0, drop = 0,
     dpVetoCast = 0, dpVetoItem = 0, dpVetoChan = 0, dpVetoOpt = 0, dpDropBatched = 0,
 }
 EP.flameWrathState = fw
+
+-- Flametongue, Dragonbreath Chili and Spicy! can add Fire damage to melee hits.
+-- The player's spell name can arrive on either side of the hit in its frame.
+function EP.NoteShieldSpell(now, id)
+    if id == 18818 then fw.shield[4] = now
+    elseif id == 18817 then fw.shield[32] = now
+    elseif id == 10444 or id == 16368 or id == 29469 or id == 29470 or id == 15851 or id == 436445 then
+        fw.shield.otherFire = now
+    end
+end
+
+local function Recent(at, now, limit)
+    return at and at <= now and now - at <= limit
+end
 
 -- Touch of the Grave and Shadow Oil both hit with Shadow. The client names each ahead of its hit
 -- or at the end of the hit's frame, in their order: names that came first wait here for theirs.
@@ -1011,6 +1052,10 @@ function EP.HasActiveDamageProcSchool(school)
     return true
 end
 
+local function ProcSpells(proc, school)
+    return (proc.procSpellsBySchool and proc.procSpellsBySchool[school]) or proc.procSpells
+end
+
 function EP.DamageProcObserved(school, now, castAtId, cdAtId)
     local proc = st.activeProcs and st.activeProcs[school]
     if not proc then return false end
@@ -1018,7 +1063,7 @@ function EP.DamageProcObserved(school, now, castAtId, cdAtId)
         local obsAt = fw.obsAt[school]
         return obsAt ~= nil and not fw.obsUsed[school] and now >= obsAt and now - obsAt <= 0.05
     end
-    local spells = (proc.procSpellsBySchool and proc.procSpellsBySchool[school]) or proc.procSpells
+    local spells = ProcSpells(proc, school)
     if not spells then return false end
     for i = 1, #spells do
         local sid = spells[i]
@@ -1056,7 +1101,7 @@ local function HoldTargetHit(now, action, flag, amount, school)
     end)
 end
 
-function EmitDamageProcHit(unit, now, action, flag, amount, school, own, lineKind, hitSpell, observed)
+function EmitDamageProcHit(unit, now, action, flag, amount, school, own, lineKind, hitSpell, observed, savedAnchor)
     if action ~= "WOUND" or own ~= true or lineKind ~= "SPELL_DAMAGE" then return false end
     local offTarget = unit ~= nil and unit ~= "target"
     if offTarget and school == 1 then return false end
@@ -1069,7 +1114,46 @@ function EmitDamageProcHit(unit, now, action, flag, amount, school, own, lineKin
         return false
     end
     if proc.exactSpell and Plain(hitSpell) and type(hitSpell) == "number"
-        and hitSpell ~= proc.procSpells[1] then return false end
+        and hitSpell ~= ProcSpells(proc, school)[1] then return false end
+    if proc.id == 1168 then
+        local shield = fw.shield
+        if school == 4 then
+            if Recent(shield.otherFire, now, 0.13) then return false end
+            -- One blast can strike many enemies, but its name must not also
+            -- confirm an extra attack on the same enemy within that batch.
+            if Recent(shield[unit], now, 0.05) then return false end
+            -- A late spell name cannot tell two pending Fire hits on one enemy
+            -- apart. Reject both, regardless of the order of frame callbacks.
+            local waiting = shield.pending and shield.pending[unit]
+            if waiting and not savedAnchor then
+                waiting.ambiguous = true
+                return false
+            end
+        end
+        observed = observed or (Plain(hitSpell) and type(hitSpell) == "number") or Recent(shield[school], now, 0.05)
+        if not savedAnchor and (not observed or (school == 4 and Recent(shield.swing, now, 0.13))) then
+            -- Keep the original plate while waiting for the frame's incoming melee hit
+            -- or a late spell name. An outgoing swing can also carry unnamed Flametongue.
+            local anchor = ns.CaptureMessageAnchor and ns.CaptureMessageAnchor(offTarget and unit or nil) or {}
+            local pending
+            if school == 4 then
+                pending = {}
+                shield.pending = shield.pending or {}
+                shield.pending[unit] = pending
+            end
+            ns.After(0, function()
+                if pending then
+                    shield.pending[unit] = nil
+                    if pending.ambiguous then return end
+                end
+                if shield ~= fw.shield or not st.activeProcs or st.activeProcs[school] ~= proc then return end
+                EmitDamageProcHit(unit, now, action, flag, amount, school, true, lineKind, nil, observed, anchor)
+            end)
+            return true
+        end
+        if not observed and (not Recent(shield.taken, now, 0.10)
+            or (school == 4 and Recent(shield.swing, now, 0.13))) then return false end
+    end
     if proc.requireObserved then
         if offTarget then return false end
         if Plain(hitSpell) and type(hitSpell) == "number" then
@@ -1116,8 +1200,9 @@ function EmitDamageProcHit(unit, now, action, flag, amount, school, own, lineKin
         return false
     end
 
-    local anchor = ns.CaptureMessageAnchor and ns.CaptureMessageAnchor(offTarget and unit or nil) or nil
+    local anchor = savedAnchor or (ns.CaptureMessageAnchor and ns.CaptureMessageAnchor(offTarget and unit or nil) or nil)
     if offTarget and not (anchor and anchor.plate) then return false end
+    if proc.id == 1168 and school == 4 then fw.shield[unit] = now end
 
     if offTarget then
         fw.plateHits = (fw.plateHits or 0) + 1
@@ -1939,6 +2024,12 @@ local function ApplyVetoRec(rec, now, cls)
 end
 
 local function HandleChannelEvent(starting, spellID, active)
+    if spellID == 13183 then
+        fw.channelFallback[4] = nil
+        fw.channelUntil[4] = starting and ns.Now() + FIRE_ITEM_VETO_IDS[13183] or nil
+        if not starting then ExtendVeto(4, ns.Now() + 0.25) end
+        return
+    end
     if not (active and next(active) ~= nil) then return end
     local now = ns.Now()
     for sch in pairs(active) do
@@ -2018,15 +2109,20 @@ function m.OnEvent(_, event, a1, a2, a3)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not (Plain(a1) and a1 == "player" and Plain(a3) and type(a3) == "number") then return end
         SyncShamanShieldCast(a3, watching)
+        EP.NoteShieldSpell(ns.Now(), a3)
         if OBSERVED_PROC_SCHOOL[a3] then
             if watching then NoteObservedProc(ns.Now(), a3, false) end
             return
         end
-        if FIRE_ITEM_VETO_IDS[a3] then
+        local fireWindow = FIRE_ITEM_VETO_IDS[a3]
+        if fireWindow then
             local now = ns.Now()
             fw.fireItemAt = now
-            -- Oil of Immolation (11350) pulses direct Fire damage every 3 s for 15 s.
-            if a3 == 11350 then ExtendVeto(4, now + 15.60) end
+            if a3 == 13183 then
+                if not fw.channelUntil[4] then fw.channelFallback[4] = now + fireWindow end
+            elseif fireWindow > 1.5 then
+                ExtendVeto(4, now + fireWindow)
+            end
             return
         end
         if a3 == 426320 or a3 == 426331 then -- Shadowflame and Invocation
@@ -2037,6 +2133,8 @@ function m.OnEvent(_, event, a1, a2, a3)
             ExtendVeto(32, ns.Now() + 0.60)
             return
         end
+        -- The shield's Flamestrike shares its localized name with the Mage spell.
+        if a3 == 18818 or a3 == 18816 then return end
         -- O(1) direct dispatch for all catalogued spell ranks (zero S.Is / pairs loops).
         local act = vetoAction[a3]
         if act then
@@ -2185,6 +2283,7 @@ function m.OnEvent(_, event, a1, a2, a3)
 end
 
 local function ClearObservedProcs()
+    fw.shield = {}
     for k in pairs(fw.obsAt) do fw.obsAt[k] = nil end
     for k in pairs(fw.obsUsed) do fw.obsUsed[k] = nil end
     for k in pairs(fw.obsConsumedAt) do fw.obsConsumedAt[k] = nil end

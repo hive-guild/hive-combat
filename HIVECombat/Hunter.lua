@@ -1647,6 +1647,7 @@ do
         local d = BM.dec
         if not d then d = {}; BM.dec = d end
         d.count, d.left, d.state, d.palette, d.spell, d.glow = count, oldestLeft, "WAIT", "wait", "summonHawk", false
+        d.leftLit, d.rightLit = count > 0, false
         -- A melee build can explicitly keep the hawk counter. Leave the
         -- action to Survival until the player starts shooting again.
         if db and db.hunterHawk == "on" and W.Mode() == "melee" and WeaveOn() then
@@ -1657,6 +1658,7 @@ do
         local refresh = tonumber(db and db.hunterHawkRefresh) or 6.0
         local hawkReady = S.Knows("summonHawk") == true and S.Castable("summonHawk")
         local arcaneReady = S.Knows("arcaneShot") == true and S.Castable("arcaneShot") and not S.Far("arcaneShot")
+        d.leftLit, d.rightLit = count > 0 or hawkReady, arcaneReady
         -- The last of the list (turret.apl.siml with hawks): while the other two share their cooldown.
         local aimedReady = S.Knows("aimedShot") == true and S.Castable("aimedShot") and not S.Far("aimedShot") and not S.Moving("aimedShot")
         local needHawk = count < C.HAWK_MAX or (oldestLeft ~= nil and oldestLeft <= refresh)
@@ -1723,6 +1725,7 @@ do
         local d = MM.dec
         if not d then d = {}; MM.dec = d end
         d.charges, d.left, d.state, d.palette, d.spell, d.glow = charges, left, "COOL", "wait", "sniperShot", false
+        d.leftLit, d.rightLit = charges > 0 or sniperNear, aimedNear
         -- The next shot, Sniper Shot's window or not: Arcane Shot, Aimed Shot, and Sniper Shot, the least damage per second of
         -- casting, once neither is ready (turret.apl.siml). A target too far for them leaves it, whose range is longer.
         if TargetEnemy() == false or W.VolleyActive(now) then
@@ -1750,8 +1753,10 @@ do
         local K = S.Kit()
         if not K then return nil end
         local t = { parent = parent }
-        local window = pipCount == C.HAWK_MAX and "summonHawk" or "sniperShot"
-        S.CardOnly(t, { own = { [window] = true }, keep = window, mate = "arcaneShot" })
+        local hawk = pipCount == C.HAWK_MAX
+        t.window, t.mate = hawk and "summonHawk" or "sniperShot", hawk and "arcaneShot" or "aimedShot"
+        S.CardOnly(t, { own = { [t.window] = true }, keep = t.window, mate = t.mate })
+        S.CardSides(t, t.window, t.mate)
         t.plates = {}
         for _, kind in ipairs({ "wait", "twist", "swing" }) do
             local plate, text = S.Head(parent, K.PLAQUES[kind], "")
@@ -1759,25 +1764,17 @@ do
             plate:Hide()
             t.plates[kind] = { plate = plate, text = text }
         end
-        t.window = window
-        t.side = S.Field(parent, S.CARD.FIELD)
-        S.CardShape(t.side)
-        S.CardSpell(t.side, t.window, false)
-        t.side:Hide()
-        t.mainMarks, t.sideMarks = S.CardMarks(t.main, pipCount), S.CardMarks(t.side, pipCount)
-        -- Both stand under a row's word: off, so that the first one shown lifts it.
-        if S.CARD.ROW then t.mainMarks.On(false); t.sideMarks.On(false) end
-        t.marks, t.seconds = t.mainMarks, S.FieldTime(t.main)
-        S.SetTime(t.main, nil)
-        S.SetTime(t.side, nil)
+        t.windowField = t.flankL or t.main
+        t.marks = S.CardMarks(t.windowField, pipCount)
+        t.marks.On(false)
+        t.seconds = S.SetTime(t.windowField, nil)
         function t.Lay() return (S.CardLay(t)) end
         t.Lay()
         return t
     end
 
-    -- Keep the window's time and marks on its own picture. Only make room
-    -- for a second picture when the next shot is a different spell.
-    function BM.PaintSpecTile(t, word, palette, spell, glow, count, seconds, sample)
+    -- The window keeps the left field, even when the next shot changes.
+    function BM.PaintSpecTile(t, word, palette, spell, glow, count, seconds, sample, decision)
         local K = S.Kit()
         local kind = palette or "wait"
         if t.kind ~= kind then
@@ -1792,13 +1789,19 @@ do
             if K and K.FitPlaque then K.FitPlaque(p.text) end
             t.word = word
         end
-        local side = seconds ~= nil and spell ~= t.window and not S.CARD.ROW   -- a row keeps it at its own end
-        t.side:SetShown(side)
-        t.mainMarks.On(not side and count ~= nil)
-        t.sideMarks.On(side)
-        t.marks, t.marksOn = side and t.sideMarks or t.mainMarks, count
+        t.marks.On(count ~= nil)
+        t.marksOn = count
         t.marks:FillMarks(count or 0, "run")
-        S.CardSpell(t.main, spell, seconds == nil and not sample)
+        S.CardSpell(t.main, spell, false)
+        -- Show the shared cooldown only once. The window's own time takes
+        -- priority over a sweep on the same field.
+        local right = S.CARD.ROW and t.card.hpMate.hpShown or t.mate
+        local shared = t.window == "summonHawk" and right == "arcaneShot"
+        S.SideSpells(t, t.window, right, not sample and not shared and seconds == nil, not sample)
+        if t.flankL then
+            S.Lit(t.flankL, sample or (decision and decision.leftLit) == true)
+            S.Lit(t.flankR, sample or (decision and decision.rightLit) == true)
+        end
         S.Lit(t.main, kind ~= "wait")
         local glowKind, glowColor = S.GlowKind(), S.GlowColor()
         if t.Lay and t.layKind ~= glowKind and not S.Locked() then
@@ -1810,9 +1813,7 @@ do
             t.main.glow(t.glow, glowColor)
             t.glowPrev, t.glowPrevK, t.glowPrevC = glow, glowKind, glowColor
         end
-        S.SetTime(t.main, not side and seconds or nil)
-        S.SetTime(t.side, side and seconds or nil)
-        t.seconds = side and t.side.hpTime or t.main.hpTime
+        S.SetTime(t.windowField, seconds)
     end
 
     anchor.bottomExtra = function() return S.ChipBottomExtra(anchor, "HUNTER") end
@@ -1871,7 +1872,8 @@ do
                 Say("hawk", d.state .. " " .. d.why)
             end
             -- The older hawk keeps ticking through the shared cooldown and the next shot.
-            BM.PaintSpecTile(t, d.state, d.palette, d.spell, d.glow, (d.count > 0 or d.spell == "summonHawk") and d.count or nil, d.left)
+            local count = (d.count > 0 or d.spell == "summonHawk") and d.count or nil
+            BM.PaintSpecTile(t, d.state, d.palette, d.spell, d.glow, count, d.left, false, d)
             if not t.frame:IsShown() then t.frame:Show() end
             return
         end
@@ -1897,7 +1899,7 @@ do
                 Say("sniper", d.state .. (d.charges > 0 and (" " .. d.charges .. "/3") or "") .. " " .. d.why)
             end
             -- The timer and the remaining charges belong to Sniper Shot.
-            BM.PaintSpecTile(t, d.state, d.palette, d.spell, d.glow, d.charges > 0 and d.charges or nil, d.left)
+            BM.PaintSpecTile(t, d.state, d.palette, d.spell, d.glow, d.charges > 0 and d.charges or nil, d.left, false, d)
             if not t.frame:IsShown() then t.frame:Show() end
             return
         end
@@ -3547,8 +3549,8 @@ do
         local run = rawget(t.details and t.shot or t.main, "hpRun")
         add(("%sSpell=%s foot=%s marks=%s"):format(name, tostring(t.main.hpSpell or "-"),
             run and run:IsShown() and tostring(rawget(run, "hpTone") or "run") or "-",
-            t.marks and tostring(t.marksOn or "off") .. "/" .. tostring(rawget(t.marks, "hpCount") or "?") or "-")
-            .. (t.side and t.side:IsShown() and (" side=" .. t.window) or ""))
+            t.marks and tostring(t.marksOn or "off") .. "/" .. tostring(rawget(t.marks, "hpCount") or "?") or "-"))
+        if t.window then S.CheckSides(t, add) end
     end
     local function Cat2Part()
         local wa, wk = S.Watch("aimedShot"), S.Watch("striderKick")

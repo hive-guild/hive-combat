@@ -468,6 +468,7 @@ local function BuildTile(parent, isSample)
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
     S.CardOnly(t, { own = { shiftingPower = true }, keep = "shiftingPower", mate = "shred" })
+    S.CardSides(t, "shiftingPower", "shred")
 
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist" }) do
@@ -523,7 +524,15 @@ local function Paint(t, word, palette, spell, now, isPreview)
         t.word, t.wordSpell = word, spell
     end
     S.CardSpell(t.main, spell, not isPreview)
+    local shift = isPreview or S.Knows("shiftingPower") == true
+    S.SideSpells(t, "shiftingPower", "shred", shift and not isPreview, false)
     S.Lit(t.main, now == true)
+    S.Visible(t.flankL or t.main, shift)
+    if t.flankL then
+        S.Visible(t.flankR, shift and (isPreview or S.Knows("shred") ~= false))
+        S.Lit(t.flankL, isPreview or st.lastReady)
+    end
+    S.Lit(t.flankR or t.card.hpMate, isPreview or st.shred)
     local glowKind, color = S.GlowKind(), S.GlowColor()
     SyncGateGlows(t)
     -- Laid anew only where the highlight's kind changed, and out of a fight (else SetSize and SetPoint of the frames
@@ -637,17 +646,19 @@ Update = function()
     end
     st.disabled = not ns.ClassDisplaysEnabled()
     local cat = InCatForm()
+    local knowsShred = S.Knows("shred") ~= false
+    local hasAction = knowsShred or S.Knows("shiftingPower") ~= false
     local t = tile or (on and Tile()) or nil
     if t then
-        local show = on and S.inCombat and cat
+        local show = on and S.inCombat and cat and hasAction
         st.shown = show
         st.tileWhy = not ns.ClassDisplaysEnabled() and "classDisplays" or not on and (Db().feralTile == "off" and "option" or "noTalent")
-            or (not S.inCombat and (unlocked and "unlocked" or "ooc")) or (not cat and "form") or "shown"
+            or (not S.inCombat and (unlocked and "unlocked" or "ooc")) or (not cat and "form") or (not hasAction and "noSpell") or "shown"
         if S.inCombat then Say("tile", st.tileWhy) end
         -- A free cast can outlast the run to the next mob. Keep the proc line, with no SHRED call until in reach.
-        local shred = show and S.Knows("shred") ~= false and TargetEnemy() == true and not S.Far("shred")
+        local shred = show and knowsShred and TargetEnemy() == true and not S.Far("shred")
         if t.oomWrap then S.Visible(t.oomWrap, shred) end
-        if t.oomSide then S.Visible(t.oomSide, show and not shred) end
+        if t.oomSide then S.Visible(t.oomSide, show and knowsShred and not shred) end
         st.shred = shred
         if show then
             local ready = S.Knows("shiftingPower") == true and S.Castable("shiftingPower")
@@ -671,7 +682,7 @@ Update = function()
     else
         st.shown = false
     end
-    oocCc.Sync(t and t.parent, on and cat, Db().clearcastOoc == true, unlocked, not cat and "form" or "tileOff")
+    oocCc.Sync(t and t.parent, on and cat and knowsShred, Db().clearcastOoc == true, unlocked, not cat and "form" or "tileOff")
     UpdateDebuffs(on, cat)
 end
 FL.Update = Update
@@ -789,6 +800,7 @@ end
 -- its Energy cap and Mana reserve (settings, never the power read), Clearcasting, the chips and the display. Runs
 -- without a tile (a bear or a moonkin, switched off, before its first build): it then says why there is none.
 function m.Check(_, add)
+    S.CheckSides(tile, add)
     local db = Db()
     add(("talents sp=%s oom=%s"):format(TF(S.Talent("shiftingPower")), TF(S.Talent("omenOfClarity"))))
     local form = FormWord()

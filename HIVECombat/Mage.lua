@@ -3,7 +3,7 @@
 -- Each tile is one card, its head and its picture the spell to press next:
 --   * Arcane: BLAST, WRATH / TOO LATE, FIRE BLAST, CONSERVE, MISSILES, with the Arcane Charges as marks and their 18 s as its time.
 --   * Fire: FIRE BLAST, ARCANE, PYRO 1.5s, MISSILES, HOLD or BUILD. At its left Heating Up's stacks, at its right the Scorch
---     timer; without the timer there the card alone, the stacks as the picture's count.
+--     timer or Fire Blast's cooldown. A row keeps the stacks on Fire Blast.
 --   * Frost: SHATTER (Frostbolt), then LANCE, or LANCE x4, with Fingers of Frost's charges, CONE, BARRIER, SNAP or FROST.
 --
 -- Grounded in WoW Forever game data (wowsims/forever a73af71451):
@@ -367,6 +367,7 @@ local function ArcaneState(now, enemy)
     local anyStacks = wrathNeed <= 0
 
     local d = arcaneDec
+    d.wrathReady = wrathReady
     d.stacks = stacks
     d.left = left
     d.state = "BLAST"
@@ -544,6 +545,9 @@ local function Paint(t, word, palette, spell, lit, glow, sweep)
     S.Lit(t.main, lit)
     Relay(t)
     local kind, color = S.GlowKind(), S.GlowColor()
+    -- A native PYRO can take over while Fire Blast is still ready. Only
+    -- an inset highlight can be covered by the game's head in that case.
+    if S.CARD.ROW and kind == "proc" and t.huWrap and spell == "fireBlast" then kind = "corners" end
     if t.glowOn ~= glow or t.glowKind ~= kind or t.glowColor ~= color then
         t.glow = glow and kind or "none"
         t.main.glow(t.glow, color)
@@ -708,10 +712,9 @@ local function JoinStacks(t)
     if t.huFace then pcall(S.Kit().Join, t.huFace.hpCell, t.huFace, S.CardRoom() < 0 and (t.timerSide == "left" and "left" or "right") or nil) end
 end
 
--- The stacks: beside the card a lit field over the gray one, the figure in its corner; on the card alone the
--- picture's count. Which of them stands is laid out (Lay), the other is built when it is first needed.
+-- Fire's row keeps the count on Fire Blast. The card and the Arcane hybrid have a separate field for it.
 local function AttachStacks(t)
-    if not t.timerSide then
+    if S.CARD.ROW and t.Side then
         Attach(t, "huPic", "huStackWhy", function()
             t.huPicWrap, t.huPicBox, t.huChip = PictureCount(t, t.main, 2, "HeatingUp", "heatingUpBuff", 3)
         end)
@@ -1044,9 +1047,8 @@ M.anchors = { arcane = arcaneAnchor, fire = fireAnchor, frost = frostAnchor }
 local tiles = {}
 local unlocked = {}
 
--- Where the Scorch timer stands beside the Fire card, Heating Up at the other side: "left", "right" (balanced), or nil: it
--- has a place of its own, or there is none, and the card stands alone. By the settings, not by a pause of the displays:
--- the row then keeps its shape for a fight that resumes them.
+-- Where the Scorch timer stands beside the Fire card: "left", "right" (balanced), or nil for a free or disabled timer.
+-- Use settings so pausing displays never changes the row's shape mid-fight.
 local function ScorchSide()
     local mode = S.SideDockMode(scorchTimerAnchor)
     if mode == "free" or not ((FireWhy()) and ScorchTimerConfigured()) then return nil end
@@ -1055,7 +1057,10 @@ end
 scorchTimerAnchor.noHost = function() return not (FireWhy()) end
 
 -- How far a card reaches to the side, for the gear procs beside it.
-local function CardReach() return S.CARD.W / 2 + (S.GlowRoom(S.CARD.W, C.H)) end
+local function CardReach()
+    if not S.CARD.ROW then return S.SideRoom() end
+    return S.CARD.W / 2 + (S.GlowRoom(S.CARD.W, C.H))
+end
 arcaneAnchor.gearReach, frostAnchor.gearReach = CardReach, CardReach
 fireAnchor.gearReach = function()
     if ScorchSide() then return (S.SideRoom()) end
@@ -1170,6 +1175,7 @@ end
 local function BuildArcane(parent, isSample)
     local t = BaseTile(parent, isSample, { own = { arcaneBlast = true }, keep = "arcaneBlast", mate = "arcaneWrath" })
     if not t then return nil end
+    S.CardSides(t, "fireBlast", "arcaneWrath")
     -- The Arcane charges as marks along the foot, the window's time over them.
     t.marks = S.CardMarks(t.main, C.AB_MAX)
     t.seconds = S.FieldTime(t.main)
@@ -1191,12 +1197,12 @@ local function AttachFireParts(t)
     AttachFfbHold(t)
 end
 
--- Heating Up | Fire Blast's card | the Scorch timer, its places gray until the game draws them; without the timer beside
--- it the card alone, the stacks as the picture's count.
+-- The docked Scorch timer takes the place of Fire Blast's clock.
 local function BuildFire(parent, isSample)
     local t = BaseTile(parent, isSample, { own = { fireBlast = true }, keep = "fireBlast", mate = "pyroblast" })
     if not t then return nil end
-    t.hu, t.scorch = S.Field(parent, S.CARD.FIELD, "heatingUpBuff"), S.Field(parent, S.CARD.FIELD)
+    S.CardSides(t, "heatingUpBuff", "fireBlast")
+    t.hu, t.scorch = t.flankL or S.Field(parent, S.CARD.FIELD, "heatingUpBuff"), S.Field(parent, S.CARD.FIELD)
     t.scorch.icon:SetTexture(S.SpellTexture(C.SCORCH_ICON) or C.SCORCH_FALLBACK)
     for _, f in ipairs({ t.hu, t.scorch }) do
         S.CardShape(f)
@@ -1218,8 +1224,8 @@ local function BuildFire(parent, isSample)
         local side = t.Side()
         t.timerSide = side
         -- A row has the stacks on Fire Blast itself.
-        local onPicture = side == nil or S.CARD.ROW == true
-        t.hu:SetShown(not onPicture)
+        t.hu:SetShown(not S.CARD.ROW)
+        if t.flankR then t.flankR:SetShown(not side) end
         t.scorch:SetShown(side ~= nil)
         if side then
             local left, right = t.hu, t.scorch
@@ -1231,7 +1237,6 @@ local function BuildFire(parent, isSample)
             end
         end
         if not isSample then AttachStacks(t) end
-        if t.huPicWrap then S.Visible(t.huPicWrap, onPicture) end
         local at = S.CardRoom() < 0 and side or nil
         JoinStacks(t)
         if t.timer then JoinFace(t.timer.face, at and (at == "left" and "right" or "left")) end
@@ -1251,6 +1256,7 @@ end
 local function BuildFrost(parent, isSample)
     local t = BaseTile(parent, isSample, { own = { iceLance = true }, keep = "iceLance", mate = "frostbolt" })
     if not t then return nil end
+    S.CardSides(t, "iceLance", "iceBarrier")
     if not isSample then AttachFrostParts(t) end
     return t
 end
@@ -1315,6 +1321,14 @@ local function PaintArcane(t, d)
     -- The window's time stands in the picture, so none of a cooldown's.
     Paint(t, d.state, d.palette, ARCANE_SPELL[d.state] or "arcaneBlast", d.state ~= "TOO LATE" and d.state ~= "AB UP" and not d.far and d.why ~= "moving",
         d.glow == true, false)
+    -- In the hybrid the game's Heating Up stacks have the left field to themselves.
+    local live = S.inCombat and not t.isSample
+    local hybrid = t.flankL and live and ArcaneFire()
+    S.SideSpells(t, hybrid and "heatingUpBuff" or "fireBlast", "arcaneWrath", live and not hybrid, live)
+    if t.flankL then
+        S.Lit(t.flankL, not hybrid and (not live or S.Castable("fireBlast")))
+        S.Lit(t.flankR, not live or d.wrathReady)
+    end
     -- The charges in guard (a resource), in miss once it is too late.
     if t.marks then t.marks:FillMarks(d.stacks, d.state == "TOO LATE" and "miss" or "guard") end
     -- In a row the charges' window stands on Arcane Blast; the channel that is held for has its own picture there.
@@ -1327,13 +1341,18 @@ end
 local function PreviewStacks(t, n)
     S.Lit(t.hu, n ~= nil)
     if n or rawget(t.hu, "hpCount") then S.SetCount(t.hu, n) end
-    if t.timerSide and not S.CARD.ROW then n = nil end
+    if not S.CARD.ROW then n = nil end
     if n or rawget(t.main, "hpCount") then S.SetCount(t.main, n) end
 end
 
 local function CanPyro(now, enemy)
     return enemy ~= false and not (st.pyroUntil and now < st.pyroUntil or st.pyroSettle and now < st.pyroSettle)
         and not S.Far("pyroblast") and (st.pomActive or not S.Moving("pyroblast"))
+end
+
+local function FireSides(t, live, ready)
+    S.SideSpells(t, "heatingUpBuff", "fireBlast", false, live and (S.CARD.ROW or not t.timerSide))
+    if t.flankR then S.Lit(t.flankR, ready) end
 end
 
 local function PaintFire(t, fbReady, abDue, enemy)
@@ -1344,14 +1363,15 @@ local function PaintFire(t, fbReady, abDue, enemy)
     if t.huWrap then S.Visible(t.huWrap, CanPyro(ns.Now(), enemy)) end
     if ab then
         local far = S.Far("arcaneBlast")
-        Paint(t, "ARCANE BLAST", far and "wait" or "twist", "arcaneBlast", not far, not far)
+        Paint(t, "ARCANE BLAST", far and "wait" or "twist", "arcaneBlast", not far, not far, false)
     elseif fbReady then
         -- A Frostfire build's HOLD BLAST (the game's, two Fingers of Frost) would stand over a highlighted Fire Blast: there
         -- it stays dark (in doubt, silent).
-        Paint(t, "FIRE BLAST", "twist", "fireBlast", true, not S.Has("fingersOfFrost"))
+        Paint(t, "FIRE BLAST", "twist", "fireBlast", true, not S.Has("fingersOfFrost"), false)
     else
-        Paint(t, "BUILD", "wait", "fireBlast", false, false)
+        Paint(t, "BUILD", "wait", "fireBlast", false, false, false)
     end
+    FireSides(t, true, fbReady)
     if t.ffbHoldWrap then S.Visible(t.ffbHoldWrap, S.inCombat and fbReady and S.Has("fingersOfFrost")) end
     if t.FireMissilesWrap then
         local enabled = S.inCombat and S.Has("missileBarrage") and not ArcaneOn()
@@ -1364,7 +1384,16 @@ end
 -- As in a fight at two Heating Up stacks.
 local function PreviewFire(t)
     Paint(t, "FIRE BLAST", "twist", "fireBlast", true, true, false)
+    FireSides(t, false, true)
     PreviewStacks(t, 2)
+end
+
+local function FrostSides(t, spell, live, lance, ready)
+    S.SideSpells(t, "iceLance", spell, live, live)
+    if t.flankL then
+        S.Lit(t.flankL, lance)
+        S.Lit(t.flankR, ready)
+    end
 end
 
 local function PaintFrost(t, enemy)
@@ -1383,9 +1412,11 @@ local function PaintFrost(t, enemy)
     local cocCooling = cocLeft ~= nil and cocLeft >= C.SNAP_LEFT
     local snapOn = S.inCombat and snapWanted and cocCooling and S.Castable("coldSnap")
     st.lanceReady, st.coneArmed, st.snapOn = lanceReady, coneArmed, snapOn
+    local right = barrierWanted and "iceBarrier" or "coneOfCold"
     -- The lowest of all: whatever the game draws stands over it.
     if snapOn then Paint(t, "SNAP", "twist", "coldSnap", true, true)
-    else Paint(t, "FROST", "wait", "frostbolt", false, false, false) end
+    else Paint(t, "FROST", "wait", S.CARD.ROW and right or "frostbolt", false, false, false) end
+    FrostSides(t, right, true, lanceReady, barrierReady or (not barrierWanted and S.Castable("coneOfCold")))
     local barrierMode = db.mageBarrierMode == "frigid" and "frigid" or "shield"
     if t.barrierWrap then S.Visible(t.barrierWrap, S.inCombat and barrierReady and barrierMode == "shield") end
     if t.frigidWrap then S.Visible(t.frigidWrap, S.inCombat and barrierReady and barrierMode == "frigid") end
@@ -1424,6 +1455,7 @@ end
 local function PreviewFrost(t)
     local any = Db().mageFrostFoF == "any"
     Paint(t, any and "LANCE x4" or "SHATTER", "twist", any and "iceLance" or "frostbolt", true, true, false)
+    FrostSides(t, "iceBarrier", false, true, true)
     S.SetCount(t.main, 1)
     for _, key in ipairs({ "FingersOfFrostWrap", "barrierWrap", "frigidWrap", "coneWrap" }) do S.Visible(t[key], false) end
 end
@@ -1596,6 +1628,7 @@ Update = function(now)
             S.Visible(f.FireMissilesSide, false)
             if arcaneOn then Paint(f, "BUILD", "wait", "fireBlast", false, false, false)
             else Paint(f, "HOLD", "swing", "arcaneMissiles", true, false, false) end
+            FireSides(f, true, false)
             S.Visible(f.frame, true)
         elseif show then
             -- FIRE BLAST only at a living enemy in Fire Blast's range (else a Fireball from 30 yards out is told to
@@ -1649,6 +1682,7 @@ Update = function(now)
             if rawget(f.main, "hpCount") then S.SetCount(f.main, nil) end
             if arcaneOn or fireOn then Paint(f, "FROST", "wait", "frostbolt", false, false, false)
             else Paint(f, "HOLD", "swing", "arcaneMissiles", true, false, false) end
+            FrostSides(f, Db().mageBarrier ~= false and S.Has("iceBarrier") and "iceBarrier" or "coneOfCold", true, false, false)
             S.Visible(f.frame, true)
         elseif show then
             PaintFrost(tiles.frost, cachedEnemy)
@@ -1902,6 +1936,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         end
         if S.Is("coneOfCold", id) then
             S.Cast("coneOfCold")
+            Sweeps()
             if live then Update(now) end
             return
         end
@@ -2015,6 +2050,7 @@ local function TilePart(add, name, on, why, t, a)
     end
     add(("%sVis=%s plaque=%s/%s pic=%s glow=%s"):format(name, Vis(t.frame), tostring(t.word or "-"),
         tostring(t.kind or "-"), tostring(rawget(t.main, "hpSpell") or "-"), tostring(t.glow or "none")))
+    if name ~= "fire" or S.CARD.ROW or not t.timerSide then S.CheckSides(t, add) end
     add(("%sAnchor=%s,%s w=%s"):format(name, Coord(Db()[a.key .. "X"]), Coord(Db()[a.key .. "Y"]), Coord(t.width))
         .. (a.pending and " pending" or ""))
 end
@@ -2065,8 +2101,8 @@ function m.Check(_, add)
         local f = t.fire
         add(("fireState=%s why=%s pyroBox=%s"):format(st.fireState, tostring(st.fireWhy or "-"), Box(f, "hu", st.huWhy)))
         -- Where Heating Up's stacks stand (beside the card or as the picture's count), the highlight inside PYRO 1.5s.
-        add(("look stacks=%s box=%s pyroGlow=%d"):format(f and f.timerSide and "beside" or "picture",
-            Box(f, f and f.timerSide and "huSide" or "huPic", st.huStackWhy), f and f.gateGlows and #f.gateGlows or 0))
+        add(("look stacks=%s box=%s pyroGlow=%d"):format(S.CARD.ROW and "picture" or "beside",
+            Box(f, S.CARD.ROW and "huPic" or "huSide", st.huStackWhy), f and f.gateGlows and #f.gateGlows or 0))
         add("fireAb=" .. tostring(st.fireAb or "-"))
         if st.fireMbWhy and st.fireMbWhy ~= "off" then add("fireMb=" .. tostring(st.fireMbWhy)) end
         if f and f.FireMissilesWrap then add("fireMbSide=" .. Vis(f.FireMissilesSide)) end

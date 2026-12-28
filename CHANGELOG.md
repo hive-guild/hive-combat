@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.9.2
+
+**Shadow Priest**
+
+- Mind Blast is back on the left and Shadow Word: Death on the right. You can see both cooldowns in Card and Row, even while you channel Mind Flay.
+- In Row, the time left on Mind Flay now sits next to HOLD FLAY.
+
+**More timers in Card and Row**
+
+- Arms shows Mortal Strike and Overpower, Elemental shows Lightning Mastery and Chain Lightning, and Destruction shows Conflagrate and Shadowburn.
+- Hunters can watch their hawks or Sniper shots beside the next shot. On a Rogue, Death Mark, Adrenaline Rush and Blade Flurry switch from time left to cooldown when they end.
+- Mages, Feral Cats, healers and Holy Shock builds also get more spell timers. Active effects and charges still take priority.
+
+**Skullflame Shield**
+
+- SKULLFLAME shows the damage from Drain Life and Flamestrike. If another item could have dealt the same type of damage, HIVE skips that card.
+
+---
+
+**Schattenpriester**
+
+- Gedankenschlag steht wieder links, Schattenwort: Tod rechts. In Karte und Zeile siehst du beide Abklingzeiten auch während Gedankenschinden.
+- In der Zeile steht die Restzeit von Gedankenschinden direkt neben HOLD FLAY.
+
+**Mehr Timer in Karte und Zeile**
+
+- Als Waffenkrieger siehst du Tödlicher Stoß und Überwältigen, als Elementarschamane Blitzschlagbeherrschung und Kettenblitz, als Zerstörungshexer Feuersbrunst und Schattenbrand.
+- Als Jäger behältst du neben dem nächsten Schuss deine Falken oder die verbleibenden Sniper-Schüsse im Blick. Beim Schurken wechselt die Anzeige für Todesmal, Adrenalinrausch und Klingenwirbel von der Restzeit zur Abklingzeit, sobald der Effekt endet.
+- Auch Magier, Katzen, Heiler und Paladine mit Heiligem Schock bekommen zusätzliche Timer. Laufende Effekte und Ladungen haben weiter Vorrang.
+
+**Schädelflammenschild**
+
+- SKULLFLAME zeigt dir den Schaden von Lebensentzug und Flammenstoß. Kommt für denselben Schaden ein anderer Gegenstand infrage, bleibt die Karte aus.
+
 ## 1.9.1
 
 - **Consumables** · Outside combat, the last visible warning now counts the other missing or expiring buffs. If you see `NO FOOD` and `NO CHILI +10 more`, check your bar for the other ten.

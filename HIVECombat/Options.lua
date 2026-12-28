@@ -4415,7 +4415,7 @@ local TERMS = {
         .. "|swiftness potion|hurtigkeit|stoneshield|steinschild|oil of immolation|oel des feuerbrandes",
     fearWard = "fear ward|furchtzauberschutz|fear protection|furchtschutz",
     trinketDamageProcs = "rotcleaver|thunderfury|buriza do kyanon|wyrmthalak|highborne|forschungstafel|darkmoon card maelstrom|mahlstrom karte"
-        .. "|prism of duality|deathbringer|secarealas|yjnraathma|soulrip|riftbite|rumination|shadow oil|schattenoel"
+        .. "|skullflame shield|schaedelflammenschild|prism of duality|deathbringer|secarealas|yjnraathma|soulrip|riftbite|rumination|shadow oil|schattenoel"
         .. "|frost oil|frostoel|firestone|feuerstein|weapon oil|waffenoel|schmuckstueck",
     plateExecute = "execute hammer of wrath shadow word death on nameplates|hinrichten hammer des zorns schattenwort tod namensplakette",
     plateSignetSize = "nameplate icon size|symbolgroesse|plaketten groesse",

@@ -5747,6 +5747,10 @@ do
     -- (sweep false: not now). Anew only where it changed; S.CardSpell(f) after a cast or SPELL_UPDATE_COOLDOWN sets the
     -- sweep of the same spell again.
     function S.CardSpell(f, key, sweep, allowCooldown)
+        if key == nil and rawget(f, "hpFlankL") then
+            S.CardSpell(f.hpFlankL)
+            S.CardSpell(f.hpFlankR)
+        end
         if D.ROW then
             local card = rawget(f, "hpCore")
             local mate = card and card.hpMain == f and card.hpMate or nil
@@ -5818,11 +5822,23 @@ do
             face.hpPicture, face.hpPictureAt = Draw(at, spell), at
             -- The other end as it waits, over the brackets that may stand there.
             local rest = card and card.hpMate and (away and card.hpPair.keep or not away and card.hpPair.mate)
-            if rest then
+            if rest or (card and rawget(card, "hpSideClocks")) then
                 local other = CreateFrame("Frame", nil, face)
                 other:SetSize(D.PIC, D.H)
                 other:SetPoint("CENTER", face, "CENTER", -x, 0)
-                Draw(other, rest)
+                if rawget(card, "hpSideClocks") then
+                    at.hpOther = other
+                    -- Cover the old brackets and inner rim, leaving the live
+                    -- spell, time and sweep underneath this native head.
+                    for _, edge in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+                        local line = K.Solid(face, "OVERLAY", { 0, 0, 0 })
+                        line:SetPoint(edge, other, edge, 0, 0)
+                        if edge == "TOP" or edge == "BOTTOM" then line:SetSize(D.PIC, 2)
+                        else line:SetSize(2, D.H) end
+                    end
+                else
+                    Draw(other, rest)
+                end
             end
             local rim = RowBrackets(face, at)
             rim.row, rim.over, rim.now, rim.host, rim.color = true, true, true, {}, { 1, 1, 1 }
@@ -5844,6 +5860,59 @@ do
         S.CardShape(f)
         S.CardLights(f)
         return f
+    end
+    -- A leveling character may have learned only one of the two spells.
+    -- A preview or a different action taking the same end restores it.
+    local function SideKnown(f, key, live)
+        local missing = live and S.Knows(key) == false
+        if missing or rawget(f, "hpMissing") then
+            S.Visible(f, not missing)
+            f.hpMissing = missing
+        end
+        return not missing
+    end
+    -- In a row these are already the two spell pictures. Only change the
+    -- sweep on a matching spell, never replace an active window or its time.
+    local function RowClock(f, left, right, runL, runR)
+        if not f then return end
+        local key = rawget(f, "hpShown")
+        local matching = key and (key == left or key == right)
+        local known = SideKnown(f, key, matching and (runL or runR))
+        if not matching then return end
+        local run = known and ((key == left and runL == true) or (key == right and runR == true))
+        if f.hpRuns == run then return end
+        f.hpRuns = run
+        if not f.cooldown then return end
+        if run then S.Sweep(f.cooldown, key) else pcall(f.cooldown.Clear, f.cooldown) end
+    end
+    function S.SideSpells(t, left, right, runL, runR)
+        if D.ROW then
+            RowClock(t.main, left, right, runL, runR)
+            RowClock(t.card.hpMate, left, right, runL, runR)
+        else
+            local live = runL or runR
+            S.CardSpell(t.flankL, left, SideKnown(t.flankL, left, live) and runL == true, true)
+            S.CardSpell(t.flankR, right, SideKnown(t.flankR, right, live) and runR == true, true)
+        end
+    end
+    function S.CheckSides(t, add)
+        if not (t and t.main and t.card) then return end
+        local a, b = t.flankL, t.flankR
+        if D.ROW then
+            a, b = t.main, t.card.hpMate
+            if t.card.hpPair.home == "right" then a, b = b, a end
+        end
+        if not (a and b) then return end
+        local key, run = D.ROW and "hpShown" or "hpSpell", D.ROW and "hpRuns" or "hpSweep"
+        add(("sides=%s/%s,%s/%s"):format(tostring(rawget(a, key) or "-"), TF(rawget(a, run)),
+            tostring(rawget(b, key) or "-"), TF(rawget(b, run))))
+    end
+    function S.CardSides(t, left, right)
+        if D.ROW then t.card.hpSideClocks = true; return end
+        t.flankL, t.flankR = S.CardThird(t.parent), S.CardThird(t.parent)
+        t.main.hpFlankL, t.main.hpFlankR = t.flankL, t.flankR
+        S.SideSpells(t, left, right, false, false)
+        S.CardLay(t)
     end
     -- Plain fields where a side has fewer than the other (a talent not learned): a row is as wide at the left as at the
     -- right. owner keeps them; S.CardFill(owner, parent, left, right) fills the shorter list at its end.
@@ -6013,7 +6082,11 @@ do
         if t.heldProc then S.PlaceAuraSide(t.heldProc, t.parent) end
         local gap = S.CardRoom()
         local w = D.W + ((t.sealed or not t.side) and 0 or 2 * (D.FIELD + gap))
-        t.parent:SetSize(w, D.H)
+        if t.flankL then
+            w = S.CardRow(t.parent, t.card, { t.flankL }, { t.flankR })
+        else
+            t.parent:SetSize(w, D.H)
+        end
         if t.side then
             t.side:ClearAllPoints()
             if D.ROW and not t.sealed then

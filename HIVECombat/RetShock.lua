@@ -513,6 +513,7 @@ local function BuildTile(parent, isSample)
     -- Holy Shock's card; at its right Vengeance's place, gray until the game draws the buff over it, as wide as the seal's
     -- display at the left.
     S.CardOnly(t, { own = { divineFavor = true, [C.FAVOR_ICON] = true }, keep = C.FAVOR_ICON, mate = C.SHOCK_ICON })
+    if S.CARD.ROW then S.CardSides(t, "divineFavor", "holyShock") end
     t.sealed, t.side = true, S.Field(parent, S.CARD.FIELD)
     S.CardShape(t.side)
     S.Lit(t.side, false)
@@ -575,6 +576,11 @@ local function Paint(t, d)
     if t.spell ~= spell then
         t.spell = spell
         SyncIcons(t)
+    end
+    -- Only a row has both spells. Keep the seal and Vengeance at the card's edges.
+    if S.CARD.ROW then
+        local live = not t.isSample and not d.sample
+        S.SideSpells(t, "divineFavor", "holyShock", live, live)
     end
     S.Lit(t.main, d.lit == true)
     Relay(t)
@@ -677,7 +683,7 @@ local function Decide()
 end
 RS.Decide = Decide
 
-local SAMPLE_DEC = { state = "FAVOR", palette = "twist", spell = "divineFavor", lit = true, glow = true }
+local SAMPLE_DEC = { state = "FAVOR", palette = "twist", spell = "divineFavor", lit = true, glow = true, sample = true }
 
 local function BuildVengSample(parent, withChrome)
     local f = CreateFrame("Frame", nil, parent)
@@ -765,6 +771,7 @@ local function Update(preOn, fromTick)
             st.state, st.why = d.state, d.why
             Say("tile", d.state .. " " .. d.why)
         end
+        if S.CARD.ROW and not fromTick then S.CardSpell(t.main) end
         Paint(t, d)
         if t.procWrap then S.Visible(t.procWrap, d.lit == true) end   -- CRIT needs a castable shock in reach
         S.Visible(t.frame, true)
@@ -933,6 +940,7 @@ function m.Check(_, add)
             Vis(tile.frame), TF(st.shown), tostring(tile.word or "-"), tostring(tile.kind or "-")))
         add(("spell=%s glow=%s gateGlow=%d place=%s"):format(tostring(tile.spell or "-"),
             tostring(tile.glow or "none"), tile.gateGlows and #tile.gateGlows or 0, Vis(tile.side)))
+        S.CheckSides(tile, add)
         local mx, my = S.MainPlace("PALADIN", true)
         add(("anchor=%s,%s w=%s"):format(Coord(mx), Coord(my), Coord(tile.width)))
     end

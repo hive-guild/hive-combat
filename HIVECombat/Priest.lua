@@ -2,7 +2,7 @@
 -- for WoW Forever (Interface 16001).
 --
 -- One card, its word and its picture the next button: HOLD FLAY with the channel's time, BLAST, DEATH, SACRIFICE, FLAY,
--- WAIT (Mind Blast, dark, with its cooldown). Grounded in Forever game data (wowsims/forever a73af71451):
+-- WAIT (dark). Mind Blast and Death keep their own cooldowns on the left and right. Grounded in Forever game data (wowsims/forever a73af71451):
 --   * Improved Mind Flay (talent 1225139, Build 1.60.1.71309: 18%/35% tick scaling): clipping the
 --     final tick loses heavy damage. Tracks active Mind Flay channels via UNIT_SPELLCAST_CHANNEL_START/STOP
 --     (with UnitChannelInfo("player") duration, fallback 3.0 s) and displays HOLD FLAY with its time and line.
@@ -53,8 +53,8 @@ S.Text({
     PRIEST_PLAGUE_ANCHOR = { "Devouring Plague", "Verschl. Seuche" },
     PRIEST_TILE = { "Shadow Tile", "Schatten-Kachel" },
     PRIEST_TILE_TIP = {
-        "HOLD FLAY until your Mind Flay is done, BLAST and DEATH when they're ready.",
-        "HOLD FLAY, bis Gedankenschinden durch ist, BLAST und DEATH, wenn sie bereit sind.",
+        "Mind Blast on the left, Shadow Word: Death on the right. HOLD FLAY until the last tick.",
+        "Gedankenschlag links, Schattenwort: Tod rechts. HOLD FLAY bleibt bis zum letzten Tick stehen.",
     },
     PRIEST_AUTO = { "Auto", "Auto" },
     PRIEST_ON = { "On", "An" },
@@ -274,7 +274,7 @@ local function Decide(now, preEnemy)
     d.valid = true
     d.state, d.palette, d.spell, d.lit, d.glow = "WAIT", "wait", "mindBlast", false, false
     d.why = moving and "moving" or enemy and "none ready" or "noTarget"
-    d.mbReady = mbReady
+    d.mbReady, d.swdReady = mbReady, swdReady
     d.swdActive = (flay <= 0) and (not mbReady) and swdReady
     d.sacReady = (Db().priestSacrifice ~= false) and S.Knows("darkSacrifice") == true and S.Castable("darkSacrifice")
     d.flayLeft, d.flayDur = flay, st.flayDur
@@ -484,7 +484,7 @@ P.pain, P.painAnchor = painChip, painChip.anchor
 P.plague, P.plagueAnchor = plagueChip, plagueChip.anchor
 
 -- ---------------------------------------------------------------------------------------------
--- Tile construction: the card alone.
+-- Tile construction: two fixed cooldowns around the advice.
 -- ---------------------------------------------------------------------------------------------
 -- The highlight round the card in the frame of a head the game's curves show, so that it comes and goes with the word;
 -- its kind picked anew out of a fight only (SyncHeadGlows).
@@ -518,10 +518,15 @@ local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
-    S.CardOnly(t, { own = { mindFlay = true }, keep = "mindFlay", mate = "shadowWordDeath" })
-    -- Mind Flay's channel: its time in the middle of the picture, what is left of it the line at the foot.
-    S.FieldRun(t.main, "run")
-    S.FieldTime(t.main)
+    -- In a row the ends are the fields themselves. DEATH can cover its own
+    -- ready icon, but must leave the opposite countdown in sight.
+    S.CardOnly(t, { own = { mindBlast = true }, mate = "shadowWordDeath" })
+    if S.CARD.ROW then
+        t.blast, t.death = t.main, t.card.hpMate
+    else
+        t.blast, t.death = S.CardThird(parent), S.CardThird(parent)
+        t.flankL, t.flankR = t.blast, t.death
+    end
 
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist", "run" }) do
@@ -531,14 +536,42 @@ local function BuildTile(parent, isSample)
         t.plates[kind] = { plate = plate, text = text }
     end
 
+    -- Keep channel time off both countdowns. The row has room for it
+    -- beside HOLD FLAY and for the running line below the word.
+    if S.CARD.ROW then
+        local run = t.plates.run
+        t.channel = CreateFrame("Frame", nil, run.plate)
+        t.channel:SetSize(S.CARD.PLATE, S.CARD.H)
+        t.channel:SetPoint("CENTER")
+        run.text.hpRoom = S.CARD.ROOM - 22
+        run.text:ClearAllPoints()
+        run.text:SetPoint("CENTER", -11, K.TEXT_DROP)
+        local time = S.FieldTime(t.channel, { size = S.CARD.SIZE })
+        time:ClearAllPoints()
+        time:SetPoint("CENTER", t.channel, "CENTER", 29, K.TEXT_DROP)
+    else
+        t.channel = t.main
+        S.FieldTime(t.channel)
+    end
+    S.FieldRun(t.channel, "run")
+
     if not isSample then
         -- SACRIFICE, shown by two curves one in the other (mana low, health high), under DEATH.
         local sacReady = Wrap(parent, 8)
         local sacMana = Wrap(sacReady, 1)
         local sacHp = Wrap(sacMana, 1)
-        S.HeadFill(sacHp, K.PLAQUES.twist, "SACRIFICE", "picture")
-        S.HeadPicture(sacHp, "darkSacrifice")
-        HeadGlow(t, sacHp)
+        local sacWord = S.HeadFill(sacHp, K.PLAQUES.twist, "SACRIFICE", "picture")
+        if S.CARD.ROW then
+            -- Keep the spell on its gold plaque, clear of the two cooldowns.
+            local badge = CreateFrame("Frame", nil, sacHp)
+            badge:SetSize(S.CARD.PLATE, 18)
+            badge:SetPoint("CENTER")
+            S.DecoratePlaque(badge, sacWord, "darkSacrifice")
+            t.sacBadge = badge
+        else
+            S.HeadPicture(sacHp, "darkSacrifice")
+            HeadGlow(t, sacHp)
+        end
         t.sacReadyWrap, t.sacManaWrap, t.sacHpWrap = sacReady, sacMana, sacHp
 
         -- DEATH above the health chosen, and under it LOW HP, a chip below the tile: the card then names the next spell.
@@ -563,6 +596,10 @@ local function BuildTile(parent, isSample)
     -- The room under the tile follows the highlight's kind (S.GlowRoom). Laid out of a fight only (Paint asks).
     function t.Lay()
         local w, up = S.CardLay(t)
+        if not S.CARD.ROW then
+            w = S.CardRow(parent, t.card, { t.blast }, { t.death })
+            t.width = w
+        end
         if t.deathDangerWrap then
             local drop = t.anchor and S.ChipClearDrop(t.anchor, C.TAG_W + 12, up, "PRIEST") or t.belowGap
             t.dangerDrop = drop
@@ -580,11 +617,11 @@ local function PaintFlay(t, left, dur)
     if left > 0 and dur > 0 then
         -- The time anew only when its tenth changes (no string per tick; UI.TimeText cuts to the tenth).
         local tenths = math.floor(left * 10 + 1e-6)
-        if t.tenths ~= tenths then S.SetTime(t.main, left); t.tenths = tenths end
-        S.SetRun(t.main, math.min(1, left / dur), "run")
+        if t.tenths ~= tenths then S.SetTime(t.channel, left); t.tenths = tenths end
+        S.SetRun(t.channel, math.min(1, left / dur), "run")
     elseif t.tenths then
-        S.SetTime(t.main, nil)
-        S.SetRun(t.main, nil)
+        S.SetTime(t.channel, nil)
+        S.SetRun(t.channel, nil)
         t.tenths = nil
     end
 end
@@ -604,8 +641,17 @@ local function Paint(t, d, isPreview)
         if K and K.FitPlaque then K.FitPlaque(p.text) end
         t.word, t.wordSpell = d.state, d.spell
     end
-    S.CardSpell(t.main, d.spell, not isPreview and d.spell == "mindBlast")   -- Mind Flay has no cooldown
-    S.Lit(t.main, d.lit == true)
+    -- CardSpell updates both ends of a row together. Only the card has
+    -- a third, changing picture under the word.
+    if S.CARD.ROW then
+        S.CardSpell(t.blast, "mindBlast", not isPreview)
+    else
+        S.CardSpell(t.main, d.spell, false)
+        S.Lit(t.main, d.lit == true)
+    end
+    S.SideSpells(t, "mindBlast", "shadowWordDeath", not isPreview, not isPreview)
+    S.Lit(t.blast, isPreview or d.mbReady == true)
+    S.Lit(t.death, isPreview or d.swdReady == true)
     -- Laid anew only where the highlight's kind changed, and out of a fight.
     local glowKind, color = S.GlowKind(), S.GlowColor()
     if t.layKind ~= glowKind and not S.Locked() then
@@ -666,7 +712,9 @@ end
 P.Tile = Tile
 
 local function Sweeps()
-    if tile and ns.ClassDisplaysEnabled() then S.CardSpell(tile.main) end
+    if not tile or not st.shown or not ns.ClassDisplaysEnabled() then return end
+    S.CardSpell(tile.blast)
+    if not S.CARD.ROW then S.CardSpell(tile.death) end
 end
 
 local SAMPLE = { state = "HOLD FLAY", palette = "run", spell = "mindFlay", lit = true, flayLeft = 1.8, flayDur = 3.0 }
@@ -746,13 +794,13 @@ Update = function(now)
     local enabled = ns.ClassDisplaysEnabled()
     if enabled and st.disabled then
         RefreshTargetAuras()
-        Sweeps()
     end
     st.disabled = not enabled
     local t = tile or (on and Tile()) or nil
     local enemy, hasEnemy = nil, false
     if t then
         local show = on and S.inCombat
+        local resume = show and not st.shown and t.blast.hpSweep == true
         st.shown = show
         st.tileWhy = not enabled and "classDisplays" or not on and (Db().priestTile == "off" and "option" or "noTalent")
             or (not S.inCombat and (unlocked and "unlocked" or "ooc")) or "shown"
@@ -763,6 +811,7 @@ Update = function(now)
             st.state, st.why = d.state, d.why
             Say("rec", d.state, d.why)
             Paint(t, d, false)
+            if resume then Sweeps() end
             ApplyDeathGuard(t, now, d)
             ApplySacrifice(t, d)
             S.Visible(t.frame, true)
@@ -911,7 +960,9 @@ end
 function m.OnProfile()
     if not S.Active(m) then return end
     local t = Tile()
-    if t then t.main.hpSpell = nil end   -- its picture anew with the next look
+    if t then
+        t.main.hpSpell, t.blast.hpSpell, t.death.hpSpell = nil, nil, nil
+    end
     Update(ns.Now())
     if t and t.Lay and not S.Locked() then t.Lay() end
 end
@@ -954,9 +1005,11 @@ function m.Check(_, add)
         add(("frame=%s glow=%s kind=%s guard=%s sacHead=%s"):format(Seen(tile.frame), TF(tile.glowAt),
             tostring(tile.glowKind or S.GlowKind()), tile.deathReadyWrap and "built" or "none", tile.sacReadyWrap and "built" or "none"))
         -- The card as painted: its word, its picture's spell, Mind Flay's time and line.
-        local time = tile.tenths and rawget(tile.main, "hpTime")
+        local time = tile.tenths and rawget(tile.channel, "hpTime")
         add(("look word=%s/%s spell=%s lit=%s"):format(tostring(tile.word or "-"), tostring(tile.kind or "-"),
             tostring(tile.main.hpSpell or "-"), TF(tile.main._lit)))
+        local flag = S.CARD.ROW and "hpRuns" or "hpSweep"
+        add(("cdLeft=MB/%s cdRight=SWD/%s"):format(TF(rawget(tile.blast, flag)), TF(rawget(tile.death, flag))))
         add(("time=%s run=%s"):format(time and (rawget(time, "text") or time:GetText()) or "-", tile.tenths and "run" or "-"))
     else
         add("frame=none")

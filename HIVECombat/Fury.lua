@@ -804,7 +804,7 @@ local function PlaceArmsCounter(f)
     end
     local gap = S.CardRoom()
     field:ClearAllPoints()
-    field:SetPoint("BOTTOMRIGHT", arms.card, "BOTTOMLEFT", -gap, 0)
+    field:SetPoint("BOTTOMRIGHT", arms.frame, "BOTTOMLEFT", -gap, 0)
     S.Kit().Join(field.hpCell, field, gap < 0 and "right" or nil)
     S.Visible(field, false)
 end
@@ -854,6 +854,7 @@ local function Build()
     local field = S.Field(f, FIELD, "recklessSwings")
     S.CardShape(field)
     f.reckless = field
+    f.rsField, f.rsSweep = field, false
     -- The charges in the corner chip, the seconds as the running foot line (the 34 field with a count).
     f.chip = S.FieldCount(field)
     f.run = S.FieldRun(field, "run")
@@ -987,7 +988,14 @@ function F.Refresh(now)
         S.SetRun(t.armsCounter, share, "run")
     end
     st.drawnCount, st.drawnShare = count, share   -- numbers: written out by /hc check only
-    -- After its charges the place is gray and no more: the cooldown is the action bar's.
+    -- After the last charge, the remaining cooldown uses the same field.
+    local counter = docked and t.armsCounter or t.reckless
+    local sweep = rsOn and not unlocked and not activeRS and S.inCombat
+    if t.rsField ~= counter or t.rsSweep ~= sweep then
+        t.rsField, t.rsSweep = counter, sweep
+        if sweep then S.Sweep(counter.cooldown, "recklessSwings")
+        elseif counter.cooldown then counter.cooldown:Clear() end
+    end
     local fallbackUnlocked = unlocked and not anySpec
     local showRS = (rsOn or fallbackUnlocked) == true
     if t._rsShown ~= showRS then t._rsShown = showRS; t.reckless:SetShown(showRS) end
@@ -1148,7 +1156,10 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         OnSwing(a1, a2, now)
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         S.CooldownEvent(a1, a2, a3, a4)
-        if tile then S.CardSpell(tile.cue) end
+        if tile then
+            S.CardSpell(tile.cue)
+            if tile.rsSweep then S.Sweep(tile.rsField.cooldown, "recklessSwings") end
+        end
     elseif event == "PLAYER_TARGET_CHANGED" then
         st.revision, st.execPhase = st.revision + 1, nil
         if not (tile and S.inCombat) then return end
@@ -1306,7 +1317,7 @@ function m.Check(_, add)
         if gore.err then add("gdErr=" .. gore.err) end
     end
     add("cue=" .. tostring(st.cueKey or "none") .. " def=" .. TF(def))
-    add("rsReady=" .. tostring(S.Ready("recklessSwings") or "?"))
+    add("rsReady=" .. tostring(S.Ready("recklessSwings") or "?") .. " rsCD=" .. TF(tile and tile.rsSweep))
     if spOn or SpearTalent() or st.giantWhy then
         add("spState=" .. tostring(st.spearWhy or "none") .. " execPhase=" .. TF(st.execPhase == true)
             .. " giant=" .. tostring(st.giantWhy or "none") .. " x2=" .. tostring(st.spearSwap and st.swapGiant or st.giantDraw or "none"))

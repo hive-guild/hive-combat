@@ -323,6 +323,7 @@ local function BaseTile(parent, which)
     if not K then return nil end
     local t = { parent = parent }
     S.CardOnly(t, PAIR[which])
+    if which == "destro" then S.CardSides(t, "conflagrate", "shadowburn") end
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist", "swing", "run" }) do
         local plate, text = S.Head(parent, K.PLAQUES[kind], "")
@@ -788,7 +789,7 @@ local function PaintDestro(t, isPreview, preEnemy)
     local enemy = preEnemy ~= nil and (preEnemy == true) or (TargetEnemy() == true)
     local conReady = isPreview or (enemy and S.Knows("conflagrate") == true and S.Castable("conflagrate") and S.InRange("conflagrate") == true)
     local sbUp = not isPreview and (enemy and S.Knows("shadowburn") == true and S.Castable("shadowburn") and S.InRange("shadowburn") == true)
-    -- Without Shadow and Flame every Shadowburn spends a Soul Shard: no standing advice then.
+    -- Without Shadow and Flame every Shadowburn spends a Soul Shard. Keep its clock, but no standing advice.
     local sbReady = sbUp and S.Has("shadowAndFlame")
     if not isPreview then
         st.sbWhy = sbReady and "ready" or (sbUp and "noSaf" or "cd")
@@ -798,6 +799,11 @@ local function PaintDestro(t, isPreview, preEnemy)
     if conReady then Paint(t, "CONFLAG", "twist", "conflagrate", true, true, not isPreview)
     elseif sbReady then Paint(t, "SHADOWBURN", "twist", "shadowburn", true, true)
     else Paint(t, "WAIT", "wait", "conflagrate", false, false) end
+    S.SideSpells(t, "conflagrate", "shadowburn", not isPreview, not isPreview)
+    if t.flankL then
+        S.Lit(t.flankL, conReady)
+        S.Lit(t.flankR, sbReady)
+    end
     return enemy, conReady, sbReady
 end
 
@@ -1133,6 +1139,7 @@ function m.Check(_, add)
         if t then
             add(("%sCard=%s/%s pic=%s glow=%s"):format(which, tostring(t.word or "-"), tostring(t.kind or "-"),
                 tostring(rawget(t.main, "hpSpell") or "-"), tostring(t.glow or "none")))
+            if which == "destro" then S.CheckSides(t, add) end
         end
     end
     local time = aff and aff.seconds

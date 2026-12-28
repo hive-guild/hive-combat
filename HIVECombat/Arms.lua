@@ -31,7 +31,7 @@ local FORM_BATTLE = { [17] = true }
 local FORM_BERSERKER = { [19] = true }
 local FORM_DEFENSIVE = { [18] = true }
 
--- The tile is the card alone (Specs.lua, S.CardOnly): the spell to press next is its picture and the word in its head.
+-- Mortal Strike and Overpower flank the card: the spell to press next is its picture and the word in its head.
 -- OVERPOWER, MORTAL and EXECUTE filled yellow (now), SPEAR filled green (Spearing Strike's window open), WAIT hollow slate
 -- over Mortal Strike, dim, with its cooldown. NO REND and DUMP RAGE chips under the tile, hollow with an ember edge, the
 -- spell's icon, the word 12.
@@ -324,6 +324,7 @@ local function Decide(stance, enemy)
     -- Waiting: Mortal Strike, or the first of the others that is learned.
     d.spell = (msKnown or not (spearKnown or opKnown)) and "mortalStrike" or spearKnown and "spearingStrike" or "overpower"
     -- Keep the next strike underneath both native overlays. Rage never enters the decision table.
+    d.msReady, d.opReady, d.spearReady = msReady, opReady, spearReady
     d.opDance = enemy ~= false and opDance
     d.spearDance = false
     d.btSwap = canSwap
@@ -615,11 +616,36 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Tile construction (shared Row geometry with Twist.lua / Enhancement.lua / Mage.lua).
 -- ---------------------------------------------------------------------------------------------
+-- Before Mortal Strike is learned, Spearing Strike has its place. Move the
+-- native stance cue and its opposite edge together when talents change.
+local function PlaceSpear(t)
+    if not S.CARD.ROW or t.isSample or S.Locked() then return end
+    local left = not S.Has("mortalStrike") and S.Knows("spearingStrike") == true
+    if left == (t.spearLeft == true) then return end
+    t.spearLeft = left
+    local pair = t.card.hpPair
+    pair.own.spearingStrike = left
+    pair.keep = left and "spearingStrike" or "mortalStrike"
+    t.main.hpSpell = nil
+    local at = t.spearWrap.hpPictureAt
+    local x = (S.CARD.MID_W + S.CARD.PIC) / 2 * (left and -1 or 1)
+    at:ClearAllPoints()
+    at:SetPoint("CENTER", t.spearWrap, "CENTER", x, 0)
+    at.hpOther:ClearAllPoints()
+    at.hpOther:SetPoint("CENTER", t.spearWrap, "CENTER", -x, 0)
+    if t.giantView then
+        local picture = left and t.main or t.card.hpMate
+        t.giantView.frame:ClearAllPoints()
+        t.giantView.frame:SetPoint("BOTTOMRIGHT", picture, "BOTTOMRIGHT", 0, S.CardFoot(picture))
+    end
+end
+
 local function BuildTile(parent, isSample)
     local K = S.Kit()
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
     S.CardOnly(t, { own = { mortalStrike = true }, keep = "mortalStrike", mate = "overpower" })
+    S.CardSides(t, "mortalStrike", "overpower")
 
     t.plates = {}
     for _, kind in ipairs({ "wait", "twist", "swing", "warn" }) do
@@ -639,6 +665,7 @@ local function BuildTile(parent, isSample)
         t.swapGlow = select(2, S.CardGlow(wrap, nil, t.main))
         t.giantView = A.GiantView(S.CARD.ROW and t.card.hpMate or t.main)
         if t.giantView then st.giantWhy = "built" end
+        PlaceSpear(t)
     end
 
     -- Native DUMP RAGE band below the tile (driven by UnitPowerPercent Rage step curve in Berserker Stance).
@@ -797,8 +824,14 @@ local function Paint(t, d, enemy)
         if K and K.FitPlaque then K.FitPlaque(p.text) end
         t.word, t.wordSpell = d.state, d.spell
     end
-    -- The picture is the word's spell with its cooldown; Execute has none.
-    S.CardSpell(t.main, d.spell, S.inCombat and not t.isSample and d.spell ~= "execute")
+    local runClocks = S.inCombat and not t.isSample
+    S.CardSpell(t.main, d.spell, runClocks and d.spell ~= "execute")
+    local spear = runClocks and not S.Has("mortalStrike") and S.Knows("spearingStrike") == true
+    S.SideSpells(t, spear and "spearingStrike" or "mortalStrike", "overpower", runClocks, runClocks)
+    if t.flankL then
+        S.Lit(t.flankL, not runClocks or d.msReady or (spear and d.spearReady))
+        S.Lit(t.flankR, d.opReady or d.opDance)
+    end
     local due = kind ~= "wait"
     S.Lit(t.main, due)
     local live = S.inCombat and enemy ~= false
@@ -831,7 +864,7 @@ local function Paint(t, d, enemy)
         if t.anchor then t.anchor.w = w end
     end
     -- The overlay covers the picture but not a proc animation outside it.
-    if S.CARD.ROW and glowKind == "proc" and d.spell == "mortalStrike"
+    if S.CARD.ROW and glowKind == "proc" and (d.spell == "mortalStrike" or (spear and d.spell == "spearingStrike"))
         and (d.opDance or (t.btWrap and (d.btSwap or d.btBattle) and S.Has("bloodthrill"))) then
         glowKind = "corners"
     end
@@ -840,9 +873,9 @@ local function Paint(t, d, enemy)
         t.glowDue, t.glowKind, t.glowColor = due, glowKind, color
     end
     if t.giantView then
-        local spear = d.state == "SPEAR"
-        if spear and enemy == nil then enemy = TargetEnemy() end
-        st.giantDraw = A.DrawGiant(t.giantView, spear, enemy, st.revision)
+        local showingSpear = d.state == "SPEAR"
+        if showingSpear and enemy == nil then enemy = TargetEnemy() end
+        st.giantDraw = A.DrawGiant(t.giantView, showingSpear, enemy, st.revision)
     end
 end
 A.Paint = Paint
@@ -1114,6 +1147,7 @@ function m.OnProfile()
     end
     if t then
         if t.btPending then AttachBloodthrill(t) end
+        PlaceSpear(t)
         -- A rank learned or a picture the client had not loaded yet.
         t.main.hpSpell = nil
     end
@@ -1125,6 +1159,7 @@ end
 -- the game-drawn parts (Bloodthrill, Rend, DUMP RAGE, Spearing Strike's x2) and the tile's display. Runs without
 -- a tile (another spec, switched off, before its first build): it then says why there is none.
 function m.Check(_, add)
+    S.CheckSides(tile, add)
     local db = Db()
     add(("talents ms=%s bt=%s sp=%s tm=%s"):format(TF(S.Talent("mortalStrike")), TF(S.Talent("bloodthrill")),
         TF(S.Talent("spearingStrike")), TF(S.Talent("tacticalMastery"))))
