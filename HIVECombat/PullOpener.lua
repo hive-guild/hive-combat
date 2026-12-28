@@ -144,7 +144,7 @@ local function ResolveOpener(class)
         if S.Has("heatingUp") and Knows("pyroblast") then
             return CastOpener("pyroblast", L.PO_PYROBLAST, 3.5, 0.5, 11366)
         elseif S.Has("arcanePower") and Knows("arcaneBlast") then
-            return CastOpener("arcaneBlast", L.PO_ARCANE_BLAST, 1.5, 0.1, 400574)
+            return CastOpener("arcaneBlast", L.PO_ARCANE_BLAST, 1.5, 0, 400574)
         elseif Knows("frostbolt") then
             return CastOpener("frostbolt", L.PO_FROSTBOLT, 2.5, 0.5, 116)
         elseif Knows("fireball") then
@@ -160,11 +160,11 @@ local function ResolveOpener(class)
                 if op then return op end
             end
             if Knows("starfire") then
-                return CastOpener("starfire", L.PO_STARFIRE, 3.0, 0.2, 2912)
+                return CastOpener("starfire", L.PO_STARFIRE, 3.0, 0, 2912)
             end
         elseif S.Has("moonkinForm") then
             if Knows("starfire") then
-                local op = CastOpener("starfire", L.PO_STARFIRE, 3.0, 0.2, 2912)
+                local op = CastOpener("starfire", L.PO_STARFIRE, 3.0, 0, 2912)
                 if op then return op end
             end
             if Knows("wrath") then
@@ -179,7 +179,7 @@ local function ResolveOpener(class)
         return nil
     elseif class == "WARLOCK" then
         if S.Has("conflagrate") and Knows("immolate") then
-            return CastOpener("immolate", L.PO_IMMOLATE, 1.5, 0.2, 348)
+            return CastOpener("immolate", L.PO_IMMOLATE, 1.5, 0, 348)
         elseif Knows("shadowBolt") then
             return CastOpener("shadowBolt", L.PO_SHADOW_BOLT, 2.5, 0.5, 686)
         end

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.3
+
+**Pre-Cast**
+
+- The cue and sound for Immolate and Starfire now come 0.2 seconds later, and Arcane Blast comes 0.1 seconds later. All three hit as soon as the cast finishes, so the old timing could start the fight early.
+
+---
+
+**Pre-Cast**
+
+- Bei Feuerbrand und Sternenfeuer kommen Hinweis und Ton jetzt 0,2 Sekunden später, bei Arkanschlag 0,1 Sekunden später. Alle drei Zauber treffen sofort nach dem Wirken. Mit dem alten Hinweis konntest du den Kampf zu früh starten.
+
 ## 1.9.2
 
 **Shadow Priest**
