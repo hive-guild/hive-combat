@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.1
+
+- **Consumables** · Outside combat, the last visible warning now counts the other missing or expiring buffs. If you see `NO FOOD` and `NO CHILI +10 more`, check your bar for the other ten.
+- **Trinket Menu** · Removing the trinket marked **Stop** keeps everything below it out of Auto-Queue. If you remove the only trinket above the line, auto-swap turns off for that slot.
+
+---
+
+- **Verbrauchsgüter** · Außerhalb des Kampfs zeigt der letzte sichtbare Hinweis, wie viele Buffs noch fehlen oder bald auslaufen. Steht dort `NO FOOD` und `NO CHILI +10 weitere`, findest du die übrigen zehn auf deiner Leiste.
+- **Trinket-Menü** · Wenn du das Trinket mit der **Stopp**-Marke entfernst, bleiben alle darunter von der Automatik ausgeschlossen. Entfernst du das einzige Trinket über der Linie, schaltet sich die Automatik für diesen Platz aus.
+
 ## 1.9.0
 
 **Please restart WoW completely after this update.** It comes with new image files. Your settings and positions stay as they are.

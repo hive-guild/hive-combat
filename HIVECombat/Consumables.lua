@@ -52,6 +52,7 @@ local C = {
     PILL_H = (ns.UI and ns.UI.NOTICE and ns.UI.NOTICE.H) or 24,
     PILL_GAP = 4,
     MAX_COMBAT_PILLS = 4,
+    MAX_HINTS = 2,          -- named out of combat, the last one counts the rest
     ICON_FALLBACK = "Interface\\Icons\\INV_Potion_41",
     LEARN_WINDOW = 3.5,
     LEARN_FOOD_WINDOW = 15.0,
@@ -70,6 +71,7 @@ S.Text({
     },
     CONS_CHECKS = { "Warnings", "Warnungen" },
     CONS_SCOPE = { "Warn in", "Warnen in" },
+    CONS_MORE_FMT = { "+%d more", "+%d weitere" },
     CONS_SCOPE_TIP = {
         "You can change it for each item in its details.",
         "In den Details lässt es sich für jedes Item einzeln ändern.",
@@ -4340,7 +4342,7 @@ function ux.LayoutBar(bar, slots)
     if total == 0 then total = 1 end
 
     local maxR = MaxRowsForLayout(layout)
-    local slotXY = {}
+    local slotXY, rowOrder = {}, nil
     local dropX, dropY, dropRow
     local cols, rows
     local visRows, bandRects, noDropRects = {}, {}, nil
@@ -4372,6 +4374,9 @@ function ux.LayoutBar(bar, slots)
         bandRects = ux.FlowBands(vertical, total, limit, sz, rowTops)
         if showDrop then noDropRects = #slots > 0 and ux.FlowBands(vertical, #slots, limit, sz, rowTops) or {} end
     elseif maxR >= 2 and total > 1 then
+        -- A row edit can move a button above an earlier list entry. Keep
+        -- the drawn order separate from the secure button indices.
+        if HasExplicitRows(slots) then rowOrder = {} end
         local buckets = {}
         for r = 1, maxR do buckets[r] = {} end
         for i = 1, #slots do
@@ -4426,6 +4431,7 @@ function ux.LayoutBar(bar, slots)
                     dropX, dropY = x, y
                 else
                     slotXY[b[cIdx]] = { x, y }
+                    if rowOrder then rowOrder[#rowOrder + 1] = b[cIdx] end
                     rowItems[#rowItems + 1] = { slotIdx = b[cIdx], xLeft = x, xRight = x + sz }
                 end
             end
@@ -4473,6 +4479,7 @@ function ux.LayoutBar(bar, slots)
     st.layoutInfo = {
         layout = layout, maxR = maxR, sz = sz, cellH = cellH, flow = flow, style = style, iconSize = iconSize,
         barW = barW, barH = barH, align = align, visRows = visRows, rowTops = rowTops, timedRows = timedRows,
+        rowOrder = rowOrder,
     }
     st.noDropBandRects = noDropRects
     bar:SetSize(barW, barH)
@@ -4671,15 +4678,17 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Live state evaluation & rendering (OOC plain + Combat native, 0-alloc steady state)
 -- ---------------------------------------------------------------------------------------------
-local function SetConsHint(id, word, sub, tone)
+local function SetConsHint(id, word, sub, tone, partner, solo)
     local key = HintKey(id)
     local prev = st.hintSig[id]
-    if prev and prev.word == word and prev.sub == sub and prev.tone == tone and S.Hinting(key) then
+    if prev and prev.word == word and prev.sub == sub and prev.tone == tone
+        and prev.partner == partner and prev.solo == solo and S.Hinting(key) then
         return
     end
     if not prev then prev = {}; st.hintSig[id] = prev end
     prev.word, prev.sub, prev.tone = word, sub, tone
-    S.Hint(key, word, sub, tone, nil, nil, IconSpec(id))
+    prev.partner, prev.solo = partner, solo
+    S.Hint(key, word, sub, tone, nil, nil, IconSpec(id), partner and prev)
 end
 
 ClearOldHints = function(keep)
@@ -4856,7 +4865,42 @@ local function EvalWeaponState(slot, meta, wpn, useCache)
     return "active", (remMs or 0) / 1000
 end
 
-ux._updCtx = {}
+ux._updCtx = { hints = {} }
+for i = 1, C.MAX_HINTS do ux._updCtx.hints[i] = {} end
+
+-- The bar can miss more than the warning column has room for. Name the first
+-- ones in bar order and count the others behind the last name.
+function ux.QueueHint(ctx, id, word, sub, tone)
+    if not ctx.pillsOn then return end
+    ctx.consHintN = ctx.consHintN + 1
+    local h = ctx.hints[ctx.consHintN]
+    if h then h.id, h.word, h.sub, h.tone = id, word, sub, tone end
+end
+
+function ux.HintCount(sub, more)
+    if more <= 0 then return sub end
+    local rest = L.CONS_MORE_FMT:format(more)
+    return sub and (sub .. "  " .. rest) or rest
+end
+
+function ux.ShowHints(ctx)
+    local shown = math.min(ctx.consHintN, C.MAX_HINTS)
+    for i = 1, shown do
+        local h = ctx.hints[i]
+        local sub, partner, solo = h.sub
+        if not ctx.inCombat then
+            if i == shown then
+                sub = ux.HintCount(sub, ctx.consHintN - shown)
+            else
+                partner = HintKey(ctx.hints[2].id)
+                solo = ux.HintCount(sub, ctx.consHintN - 1)
+            end
+        end
+        SetConsHint(h.id, h.word, sub, h.tone, partner, solo)
+        st.lastMissIds[h.id] = true
+        keepHintsBuf[h.id] = true
+    end
+end
 
 function ux.FireExpireSound(ctx, slotId)
     if not st.soundFired[slotId] and Db().sndConsumable and Db().sndConsumable ~= "none" and ns.PlaySoundKey then
@@ -4891,22 +4935,12 @@ function ux.UpdateWeaponSlot(ctx, slot, btn, count, meta, checksHere, hasStock)
         st.soundFired[slot.id] = nil
         if isLow and hasStock and ctx.alive then
             ctx.lowN = ctx.lowN + 1
-            if ctx.pillsOn and ctx.consHintN < 2 then
-                ctx.consHintN = ctx.consHintN + 1
-                SetConsHint(slot.id, ShortWord(slot.id), timeTxt, "amber")
-                st.lastMissIds[slot.id] = true
-                keepHintsBuf[slot.id] = true
-            end
+            ux.QueueHint(ctx, slot.id, ShortWord(slot.id), timeTxt, "amber")
         end
     elseif checksHere and hasStock and ctx.alive then
         ctx.missN = ctx.missN + 1
         CS.PaintFace(btn, "miss", "", 0, count, ctx.style)
-        if ctx.pillsOn and ctx.consHintN < 2 then
-            ctx.consHintN = ctx.consHintN + 1
-            SetConsHint(slot.id, MissWord(slot.id), nil, "miss")
-            st.lastMissIds[slot.id] = true
-            keepHintsBuf[slot.id] = true
-        end
+        ux.QueueHint(ctx, slot.id, MissWord(slot.id), nil, "miss")
         ux.FireExpireSound(ctx, slot.id)
     else
         CS.PaintFace(btn, "ready", "", 0, count, ctx.style)
@@ -4941,23 +4975,13 @@ function ux.UpdateAuraSlotOOC(ctx, slot, btn, count, meta, checksHere, hasStock)
         st.soundFired[slot.id] = nil
         if isLow and hasStock and ctx.alive then
             ctx.lowN = ctx.lowN + 1
-            if ctx.pillsOn and ctx.consHintN < 2 then
-                ctx.consHintN = ctx.consHintN + 1
-                SetConsHint(slot.id, ShortWord(slot.id), timeTxt, "amber")
-                st.lastMissIds[slot.id] = true
-                keepHintsBuf[slot.id] = true
-            end
+            ux.QueueHint(ctx, slot.id, ShortWord(slot.id), timeTxt, "amber")
         end
     elseif checksHere and hasStock and ctx.alive then
         ctx.missN = ctx.missN + 1
         btn._remSec = nil
         CS.PaintFace(btn, "miss", "", 0, count, ctx.style)
-        if ctx.pillsOn and ctx.consHintN < 2 then
-            ctx.consHintN = ctx.consHintN + 1
-            SetConsHint(slot.id, MissWord(slot.id), nil, "miss")
-            st.lastMissIds[slot.id] = true
-            keepHintsBuf[slot.id] = true
-        end
+        ux.QueueHint(ctx, slot.id, MissWord(slot.id), nil, "miss")
         ux.FireExpireSound(ctx, slot.id)
     else
         btn._remSec = nil
@@ -5080,7 +5104,9 @@ UpdateAll = function(fromTick)
     local anyChecksHere = false
     local minRem, anyCd = nil, false
 
-    for i = 1, #slots do
+    local order = not ctx.inCombat and st.layoutInfo and st.layoutInfo.rowOrder
+    for pos = 1, #slots do
+        local i = order and order[pos] or pos
         local slot = slots[i]
         local btn = ui.slots[i]
         local kind, meta = ResolveKind(slot.id)
@@ -5129,6 +5155,7 @@ UpdateAll = function(fromTick)
         RebuildBar()
     end
     if not combatTick and ui.warnHost then S.Visible(ui.warnHost, ctx.anyNativePill) end
+    ux.ShowHints(ctx)
     ClearOldHints(keepHintsBuf)
     st.missCount, st.lowCount = ctx.missN, ctx.lowN
     if not combatTick then st.zeroCount = zeroN end

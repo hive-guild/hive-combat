@@ -3729,7 +3729,7 @@ local function Lay()
     for k in pairs(hintById) do hintById[k] = nil end
     -- The seal and blessing stay together, then newest first (ties by insertion order).
     hints.seal, hints.blessing = false, nil
-    local n = 0
+    local n, lead = 0, nil
     -- The preview should show just one blessing, even with a live dungeon reminder.
     local sample = hints.words.__sample2 or hints.words.__sample
     for id, h in pairs(hints.words) do
@@ -3737,18 +3737,35 @@ local function Lay()
             n = n + 1
             hintList[n] = h
             h.id = id
+            if h.pair then lead = h end
             h.priority = id == "palSeal" and 2 or id == "palBlessing" and 1 or 0
             if h.word == "NO SEAL" then hints.seal = true end
         end
     end
     for i = n + 1, #hintList do hintList[i] = nil end
     if n > 1 then table.sort(hintList, SortHints) end
+    -- Keep the two consumables in bar order within the places they won.
+    -- A class warning can hide or restore the second one between bag updates.
+    local solo
+    if lead then
+        local first, second
+        for i = 1, n do
+            if hintList[i] == lead then first = i end
+            if hintList[i].id == lead.pair.partner then second = i end
+        end
+        if second and second < first then
+            hintList[first], hintList[second] = hintList[second], lead
+            second = first
+        end
+        if not second or second > S.HINT.MAX then solo = lead end
+    end
     for i = 1, S.HINT.MAX do
         local h = hintList[i]
         local plate = hints.plates[i]
         if h then
             if not plate then plate = HintPlate(f, i); hints.plates[i] = plate end
-            local pw = plate:SetNotice(h.word, h.sub, HintTone(h.gold), SpellTexture(h.icon), S.HINT.URGENT[h.id])
+            local sub = h == solo and h.pair.solo or h.sub
+            local pw = plate:SetNotice(h.word, sub, HintTone(h.gold), SpellTexture(h.icon), S.HINT.URGENT[h.id])
             -- Dynamic width per warning: left-aligned, each bar sized cleanly
             -- to its own text + right padding so short alerts like NO AURA / NO BLESSING never carry empty space.
             plate:SetWidth(pw)
@@ -3814,9 +3831,10 @@ function S.HintPlate(id) return hints.byId[id] end
 -- true, as now. seconds how long, nil until S.Unhint;
 -- action optional { onClick = fn, onTip = fn } for clickable non-secure hints (e.g. C_Minimap.SetTracking);
 -- icon optional spell ID or S.RANKS key resolved live via C_Spell.GetSpellTexture (never a placeholder).
+-- The first of the two consumables can name its partner and supply a solo subtext if only one fits.
 -- Hints follow their own switches (each module asks its own setting), as the twist tile's NO BLESSING; the
 -- messages' switch is the cards'.
-function S.Hint(id, word, sub, tone, seconds, action, icon)
+function S.Hint(id, word, sub, tone, seconds, action, icon, pair)
     if not ns.db then return end
     if ns.db.combatWarnings == false and id ~= "__sample" then return end
     local prev = hints.words[id]
@@ -3828,7 +3846,7 @@ function S.Hint(id, word, sub, tone, seconds, action, icon)
     local h = prev or {}
     h.word, h.sub, h.gold, h.run = word, sub, tone, hints.seq
     if not same then h.at, h.order = ns.Now(), hints.seq end
-    h.action, h.icon = action, icon
+    h.action, h.icon, h.pair = action, icon, pair
     hints.words[id] = h
     Lay()
     if seconds then

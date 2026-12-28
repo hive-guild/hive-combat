@@ -1534,7 +1534,15 @@ function aq.RemoveItem(invSlot, index, specKey)
     local cfg = aq.SlotConfig(invSlot, specKey)
     if index < 1 or index > #cfg.items then return false end
     table.remove(cfg.items, index)
-    if index < cfg.stopAt then cfg.stopAt = cfg.stopAt - 1 end
+    if index <= cfg.stopAt then
+        cfg.stopAt = cfg.stopAt - 1
+        -- Zero means unrestricted. Removing the only allowed choice must
+        -- turn this slot off before a waiting swap can be reconsidered.
+        if cfg.stopAt == 0 then
+            aq.SetEnabled(invSlot, false, specKey)
+            return true
+        end
+    end
     if cfg.stopAt > #cfg.items then cfg.stopAt = #cfg.items end
     aq.Changed(invSlot, specKey)
     return true
