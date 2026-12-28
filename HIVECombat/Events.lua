@@ -2135,6 +2135,69 @@ function SaveLogColors()
     end
     if not SameSetting(ns.db.logColorsBackup, backup) then ns.db.logColorsBackup = backup end
 end
+
+-- Whether what the logout left is what the next start finds. A filter in order at PLAYER_LOGOUT and broken at the
+-- start was not changed by the player: another addon wrote over it (after this one at the logout, or at the start),
+-- or the game could not save its file. Then the same repair again mends nothing, and the card says what does.
+local judged, lostAtLoad = false, nil
+-- No other addon loaded (the development addon aside): nobody else can have written the filter.
+local function RunsAlone()
+    local addons = _G.C_AddOns
+    if not (addons and type(addons.GetNumAddOns) == "function" and type(addons.IsAddOnLoaded) == "function"
+        and type(addons.GetAddOnInfo) == "function") then return false end
+    for i = 1, addons.GetNumAddOns() do
+        if addons.IsAddOnLoaded(i) then
+            local name = addons.GetAddOnInfo(i)
+            if name ~= ADDON and name ~= "HIVECombatDev" then return false end
+        end
+    end
+    return true
+end
+local function MineBroken()
+    if RepairableMyActions() ~= nil then return true end
+    return MyActions() == nil and not Foreign.NsctrSaved(_G.Blizzard_CombatLog_Filters)
+end
+function ns.NoteLogLeft()
+    judged, lostAtLoad = false, nil -- the session ends here
+    if not ns.db then return end
+    ns.db.logLeft = ""
+    -- HIVE's own filter only: one shared with NameplateSCT Reforged looks broken as soon as that addon is gone.
+    if not LogLinesReady() or MyActions() == nil or RepairableMyActions() ~= nil then return end
+    local ok, alone = pcall(RunsAlone)
+    ns.db.logLeft = ok and alone and "alone" or "shared"
+end
+-- Looked at twice: as the game's combat log loads its file, and once the other addons have started (final).
+-- true where a filter lost before stands again and only HIVE's colours are still missing.
+function ns.JudgeLogLeft(final)
+    if judged or not ns.db or not LogLinesReady() then return false end
+    if not final then
+        if lostAtLoad == nil then lostAtLoad = MineBroken() end
+        return false
+    end
+    judged = true
+    local left, before = ns.db.logLeft, ns.db.logUndone
+    if not MineBroken() then
+        ns.db.logUndone = ""
+        return before ~= "" and ns.LogColorsPending()
+    end
+    -- Only its name differs: the game runs in another language now, nobody lost anything.
+    local _, kind = RepairableMyActions()
+    if kind == "renamed" then ns.db.logUndone = ""; return false end
+    -- Broken at the logout already: nothing new was lost, an earlier finding stands.
+    if left == "shared" or left == "alone" then
+        -- Alone at the logout and at this start: addons turned back on in between are the likely ones, not the file.
+        local ok, alone = pcall(RunsAlone)
+        if not (ok and alone) then left = "shared" end
+        ns.db.logUndone = (lostAtLoad == false and "login" or "load") .. ":" .. left
+    end
+    return false
+end
+-- "shared" or "alone" where the last start found the filter lost, nil otherwise. And the words for the options and the intro.
+function ns.LogUndone()
+    local undone = ns.db and ns.db.logUndone
+    local who = Plain(undone) and type(undone) == "string" and undone:match("^%a+:(%a+)$") or nil
+    return who, who and ns.L[who == "alone" and "LOG_STATUS_REPAIR_UNSAVED" or "LOG_STATUS_REPAIR_UNDONE"]
+end
 end
 
 -- The status query is read-only. It never enables events, changes a filter,
@@ -2990,7 +3053,9 @@ local function RefreshHint()
             local mineName = Plain(_G.QUICKBUTTON_NAME_MY_ACTIONS) and type(_G.QUICKBUTTON_NAME_MY_ACTIONS) == "string"
                 and _G.QUICKBUTTON_NAME_MY_ACTIONS ~= "" and _G.QUICKBUTTON_NAME_MY_ACTIONS or ns.L.LOG_HINT_MINE
             if canRepair then
-                local tpl = repairKind == "renamed" and ns.L.LOG_HINT_REPAIR
+                local undone = ns.LogUndone()
+                local tpl = undone and (undone == "alone" and ns.L.LOG_HINT_REPAIR_UNSAVED or ns.L.LOG_HINT_REPAIR_UNDONE)
+                    or repairKind == "renamed" and ns.L.LOG_HINT_REPAIR
                     or (repairKind == "verbose" and ns.L.LOG_HINT_REPAIR_VERBOSE or ns.L.LOG_HINT_REPAIR_CHANGED)
                 b.body:SetText(tpl:format(mineName))
                 b.actionBtn.label:SetText(ns.L.LOG_HINT_REPAIR_BTN)
@@ -3884,6 +3949,15 @@ do
         end
     end
 
+    -- A moment after the start: was the filter kept? Where a lost one stands again, the reload its colours need is offered anew.
+    local function StartLogHint()
+        local ok, again = pcall(ns.JudgeLogLeft, true)
+        if ok and again then
+            ns.db.logColorsPrompted = false
+            LogColorsPopup()
+        end
+        ns.RefreshLogHint()
+    end
     -- PLAYER_ENTERING_WORLD, on its own for the upvalue limit.
     local function OnEnterWorld()
         entered = true
@@ -3913,7 +3987,7 @@ do
         ns.After(1, ns.Twist.Apply)
         -- The combat log may have loaded before the world was entered; its quick buttons stand a moment later.
         ns.HookLogFilter()
-        ns.After(1, ns.RefreshLogHint)
+        ns.After(1, StartLogHint)
         BuildSeals()
         ReadSeal()
         if not inCombat then ReadBuffs() end
@@ -4267,17 +4341,22 @@ do
                 ns.InitDB()
                 ns.ApplyTrace()
                 if ns.MinimapButton then pcall(ns.MinimapButton.Refresh) end
-            elseif a1 == "Blizzard_CombatLog" and entered then
+                pcall(ns.JudgeLogLeft)
+            elseif a1 == "Blizzard_CombatLog" then
+                pcall(ns.JudgeLogLeft)
+                if not entered then return end
                 -- The game loads its combat log window on demand: its lines can be listened to now.
                 ns.ApplyEvents()
                 LogColorsPopup()
                 ns.HookLogFilter()
+                ns.After(1, StartLogHint)
                 ns.RefreshLogHint()
             end
         elseif event == "PLAYER_LOGOUT" then
             local okSave, saveErr = pcall(SaveLogColors)
             -- The session ends here: a fault is told by the next one's /hc check.
             if not okSave and ns.db then ns.db.logRepair = "error:" .. ns.ErrorText(saveErr):sub(-48) end
+            pcall(ns.NoteLogLeft)
             weaponAPI.trusted = {}
             D.WeaponListening(nil, false)
         end
@@ -4910,6 +4989,8 @@ function HC.Head(add)
     end
     local logFix = ns.db and ns.db.logRepair
     if Plain(logFix) and type(logFix) == "string" and logFix ~= "" then coreParts[#coreParts + 1] = "logFix=" .. logFix:gsub("%s", "_") end
+    local undone = ns.db and ns.db.logUndone
+    if Plain(undone) and type(undone) == "string" and undone ~= "" then coreParts[#coreParts + 1] = "logUndone=" .. undone end
     coreParts[#coreParts + 1] = "fct=" .. (fct == true and "T" or (fct == false and "F" or "?"))
     coreParts[#coreParts + 1] = "snd=" .. snd
     coreParts[#coreParts + 1] = "dm=" .. (LogWatch.dmSummary or (_G.C_DamageMeter and "none" or "off"))

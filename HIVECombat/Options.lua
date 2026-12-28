@@ -3213,7 +3213,12 @@ local function CombatLogRows(page)
                 if okS and step == "verbose" then msgKey = "LOG_STATUS_VERBOSE" end
             end
         end
-        self.text:SetText(msgKey and L[msgKey] or "")
+        local undone, lost
+        if ns.LogUndone and ns.LogFilterRepairable then
+            local okR, rep = pcall(ns.LogFilterRepairable)
+            if okR and rep == true then undone, lost = ns.LogUndone() end
+        end
+        self.text:SetText(undone and lost or msgKey and L[msgKey] or "")
         Paint(self.mark, (self.key == "msbt" or self.key == "nsctr") and COLOR.info or COLOR.accent)
     end
     TrackWidget(status)

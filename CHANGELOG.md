@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.9.4
+
+**Combat log repair**
+
+- You clicked **Fix & /reload** and still got no cards? HIVE now notices when the reload loses your **My actions** filter again. The card then tells you how to find the addon behind it, or what to do if WoW isn't saving the filter.
+- `/hc check` now shows whether the filter was lost during the reload or while your addons were starting.
+
+---
+
+**Kampflog-Reparatur**
+
+- Du hast **Reparieren & /reload** geklickt und trotzdem keine Karten bekommen? HIVE merkt jetzt, wenn dein Filter **Meine Aktionen** beim Neuladen wieder verloren geht. Die Karte sagt dir dann, wie du das Addon dahinter findest, oder was hilft, wenn WoW den Filter nicht speichert.
+- In `/hc check` steht jetzt, ob der Filter beim Neuladen verloren ging oder erst beim Start deiner Addons.
+
 ## 1.9.3
 
 **Pre-Cast**

@@ -239,6 +239,10 @@ local L = {
     LOG_HINT_REPAIR_CHANGED = "Your combat log filter \"%s\" was changed. One click fixes it and reloads.",
     LOG_HINT_REPAIR_VERBOSE = "\"Use Verbose Mode\" is on in \"%s\". One click turns it off and reloads. "
         .. "NameplateSCT Reforged isn't touched.",
+    LOG_HINT_REPAIR_UNDONE = "The reload lost your combat log filter \"%s\". Turn off all other addons and click again. If you get numbers "
+        .. "then, turn the addons back on one at a time until it happens again.",
+    LOG_HINT_REPAIR_UNSAVED = "WoW isn't saving your combat log filter \"%s\". Close WoW and delete the Blizzard_CombatLog files in WTF > "
+        .. "Account > your account > SavedVariables. This resets all your combat log filters.",
     LOG_HINT_REPAIR_BTN = "Fix & /reload",
     LOG_HINT_RESET = "Your combat log filter \"%s\" is gone. Open Combat Log Settings > Filters > \"Combat Log "
         .. "Defaults\", then /reload.",
@@ -251,6 +255,10 @@ local L = {
         .. "/reload\" out of combat.",
     LOG_STATUS_REPAIR_VERBOSE = "No numbers right now. \"Use Verbose Mode\" is on. Click \"Fix & /reload\" or "
         .. "uncheck it under \"Formatting\".",
+    LOG_STATUS_REPAIR_UNDONE = "No numbers right now. The reload lost your filter. Turn off all other addons, repair it again "
+        .. "and turn them back on one at a time.",
+    LOG_STATUS_REPAIR_UNSAVED = "WoW isn't saving your filter. Close WoW and delete the Blizzard_CombatLog files in "
+        .. "SavedVariables. This resets all your filters.",
     LOG_STATUS_VERBOSE = "No numbers right now. Uncheck \"Use Verbose Mode\" under \"Formatting\" in the combat log "
         .. "settings.",
     LOG_STATUS_TIMESTAMPS = "No numbers right now. Uncheck \"Show Timestamp\" under \"Formatting\" in the combat "
@@ -734,6 +742,10 @@ if GetLocale() == "deDE" then
     L.LOG_HINT_REPAIR_CHANGED = "Dein Kampflog-Filter „%s“ wurde geändert. Ein Klick repariert ihn und lädt neu."
     L.LOG_HINT_REPAIR_VERBOSE = "In „%s“ ist „Volltextmodus verwenden“ an. Ein Klick schaltet ihn aus und lädt neu. "
         .. "NameplateSCT Reforged bleibt unberührt."
+    L.LOG_HINT_REPAIR_UNDONE = "Beim Neuladen ging dein Kampflog-Filter „%s“ verloren. Schalte alle anderen Addons aus und klick noch mal. "
+        .. "Kommen dann Zahlen, schalte die Addons einzeln wieder ein, bis es wieder passiert."
+    L.LOG_HINT_REPAIR_UNSAVED = "WoW speichert deinen Kampflog-Filter „%s“ nicht. Beende WoW und lösche die Blizzard_CombatLog-Dateien unter "
+        .. "WTF > Account > dein Account > SavedVariables. Das setzt alle deine Kampflog-Filter zurück."
     L.LOG_HINT_REPAIR_BTN = "Reparieren & /reload"
     L.LOG_HINT_RESET = "Dein Kampflog-Filter „%s“ fehlt. Öffne Kampflog-Einstellungen > Filter > „Kampflog: "
         .. "Standard“ und mach /reload."
@@ -746,6 +758,10 @@ if GetLocale() == "deDE" then
         .. "außerhalb des Kampfs auf „Reparieren & /reload“."
     L.LOG_STATUS_REPAIR_VERBOSE = "Gerade keine Zahlen. „Volltextmodus verwenden“ ist an. Klick auf „Reparieren & "
         .. "/reload“ oder nimm den Haken unter „Format“ raus."
+    L.LOG_STATUS_REPAIR_UNDONE = "Beim Neuladen ging dein Filter verloren. Schalte alle anderen Addons aus, reparier ihn "
+        .. "noch mal und schalte sie einzeln wieder ein."
+    L.LOG_STATUS_REPAIR_UNSAVED = "WoW speichert deinen Filter nicht. Beende WoW und lösche die Blizzard_CombatLog-Dateien in "
+        .. "SavedVariables. Das setzt alle Filter zurück."
     L.LOG_STATUS_VERBOSE = "Gerade keine Zahlen. Nimm in den Kampflog-Optionen unter „Format“ den Haken bei "
         .. "„Volltextmodus verwenden“ raus."
     L.LOG_STATUS_TIMESTAMPS = "Gerade keine Zahlen. Nimm in den Kampflog-Optionen unter „Format“ den Haken bei "

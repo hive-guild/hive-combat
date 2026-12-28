@@ -586,7 +586,9 @@ local function Render()
     local head, words, note
     if isReload then
         local foreign = ns.LogForeign and FOREIGN[ns.LogForeign() or ""]
-        head, words = L.INTRO_RELOAD_HEAD, L[RELOAD_WORDS[due or "known"]]
+        local undone, lost
+        if due == "repair" and ns.LogUndone then undone, lost = ns.LogUndone() end
+        head, words = L.INTRO_RELOAD_HEAD, undone and lost or L[RELOAD_WORDS[due or "known"]]
         note = foreign and L.INTRO_RELOAD_FOREIGN:format(foreign)
     elseif isDone then
         head, words = L.INTRO_END_HEAD, L.INTRO_END
