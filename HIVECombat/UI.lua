@@ -3394,8 +3394,9 @@ do
         else
             local a = ns.Specs and ns.Specs.anchors and ns.Specs.anchors[key]
             if a then
-                if a.mainClass then
-                    local kx, ky = ns.Specs.MainKeys(a.mainClass)
+                local mc = a.mainClass or (a.mainAllClasses and ns.PlayerClass())
+                if mc then
+                    local kx, ky = ns.Specs.MainKeys(mc)
                     ns.SetOption(kx, ns.FreshOf(kx))
                     ns.SetOption(ky, ns.FreshOf(ky))
                 elseif a.relClass then
@@ -3546,6 +3547,7 @@ do
                 item = Current(k)
                 if item then break end
             end
+            if not item then item = Current("abilityCardTile") end
             if not item then
                 for _, k in ipairs(U.order) do
                     item = Current(k)

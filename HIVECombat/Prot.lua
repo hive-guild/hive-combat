@@ -2254,6 +2254,14 @@ local function OnBlock(action, flag)
     end
 end
 
+local function CardTracksProt()
+    local ac = ns.AbilityCard
+    if not (ac and ac.Tracks) then return false end
+    return ac.Tracks("PALADIN", "holyShield") == true
+        or ac.Tracks("PALADIN", "judgement") == true
+        or ac.Tracks("PALADIN", "swiftJudgement") == true
+end
+
 function m.WantsEvent(_, event)
     if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_DEAD"
         or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST"
@@ -2265,14 +2273,14 @@ function m.WantsEvent(_, event)
     if event == "UNIT_POWER_FREQUENT" then
         return Active() and ManaShare() > 0
     end
-    return Active() or ShieldOn() or TauntOn()
+    return Active() or ShieldOn() or TauntOn() or CardTracksProt()
 end
 
 function m.OnEvent(_, event, a1, a2, a3, a4)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
-        if Plain(a1) and a1 == "player" and (Active() or ShieldOn() or TauntOn()) then OnCast(a3, a2) end
+        if Plain(a1) and a1 == "player" and (Active() or ShieldOn() or TauntOn() or CardTracksProt()) then OnCast(a3, a2) end
     elseif event == "UNIT_COMBAT" then
-        if Plain(a1) and a1 == "player" and (Active() or ShieldOn()) then OnBlock(a2, a3) end
+        if Plain(a1) and a1 == "player" and (Active() or ShieldOn() or CardTracksProt()) then OnBlock(a2, a3) end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if Active() or ShieldOn() or TauntOn() then
             S.CooldownEvent(a1, a2, a3, a4)
@@ -2719,5 +2727,25 @@ end
 -- For the tests: the faces and what they were built from.
 P.C = C
 P.Natives = function() return natives end
+
+function P.HolyShieldEcho(now)
+    now = now or ns.Now()
+    return st.hs.at ~= nil and (now - st.hs.at) < C.HS_RECAST
+end
+
+function P.ActiveShield(now)
+    now = now or ns.Now()
+    local hs = st.hs
+    if not ShieldUp(now) then return false, 0, 0, 0, false end
+    local left = math.max(0, (hs.at or now) + C.HS_TIME - now)
+    local sure = not hs.unsure and S.registered.UNIT_COMBAT == true
+    local charges = sure and math.max(0, C.HS_CHARGES - (hs.blocks or 0) - (hs.maybe or 0)) or 0
+    return true, left, charges, hs.maybe or 0, hs.unsure == true
+end
+
+function P.OffTankFury(now)
+    now = now or ns.Now()
+    return Db().protOffTank == true and FuryUp(now) == true
+end
 
 return P

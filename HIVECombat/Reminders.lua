@@ -1000,6 +1000,12 @@ function H.RemRoom()
     local S = ns.Specs
     if not (S and S.SideRoom and ns.LayoutAuto("mainSHAMANX", "mainSHAMANY")) then return width, edge end
     local reach = S.SideRoom()
+    if ns.AbilityCard and ns.AbilityCard.ReadyToStand and ns.AbilityCard.ReadyToStand("SHAMAN") and ns.AbilityCard.Size then
+        local acW = ns.AbilityCard.Size("SHAMAN")
+        if type(acW) == "number" then
+            reach = math.max(reach, acW / 2 + (S.GlowRoom and S.GlowRoom(S.CARD.FIELD) or 0) + 8)
+        end
+    end
     -- All three movers share this scale. Moving the card on its own must
     -- not resize it mid-drop or change the positions of the other two.
     if H.On("totemCoverage") then
@@ -3537,7 +3543,7 @@ function R.CheckLines()
     -- Settings not at their default, the sounds among them (names only).
     local db, changed = ns.db or {}, {}
     for _, k in ipairs({ "totemHint", "totemRedrop", "shamanShield", "imbueHint", "imbueSoon", "totemCoverage", "coverStyle", "totemCoverSelf", "sndTotem", "sndImbue" }) do
-        if db[k] ~= nil and ns.DEFAULTS and db[k] ~= ns.DEFAULTS[k] then changed[#changed + 1] = k .. "=" .. tostring(db[k]) end
+        if db[k] ~= nil and ns.DEFAULTS and db[k] ~= ns.DEFAULTS[k] then changed[#changed + 1] = k .. "=" .. (ns.SafeSoundCheck and ns.SafeSoundCheck(db[k]) or tostring(db[k])) end
     end
     AddShieldCheck(out, db, changed)
     -- What stands: the shown key (missing, far, imbue, soon, gate: - none, + plain, S secret, L the buff's slide).

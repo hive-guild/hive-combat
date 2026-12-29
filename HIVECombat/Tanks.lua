@@ -1158,11 +1158,12 @@ local function OnCombatHit(m, unit, action, descriptor)
 end
 
 warrior.WantsEvent = function(m, event)
+    local acBlock = ns.AbilityCard and ns.AbilityCard.Tracks and ns.AbilityCard.Tracks("WARRIOR", "shieldBlock")
     if event == "UNIT_COMBAT" then
-        return m.block.charges > 0 or Profile(m) or Db().warriorBlock == true
+        return m.block.charges > 0 or Profile(m) or Db().warriorBlock == true or acBlock == true
     end
     if event == "SPELL_UPDATE_COOLDOWN" then
-        return m.shown or Profile(m)
+        return m.shown or Profile(m) or acBlock == true
     end
     return true
 end
@@ -1177,7 +1178,8 @@ end
 local function OnEvent(m, event, ...)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         local unit, _, spellID = ...
-        if unit == "player" and (m.shown or Profile(m) or CardOn(m) or (m.block and m.block.charges > 0)) then
+        local acBlock = m == warrior and ns.AbilityCard and ns.AbilityCard.Tracks and ns.AbilityCard.Tracks("WARRIOR", "shieldBlock")
+        if unit == "player" and (m.shown or Profile(m) or CardOn(m) or acBlock == true or (m.block and m.block.charges > 0)) then
             OnCast(m, spellID)
         end
     elseif event == "UNIT_COMBAT" then

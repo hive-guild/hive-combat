@@ -918,7 +918,7 @@ local SPELL_CLASS = {
     mortalStrike = "WARRIOR", overpower = "WARRIOR", spearingStrike = "WARRIOR", execute = "WARRIOR", rend = "WARRIOR",
     bloodthirst = "WARRIOR", whirlwind = "WARRIOR", recklessSwings = "WARRIOR",
     taunt = "WARRIOR", mockingBlow = "WARRIOR", challengingShout = "WARRIOR", shieldBlock = "WARRIOR", revenge = "WARRIOR",
-    pummel = "WARRIOR", shieldBash = "WARRIOR", battleShout = "WARRIOR", bloodrage = "WARRIOR",
+    shieldSlam = "WARRIOR", pummel = "WARRIOR", shieldBash = "WARRIOR", battleShout = "WARRIOR", bloodrage = "WARRIOR",
     -- DRUID
     growl = "DRUID", challengingRoar = "DRUID", lacerate = "DRUID", primalBite = "DRUID", shiftingPower = "DRUID", wildGrowth = "DRUID", swiftmend = "DRUID",
     innervate = "DRUID", wrath = "DRUID", starfire = "DRUID", moonfire = "DRUID", insectSwarm = "DRUID",
@@ -926,7 +926,7 @@ local SPELL_CLASS = {
     rejuvenation = "DRUID", hurricane = "DRUID",
     -- ROGUE
     shank = "ROGUE", deathMark = "ROGUE", mutilate = "ROGUE", adrenalineRush = "ROGUE", bladeFlurry = "ROGUE",
-    riposte = "ROGUE", rupture = "ROGUE", sliceAndDice = "ROGUE", ghostlyStrike = "ROGUE",
+    riposte = "ROGUE", rupture = "ROGUE", sliceAndDice = "ROGUE", ghostlyStrike = "ROGUE", garrote = "ROGUE",
     hemorrhage = "ROGUE", kick = "ROGUE", stealth = "ROGUE",
     -- HUNTER
     callPet = "HUNTER", tameBeast = "HUNTER",
@@ -946,7 +946,7 @@ local SPELL_CLASS = {
     fireBlast = "MAGE", blastWave = "MAGE", pyroblast = "MAGE",
     iceLance = "MAGE", iceBarrier = "MAGE", frostfireBolt = "MAGE", coneOfCold = "MAGE", scorch = "MAGE",
     coldSnap = "MAGE", evocation = "MAGE", counterspell = "MAGE", mageArmors = "MAGE", fireball = "MAGE",
-    frostbolt = "MAGE", frostNova = "MAGE", blizzard = "MAGE",
+    presenceOfMind = "MAGE", frostbolt = "MAGE", frostNova = "MAGE", blizzard = "MAGE",
     -- WARLOCK
     wrack = "WARLOCK", corruption = "WARLOCK", baneOfAgony = "WARLOCK", siphonLife = "WARLOCK",
     shadowBolt = "WARLOCK", searingPain = "WARLOCK", soulFire = "WARLOCK", conflagrate = "WARLOCK",
@@ -1093,7 +1093,8 @@ function S.OnOption()
     -- visibility so switching back never reveals a tile it already dismissed.
     for _, a in pairs(S.anchors) do
         if a.frame and a.routine then
-            a.frame:SetAlpha(ns.ClassDisplaysOn() and a.frame.hcRoutineAlpha or 0)
+            local owned = S.UnifiedCardOwns and S.UnifiedCardOwns(a.key)
+            a.frame:SetAlpha((ns.ClassDisplaysOn() and not owned) and a.frame.hcRoutineAlpha or 0)
         end
     end
     if ns.db and ns.db.combatWarnings == false and S.ClearLiveHints then S.ClearLiveHints() end
@@ -1124,6 +1125,7 @@ function S.OnOption()
     end
     -- A Holy or Protection option can move the common cues to or from the fallback handle.
     if S.class and ns.db then pcall(S.PlaceMains, S.class) end
+    if ns.sealClass and ns.Twist and ns.Twist.ApplySeal then pcall(ns.Twist.ApplySeal) end
     if ns.sealClass and ns.Twist and ns.Twist.ApplyTauntGuard then pcall(ns.Twist.ApplyTauntGuard) end
     if ns.unlocked then
         if ns.sealClass and ns.Twist and ns.Twist.SetUnlocked then ns.Twist.SetUnlocked(true) end
@@ -1159,7 +1161,9 @@ function S.Visible(frame, on)
     local a = on and 1 or 0
     if rawget(frame, "hcRoutineAlpha") then
         frame.hcRoutineAlpha = a
-        if not ns.ClassDisplaysOn() then a = 0 end
+        if not ns.ClassDisplaysOn() or (frame.hcAnchorKey and S.UnifiedCardOwns and S.UnifiedCardOwns(frame.hcAnchorKey)) then
+            a = 0
+        end
     end
     local getAlpha = frame.GetAlpha
     local cur
@@ -1865,6 +1869,10 @@ local function SamplePage(key)
 end
 function S.TilePage()
     local class = ns.PlayerClass() or S.class
+    if ns.AbilityCard and ns.AbilityCard.Active and ns.AbilityCard.Active(class) then
+        local page = SamplePage("abilityCard")
+        if page then return page end
+    end
     local group = type(class) == "string" and class:lower() or nil
     -- A Fury warrior (Bloodthirst or Reckless Swings without Shield Slam or Defiance) previews the Fury tile on Tile
     -- look; an Arms one the Arms tile (not the tank tile, the first warrior page with a sample).
@@ -1995,10 +2003,21 @@ function S.Anchor(key, label, x, y, w, h)
     return a
 end
 
+local function MainClassOf(a)
+    if not a then return nil end
+    return a.mainClass or (a.mainAllClasses and S.class or nil)
+end
+
+function S.UnifiedCardOwns(key)
+    if not key or key == "abilityCardTile" then return false end
+    return ns.AbilityCard ~= nil and ns.AbilityCard.OwnsAnchor ~= nil and ns.AbilityCard.OwnsAnchor(key) == true
+end
+
 -- Whether a class's main tile stands now (shown in a fight or as the unlocked sample): its module of the player's
 -- class and active, and the tile switched on. "@twist" is the paladin's twist tile (Core.lua ns.TwistOn).
 local function MainStands(key)
     if not ns.ClassDisplaysOn() then return false end
+    if S.UnifiedCardOwns(key) then return false end
     if key == "@twist" then return ns.sealClass == true and ns.TwistOn ~= nil and ns.TwistOn() == true end
     local a = S.anchors[key]
     if not a then return false end
@@ -2078,7 +2097,22 @@ local function LayoutMainY(class)
             previous = h
         end
     end
+    if class == S.class and MainStands("abilityCardTile") then
+        local h = MainHeight("abilityCardTile")
+        if previous then y = y + (previous + h) / 2 + S.MAIN_GAP end
+        if S.GlowKind and S.GlowKind() == "proc" then
+            y = y + math.ceil(0.2 * h)
+        end
+        previous = h
+    end
     return y + math.max(0, (previous or 0) / 2 - 20)
+end
+
+local function UntouchedPos(kx, ky, key)
+    if ns.LayoutAuto(kx, ky, key) then return true end
+    local db = ns.db
+    if not (db and ns.FRESH and not ns.LayoutDocked(key)) then return false end
+    return ns.FRESH[kx] ~= nil and db[kx] == ns.FRESH[kx] and db[ky] == ns.FRESH[ky]
 end
 
 -- The class's main place, in saved units. Whoever asks first after an update takes the player's own place over first
@@ -2099,7 +2133,16 @@ function S.MainPlace(class, readOnly)
         for key, rel in pairs(S.REL_TILES) do
             if rel[1] == class and ns.LayoutDocked(key) then docked = true; break end
         end
+        if not docked and class == S.class and ns.LayoutDocked("abilityCardTile") then docked = true end
         if not docked then y = LayoutMainY(class) end
+    elseif class == "PALADIN" and S.class == "PALADIN" and MainStands("abilityCardTile")
+        and UntouchedPos(kx, ky, "abilityCardTile") then
+        local docked = false
+        for _, key in ipairs(S.MAIN_TILES[class] or {}) do
+            if ns.LayoutDocked(key) then docked = true; break end
+        end
+        if not docked and ns.LayoutDocked("abilityCardTile") then docked = true end
+        if not docked then y = math.max(y, LayoutMainY(class)) end
     end
     return x, y
 end
@@ -2107,6 +2150,14 @@ end
 -- How far under the main place a main tile's middle stands, in the tiles' units: none for the first that stands, under
 -- the ones before it for a later one.
 function S.MainDrop(key)
+    if key == "abilityCardTile" then
+        if S.class == "PALADIN" and MainStands("@twist") then
+            local h = MainHeight("@twist")
+            local drop = h / 2 + S.MAIN_GAP + (UntouchedPos("tx", "ty", "@twist") and TwistDepth() or 0)
+            return drop + MainHeight("abilityCardTile") / 2
+        end
+        return 0
+    end
     local m = mainOf[key]
     if not m then return 0 end
     local list = S.MAIN_TILES[m.class]
@@ -2173,8 +2224,9 @@ end
 -- Where an anchor's middle stands, in saved units (x, y) and the extra drop in the tiles' units.
 local function AnchorPlace(a)
     local db = ns.db or {}
-    if a.mainClass then
-        local x, y = S.MainPlace(a.mainClass)
+    local mc = MainClassOf(a)
+    if mc then
+        local x, y = S.MainPlace(mc)
         return x, y, S.PlaceDrop(a)
     end
     if a.relClass then
@@ -2182,6 +2234,15 @@ local function AnchorPlace(a)
         local dx = db[a.key .. "DX"] or 0
         local rel = S.REL_TILES[a.key]
         if rel and rel[4] and dx == rel[2] and S.SideDockMode("protAurasDock") == "left" then dx = rel[4] end
+        if a.key == "protMana" and rel and dx == rel[2] and S.class == "PALADIN" and MainStands("abilityCardTile") then
+            local acRow = S.anchors.abilityCardTile
+            local acW = ns.AbilityCard and ns.AbilityCard.Size and ns.AbilityCard.Size("PALADIN") or (acRow and acRow.w) or 0
+            local glowPad = S.GlowRoom and S.GlowRoom(S.CARD.FIELD) or 0
+            local acScale = acRow and S.AnchorScale(acRow) or ns.TwistScale()
+            local manaScale = S.AnchorScale(a)
+            local need = (acW / 2 + glowPad) * (acScale / manaScale) + (a.w or 104) / 2 + 12 / manaScale
+            dx = math.max(dx, math.ceil(need))
+        end
         return x + dx, y + (db[a.key .. "DY"] or 0), 0
     end
     local x, y = db[a.key .. "X"] or 0, db[a.key .. "Y"] or 0
@@ -2200,7 +2261,21 @@ local function AnchorPlace(a)
             elseif a.key == "rogueRupture" then x = 92 end
             return x, y, 0
         elseif a.key == "tankCDs" then
-            y = math.max(y, ns.LayoutY(S.AnchorScale(a)) + 68)
+            local tankScale = S.AnchorScale(a)
+            y = math.max(y, ns.LayoutY(tankScale) + 68)
+            if MainStands("abilityCardTile") then
+                local acRow = S.anchors.abilityCardTile
+                local kx, ky = S.MainKeys(S.class)
+                if acRow and UntouchedPos(kx, ky, "abilityCardTile") then
+                    local _, acH = acRow.w, acRow.h
+                    if ns.AbilityCard and ns.AbilityCard.Size then _, acH = ns.AbilityCard.Size(S.class) end
+                    local acScale = S.AnchorScale(acRow)
+                    local glowPad = (S.GlowKind and S.GlowKind() == "proc") and math.ceil(0.2 * acH) or 0
+                    local _, sy, drop = AnchorPlace(acRow)
+                    local acTop = (sy - drop + acH / 2 + glowPad) * acScale
+                    y = math.max(y, math.ceil((acTop + 8) / tankScale + a.h / 2))
+                end
+            end
         elseif a.key == "pullOpener" then
             local scale, timer, card = S.AnchorScale(a), S.anchors.combatTimer, S.anchors.realLoot
             y = math.max(y, ns.LayoutY(scale) + 160)
@@ -2302,6 +2377,97 @@ local function AnchorPlace(a)
             end
         end
     end
+    -- Wide Ability Card clearance for untouched Buff Timers (DEFAULTS & FRESH) and free Paladin Holy Spells.
+    if a.key == "endgameProc" and UntouchedPos("endgameProcX", "endgameProcY", "endgameProc") then
+        local gearScale = S.AnchorScale(a)
+        local gearLeft = (x - a.w / 2) * gearScale - 4
+        if MainStands("abilityCardTile") then
+            local acRow = S.anchors.abilityCardTile
+            local kx, ky = S.MainKeys(S.class)
+            if acRow and UntouchedPos(kx, ky, "abilityCardTile") then
+                local acW, acH = acRow.w, acRow.h
+                if ns.AbilityCard and ns.AbilityCard.Size then acW, acH = ns.AbilityCard.Size(S.class) end
+                local glowPad = S.GlowRoom and S.GlowRoom(S.CARD.FIELD) or 0
+                if (acW / 2 + glowPad) * S.AnchorScale(acRow) > gearLeft then
+                    local _, sy, drop = AnchorPlace(acRow)
+                    local top = (sy - drop + acH / 2 + glowPad) * S.AnchorScale(acRow)
+                    y = math.max(y, math.ceil((top + 8) / gearScale + a.h / 2))
+                end
+            end
+        end
+        -- Also clear right-reaching class hint chips (e.g. wlSfFire, rogueRupture) at 110-150% scale.
+        local chips = S.chipAnchors and S.chipAnchors[S.class]
+        if chips then
+            for i = 1, #chips do
+                local ca = chips[i].anchor
+                if ca and ca.chipClass == S.class and (not ca.module or S.Active(ca.module)) then
+                    local cx, cy, cdrop = AnchorPlace(ca)
+                    local cScale = S.AnchorScale(ca)
+                    local cRight = (cx + (ca.w or 80) / 2) * cScale
+                    if cRight > gearLeft then
+                        local cTop = (cy - (cdrop or 0) + (ca.h or 24) / 2) * cScale
+                        local cBot = (cy - (cdrop or 0) - (ca.h or 24) / 2) * cScale
+                        local gBot = (y - a.h / 2) * gearScale
+                        local gTop = (y + a.h / 2) * gearScale
+                        if gBot < cTop + 6 and gTop > cBot - 6 then
+                            y = math.max(y, math.ceil((cTop + 6) / gearScale + a.h / 2))
+                        end
+                    end
+                end
+            end
+        end
+    elseif a.key == "holySpellsDock" and S.class == "PALADIN" and MainStands("abilityCardTile")
+        and UntouchedPos("holySpellsDockX", "holySpellsDockY", "holySpellsDock") then
+        local acRow = S.anchors.abilityCardTile
+        if acRow then
+            local acW, acH = acRow.w, acRow.h
+            if ns.AbilityCard and ns.AbilityCard.Size then acW, acH = ns.AbilityCard.Size("PALADIN") end
+            local _, acY, acDrop = AnchorPlace(acRow)
+            local acScale, hScale = S.AnchorScale(acRow), S.AnchorScale(a)
+            local glowPad = S.GlowRoom and S.GlowRoom(S.CARD.FIELD) or 0
+            local acTop = (acY - acDrop + acH / 2 + glowPad) * acScale
+            local acBot = (acY - acDrop - acH / 2 - glowPad) * acScale
+            local hTop = (y + a.h / 2) * hScale
+            local hBot = (y - a.h / 2) * hScale
+            if hBot < acTop + 4 and hTop > acBot - 4 then
+                local acLeft = -(acW / 2 + glowPad) * acScale
+                if ns.Twist and ns.Twist.SealLeftWidth and not (ns.TwistOn and ns.TwistOn()) then
+                    acLeft = acLeft - (ns.Twist.SealLeftWidth() or 0) * acScale
+                end
+                local hRight = (x + a.w / 2) * hScale
+                if hRight > acLeft - 8 then
+                    x = math.min(x, math.floor((acLeft - 8) / hScale - a.w / 2))
+                end
+            end
+        end
+    elseif (a.key == "specHint" or a.key == "raidMana") and UntouchedPos(a.key .. "X", a.key .. "Y", a.key)
+        and MainStands("abilityCardTile") then
+        local acRow = S.anchors.abilityCardTile
+        local kx, ky = S.MainKeys(S.class)
+        if acRow and UntouchedPos(kx, ky, "abilityCardTile") then
+            local acW, acH = acRow.w, acRow.h
+            if ns.AbilityCard and ns.AbilityCard.Size then acW, acH = ns.AbilityCard.Size(S.class) end
+            local glowPad = S.GlowRoom and S.GlowRoom(S.CARD.FIELD) or 0
+            local acScale = S.AnchorScale(acRow)
+            local acRight = (acW / 2 + glowPad) * acScale
+            local wScale = S.AnchorScale(a)
+            local warnLeft = (x - a.w / 2) * wScale - 4
+            if acRight > warnLeft then
+                local wantX = math.ceil((acRight + 8) / wScale + a.w / 2)
+                local width = UIParent:GetWidth()
+                local maxW = S.WarnStackWidth and S.WarnStackWidth() or a.w
+                local maxX = (Plain(width) and type(width) == "number" and width >= 480)
+                    and math.floor((width / 2 - 4) / wScale - maxW + a.w / 2) or wantX
+                if wantX <= maxX then
+                    x = math.max(x, wantX)
+                elseif a.key == "specHint" then
+                    local _, sy, drop = AnchorPlace(acRow)
+                    local acTop = (sy - drop + acH / 2 + glowPad) * acScale
+                    y = math.max(y, math.ceil((acTop + 8) / wScale + a.h / 2))
+                end
+            end
+        end
+    end
     local drop = 0
     if a.chipOwnerKey then
         local defX, defY = ns.DEFAULTS[a.key .. "X"], ns.DEFAULTS[a.key .. "Y"]
@@ -2348,7 +2514,7 @@ end
 function S.PinDockTarget(key)
     if not (key and ns.db and ns.db.layoutV3) then return end
     local db, a = ns.db, S.anchors[key]
-    local class = key == "@twist" and "PALADIN" or (a and (a.mainClass or a.relClass))
+    local class = key == "@twist" and "PALADIN" or (a and (MainClassOf(a) or a.relClass))
     if class then
         local kx, ky = S.MainKeys(class)
         if ns.LayoutAuto(kx, ky) then db[kx], db[ky] = S.MainPlace(class) end
@@ -2374,7 +2540,7 @@ function S.PlaceMains(class)
     placingMains[class] = true
     local ok, err = pcall(function()
         for _, a in pairs(S.anchors) do
-            if (a.mainClass == class or a.relClass == class) and a.frame then S.PlaceAnchor(a) end
+            if (MainClassOf(a) == class or a.relClass == class) and a.frame then S.PlaceAnchor(a) end
         end
         local chips = S.chipAnchors and S.chipAnchors[class]
         if chips then
@@ -2382,6 +2548,24 @@ function S.PlaceMains(class)
                 local ca = chips[i].anchor
                 if ca and (ca.chipOwnerKey or ns.db.layoutV3) and ca.frame then S.PlaceAnchor(ca) end
             end
+        end
+        if class == "PALADIN" and not Locked() and ns.sealClass and ns.Twist and ns.Twist.PlaceSealRoot then
+            pcall(ns.Twist.PlaceSealRoot)
+        end
+        if class == "PALADIN" and S.anchors.holySpellsDock and S.anchors.holySpellsDock.frame then
+            S.PlaceAnchor(S.anchors.holySpellsDock)
+        end
+        if S.anchors.endgameProc and S.anchors.endgameProc.frame then
+            S.PlaceAnchor(S.anchors.endgameProc)
+        end
+        if S.anchors.tankCDs and S.anchors.tankCDs.frame then
+            S.PlaceAnchor(S.anchors.tankCDs)
+        end
+        if S.anchors.specHint and S.anchors.specHint.frame then
+            S.PlaceAnchor(S.anchors.specHint)
+        end
+        if S.anchors.raidMana and S.anchors.raidMana.frame then
+            S.PlaceAnchor(S.anchors.raidMana)
         end
     end)
     placingMains[class] = nil
@@ -2454,7 +2638,8 @@ function S.AnchorFrame(a)
     end
     if a.routine then
         f.hcRoutineAlpha = 1
-        if not ns.ClassDisplaysOn() then f:SetAlpha(0) end
+        f.hcAnchorKey = a.key
+        if not ns.ClassDisplaysOn() or S.UnifiedCardOwns(a.key) then f:SetAlpha(0) end
     end
     S.PlaceAnchor(a)
     return f
@@ -2662,18 +2847,19 @@ function S.PlaceAnchor(a)
         -- Warnings Only still allows moving individual warning chips.
         local chip = a.chipClass and (not ns.ClassDisplaysEnabled()
             or ns.LayoutAuto(a.key .. "X", a.key .. "Y", a.key))
-        if a.mainClass or a.relClass or a.side or chip then a.pending = true; return end
+        if MainClassOf(a) or a.relClass or a.side or chip then a.pending = true; return end
     end
     -- A frame of the addon's own; still, nothing is moved in a fight that need not be.
     local scale = S.AnchorScale(a)
     a._appliedScale = scale
     f:SetScale(scale)
     f:ClearAllPoints()
-    if a.mainClass then S.AdoptMain(a.mainClass) elseif a.relClass then S.AdoptMain(a.relClass) end
+    local mc = MainClassOf(a)
+    if mc then S.AdoptMain(mc) elseif a.relClass then S.AdoptMain(a.relClass) end
     local x, y, drop = AnchorPlace(a)
     if a.key == "specHint" then a._appliedX = x end
     if a.key == "endgameProc" and ns.ClassDisplaysOn() then
-        a._classClearance = ns.LayoutAuto("endgameProcX", "endgameProcY", a.key) and (y - a.h / 2) * scale or nil
+        a._classClearance = UntouchedPos("endgameProcX", "endgameProcY", a.key) and (y - a.h / 2) * scale or nil
     end
     f:SetPoint("CENTER", UIParent, "CENTER", ns.TwistUnits(x), ns.TwistUnits(y) - drop)
     a.pending = false
@@ -2728,8 +2914,9 @@ function S.DockItem(key)
         scale = scale or DetachedScale(a, sx, sy) or S.AnchorScale(a)
         if not (type(scale) == "number" and scale > 0) then scale = 1 end
         local x, y = ns.TwistSaved(sx, scale), ns.TwistSaved(sy, scale)
-        if a.mainClass then
-            local kx, ky = S.MainKeys(a.mainClass)
+        local mc = MainClassOf(a)
+        if mc then
+            local kx, ky = S.MainKeys(mc)
             ns.SetOption(kx, x)
             ns.SetOption(ky, y + S.PlaceDrop(a) * ns.TWIST_BASE)
         elseif a.relClass then
@@ -2745,9 +2932,9 @@ function S.DockItem(key)
         end
         if refit then
             refit()
-        elseif a.mainClass then
-            S.PlaceMains(a.mainClass)
-            if a.mainClass == "PALADIN" then
+        elseif mc then
+            S.PlaceMains(mc)
+            if mc == "PALADIN" then
                 if ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
                 if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
             end
@@ -2766,8 +2953,9 @@ function S.DockItem(key)
         return math.floor(ns.TwistUnits(x) * scale + 0.5), math.floor((ns.TwistUnits(y) - drop) * scale + 0.5)
     end
     local function ResetPos()
-        if a.mainClass then
-            local kx, ky = S.MainKeys(a.mainClass)
+        local mc = MainClassOf(a)
+        if mc then
+            local kx, ky = S.MainKeys(mc)
             ns.SetOption(kx, ns.FreshOf(kx))
             ns.SetOption(ky, ns.FreshOf(ky))
         elseif a.relClass then
@@ -2788,9 +2976,9 @@ function S.DockItem(key)
         end
         local sk = a.scaleKey or "twistScale"
         ns.SetOption(sk, ns.FreshOf(sk))
-        if a.mainClass then
-            S.PlaceMains(a.mainClass)
-            if a.mainClass == "PALADIN" then
+        if mc then
+            S.PlaceMains(mc)
+            if mc == "PALADIN" then
                 if ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
                 if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
             end
@@ -2877,7 +3065,7 @@ local function Mover(a)
             end
             return tonumber(v) or 0
         end
-        if not (a.mainClass or a.relClass or a.side) then return 0 end
+        if not (MainClassOf(a) or a.relClass or a.side) then return 0 end
         local _, up = S.GlowRoom(S.TILE.ICON_W, S.TILE.H)
         local extra = 0
         if a.topExtra then
@@ -2889,7 +3077,7 @@ local function Mover(a)
     local function Under()
         local v = a.under
         if v == nil then v = known.under end
-        if v == nil and (a.mainClass or a.relClass or a.side) then
+        if v == nil and (MainClassOf(a) or a.relClass or a.side) then
             local _, glow = S.GlowRoom(S.TILE.ICON_W, S.TILE.H)
             return math.max(glow or 0, a.attachedDepth and a.attachedDepth() or 0)
         end
@@ -2902,7 +3090,7 @@ local function Mover(a)
     local function Side()
         local v = a.sideOver
         if v == nil then v = known.sideOver end
-        if v == nil and (a.mainClass or a.relClass or a.side) then
+        if v == nil and (MainClassOf(a) or a.relClass or a.side) then
             local side = S.GlowRoom(S.TILE.ICON_W, S.TILE.H)
             return side or 0
         end
@@ -2974,7 +3162,8 @@ local function Mover(a)
             and type(scale) == "number" and scale > 0 and type(cx) == "number" and type(ux) == "number" then
             SaveScreenPos(cx * scale - ux, cy * scale - uy, false, true)
         else
-            if a.mainClass then S.PlaceMains(a.mainClass) else S.PlaceAnchor(a) end
+            local mc = MainClassOf(a)
+            if mc then S.PlaceMains(mc) else S.PlaceAnchor(a) end
             if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
         end
         if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
@@ -3047,7 +3236,8 @@ function S.Preview(phase)
     local class = ClassNow()
     for _, a in pairs(S.anchors) do
         local mine = a.module == nil or ActiveFor(a.module, class)
-        local wantedNow = mine and not Filtered(a) and (previewPhase[a.key] or "combat") == phase
+        local owned = S.UnifiedCardOwns(a.key)
+        local wantedNow = mine and not owned and not Filtered(a) and (previewPhase[a.key] or "combat") == phase
             and (a.enabled == nil or a.enabled())
             and (a.previewWanted == nil or a.previewWanted())
         if wantedNow and a.OnUnlock then
@@ -3178,7 +3368,8 @@ function S.SetUnlocked(unlock)
     local class = ClassNow()
     for _, a in pairs(S.anchors) do
         local mine = a.module == nil or ActiveFor(a.module, class)
-        local wantedNow = unlock and mine and not Filtered(a) and (a.enabled == nil or a.enabled())
+        local owned = S.UnifiedCardOwns(a.key)
+        local wantedNow = unlock and mine and not owned and not Filtered(a) and (a.enabled == nil or a.enabled())
         if wantedNow then
             local m = a.mover or Mover(a)
             S.PlaceAnchor(a)
@@ -4552,10 +4743,14 @@ function S.Ago(at)
 end
 
 -- A setting's value in a few plain characters: T/F, a short number, a short word.
+-- Custom sound file paths are redacted so /hc check never exposes player filenames.
 function S.Short(v)
     if v == true then return "T" elseif v == false then return "F" end
     if type(v) == "number" then return (string.format("%.2f", v):gsub("0+$", ""):gsub("%.$", "")) end
-    if type(v) == "string" then return v:sub(1, 16) end
+    if type(v) == "string" then
+        if v:sub(1, 5) == "file:" then return "file:custom" end
+        return v:sub(1, 16)
+    end
     return "?"
 end
 
@@ -4872,6 +5067,10 @@ function S.CheckLines()
                 local drop = key ~= "@twist" and S.MainDrop(key) or 0
                 stands[#stands + 1] = key:gsub("^@", "") .. (drop > 0 and ("-" .. math.floor(drop + 0.5)) or "")
             end
+        end
+        if MainStands("abilityCardTile") then
+            local drop = S.MainDrop("abilityCardTile")
+            stands[#stands + 1] = "abilityCardTile" .. (drop > 0 and ("-" .. math.floor(drop + 0.5)) or "")
         end
         Wrap(out, "main place", { ("%s=%d,%d"):format(class:sub(1, 3), math.floor(mx + 0.5), math.floor(my + 0.5)),
             "stands=" .. (#stands > 0 and table.concat(stands, ",") or "none"),
@@ -6486,7 +6685,8 @@ do
         end
 
         function p.Sync(parent, on, optOn, unlocked, skipWhy)
-            local wantOoc = on == true and optOn == true and not S.inCombat and not unlocked and ns.ClassDisplaysOn()
+            local owned = parent and parent.hcAnchorKey and S.UnifiedCardOwns and S.UnifiedCardOwns(parent.hcAnchorKey)
+            local wantOoc = on == true and optOn == true and not owned and not S.inCombat and not unlocked and ns.ClassDisplaysOn()
             if wantOoc and parent and not p.built and not p.failed then
                 p.Attach(parent)
             elseif on == true and optOn == true and S.inCombat and parent and not p.built and not p.failed then

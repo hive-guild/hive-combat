@@ -276,7 +276,14 @@ local function VengeanceConfigured()
     end
     return S.Has("vengeance") or db.retShock == "on"
 end
-local function VengeanceWanted() return ns.ClassDisplaysOn() and VengeanceConfigured() end
+local function VengeanceWanted()
+    if not (ns.ClassDisplaysOn() and VengeanceConfigured()) then return false end
+    if not (ns.TwistOn and ns.TwistOn()) and S.UnifiedCardOwns
+        and (S.UnifiedCardOwns("retShockTile") or S.UnifiedCardOwns("protShield")) then
+        return false
+    end
+    return true
+end
 RS.VengeanceWanted, RS.VengeanceConfigured = VengeanceWanted, VengeanceConfigured
 
 -- One piece with the field at its left, or a field of its own (want: "level", "low", "right": its neighbour stands there, or "none"). It is in the game's

@@ -623,4 +623,12 @@ function m.Check(_, add)
     if errors > 0 then add("errors=" .. errors) end
 end
 
+function TJ.Blocked()
+    return st.state == "no" or (st.state == "wait" and st.why == "otherSeal")
+end
+
+function TJ.Ready()
+    return Says() == "judge"
+end
+
 return TJ

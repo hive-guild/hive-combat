@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.11.0
+
+**One Ability Card for hybrid builds**
+
+- You can now switch on a single centered **Ability Card** under your class page instead of stacking two spec tiles on top of each other (for example when tanking as Fury-Prot).
+- Pick up to three priority cards in the middle and up to six smaller side fields on the left and right. The setting is off by default and saved per class, so turning it on for your Warrior leaves your other characters untouched.
+- Restart WoW once after updating so the client loads the new file.
+
+**Update-safe custom sounds**
+
+- Drop your own `.ogg` or `.mp3` files into `Interface\AddOns\HIVECombatSounds\` and add them under **Sounds → Custom Sounds**. They appear in every sound dropdown right away and survive CurseForge and WoWUp updates without editing addon files.
+- Restart WoW once after dropping new sound files so the client can play them.
+
+**Small fixes**
+
+- Searching for **Taunt**, **Spott**, **Growl**, or **Knurren** now jumps straight to your taunt card switch on Warriors and Druids.
+- Druids who know Growl now always see the Growl sound under **Sounds**, even outside Bear spec.
+- Consumables keybinds shorten arrow keys and mouse buttons before dropping modifiers, so bindings like `LEFT`, `CTRL-LEFT`, and `SHIFT-LEFT` stay distinct.
+- The interrupt card tooltip no longer mentions the removed combat log toggle.
+
+---
+
+**Eine gemeinsame Fähigkeitskarte für Hybriden**
+
+- Auf deiner Klassenseite gibt es jetzt optional eine einzelne zentrierte **Eigene Kachel**, statt zwei Spec-Kacheln übereinander zu stapeln (etwa beim Tanken als Furor-Schutz-Krieger).
+- Du wählst bis zu drei Hauptkarten für die Mitte und bis zu sechs kleinere Seitenfelder links und rechts daneben. Der Schalter ist standardmäßig aus und gilt pro Klasse, deine anderen Charaktere bleiben also unverändert.
+- Starte WoW nach dem Update einmal komplett neu, damit der Client die neue Datei lädt.
+
+**Eigene Töne ohne Verlust beim Update**
+
+- Leg eigene `.ogg`- oder `.mp3`-Dateien in `Interface\AddOns\HIVECombatSounds\` ab und füg sie unter **Töne → Eigene Töne** hinzu. Sie stehen sofort in jeder Tonauswahl und bleiben bei CurseForge- und WoWUp-Updates erhalten, ohne dass du Addon-Dateien anfassen musst.
+- Nach dem Ablegen neuer Tondateien braucht WoW einmal einen Neustart, damit der Client sie abspielen kann.
+
+**Kleine Korrekturen**
+
+- Die Suche nach **Spott**, **Taunt**, **Knurren** oder **Growl** springt bei Krieger und Druide jetzt direkt zur Spott-Karte.
+- Druiden mit Knurren sehen den Knurren-Ton unter **Töne** jetzt immer, auch außerhalb der Tank-Skillung.
+- Tastenbelegungen bei Verbrauchsgütern kürzen Pfeil- und Maustasten, bevor Modifier wegfallen, sodass `LEFT`, `CTRL-LEFT` und `SHIFT-LEFT` unterscheidbar bleiben.
+- Der Tooltip der Unterbrecher-Karte nennt den entfernten Kampflog-Schalter nicht mehr.
+
 ## 1.10.0
 
 **Cleaner settings menu**

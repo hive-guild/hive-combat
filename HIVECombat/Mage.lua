@@ -872,7 +872,10 @@ local function ScorchOn()
     return ns.ClassDisplaysEnabled() and Db().mageScorch ~= false and ScorchKnown()
 end
 local function ScorchTimerConfigured() return Db().mageScorchTimer ~= false and ScorchKnown() end
-local function ScorchTimerOn() return ns.ClassDisplaysOn() and ScorchTimerConfigured() end
+local function ScorchTimerOn()
+    return ns.ClassDisplaysOn() and ScorchTimerConfigured()
+        and not (S.UnifiedCardOwns and S.UnifiedCardOwns("mageFire"))
+end
 M.ScorchOn = ScorchOn
 M.ScorchTimerOn = ScorchTimerOn
 

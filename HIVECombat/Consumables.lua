@@ -842,6 +842,11 @@ local function CompactKey(text)
     return mods:gsub("%-", "") .. "-" .. button
 end
 
+local SHORT_ARROW = {
+    LEFT = "LT", RIGHT = "RT", UP = "UP", DOWN = "DN",
+    HOME = "HM", END = "EN", ESCAPE = "ES",
+}
+
 local function FormatShortKey(key)
     if not Str(key) or key == "" then return "" end
     local s = key:upper()
@@ -861,6 +866,10 @@ local function FormatShortKey(key)
     -- Retain the actual key, even with all three modifiers. A six-character
     -- prefix on its own used to make e.g. Button4 and Button5 look identical.
     if #s > 6 then s = CompactKey(s) end
+    if #s > 7 then
+        local mods, btn = s:match("^([SCA]+)%-(.+)$")
+        if mods and SHORT_ARROW[btn] then s = mods .. "-" .. SHORT_ARROW[btn] end
+    end
     if #s > 7 then s = s:sub(1, 3) .. "…" .. s:sub(-3) end
     return s
 end
@@ -2508,7 +2517,19 @@ local function TimerSize(sz)
     return sz <= 28 and T.LABEL or sz <= 32 and T.WORD or T.TIME
 end
 
-local TIGHT_KEY = { WU = "^", WD = "v", DEL = "DL", INS = "IN" }
+local TIGHT_KEY = {
+    WU = "^", WD = "v", DEL = "DL", INS = "IN",
+    LEFT = "LT", RIGHT = "RT", UP = "UP", DOWN = "DN",
+    HOME = "HM", END = "EN", SPACE = "SP", ESCAPE = "ES",
+}
+
+local function TightButton(button)
+    local short = TIGHT_KEY[button]
+    if short then return short end
+    local mnum = button and button:match("^M(%d+)$")
+    if mnum then return "B" .. mnum end
+    return nil
+end
 
 -- Fits a keybind label strictly within maxW pixels without ever bleeding into adjacent slots.
 local function FitKeyLabel(fs, text, maxW)
@@ -2526,10 +2547,10 @@ local function FitKeyLabel(fs, text, maxW)
         fs:SetText(noDash)
         if ns.UI.TextWidth(fs) <= maxW then return noDash end
     end
-    -- Shorten wide multi-letter keys (WU/WD) while keeping every modifier intact before trimming modifiers.
+    -- Shorten wide multi-letter keys (WU/WD, arrow keys, M4->B4) while keeping every modifier intact before trimming modifiers.
     local mods, button = compact:match("^([SCA]+)%-(.+)$")
     if mods and button then
-        local short = TIGHT_KEY[button]
+        local short = TightButton(button)
         if short then
             local candidate = mods .. "-" .. short
             fs:SetText(candidate)
@@ -2558,11 +2579,20 @@ local function FitKeyLabel(fs, text, maxW)
         fs:SetText(button)
         if ns.UI.TextWidth(fs) <= maxW then return button end
         noDash = button
+    else
+        local short = TightButton(compact)
+        if short then
+            fs:SetText(short)
+            if ns.UI.TextWidth(fs) <= maxW then return short end
+        end
     end
     for len = #noDash - 1, 1, -1 do
-        local candidate = noDash:sub(1, len)
-        fs:SetText(candidate)
-        if ns.UI.TextWidth(fs) <= maxW then return candidate end
+        local b = noDash:byte(len + 1)
+        if not b or b < 128 or b >= 192 then
+            local candidate = noDash:sub(1, len)
+            fs:SetText(candidate)
+            if ns.UI.TextWidth(fs) <= maxW then return candidate end
+        end
     end
     return noDash:sub(1, 1)
 end

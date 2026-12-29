@@ -74,7 +74,7 @@ local list = {
     { key = "procModule", page = "messages", group = 1, title = "PROC", icon = "card",
         terms = "proc cards procs karten meldungen combat feed kampfmeldungen messages" },
     { key = "missCards", page = "combatGuard", subOf = "combatWarnings", group = 1, title = "MISS", icon = "ban",
-        terms = "interrupt unterbrecher unterbrechen kick taunt spott misses fehlschläge", alert = true },
+        terms = "interrupt unterbrecher unterbrechen kick taunt spott growl knurren misses fehlschläge", alert = true },
     { key = "combatTimer", page = "combatTimer", group = 1, title = "TIMER", icon = "timer",
         terms = "kampfzeit combat timer stopwatch kampftimer kampf timer" },
     { key = "pullOpener", page = "pullOpener", subOf = "pullLight", group = 2, title = "PRECAST", icon = "hourglass",
@@ -99,6 +99,7 @@ for _, def in ipairs(list) do
 end
 M.byPage.itemProcs = M.byKey.procModule
 M.byPage.classExtras = M.byKey.classDisplays
+M.byPage.abilityCard = M.byKey.classDisplays
 
 function M.ForPage(page)
     if not page then return end

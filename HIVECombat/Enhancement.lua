@@ -814,7 +814,8 @@ local immune = S.Module({ key = "enhFlameImmune", classes = { SHAMAN = true } })
 E.immune = immune
 immune.linesIndependent = true
 function immune.State()
-    local on = TileOn() and Db().enhFlameShock == true
+    local cardTracks = ns.AbilityCard and ns.AbilityCard.Tracks and ns.AbilityCard.Tracks("SHAMAN", "flameShock") == true
+    local on = (TileOn() and Db().enhFlameShock == true) or cardTracks
     return on, not on and "option" or nil
 end
 immune.lines = function() return (immune.State()) end
@@ -824,6 +825,7 @@ local function FlameAnswer(kind, now)
     if st.flameCastAt and st.immuneAt and math.abs(st.flameCastAt - st.immuneAt) <= C.IMMUNE_GAP then st.flameImmune = true end
 end
 E.FlameAnswer = FlameAnswer
+E.FlameImmune = function() return st.flameImmune == true end
 function immune.OnLine(_, now, event)
     if event == "SPELL_MISSED_IMMUNE" and S.inCombat then FlameAnswer("immune", now) end
 end
@@ -1034,8 +1036,17 @@ function m.OnOptionCombat()
     if not ok then Fail(err) end
 end
 
+local function CardTracksNova()
+    return ns.AbilityCard and ns.AbilityCard.Tracks and ns.AbilityCard.Tracks("SHAMAN", "fireNova") == true
+end
+
+local function CardTracksFlame()
+    return ns.AbilityCard and ns.AbilityCard.Tracks and ns.AbilityCard.Tracks("SHAMAN", "flameShock") == true
+end
+
 local function WantsEnh()
     if E.TileOn() or st.pendingCard ~= nil then return true end
+    if CardTracksNova() or CardTracksFlame() then return true end
     local db = Db()
     if S.Has("maelstromWeapon") and db.enhCard ~= false then return true end
     -- Keep timing active across a global pause (warningsOnly / classDisplays=false) for Enhancement builds.
@@ -1055,7 +1066,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     -- A Call may be cast in lockdown before displays are turned on. Cache its fire slot
     -- outside combat even when the tile is paused and the bar has not changed since login.
     if event == "PLAYER_ENTERING_WORLD" or event == "UPDATE_MULTI_CAST_ACTIONBAR" or event == "ACTIONBAR_SLOT_CHANGED" then
-        if E.TileOn() then ReadCallPages() end
+        if E.TileOn() or CardTracksNova() then ReadCallPages() end
         if event ~= "PLAYER_ENTERING_WORLD" then return end
     end
     if event == "UNIT_SPELLCAST_START" then
@@ -1206,7 +1217,7 @@ function m.OnCombat(_, entering)
     end
     st.casting = {}
     st.castingGuid = {}
-    if E.TileOn() then ReadCallPages() end
+    if E.TileOn() or CardTracksNova() then ReadCallPages() end
     SyncFireTotemOOC(now)
     if tile then
         if tile.mwPending then AttachMaelstrom(tile) end
@@ -1279,7 +1290,7 @@ local function Opts(add)
         local v, d = db[key], ns.DEFAULTS[key]
         if v ~= nil and v ~= d then
             any = true
-            add("opt:" .. key .. "=" .. (type(v) == "number" and ("%.2f"):format(v) or tostring(v):sub(1, 12)))
+            add("opt:" .. key .. "=" .. (type(v) == "number" and ("%.2f"):format(v) or (ns.SafeSoundCheck and ns.SafeSoundCheck(v) or tostring(v)):sub(1, 12)))
         end
     end
     if not any then add("opts=default") end

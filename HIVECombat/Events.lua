@@ -5008,6 +5008,8 @@ function HC.Head(add)
     if Plain(undone) and type(undone) == "string" and undone ~= "" then coreParts[#coreParts + 1] = "logUndone=" .. undone end
     coreParts[#coreParts + 1] = "fct=" .. (fct == true and "T" or (fct == false and "F" or "?"))
     coreParts[#coreParts + 1] = "snd=" .. snd
+    local customSnd = ns.GetCustomSounds and #ns.GetCustomSounds() or 0
+    if customSnd > 0 then coreParts[#coreParts + 1] = "customSnd=" .. customSnd end
     coreParts[#coreParts + 1] = "dm=" .. (LogWatch.dmSummary or (_G.C_DamageMeter and "none" or "off"))
     HC.Wrap(out, "core", coreParts)
     if class == "PALADIN" then

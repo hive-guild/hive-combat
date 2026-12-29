@@ -1136,21 +1136,26 @@ if X and X.wfListeners then X.wfListeners[#X.wfListeners + 1] = OnWindfury end
 
 local STRIKE_KEYS = { "heroicStrike", "cleave" }
 
+local function AcReckless()
+    return ns.AbilityCard and ns.AbilityCard.Tracks and ns.AbilityCard.Tracks("WARRIOR", "recklessSwings") == true
+end
+
 function m.WantsEvent(_, event)
     if event == "PLAYER_SWING" then
-        return st.charges > 0 or RecklessOn()
+        return st.charges > 0 or RecklessOn() or AcReckless()
     end
-    return tile ~= nil or st.charges > 0 or AnySpecWanted()
+    return tile ~= nil or st.charges > 0 or AnySpecWanted() or AcReckless()
 end
 
 function m.OnEvent(_, event, a1, a2, a3, a4)
+    local acRS = AcReckless()
     -- Shared cast and swing events still spend the eight-second buff while the tile sleeps.
-    if not (tile or st.charges > 0 or AnySpecWanted()) then return end
+    if not (tile or st.charges > 0 or AnySpecWanted() or acRS) then return end
     local visible = ns.ClassDisplaysOn()
     local now = ns.Now()
     if event == "PLAYER_SWING" then
         if not visible and Left(now) <= 0 then return end
-        if not (RecklessOn() or st.charges > 0) then return end
+        if not (RecklessOn() or acRS or st.charges > 0) then return end
         OnSwing(a1, a2, now)
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         S.CooldownEvent(a1, a2, a3, a4)
@@ -1174,7 +1179,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             st.charges, st.castAt, st.castRank, st.unsure = CHARGES, now, a3, false
             st.lastSpend = nil
             S.Note(m, "cast " .. a3)
-        elseif RecklessOn() or st.charges > 0 then
+        elseif RecklessOn() or acRS or st.charges > 0 then
             local key = S.Which(a3, STRIKE_KEYS)
             if key then
                 st.strikeRank = a3

@@ -2487,7 +2487,10 @@ function m.Check(_, add)
         .. " dps=" .. dpsMode .. " combat=" .. tostring(db.pullCombat) .. " range=" .. TF(db.pullRange ~= false))
     local changed = {}
     for k, v in pairs(m.defaults) do if db[k] ~= nil and db[k] ~= v then changed[#changed + 1] = k:gsub("^pull", "") .. "=" .. tostring(db[k]) end end
-    if db.sndPull ~= nil and db.sndPull ~= ns.DEFAULTS.sndPull then changed[#changed + 1] = "sound=" .. tostring(db.sndPull) end
+    if db.sndPull ~= nil and db.sndPull ~= ns.DEFAULTS.sndPull then
+        local snd = ns.SafeSoundCheck and ns.SafeSoundCheck(db.sndPull) or tostring(db.sndPull)
+        changed[#changed + 1] = "sound=" .. snd
+    end
     table.sort(changed)
     add("changed=" .. (#changed > 0 and table.concat(changed, ","):sub(1, 64) or "none"))
     add("shown=" .. TF(shownNow) .. " wanted=" .. TF(want) .. (why and ("(" .. why .. ")") or "")

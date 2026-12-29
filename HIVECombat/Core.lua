@@ -10,7 +10,7 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.10.0"
+ns.VERSION = "1.11.0"
 -- The class tiles as a row: known before their files run, since the client loads the settings first (the TOC's
 -- LoadSavedVariablesFirst). Another choice stands after a reload.
 ns.tileRow = type(_G.HIVECombatDB) == "table" and _G.HIVECombatDB.tileLayout == "row"
@@ -745,8 +745,11 @@ end
 function ns.PaladinSealUser()
     if ns.TwistOn() then return true end
     local S = ns.Specs
-    if S and S.Has and S.Has("holyShield") then return false end
-    if ns.Prot and ns.Prot.TilesOn and ns.Prot.TilesOn() == true then return false end
+    local protOwned = S and S.UnifiedCardOwns and S.UnifiedCardOwns("protShield") == true
+    if not protOwned then
+        if S and S.Has and S.Has("holyShield") then return false end
+        if ns.Prot and ns.Prot.TilesOn and ns.Prot.TilesOn() == true then return false end
+    end
     if ns.PaladinHolyHealer() then return false end
     if ns.Healers and ns.Healers.SpecOn and ns.Healers.SpecOn("PALADIN") == true then return false end
     if ns.RetShock and ns.RetShock.TileOn and ns.RetShock.TileOn() == true then return true end
@@ -769,6 +772,16 @@ end
 
 function ns.SetOption(key, value)
     if not ns.db then return end
+    if key == "abilityCard" then
+        local class = (ns.Specs and ns.Specs.class) or (ns.PlayerClass and ns.PlayerClass())
+        if class then
+            if type(ns.db.abilityCardByClass) ~= "table" then ns.db.abilityCardByClass = {} end
+            ns.db.abilityCardByClass[class] = (value == true) or nil
+            if not next(ns.db.abilityCardByClass) then ns.db.abilityCardByClass = nil end
+        end
+        ns.db.abilityCard = false
+        return
+    end
     if key == "pullLight" and value == "off" and ns.db.pullLight ~= "off" then
         ns.db.pullResume = ns.db.pullLight == "always" and "always" or "auto"
     end
@@ -926,12 +939,14 @@ function ns.InitDB()
     db.importPending, db.importChoices = nil, nil
     -- Settings this version does not know (an earlier prototype's, the combat log's old choice) are dropped.
     for k in pairs(db) do
-        -- pullRoles / real* / tileOrder / anchorDocks / chipAutoDrop / consumable* / trinket* / customDamageProcs: kept across restarts.
+        -- pullRoles / real* / tileOrder / anchorDocks / chipAutoDrop / consumable* / trinket* / customDamageProcs / customSounds / abilityCard*: kept across restarts.
         if ns.DEFAULTS[k] == nil and k ~= "traceLines" and k ~= "tracePos" and k ~= "pullRoles"
             and k ~= "realDaily" and k ~= "realLearned" and k ~= "realPending" and k ~= "tileOrder"
             and k ~= "anchorDocks" and k ~= "chipAutoDrop" and k ~= "consumableSlots" and k ~= "consumableLearned"
             and k ~= "trinketProfiles" and k ~= "trinketLearned"
-            and k ~= "customDamageProcs" and k ~= "layoutBackup" and k ~= "barBackup" then db[k] = nil end
+            and k ~= "customDamageProcs" and k ~= "customSounds"
+            and k ~= "abilityCardPick" and k ~= "abilityCardByClass"
+            and k ~= "layoutBackup" and k ~= "barBackup" then db[k] = nil end
     end
     if db.layoutBackup ~= nil and type(db.layoutBackup) ~= "table" then db.layoutBackup = nil end
     if db.tileOrder ~= nil and type(db.tileOrder) ~= "table" then db.tileOrder = nil end
@@ -942,6 +957,9 @@ function ns.InitDB()
     if db.trinketProfiles ~= nil and type(db.trinketProfiles) ~= "table" then db.trinketProfiles = nil end
     if db.trinketLearned ~= nil and type(db.trinketLearned) ~= "table" then db.trinketLearned = nil end
     if db.customDamageProcs ~= nil and type(db.customDamageProcs) ~= "table" then db.customDamageProcs = nil end
+    if db.customSounds ~= nil and type(db.customSounds) ~= "table" then db.customSounds = nil end
+    if db.abilityCardPick ~= nil and type(db.abilityCardPick) ~= "table" then db.abilityCardPick = nil end
+    if db.abilityCardByClass ~= nil and type(db.abilityCardByClass) ~= "table" then db.abilityCardByClass = nil end
     -- What is the author's alone is off in a release, whatever an earlier version saved.
     if not ns.DEV then
         db.trace = false

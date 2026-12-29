@@ -26,6 +26,15 @@ if ns.legacyPresent then return end -- Migration.lua owns the paused upgrade ses
 local L = ns.L
 
 local SOUND_DIR = "Interface\\AddOns\\HIVECombat\\Media\\Sounds\\"
+local CUSTOM_SOUND_DIR = "Interface\\AddOns\\HIVECombatSounds\\"
+local CUSTOM_SOUND_MAX = 50
+local CUSTOM_SOUND_EXT = { ogg = true, mp3 = true }
+ns.CUSTOM_SOUND_DIR = CUSTOM_SOUND_DIR
+ns.CUSTOM_SOUND_MAX = CUSTOM_SOUND_MAX
+function ns.SafeSoundCheck(v)
+    if type(v) == "string" and v:sub(1, 5) == "file:" then return "file:custom" end
+    return tostring(v)
+end
 local FONT_DIR  = "Interface\\AddOns\\HIVECombat\\Media\\"
 
 -- Written by tools/sounds.py. The count chimes play one rising note per seal.
@@ -65,6 +74,11 @@ local GAME_SOUNDS = {
     { 278769, "Event Chime" },
     { 120, "Coins" },
 }
+
+local BUILTIN_SOUND_NAMES = { none = true }
+if L and L.NONE then BUILTIN_SOUND_NAMES[L.NONE:lower()] = true end
+for i = 1, #OWN_SOUNDS do BUILTIN_SOUND_NAMES[OWN_SOUNDS[i][2]:lower()] = true end
+for i = 1, #GAME_SOUNDS do BUILTIN_SOUND_NAMES[GAME_SOUNDS[i][2]:lower()] = true end
 
 local EXPRESSWAY = "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF"
 ns.TIMER_FONT = FONT_DIR .. "HIVETimer.ttf"
@@ -999,10 +1013,239 @@ local function Shared(mediaType)
     return out
 end
 
+local customSoundListeners = {}
+
+local function ValidCustomPath(path)
+    if type(path) ~= "string" or path == "" or #path > 240 then return false end
+    local p = path:gsub("/", "\\")
+    if p:find("%c") or p:find('[<>:"|%?%*]') or p:find("^%a:") or p:find("^\\") then return false end
+    if p:find("%.%.\\") or p:find("\\%.%.$") or p == ".." then return false end
+    local ext = p:match("%.([%a%d]+)$")
+    if not (ext and CUSTOM_SOUND_EXT[ext:lower()]) then return false end
+    return true
+end
+
+local function CustomStem(path)
+    if type(path) ~= "string" then return nil end
+    local base = path:match("([^\\/]+)$") or path
+    local stem = base:gsub("%.[%a%d]+$", "")
+    return stem ~= "" and stem or base
+end
+
+-- Normalizes a player-entered custom sound filename or relative path.
+-- Bare filenames resolve under Interface\AddOns\HIVECombatSounds\ so addon updates never wipe them.
+function ns.NormalizeCustomSound(input)
+    if type(input) ~= "string" then return nil, "invalid" end
+    local s = input:gsub("^%s+", ""):gsub("%s+$", "")
+    if s == "" then return nil, "empty" end
+    s = s:gsub("/", "\\"):gsub("^\\+", ""):gsub("\\+", "\\")
+    if s == "" or s:find("%c") or s:find('[<>:"|%?%*]') or s:find("^%a:") then return nil, "invalid" end
+    if s == ".." or s:find("^%.%.\\") or s:find("\\%.%.\\") or s:find("\\%.%.$") then return nil, "invalid" end
+    local base = s:match("([^\\]+)$") or ""
+    if base == "" or base == "." or base == ".." then return nil, "invalid" end
+    local ext = base:match("%.([%a%d]+)$")
+    if not ext then
+        s = s .. ".ogg"
+    elseif not CUSTOM_SOUND_EXT[ext:lower()] then
+        return nil, "invalid"
+    end
+    local low = s:lower()
+    local path
+    if low:sub(1, 10) == "interface\\" or low:sub(1, 6) == "sound\\" then
+        path = s
+    elseif low:sub(1, 7) == "addons\\" then
+        path = "Interface\\" .. s
+    elseif low:sub(1, 17) == "hivecombatsounds\\" then
+        path = "Interface\\AddOns\\" .. s
+    else
+        path = CUSTOM_SOUND_DIR .. s
+    end
+    if not ValidCustomPath(path) then return nil, "invalid" end
+    return path, CustomStem(path)
+end
+
+local function RawCustomSounds()
+    local raw = ns.db and type(ns.db.customSounds) == "table" and ns.db.customSounds or nil
+    local out, seen = {}, {}
+    if not raw then return out end
+    for i = 1, #raw do
+        local item = raw[i]
+        local path = type(item) == "table" and item.path or (type(item) == "string" and item or nil)
+        if type(path) == "string" and ValidCustomPath(path) then
+            local id = path:lower()
+            if not seen[id] then
+                seen[id] = true
+                out[#out + 1] = { path = path, name = CustomStem(path) }
+            end
+        end
+    end
+    return out
+end
+
+function ns.GetCustomSounds()
+    local out = RawCustomSounds()
+    if #out == 0 then return out end
+    local stemCount, dirCount = {}, {}
+    for i = 1, #out do
+        local key = out[i].name:lower()
+        stemCount[key] = (stemCount[key] or 0) + 1
+    end
+    for i = 1, #out do
+        local e = out[i]
+        if (stemCount[e.name:lower()] or 0) > 1 then
+            local folder = e.path:match("\\([^\\]+)\\[^\\]+$") or ""
+            local dk = e.name:lower() .. "|" .. folder:lower()
+            dirCount[dk] = (dirCount[dk] or 0) + 1
+        end
+    end
+    local labelCount = {}
+    for i = 1, #out do
+        local e = out[i]
+        local sk = e.name:lower()
+        if (stemCount[sk] or 0) > 1 then
+            local folder = e.path:match("\\([^\\]+)\\[^\\]+$") or ""
+            local ext = e.path:match("%.([%a%d]+)$")
+            local dk = sk .. "|" .. folder:lower()
+            local label = (dirCount[dk] or 0) > 1 and ext and (e.name .. "." .. ext:lower()) or e.name
+            if (dirCount[dk] or 0) < (stemCount[sk] or 0) and folder ~= "" then
+                label = label .. " (" .. folder .. ")"
+            end
+            e.name = label
+            local lk = label:lower()
+            labelCount[lk] = (labelCount[lk] or 0) + 1
+        end
+    end
+    -- Deep nested collisions (e.g. foo\ui\horns\ding.ogg vs bar\ui\horns\ding.ogg): widen parent path until unique.
+    local function ParentChain(path, depth)
+        local parts = {}
+        for seg in path:gmatch("[^\\]+") do parts[#parts + 1] = seg end
+        local stop = #parts - 1
+        if stop < 1 then return nil end
+        local start = math.max(1, stop - depth + 1)
+        return table.concat(parts, "/", start, stop), start == 1
+    end
+    local depth = 2
+    while true do
+        local dupes = false
+        for i = 1, #out do
+            if (labelCount[out[i].name:lower()] or 0) > 1 then dupes = true; break end
+        end
+        if not dupes then break end
+        local allTop = true
+        for i = 1, #out do
+            local e = out[i]
+            if (labelCount[e.name:lower()] or 0) > 1 then
+                local chain, atTop = ParentChain(e.path, depth)
+                if not atTop then allTop = false end
+                if chain and chain ~= "" then
+                    local stem = CustomStem(e.path)
+                    local ext = e.path:match("%.([%a%d]+)$")
+                    e.name = (ext and (stem .. "." .. ext:lower()) or stem) .. " (" .. chain .. ")"
+                end
+            end
+        end
+        labelCount = {}
+        for i = 1, #out do
+            local lk = out[i].name:lower()
+            labelCount[lk] = (labelCount[lk] or 0) + 1
+        end
+        if allTop then break end
+        depth = depth + 1
+    end
+    -- Distinguish custom files whose bare stem matches a stock, None/Keiner, or SharedMedia sound name.
+    local customTag = L.GROUP_CUSTOM or "Custom"
+    local taken = {}
+    for k in pairs(BUILTIN_SOUND_NAMES) do taken[k] = true end
+    local shared = Shared("sound")
+    for i = 1, #shared do
+        if shared[i].name then taken[shared[i].name:lower()] = true end
+    end
+    local finalCount = {}
+    for i = 1, #out do
+        local e = out[i]
+        if taken[e.name:lower()] then
+            e.name = e.name .. " (" .. customTag .. ")"
+        end
+        local fk = e.name:lower()
+        finalCount[fk] = (finalCount[fk] or 0) + 1
+    end
+    for i = 1, #out do
+        local e = out[i]
+        if (finalCount[e.name:lower()] or 0) > 1 then
+            local file = e.path:match("([^\\]+)$") or e.name
+            e.name = file .. " (" .. customTag .. ")"
+        end
+    end
+    return out
+end
+
+local function NotifyCustomSounds()
+    for i = 1, #customSoundListeners do
+        pcall(customSoundListeners[i])
+    end
+end
+
+function ns.OnCustomSoundsChange(fn)
+    if type(fn) == "function" then customSoundListeners[#customSoundListeners + 1] = fn end
+end
+
+function ns.AddCustomSound(input)
+    local path, name = ns.NormalizeCustomSound(input)
+    if not path then return nil, false, name end
+    if not ns.db then return nil, false, "nodb" end
+    local list = RawCustomSounds()
+    local target = path:lower()
+    for i = 1, #list do
+        if list[i].path:lower() == target then
+            return list[i], false, "exists"
+        end
+    end
+    if #list >= CUSTOM_SOUND_MAX then return nil, false, "full" end
+    local entry = { path = path, name = name }
+    list[#list + 1] = entry
+    ns.db.customSounds = list
+    local ok, willPlay = pcall(PlaySoundFile, path, ns.SoundChannel())
+    local played = ok and willPlay == true
+    NotifyCustomSounds()
+    return entry, played, nil
+end
+
+function ns.RemoveCustomSound(path)
+    if not (ns.db and type(path) == "string" and path ~= "") then return false end
+    local list = RawCustomSounds()
+    local target = path:lower()
+    local nextList, removed = {}, false
+    for i = 1, #list do
+        if list[i].path:lower() == target then
+            removed = true
+        else
+            nextList[#nextList + 1] = list[i]
+        end
+    end
+    if not removed then return false end
+    ns.db.customSounds = #nextList > 0 and nextList or nil
+    local deadKey = ("file:" .. target)
+    for k, v in pairs(ns.db) do
+        if type(k) == "string" and k:sub(1, 3) == "snd" and type(v) == "string" and v:lower() == deadKey then
+            ns.db[k] = "none"
+        end
+    end
+    NotifyCustomSounds()
+    return true
+end
+
 -- A single search result doesn't need to enumerate other addons' shared media.
 function ns.SoundLabel(key)
     if type(key) ~= "string" or key == "none" then return L.NONE end
     local kind, name = key:match("^(%a+):(.+)$")
+    if kind == "file" then
+        local target = name:lower()
+        local list = ns.GetCustomSounds()
+        for i = 1, #list do
+            if list[i].path:lower() == target then return list[i].name end
+        end
+        return CustomStem(name) or name
+    end
     local list = kind == "own" and OWN_SOUNDS or kind == "kit" and GAME_SOUNDS
     if list then
         for _, entry in ipairs(list) do
@@ -1017,6 +1260,10 @@ function ns.SoundList()
     local list = { { key = "none", label = L.NONE } }
     for i = 1, #OWN_SOUNDS do
         list[#list + 1] = { key = "own:" .. OWN_SOUNDS[i][1], label = OWN_SOUNDS[i][2], group = ns.TITLE }
+    end
+    local custom = ns.GetCustomSounds()
+    for i = 1, #custom do
+        list[#list + 1] = { key = "file:" .. custom[i].path, label = custom[i].name, group = L.GROUP_CUSTOM }
     end
     for i = 1, #GAME_SOUNDS do
         list[#list + 1] = { key = "kit:" .. GAME_SOUNDS[i][1], label = GAME_SOUNDS[i][2], group = L.GROUP_GAME }
@@ -1043,12 +1290,20 @@ function ns.PlaySoundKey(key)
     local CHANNEL = ns.SoundChannel()
     local kind, name = key:match("^(%a+):(.+)$")
     if kind == "own" then
-        return (pcall(PlaySoundFile, SOUND_DIR .. name .. ".ogg", CHANNEL))
+        local ok, played = pcall(PlaySoundFile, SOUND_DIR .. name .. ".ogg", CHANNEL)
+        return ok and played ~= false
+    elseif kind == "file" then
+        if not ValidCustomPath(name) then return false end
+        local ok, played = pcall(PlaySoundFile, name, CHANNEL)
+        return ok and played ~= false
     elseif kind == "kit" and tonumber(name) then
         return (pcall(PlaySound, tonumber(name), CHANNEL, false))
     elseif kind == "lsm" then
         local path = SharedPath("sound", name)
-        if path then return (pcall(PlaySoundFile, path, CHANNEL)) end
+        if path then
+            local ok, played = pcall(PlaySoundFile, path, CHANNEL)
+            return ok and played ~= false
+        end
     end
     return false
 end
@@ -1282,6 +1537,7 @@ function ns.MediaLabel(list, key)
     for i = 1, #list do
         if list[i].key == key then return list[i].label, list[i].icon end
     end
+    if type(key) == "string" and key:sub(1, 5) == "file:" then return ns.SoundLabel(key) end
     local name = type(key) == "string" and key:match("^%a+:(.+)$")
     return name or L.NONE
 end

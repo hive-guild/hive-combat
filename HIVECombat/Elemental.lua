@@ -1068,15 +1068,19 @@ function m.OnOptionCombat()
     if not ok then Fail(err) end
 end
 
+local function CardWantsLM()
+    return ns.AbilityCard ~= nil and ns.AbilityCard.Active ~= nil and ns.AbilityCard.Active("SHAMAN") == true
+end
+
 function m.WantsEvent(_, event)
     if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_DEAD" then return true end
-    return EL.TileOn() or st.lmUntil ~= nil
+    return EL.TileOn() or st.lmUntil ~= nil or CardWantsLM()
 end
 
 function m.OnEvent(_, event, a1, a2, a3, a4)
     -- Own casts and death still determine a running Mastery window and
     -- whether Chain Lightning starts a cooldown, even with no tile visible.
-    if event ~= "PLAYER_ENTERING_WORLD" and event ~= "PLAYER_DEAD" and not (EL.TileOn() or st.lmUntil) then
+    if event ~= "PLAYER_ENTERING_WORLD" and event ~= "PLAYER_DEAD" and not (EL.TileOn() or st.lmUntil or CardWantsLM()) then
         return
     end
     local enabled = ns.ClassDisplaysEnabled()
@@ -1281,5 +1285,10 @@ S.Page({
         if kit.ShamanCues then kit.ShamanCues(page) end
     end,
 })
+
+function EL.LMActive(now)
+    now = now or ns.Now()
+    return st.lmUntil ~= nil and st.lmUntil > now
+end
 
 return EL

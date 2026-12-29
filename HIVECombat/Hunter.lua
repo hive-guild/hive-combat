@@ -1618,6 +1618,16 @@ do
         return keep
     end
 
+    function H.NeedHawk(now)
+        now = now or ns.Now()
+        local keep = BM.Prune(now)
+        local count = #keep
+        local oldestLeft = count > 0 and math.max(0, keep[1] - now) or nil
+        local db = Db()
+        local refresh = tonumber(db and db.hunterHawkRefresh) or 6.0
+        return count < C.HAWK_MAX or (oldestLeft ~= nil and oldestLeft <= refresh), count, oldestLeft
+    end
+
     -- The shared cast event still tells us exactly when these windows end.
     -- Keep only their short-lived data to resume without inventing a cast
     -- or spending a second charge. No tile or extra polling is needed.

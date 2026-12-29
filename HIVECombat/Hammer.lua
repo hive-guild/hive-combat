@@ -419,7 +419,7 @@ end
 -- The paladin's main tile that stands now, other than the twist tile: the Protection shield tile or the Holy healer
 -- tile (Specs.lua, S.MAIN_TILES; all of them at the one main place). Its frame and "prot" / "holy"; nil and "twist"
 -- where none does (the twist tile, or no tile at all: the main place still holds the row and the reminder).
-local HOST_TILES = { { "retShockTile", "retShock" }, { "protShield", "prot" }, { "healPaladinTile", "holy" } }
+local HOST_TILES = { { "abilityCardTile", "abilityCard" }, { "retShockTile", "retShock" }, { "protShield", "prot" }, { "healPaladinTile", "holy" } }
 local function Host()
     local specs = ns.Specs
     if specs and specs.MainStands and specs.anchors then

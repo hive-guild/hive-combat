@@ -1268,7 +1268,7 @@ local function Opts(add)
         local v, d = db[key], ns.DEFAULTS[key]
         if v ~= nil and v ~= d then
             any = true
-            add("opt:" .. key .. "=" .. (type(v) == "number" and ("%.2f"):format(v) or tostring(v):sub(1, 12)))
+            add("opt:" .. key .. "=" .. (type(v) == "number" and ("%.2f"):format(v) or (ns.SafeSoundCheck and ns.SafeSoundCheck(v) or tostring(v)):sub(1, 12)))
         end
     end
     if not any then add("opts=default") end

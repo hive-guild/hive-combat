@@ -764,7 +764,9 @@ P.OverpowerProfile = OP.Profile
 function OP.Wanted()
     if OP.Profile() then return true end
     return Class() == "WARRIOR" and ns.ClassDisplaysOn() and OP.Talented() and S.Knows("overpower") == true
-        and ((ns.Arms and ns.Arms.TileOn and ns.Arms.TileOn()) or (ns.Fury and ns.Fury.OverpowerOn and ns.Fury.OverpowerOn())) == true
+        and ((ns.Arms and ns.Arms.TileOn and ns.Arms.TileOn())
+            or (ns.Fury and ns.Fury.OverpowerOn and ns.Fury.OverpowerOn())
+            or (ns.AbilityCard and ns.AbilityCard.Tracks and ns.AbilityCard.Tracks("WARRIOR", "overpower"))) == true
 end
 P.OverpowerWanted = OP.Wanted
 

@@ -847,8 +847,9 @@ local FIELDS = { h = M.PANEL_FIELD, v = M.PANEL_FIELD, y = -(M.PANEL_H - M.PANEL
 function T.Fields() return FIELDS end
 function T.Whole()
     if ns.ClassDisplaysOn() ~= true then return false end
-    -- The card of Holy Shock (RetShock.lua) is built alike, its sample too (M.other).
+    -- The card of Holy Shock (RetShock.lua) and Ability Card are built alike, their samples too (M.other).
     if M.other or (ns.RetShock ~= nil and ns.RetShock.TileOn ~= nil and ns.RetShock.TileOn() == true) then return true end
+    if ns.AbilityCard ~= nil and ns.AbilityCard.ReadyToStand ~= nil and ns.AbilityCard.ReadyToStand("PALADIN") == true then return true end
     return ns.TwistOn ~= nil and ns.TwistOn() == true
 end
 function T.RowGlow(kind)
@@ -1297,12 +1298,21 @@ function check.RetShockOn()
     return not TwistOn() and ns.RetShock ~= nil and ns.RetShock.TileOn ~= nil and ns.RetShock.TileOn() == true
 end
 
--- Host size for the active seal display: the Twist tile, the 21/0/30 Holy Shock Ret tile, or nil when standalone.
+function check.AbilityCardOn()
+    return not TwistOn() and ns.AbilityCard ~= nil and ns.AbilityCard.ReadyToStand ~= nil
+        and ns.AbilityCard.ReadyToStand("PALADIN") == true
+end
+
+-- Host size for the active seal display: the Twist tile, Ability Card, the 21/0/30 Holy Shock Ret tile, or nil when standalone.
 function check.SealHostSize()
     if M.other then return unpack(M.other) end
     if check.TwistArmed() then
         local st = Style()
         return st.w, st.h, T.Fields().h
+    end
+    if check.AbilityCardOn() and ns.AbilityCard.Size then
+        local w, h = ns.AbilityCard.Size("PALADIN")
+        return w, h, h >= 50 and T.Fields().h or h
     end
     if check.RetShockOn() and ns.RetShock.Size then
         local w, h = ns.RetShock.Size()
@@ -1333,6 +1343,7 @@ function check.PlaceSealRoot()
     f:SetPoint("CENTER", UIParent, "CENTER", T.MainPlace())
     f:SetScale(ns.TwistScale())
 end
+T.PlaceSealRoot = check.PlaceSealRoot
 
 function check.TauntGuardConfigured()
     local db = ns.db
@@ -2023,7 +2034,8 @@ function T.SetUnlocked(unlock)
         mover:Hide()
     end
     local twistOn = TwistOn()
-    local soloSeal = not twistOn and not check.RetShockOn() and check.SealChipOn()
+    local hosted = check.RetShockOn() or check.AbilityCardOn()
+    local soloSeal = not twistOn and not hosted and check.SealChipOn()
     local fallback = false
     if unlock and ns.ClassDisplaysOn() and not twistOn and not soloSeal then
         -- No main tile of the paladin stands (twist tile off, no Holy Shock, Protection or Holy tile): this mover
@@ -2317,7 +2329,9 @@ local SEAL_STYLE = {
             if standalone then
                 f:SetPoint("CENTER", to, "CENTER", 0, 0)
             else
-                f:SetPoint("RIGHT", to, "LEFT", -T.RowGap() / k, (T.Whole() and T.Fields().y or 0) / k)
+                local _, hh = check.SealHostSize()
+                local yOff = (T.Whole() and (not hh or hh >= 50)) and T.Fields().y or 0
+                f:SetPoint("RIGHT", to, "LEFT", -T.RowGap() / k, yOff / k)
             end
         end,
         face = function(parent)
@@ -2966,7 +2980,7 @@ local function BuildPreview(states)
         parts[state] = face
     end
     local active = TwistOn()
-    local solo = not active and not check.RetShockOn() and check.SealChipOn()
+    local solo = not active and not (check.RetShockOn() or check.AbilityCardOn()) and check.SealChipOn()
     parts.seal = T.UpdateSampleSeal(preview.seals, preview, preview, active or solo, solo)
     if parts.seal then parts.seal:Hide() end
     if ns.Hammer and ns.Hammer.Sample then
@@ -2992,7 +3006,7 @@ local function PreviewStep(run, state)
     local sample = parts[state]
     if tile and type(sample.SetGlow) == "function" then sample:SetGlow(db.twistGlow, db.twistGlowColor) end
     if parts.seal then
-        parts.seal:SetShown((TwistOn() or (not check.RetShockOn() and check.SealChipOn())) and not RealSeal())
+        parts.seal:SetShown((TwistOn() or (not check.RetShockOn() and not check.AbilityCardOn() and check.SealChipOn())) and not RealSeal())
     end
     local hammer = ns.HolyCuesOn(db) and (parts.hammer and parts.hammer.count or 0) > 0
         and not (ns.Hammer.Showing and ns.Hammer.Showing())

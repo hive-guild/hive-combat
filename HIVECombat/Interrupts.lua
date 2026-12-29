@@ -68,8 +68,8 @@ S.Text({
     INT_CARD = { "Missed Interrupts", "Verfehlte Unterbrecher" },
     INT_CARD_HINT = { "", "" },
     INT_CARD_TIP = {
-        "A card with the reason. Needs \"Missed Abilities\" on the Combat Log page.",
-        "Eine Karte mit dem Grund. Braucht „Verfehlte Fähigkeiten“ auf der Kampflog-Seite.",
+        "A card with the reason. Needs the HIVE combat log.",
+        "Eine Karte mit dem Grund. Braucht den HIVE-Kampflog.",
     },
     INT_SND = { "Missed Interrupts", "Verfehlte Unterbrecher" },
     INT_SND_TIP = { "", "" },

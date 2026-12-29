@@ -991,7 +991,7 @@ function WK.TextHeight(fs, width, size, natural)
 end
 
 WK.missed = { interruptCard = true, protTauntCard = true, warriorTauntCard = true, bearGrowlCard = true }
-WK.routine = { enabled = true, holyCues = true, windfury = true, twist = true, seals = true,
+WK.routine = { enabled = true, abilityCard = true, holyCues = true, windfury = true, twist = true, seals = true,
     combatTimer = true, pullOpener = true, realLoot = true, raidMana = true,
     consumables = true, trinketMenu = true, rdOn = true, endgameProcs = true, tankCDTimers = true,
     combatPotions = true, fearWard = true, xaShow = true, trinketDamageProcs = true }
@@ -1562,6 +1562,7 @@ local function RetShockTile()
 end
 local function PaladinLookKey()
     if not Paladin() then return nil end
+    if ns.AbilityCard and ns.AbilityCard.Active and ns.AbilityCard.Active("PALADIN") == true then return "abilityCard" end
     local protActive = ns.Prot ~= nil and ns.Prot.Active ~= nil and ns.Prot.Active() == true
     local twistOn = ns.TwistOn and ns.TwistOn() or (ns.db ~= nil and ns.db.twist == true)
     if protActive or (not twistOn and ProtTiles()) then return "prot" end
@@ -1627,7 +1628,12 @@ end
 -- Reads and writes one setting; every change repaints the stage. atTarget: the change is also
 -- shown once at the target's nameplate, where it will be seen in a fight.
 local function Bind(key, atTarget, panel)
-    local function get() return ns.db[key] end
+    local function get()
+        if key == "abilityCard" and ns.AbilityCard and ns.AbilityCard.IsEnabled then
+            return ns.AbilityCard.IsEnabled()
+        end
+        return ns.db[key]
+    end
     local function set(value)
         ns.SetOption(key, value)
         if key == "trinketDamageProcs" then ns.SetOption("flameWrath", value)
@@ -3202,6 +3208,7 @@ local function ResetSettings()
     end
     if ns.db then
         ns.db.tileOrder, ns.db.anchorDocks, ns.db.chipAutoDrop = nil, nil, nil
+        ns.db.abilityCardPick, ns.db.abilityCardByClass = nil, nil
         ns.db.layoutBackup, ns.db.layoutV3 = nil, true
     end
     ns.ApplyTrace()
@@ -3443,6 +3450,219 @@ end
 -- Sounds and Tile look kept apart from BuildWindow to stay comfortably under Lua 5.1's 60-upvalue limit.
 local CHANNEL_NAMES = { Master = "MASTER_VOLUME", SFX = "FX_VOLUME", Music = "MUSIC_VOLUME",
     Ambience = "AMBIENCE_VOLUME", Dialog = "DIALOG_VOLUME" }
+local function BuildCustomSounds(sounds)
+    Section(sounds, L.SEC_CUSTOM_SOUNDS, nil, nil, "INV_Misc_Bell_01")
+    local wrap = CreateFrame("Frame", nil, sounds)
+    wrap.wide = true
+    local hint = Body(wrap, "HINT", COLOR.dim, L.CUSTOM_SND_HINT)
+    hint:SetPoint("TOPLEFT", wrap, "TOPLEFT", 8, -4)
+    hint:SetPoint("TOPRIGHT", wrap, "TOPRIGHT", -8, -4)
+    hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(true)
+
+    local bar = CreateFrame("Frame", nil, wrap)
+    bar:SetHeight(40)
+    bar.bg = Fill(bar, "BACKGROUND", COLOR.menuRaised, 0.45)
+    bar.bg:SetAllPoints()
+    bar.rim = Border(bar, COLOR.line, winCtx.PX, "BORDER", 0.9)
+
+    local edit = UI.EditBox(bar)
+    edit:SetHeight(WIN.BTN_H)
+    edit:SetAutoFocus(false)
+    if edit.SetMaxLetters then edit:SetMaxLetters(200) end
+    WK.Font(WK.Track(edit, "BODY"), "BODY")
+    edit:SetTextColor(COLOR.text[1], COLOR.text[2], COLOR.text[3])
+    edit.bg = Fill(edit, "BACKGROUND", COLOR.inset, 1)
+    edit.bg:SetAllPoints()
+    edit.rim = Border(edit, COLOR.line, winCtx.PX, "BORDER", 1)
+    if edit.SetTextInsets then edit:SetTextInsets(8, 8, 0, 0) end
+
+    local prompt = Body(edit, "HINT", COLOR.dim, L.CUSTOM_SND_PROMPT)
+    prompt:SetPoint("LEFT", edit, "LEFT", 8, 0)
+    prompt:SetPoint("RIGHT", edit, "RIGHT", -8, 0)
+    prompt:SetJustifyH("LEFT")
+    if prompt.SetWordWrap then prompt:SetWordWrap(false) end
+    local function SyncPrompt()
+        local txt = edit:GetText()
+        prompt:SetShown(not edit:HasFocus() and (type(txt) ~= "string" or txt == ""))
+    end
+
+    local statusText, statusColor = nil, COLOR.dim
+    local status = Body(wrap, "HINT", COLOR.dim, "")
+    status:SetJustifyH("LEFT")
+    status:SetWordWrap(true)
+    status:Hide()
+
+    local listBox = CreateFrame("Frame", nil, wrap)
+    listBox.bg = Fill(listBox, "BACKGROUND", COLOR.inset, 0.85)
+    listBox.bg:SetAllPoints()
+    Border(listBox, COLOR.line, winCtx.PX, "BORDER", 1)
+    listBox:Hide()
+
+    local rows, lastH = {}, 0
+    local function EnsureRow(i)
+        if rows[i] then return rows[i] end
+        local r = CreateFrame("Frame", nil, listBox)
+        r.bg = Fill(r, "BACKGROUND", COLOR.menuRaised, 0.5)
+        r.bg:SetAllPoints()
+        r.del = Button(r, "x", 28, false, function()
+            if r._path and ns.RemoveCustomSound(r._path) then
+                statusText = nil
+                ns.OptionsChanged()
+            end
+        end)
+        WK.Compact(r.del, 28, 28, true)
+        UI.Action(r.del, "trash", "only", 14)
+        r.del:SetPoint("RIGHT", r, "RIGHT", -4, 0)
+
+        r.play = Button(r, L.PLAY, 28, false, function()
+            if r._path then ns.PlaySoundKey("file:" .. r._path) end
+        end)
+        WK.Compact(r.play, 28, 28, true)
+        UI.Action(r.play, "play", "only", 12)
+        r.play:SetPoint("RIGHT", r.del, "LEFT", -4, 0)
+
+        r.name = Body(r, "BUTTON", COLOR.text, "")
+        r.name:SetPoint("LEFT", r, "LEFT", 8, 0)
+        r.name:SetPoint("RIGHT", r.play, "LEFT", -8, 0)
+        r.name:SetJustifyH("LEFT")
+        if r.name.SetWordWrap then r.name:SetWordWrap(false) end
+        r:Hide()
+        rows[i] = r
+        return r
+    end
+
+    local RefreshCustom
+    local function Submit()
+        local entry, played, err = ns.AddCustomSound(edit:GetText())
+        if entry and not err then
+            edit:SetText("")
+            statusText = played and L.CUSTOM_SND_ADDED or L.CUSTOM_SND_RESTART
+            statusColor = played and (UI.SIGNAL and UI.SIGNAL.run and UI.SIGNAL.run.text or COLOR.text) or COLOR.dim
+            ns.OptionsChanged()
+        elseif err == "exists" then
+            statusText, statusColor = L.CUSTOM_SND_EXISTS, COLOR.dim
+        elseif err == "full" then
+            statusText, statusColor = L.CUSTOM_SND_FULL, COLOR.warn or COLOR.text
+        elseif err ~= "empty" then
+            statusText, statusColor = L.CUSTOM_SND_INVALID, COLOR.warn or COLOR.text
+        end
+        SyncPrompt()
+        RefreshCustom()
+    end
+
+    local addBtn = Button(bar, L.CUSTOM_SND_ADD, 96, false, Submit)
+    addBtn:SetHeight(WIN.BTN_H)
+    addBtn:SetPoint("RIGHT", bar, "RIGHT", -6, 0)
+    edit:SetPoint("LEFT", bar, "LEFT", 6, 0)
+    edit:SetPoint("RIGHT", addBtn, "LEFT", -8, 0)
+
+    edit:SetScript("OnEnterPressed", function(self) Submit(); self:ClearFocus(); SyncPrompt() end)
+    edit:SetScript("OnEscapePressed", function(self) self:ClearFocus(); SyncPrompt() end)
+    edit:SetScript("OnEditFocusGained", function(self)
+        StopKeybindCapture()
+        PaintBorder(self.rim, COLOR.menuMark, 1)
+        SyncPrompt()
+    end)
+    edit:SetScript("OnEditFocusLost", function(self)
+        PaintBorder(self.rim, COLOR.line, 1)
+        SyncPrompt()
+    end)
+    edit:SetScript("OnTextChanged", function()
+        if statusText then statusText = nil; RefreshCustom() end
+        SyncPrompt()
+    end)
+
+    RefreshCustom = function(fitting)
+        local innerW = math.max(200, (WIN.PAGE_W - 2 * WIN.BOX_PAD) - 16)
+        local hintH = math.max(18, WK.TextHeight(hint, innerW, WIN.HINT))
+        hint:ClearAllPoints()
+        hint:SetPoint("TOPLEFT", wrap, "TOPLEFT", 8, -4)
+        hint:SetPoint("TOPRIGHT", wrap, "TOPRIGHT", -8, -4)
+        local y = 4 + hintH + 8
+
+        bar:ClearAllPoints()
+        bar:SetPoint("TOPLEFT", wrap, "TOPLEFT", 8, -y)
+        bar:SetPoint("TOPRIGHT", wrap, "TOPRIGHT", -8, -y)
+        y = y + 40
+
+        if statusText and statusText ~= "" then
+            status:SetText(statusText)
+            status:SetTextColor(statusColor[1], statusColor[2], statusColor[3])
+            local stH = math.max(16, WK.TextHeight(status, innerW, WIN.HINT))
+            status:ClearAllPoints()
+            status:SetPoint("TOPLEFT", wrap, "TOPLEFT", 8, -(y + 4))
+            status:SetPoint("TOPRIGHT", wrap, "TOPRIGHT", -8, -(y + 4))
+            status:Show()
+            y = y + stH + 6
+        else
+            status:Hide()
+        end
+
+        local list = ns.GetCustomSounds and ns.GetCustomSounds() or {}
+        local count = #list
+        local defaultDir = (ns.CUSTOM_SOUND_DIR or ""):lower()
+        if count > 0 then
+            local ly = 4
+            for i = 1, count do
+                local r = EnsureRow(i)
+                local item = list[i]
+                r._path = item.path
+                local display = item.name
+                if defaultDir ~= "" and item.path:lower():sub(1, #defaultDir) ~= defaultDir then
+                    display = item.name .. "  |cff8c96a6(" .. item.path .. ")|r"
+                end
+                r.name:SetText(display)
+                r:SetHeight(32)
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", listBox, "TOPLEFT", 4, -ly)
+                r:SetPoint("TOPRIGHT", listBox, "TOPRIGHT", -4, -ly)
+                r:Show()
+                ly = ly + 36
+            end
+            for i = count + 1, #rows do rows[i]._path = nil; rows[i]:Hide() end
+            listBox:ClearAllPoints()
+            listBox:SetPoint("TOPLEFT", wrap, "TOPLEFT", 8, -(y + 6))
+            listBox:SetPoint("TOPRIGHT", wrap, "TOPRIGHT", -8, -(y + 6))
+            listBox:SetHeight(ly)
+            listBox:Show()
+            y = y + 6 + ly + 4
+        else
+            for i = 1, #rows do rows[i]._path = nil; rows[i]:Hide() end
+            listBox:Hide()
+            y = y + 6
+        end
+
+        if y ~= lastH then
+            lastH = y
+            wrap.dynamicHeight = y
+            wrap:SetHeight(y)
+            if not fitting then Relayout(sounds) end
+        end
+    end
+
+    wrap.edit, wrap.addBtn, wrap.soundRows, wrap.RefreshCustom = edit, addBtn, rows, RefreshCustom
+    wrap.setting = "customSounds"
+    sounds.customSounds = wrap
+    Place(sounds, wrap, 92)
+    local sItems = rawget(sounds, "searchItems")
+    if not sItems then sItems = {}; rawset(sounds, "searchItems", sItems) end
+    sItems[#sItems + 1] = {
+        row = wrap, label = L.SEC_CUSTOM_SOUNDS, tip = L.CUSTOM_SND_HINT, section = L.SEC_CUSTOM_SOUNDS,
+    }
+    sounds.FitContents = function() RefreshCustom(true) end
+    if ns.OnCustomSoundsChange then
+        ns.OnCustomSoundsChange(function()
+            listed[ns.SoundList] = nil
+            CloseList()
+            RefreshCustom()
+        end)
+    end
+    sounds:HookScript("OnShow", function() RefreshCustom() end)
+    RefreshCustom(true)
+    SyncPrompt()
+end
+
 local function BuildSoundsPage(sounds)
     local function ModOn(modKey)
         return function()
@@ -3523,7 +3743,11 @@ local function BuildSoundsPage(sounds)
             end
         elseif sec == "SEC_TANKING_DRUID" then
             rowVis = function()
-                return ClassIs("DRUID")() and (ns.TankCDs and ns.TankCDs.IsTank and ns.TankCDs.IsTank())
+                if not ClassIs("DRUID")() then return false end
+                if key == "sndGrowlResisted" then
+                    return not (ns.Specs and ns.Specs.Knows and ns.Specs.Knows("growl") == false)
+                end
+                return ns.TankCDs and ns.TankCDs.IsTank and ns.TankCDs.IsTank()
             end
         elseif sec == "ENH_SND_SEC" then
             rowVis = function()
@@ -3544,10 +3768,14 @@ local function BuildSoundsPage(sounds)
         end
         SoundRow(sounds, key, L[sound.label] or sound.label, L[sound.tip] or sound.tip, rowVis)
     end end
+    BuildCustomSounds(sounds)
 end
 
 local function TwistEnabled() return ns.TwistOn and ns.TwistOn() or (ns.db ~= nil and ns.db.twist == true) end
-local function OtherPaladinTiles() return ProtTiles() or HolyPaladinTile() or RetShockTile() end
+local function OtherPaladinTiles()
+    return ProtTiles() or HolyPaladinTile() or RetShockTile()
+        or (ns.AbilityCard ~= nil and ns.AbilityCard.Active ~= nil and ns.AbilityCard.Active("PALADIN") == true)
+end
 local function TwistOff() return Paladin() and ns.db ~= nil and not TwistEnabled() and not OtherPaladinTiles() end
 local function SealChipOff()
     if ns.SealChipOn then return not ns.SealChipOn() end
@@ -4492,6 +4720,8 @@ local TERMS = {
     twistGlowColor = "highlight color|farbe der hervorhebung",
     trinketFlyoutTrigger = "open list with|auswahl oeffnen mit|right click|rechtsklick|mouse over|drueberfahren|shift halten",
     plateOverpower = "overpower bloodthrill on nameplates|ueberwaeltigen namensplakette",
+    customSounds = "custom sound|custom sounds|eigene toene|eigene töne|ogg|mp3|sound folder|sound ordner",
+    abilityCard = "unified card|ability card|picklist|custom card|kombikarte|eigene kachel|fury prot|hybrid",
 }
 
 local legacyNames = { layout = L.NAV_LAYOUT, warnings = L.NAV_WARNINGS, feed = L.NAV_FEED, helpers = L.NAV_WARNINGS }
@@ -4573,7 +4803,7 @@ local function SearchMatches(query)
             order = order + 1
             out[#out + 1] = {
                 module = def, pageIndex = dest, pageKey = PAGES[dest].key, row = winCtx.nav.entries[def.subOf or def.key],
-                label = label, breadcrumb = "", sub = ns.Modules.Status(def), tip = def.desc,
+                label = label, breadcrumb = "", sub = ns.Modules.Status(def), tip = def.desc, query = q,
                 score = name == q and 800 or 90 * #tokens + 40 + (name:find(q, 1, true) and 80 or 0) + (name:sub(1, #q) == q and 100 or 0), order = order,
             }
         end
@@ -4689,14 +4919,26 @@ local function JumpToMatch(entry)
     if entry.destination then return true end
     if entry.module then
         if entry.module.key == "missCards" then
-            local target
+            local ql = type(entry.query) == "string" and entry.query:lower() or ""
+            local wantTaunt = ql:find("spott", 1, true) or ql:find("taunt", 1, true)
+                or ql:find("knurr", 1, true) or ql:find("growl", 1, true)
+            local target, fallback
             for _, item in ipairs(page.items) do
                 local key = rawget(item.frame, "setting")
                 if (key == "missCards" or WK.missed[key]) and item.frame:IsShown() then
-                    target = item
-                    break
+                    fallback = fallback or item
+                    if wantTaunt then
+                        if key == "warriorTauntCard" or key == "bearGrowlCard" or key == "protTauntCard" then
+                            target = item
+                            break
+                        end
+                    else
+                        target = item
+                        break
+                    end
                 end
             end
+            target = target or fallback
             if target then
                 if page.viewport then
                     page.scroll = math.max(0, (target.y or 0) - 48)
@@ -4866,7 +5108,8 @@ local function SearchValue(row)
     local item, key = rawget(row, "searchItem"), rawget(row, "setting")
     if not item then return end
     local v = ns.db[key]
-    if item.get then v = item.get() end
+    if item.get then v = item.get()
+    elseif key == "abilityCard" and ns.AbilityCard and ns.AbilityCard.IsEnabled then v = ns.AbilityCard.IsEnabled() end
     if item.toggle then return v == true and L.MOD_ON or L.MOD_OFF end
     if item.format and type(v) == "number" then return item.format(v) end
     if item.entries then return ns.MediaLabel(item.entries(), v) end
@@ -5670,6 +5913,8 @@ local function AddSpecPages()
             WIN.SUB_OF[page.key] = class
         end
     end
+    class.tabs[#class.tabs + 1] = { "abilityCard" }
+    WIN.SUB_OF.abilityCard = class
     class.tabs[#class.tabs + 1] = { "classExtras" }
     WIN.SUB_OF.classExtras = class
     for _, sg in ipairs(WIN.SUB_GROUPS) do
