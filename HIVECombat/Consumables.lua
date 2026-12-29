@@ -199,7 +199,7 @@ S.Text({
         "Where this item warns you. Default follows the setting for the whole bar.",
         "Wo dich dieses Item warnt. Standard nimmt die Einstellung der ganzen Leiste.",
     },
-    CONS_HAND_TIP = { "Main hand or off hand.", "Haupthand oder Nebenhand." },
+    CONS_HAND_TIP = { "MH+OH fills missing buffs first. Select MH or OH to switch poisons.", "MH+OH ergänzt zuerst fehlende Buffs. Zum Giftwechsel MH oder OH wählen." },
     CONS_EMPTY_LIST = {
         "Nothing here yet. Drag items in or copy another spec.",
         "Noch nichts da. Zieh Items rein oder kopiere einen anderen Spec.",
@@ -226,6 +226,8 @@ S.Text({
     CONS_TIP_ZERO = { "None in your bags", "Keins in den Taschen" },
     CONS_TIP_HANDS = { "Click for the main hand, right-click for the off hand", "Klick für die Haupthand, Rechtsklick für die Nebenhand" },
     CONS_TIP_HANDS_OH = { "Click for the off hand, right-click for the main hand", "Klick für die Nebenhand, Rechtsklick für die Haupthand" },
+    CONS_TIP_HANDS_BOTH = { "One click per weapon. Refreshes when the timer turns yellow.", "Ein Klick pro Waffe. Bei gelber Restzeit kannst du nachlegen." },
+    CONS_TIP_HANDS_COMBAT = { "In combat, select the weapon yourself.", "Im Kampf wählst du die Waffe selbst." },
     CONS_TIP_EDIT = { "Alt+Right-click binds a key, Shift+Right-click removes the item", "Alt+Rechtsklick belegt eine Taste, Shift+Rechtsklick entfernt das Item" },
     CONS_TIP_KEY_FMT = { "Key: %s", "Taste: %s" },
     CONS_TIP_KEY_NONE = { "Press a key, mouse button or turn the wheel", "Drück eine Taste, Maustaste oder dreh am Rad" },
@@ -2399,34 +2401,33 @@ local function ClearNativeSlot(btn)
     if btn.nativeMissWrap then S.Visible(btn.nativeMissWrap, false) end
 end
 
+local function SetWeaponAction(btn, suffix, id, hand)
+    local text
+    if hand == "both" then
+        -- Lockdown prevents choosing a hand. Leave targeting to the player.
+        text = ("/use [combat] item:%d"):format(id)
+    elseif hand then
+        text = ("/use item:%d\n/use %d"):format(id, hand)
+    end
+    btn:SetAttribute("*type" .. suffix, text and "macro" or nil)
+    btn:SetAttribute("*macrotext" .. suffix, text)
+end
+
 local function ApplySlotAttributes(btn, entry)
     if not (btn and entry) or S.Locked() then return end
     local kind = ResolveKind(entry.id)
     if kind == "weapon" then
-        -- When stock is 0 OOC, skip '/use 16|17' macro so clicking an empty slot never fires a weapon's own Use effect.
-        if st.counts[entry.id] == 0 then
-            btn:SetAttribute("*type1", nil)
-            btn:SetAttribute("*macrotext1", nil)
-            btn:SetAttribute("*type2", nil)
-            btn:SetAttribute("*macrotext2", nil)
-            btn:SetAttribute("shift-type2", "")
-            btn:SetAttribute("alt-type2", "")
-            btn:SetAttribute("*item1", nil)
-            btn._zeroAttrCleared = true
-            return
-        end
-        local primaryHand = entry.hand == 17 and 17 or 16
-        local altHand = primaryHand == 16 and 17 or 16
-        -- Wildcard '*type1'/'*type2' so modified hotkeys (SHIFT-*, CTRL-*, ALT-*) fire through
-        -- SecureButton_GetModifiedAttribute; specific 'shift-type2'/'alt-type2' = "" reserve OOC remove & Quick Bind.
-        btn:SetAttribute("*type1", "macro")
-        btn:SetAttribute("*macrotext1", ("/use item:%d\n/use %d"):format(entry.id, primaryHand))
-        btn:SetAttribute("*type2", "macro")
-        btn:SetAttribute("*macrotext2", ("/use item:%d\n/use %d"):format(entry.id, altHand))
+        -- Never leave a stale hand armed in MH+OH mode, including during combat.
+        -- Empty stacks must not trigger the weapon's own Use effect either.
+        local enabled = st.counts[entry.id] ~= 0
+        local primary = entry.hand or 16
+        local secondary = primary == "both" and "both" or primary == 16 and 17 or 16
+        SetWeaponAction(btn, "1", entry.id, enabled and primary)
+        SetWeaponAction(btn, "2", entry.id, enabled and secondary)
         btn:SetAttribute("shift-type2", "")
         btn:SetAttribute("alt-type2", "")
         btn:SetAttribute("*item1", nil)
-        btn._zeroAttrCleared = false
+        btn._zeroAttrCleared = st.counts[entry.id] == 0
     else
         btn:SetAttribute("*type1", "item")
         btn:SetAttribute("*item1", "item:" .. tostring(entry.id))
@@ -2693,7 +2694,8 @@ local function BuildSlotFrame(parent, idx)
         ux.FinishDrag()
     end)
     HookOrSet(btn, "PreClick", function(self, button)
-        if not S.Locked() and type(_G.GetCursorInfo) == "function" then
+        if S.Locked() then return end
+        if type(_G.GetCursorInfo) == "function" then
             local okC, cKind, cID = pcall(_G.GetCursorInfo)
             if okC and cKind == "item" and Num(cID) and cID > 0 then
                 -- Prevent SecureAction from consuming this slot's item while dropping another item onto it.
@@ -2703,14 +2705,25 @@ local function BuildSlotFrame(parent, idx)
                 return
             end
         end
-        if S.inCombat or AurasSecret() then return end
+        if S.inCombat then return end
         if not (button == "LeftButton" or button == "RightButton") or not self._itemID then return end
         if button == "RightButton" then
             local shift, ctrl, alt = KeyDown("IsShiftKeyDown"), KeyDown("IsControlKeyDown"), KeyDown("IsAltKeyDown")
             if (shift and not ctrl and not alt) or (alt and not ctrl and not shift) then return end
             if ResolveKind(self._itemID) ~= "weapon" then return end
         end
+        local entry = ux.BarSlots()[self._slotIdx]
+        if entry and entry.hand == "both" and entry.id == self._itemID then
+            local kind, meta = ResolveKind(entry.id)
+            if kind == "weapon" then
+                local hand = ux.NextWeaponHand(entry.id, meta, button)
+                if not hand then return end
+                self._armedHand = button == "LeftButton" and "1" or "2"
+                SetWeaponAction(self, self._armedHand, entry.id, hand)
+            end
+        end
         if Data and Data.Lookup and Data.Lookup(self._itemID) then return end
+        if AurasSecret() then return end
         if st.counts[self._itemID] == 0 then return end
         local cdStart, cdDur = ItemCooldown(self._itemID)
         if cdStart > 0 and cdDur > 1.5 then return end
@@ -2735,6 +2748,11 @@ local function BuildSlotFrame(parent, idx)
     end)
     HookOrSet(btn, "PostClick", function(self, button)
         if S.Locked() then return end
+        local armed = rawget(self, "_armedHand")
+        if armed then
+            SetWeaponAction(self, armed, self._itemID, st.counts[self._itemID] ~= 0 and "both")
+            self._armedHand = nil
+        end
         local dropID = rawget(self, "_dropIntercept")
         if dropID then
             self._dropIntercept = nil
@@ -3753,7 +3771,10 @@ function ux.ShowSlotTip(btn)
     if st.counts[id] == 0 then
         lines[1] = { L.CONS_TIP_ZERO, "warn" }
     elseif ResolveKind(id) == "weapon" then
-        lines[1] = { entry and entry.hand == 17 and L.CONS_TIP_HANDS_OH or L.CONS_TIP_HANDS, "hint" }
+        local hand = entry and entry.hand
+        local tip = hand == 17 and L.CONS_TIP_HANDS_OH or L.CONS_TIP_HANDS
+        if hand == "both" then tip = S.Locked() and L.CONS_TIP_HANDS_COMBAT or L.CONS_TIP_HANDS_BOTH end
+        lines[1] = { tip, "hint" }
     end
     -- Editing is only possible out of combat.
     if S.inCombat ~= true and not S.Locked() then lines[#lines + 1] = { L.CONS_TIP_EDIT, "hint" } end
@@ -4796,6 +4817,30 @@ local function EvalHandWeapon(h, meta, legacy)
     return h.any == true, h.anyMs or 0
 end
 
+local function WeaponWarnLimit(meta, warnSec)
+    return math.min(warnSec, math.floor(((meta and meta.dur) or 1800) * 0.5))
+end
+
+-- A bare weapon takes priority over an expiring buff, then refresh the shorter one.
+local function HandPriority(slot, h, meta, legacy, limit)
+    if not SlotIsWeapon(slot) then return end
+    local active, ms = EvalHandWeapon(h, meta, legacy)
+    if not active then return 0 end
+    if ms > 0 and ms <= limit then return ms end
+end
+
+-- Read both weapons at click time, before the next bag event or HUD tick.
+function ux.NextWeaponHand(id, meta, button)
+    if (BagCount(id) or 0) == 0 then return end
+    local wpn = ReadWeaponEnchants()
+    if not wpn then return end
+    local limit = WeaponWarnLimit(meta, WarnSecs()) * 1000
+    local mh = HandPriority(16, wpn.mh, meta, wpn.legacy, limit)
+    local oh = HandPriority(17, wpn.oh, meta, wpn.legacy, limit)
+    if oh and (not mh or oh < mh or (oh == mh and button == "RightButton")) then return 17 end
+    if mh then return 16 end
+end
+
 local function EvalHandExactId(h, meta)
     local wantId = meta and meta.enchant or nil
     if not (h and wantId) then return false, 0 end
@@ -4906,7 +4951,7 @@ function ux.UpdateWeaponSlot(ctx, slot, btn, count, meta, checksHere, hasStock)
     if wState == "unread" then
         CS.PaintFace(btn, "ready", "", 0, count, ctx.style)
     elseif wState == "active" then
-        local lowLim = math.min(ctx.warnSec, math.floor(nomDur * 0.5))
+        local lowLim = WeaponWarnLimit(meta, ctx.warnSec)
         local isLow = checksHere and rem > 0 and rem <= lowLim
         local tag = isLow and "amber" or "run"
         local timeTxt = FormatTime(rem)

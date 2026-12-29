@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.11.1
+
+- With **MH+OH** selected, the second click or keypress now applies your sharpening stone to the other weapon. In combat, pick the weapon yourself.
+
+---
+
+- Mit **MH+OH** landet der zweite Schleifstein jetzt per Klick oder Taste auf der anderen Waffe. Im Kampf wählst du die Waffe selbst.
+
 ## 1.11.0
 
 **One Ability Card for hybrid builds**
