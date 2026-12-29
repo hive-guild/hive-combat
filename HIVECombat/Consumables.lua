@@ -64,7 +64,6 @@ S.Text({
     CONS_PAGE_SUB = { "Your flasks, food and oils in one bar", "Fläschchen, Essen und Öle in einer Leiste" },
     CONS_ANCHOR = { "Consumables", "Verbrauchsgüter" },
     CONS_ENABLE = { "Consumables Bar", "Verbrauchsgüter-Leiste" },
-    CONS_ENABLE_HINT = { "", "" },
     CONS_ENABLE_TIP = {
         "Drag items from your bags onto the bar, a click uses them. Hold Shift for details, Shift-drag to sort.",
         "Zieh Items aus deinen Taschen auf die Leiste, ein Klick benutzt sie. Shift zeigt Details, Shift+Ziehen sortiert.",
@@ -88,15 +87,14 @@ S.Text({
     },
     CONS_SHOW_ALWAYS = { "Always", "Immer" },
     CONS_SHOW_INST = { "Raid + 5", "Raid + 5er" },
-    CONS_SHOW_RAID = { "Raid", "Nur Raid" },
+    CONS_SHOW_RAID = { "Raid", "Raid" },
     CONS_PILLS = { "Missing Buffs", "Fehlende Buffs" },
     CONS_PILLS_TIP = {
-        "Required buffs that are missing or about to run out, like NO FLASK. In combat only what you carry, 4 at "
-            .. "most.",
+        "Missing or expiring required buffs, like NO FLASK. In combat only items in your bags, up to 4.",
         "Pflichtbuffs, die fehlen oder bald auslaufen, etwa NO FLASK. Im Kampf nur, was du dabeihast, höchstens 4.",
     },
     CONS_WARN_MIN = { "Warn below", "Warnen unter" },
-    CONS_WARN_MIN_TIP = { "Minutes left on a required buff.", "Restminuten eines Pflichtbuffs." },
+    CONS_WARN_MIN_TIP = { "", "" },
     CONS_SEC_LOOK = { "Look", "Aussehen" },
     CONS_STYLE = { "Buff Timer", "Buff-Timer" },
     CONS_STYLE_TIP = {
@@ -115,7 +113,7 @@ S.Text({
     CONS_LAYOUT_GRID3 = { "3 Rows", "3 Reihen" },
     CONS_LAYOUT_COL = { "Vertical", "Vertikal" },
     CONS_ROW_ALIGN = { "Alignment", "Ausrichtung" },
-    CONS_ROW_ALIGN_TIP = { "Where a shorter row sits.", "Wo eine kürzere Reihe sitzt." },
+    CONS_ROW_ALIGN_TIP = { "", "" },
     CONS_ALIGN_LEFT = { "Left", "Links" },
     CONS_ALIGN_CENTER = { "Center", "Zentriert" },
     CONS_ALIGN_RIGHT = { "Right", "Rechts" },
@@ -134,13 +132,13 @@ S.Text({
         "Auf %d%% gestellt, gerade %d%%, damit alles passt.",
     },
     CONS_ACTIONS = { "Position & Keys", "Position & Tasten" },
-    CONS_KB_BTN = { "Quick Bind", "Schnell-Tasten" },
+    CONS_KB_BTN = { "Quick Bind", "Tasten belegen" },
     CONS_KB_STOP = { "Done", "Fertig" },
     CONS_KB_TIP = {
         "Hover an item and press a key, Mouse 3–5 or the wheel. Right-click clears, ESC exits.",
         "Fahr über ein Item und drück eine Taste, Maus 3–5 oder das Mausrad. Rechtsklick löscht, ESC beendet.",
     },
-    CONS_KB_TITLE = { "QUICK BIND", "SCHNELL-TASTEN" },
+    CONS_KB_TITLE = { "QUICK BIND", "TASTEN BELEGEN" },
     CONS_KB_HINT = {
         "Hover & press a key · Right-click clears · ESC exits",
         "Maus drauf & Taste drücken · Rechtsklick löscht · ESC beendet",
@@ -151,13 +149,13 @@ S.Text({
     CONS_KB_CLEARED_FMT = { "%s: cleared", "%s: gelöscht" },
     CONS_KB_ON = {
         "Quick Bind is on. Hover an item on the bar and press a key. Right-click clears, ESC exits.",
-        "Schnell-Tasten sind an. Fahr über ein Item der Leiste und drück eine Taste. Rechtsklick löscht, ESC "
+        "Tasten belegen ist an. Fahr über ein Item der Leiste und drück eine Taste. Rechtsklick löscht, ESC "
             .. "beendet.",
     },
-    CONS_KB_OFF = { "Quick Bind is off.", "Schnell-Tasten sind aus." },
+    CONS_KB_OFF = { "Quick Bind is off.", "Tasten belegen ist aus." },
     CONS_KB_COMBAT = {
         "Quick Bind doesn't work in combat. Try again after the fight.",
-        "Schnell-Tasten gehen nicht im Kampf. Probier es danach noch mal.",
+        "Tasten belegen geht nicht im Kampf. Probier es danach noch mal.",
     },
     CONS_KB_DISABLED = {
         "Turn on the bar first under /hc > Consumables.",
@@ -175,9 +173,9 @@ S.Text({
         "Your current spec. The bar switches with it.",
         "Dein aktueller Spec. Die Leiste wechselt mit.",
     },
-    CONS_ADD_TIP = { "Adds the item to this spec.", "Fügt das Item zu diesem Spec hinzu." },
+    CONS_ADD_TIP = { "", "" },
     CONS_CLEAR_BTN = { "Clear Spec", "Spec leeren" },
-    CONS_CLEAR_TIP = { "Removes every item from this spec.", "Entfernt alle Items aus diesem Spec." },
+    CONS_CLEAR_TIP = { "", "" },
     CONS_CONFIRM_CLEAR = { "Clear All", "Alles leeren" },
     CONS_CONFIRM_COPY = { "Replace All", "Alle ersetzen" },
     CONS_CLEAR_TARGET = { "Remove every item from %s?", "Alle Items aus %s entfernen?" },
@@ -187,10 +185,6 @@ S.Text({
     CONS_EDIT_TIP = { "Click for details and keybind.", "Klick für Details und Taste." },
     CONS_FOLD_TIP = { "Click to close.", "Klick zum Schließen." },
     CONS_HELD = { "The bar stays until the fight is over.", "Die Leiste bleibt, bis der Kampf vorbei ist." },
-    CONS_HELD_TIP = {
-        "WoW doesn't let addons hide buttons in combat. It's gone right after.",
-        "WoW lässt Addons im Kampf keine Buttons ausblenden. Direkt danach ist sie weg.",
-    },
     CONS_MOVE_UP = { "Move Up", "Nach oben" },
     CONS_MOVE_DOWN = { "Move Down", "Nach unten" },
     CONS_DELETE_TIP = { "Remove Item", "Item entfernen" },
@@ -211,7 +205,7 @@ S.Text({
         "Noch nichts da. Zieh Items rein oder kopiere einen anderen Spec.",
     },
     CONS_SPEC_GENERAL = { "General", "Allgemein" },
-    CONS_SPEC_TAB_TIP = { "Click to edit this spec's items.", "Klick, um die Items dieses Specs zu bearbeiten." },
+    CONS_SPEC_TAB_TIP = { "", "" },
     CONS_COPY_BTN = { "Copy from…", "Kopieren von…" },
     CONS_COPY_TIP = {
         "Takes the items of another spec on this character.",
@@ -220,8 +214,8 @@ S.Text({
     CONS_COPY_EMPTY_TIP = { "Your other specs have no items yet.", "Deine anderen Specs haben noch keine Items." },
     CONS_COPY_ITEM_FMT = { "%s (%d)", "%s (%d)" },
     CONS_SND = { "Required Buff Gone", "Pflichtbuff weg" },
-    CONS_SND_TIP = { "When a required buff runs out.", "Wenn ein Pflichtbuff ausläuft." },
-    CONS_ROW_TIP = { "The row this item sits in.", "Die Reihe, in der dieses Item sitzt." },
+    CONS_SND_TIP = { "", "" },
+    CONS_ROW_TIP = { "", "" },
     CONS_KEY_TIP = {
         "Click and press a key. Right-click clears, ESC cancels.",
         "Klick und drück eine Taste. Rechtsklick löscht, ESC bricht ab.",
@@ -232,11 +226,10 @@ S.Text({
     CONS_TIP_ZERO = { "None in your bags", "Keins in den Taschen" },
     CONS_TIP_HANDS = { "Click for the main hand, right-click for the off hand", "Klick für die Haupthand, Rechtsklick für die Nebenhand" },
     CONS_TIP_HANDS_OH = { "Click for the off hand, right-click for the main hand", "Klick für die Nebenhand, Rechtsklick für die Haupthand" },
-    CONS_TIP_EDIT = { "Alt+Right-click sets a key, Shift+Right-click removes it", "Alt+Rechtsklick legt eine Taste fest, Shift+Rechtsklick entfernt es" },
+    CONS_TIP_EDIT = { "Alt+Right-click binds a key, Shift+Right-click removes the item", "Alt+Rechtsklick belegt eine Taste, Shift+Rechtsklick entfernt das Item" },
     CONS_TIP_KEY_FMT = { "Key: %s", "Taste: %s" },
     CONS_TIP_KEY_NONE = { "Press a key, mouse button or turn the wheel", "Drück eine Taste, Maustaste oder dreh am Rad" },
-    CONS_TIP_KEY_CLEAR = { "Right-click clears it, Escape ends", "Rechtsklick löscht sie, Escape beendet" },
-    CONS_WORD_MISS = { "MISS", "FEHLT" },
+    CONS_TIP_KEY_CLEAR = { "Right-click clears, ESC exits", "Rechtsklick löscht, ESC beendet" },
     CONS_MIN_FMT = { "%d min", "%d Min." },
     CONS_TIP_ADD_TITLE = { "Add Item", "Item hinzufügen" },
 })
@@ -2359,14 +2352,7 @@ local function SetCountStyle(chip, count, empty)
     chip.text:SetText(txt)
     local w = #txt >= 3 and 24 or (#txt == 2 and 18 or 12)
     chip:SetSize(w, h)
-    Paint(chip.bg, COL.ink, 0.96)
-    if empty then
-        ns.UI.PaintBorder(chip.rim, SIG.miss.line, 1)
-        ns.UI.Tint(chip.text, SIG.miss.text)
-    else
-        ns.UI.PaintBorder(chip.rim, COL.key, 1)
-        ns.UI.Tint(chip.text, COL.text)
-    end
+    ns.UI.Tint(chip.text, empty and SIG.miss.text or COL.text)
 end
 
 local function CompactChipMetrics(sz)
@@ -2379,13 +2365,13 @@ CS.CompactChipMetrics = CompactChipMetrics
 local function BuildCountChip(parent)
     local chip = CreateFrame("Frame", nil, parent)
     chip:SetSize(16, C.CHIP_H)
-    -- Keep bag-count chip above nativeRunWrap (+5) -> AuraContainer -> StatusBar (+9) in combat.
+    -- Keep bag-count figure above nativeRunWrap (+5) -> AuraContainer -> StatusBar (+9) in combat.
     chip:SetFrameLevel(parent:GetFrameLevel() + 12)
-    chip.bg = ns.UI.Fill(chip, "BACKGROUND", ns.UI.COLOR.ink, 0.96)
-    chip.bg:SetAllPoints()
-    chip.rim = ns.UI.Border(chip, ns.UI.COLOR.key, 1, "BORDER", 1)
-    chip.text = ns.UI.Text(chip, ns.UI.TYPE.MICRO, ns.UI.COLOR.text, "0")
-    chip.text:SetPoint("CENTER", chip, "CENTER", 0, ns.UI.FigureDrop(ns.UI.TYPE.MICRO))
+    chip.text = ns.UI.Text(chip, ns.UI.TYPE.MICRO, ns.UI.COLOR.text, "0", "OUTLINE")
+    ns.UI.Shadow(chip.text, true)
+    chip.text:SetJustifyH("RIGHT")
+    chip.text:SetWordWrap(false)
+    chip.text:SetPoint("BOTTOMRIGHT", chip, "BOTTOMRIGHT", -1, ns.UI.FigureDrop(ns.UI.TYPE.MICRO))
     chip:EnableMouse(false)
     return chip
 end
@@ -2473,21 +2459,6 @@ function CS.BuildFace(btn, live)
 
     btn.rim = ns.UI.Border(btn.inner, ns.UI.SIGNAL.miss.line, 1, "OVERLAY", 1)
     for _, edge in ipairs(btn.rim) do edge:Hide() end
-    btn.missWash = ns.UI.Fill(btn.inner, "OVERLAY", ns.UI.SIGNAL.miss.line, 0.16, 0)
-    btn.missWash:SetAllPoints()
-    btn.missWash:Hide()
-
-    btn.missTag = CreateFrame("Frame", nil, btn.inner)
-    btn.missTag:SetSize(12, 12)
-    btn.missTag:SetPoint("TOPLEFT", btn.inner, "TOPLEFT", 1, -1)
-    btn.missTag:SetFrameLevel(btn.inner:GetFrameLevel() + 5)
-    btn.missTag.bg = ns.UI.Fill(btn.missTag, "BACKGROUND", ns.UI.SIGNAL.miss.line, 1)
-    btn.missTag.bg:SetAllPoints()
-    ns.UI.Border(btn.missTag, ns.UI.COLOR.key, 1, "BORDER", 1)
-    btn.missTag.tx = ns.UI.Text(btn.missTag, ns.UI.TYPE.MICRO, ns.UI.COLOR.white, "!")
-    btn.missTag.tx:SetPoint("CENTER", btn.missTag, "CENTER", 0, 0)
-    btn.missTag:EnableMouse(false)
-    btn.missTag:Hide()
 
     btn.footTrack = CreateFrame("Frame", nil, btn.inner)
     btn.footTrack:SetPoint("BOTTOMLEFT", btn.inner, "BOTTOMLEFT", 0, 0)
@@ -2511,12 +2482,12 @@ function CS.BuildFace(btn, live)
 
     btn.countChip = BuildCountChip(btn.inner)
 
-    -- Bindings always leave the secure hitbox at icon size.
+    -- Freestanding outline keybind; secure hitbox always stays at icon size.
     btn.keyWrap = CreateFrame("Frame", nil, btn)
     btn.keyWrap:SetFrameLevel(btn.inner:GetFrameLevel() + 12)
     btn.keyWrap:EnableMouse(false)
-    ns.UI.Fill(btn.keyWrap, "BACKGROUND", ns.UI.COLOR.ink, 0.96):SetAllPoints()
-    btn.keyFs = ns.UI.Text(btn.keyWrap, ns.UI.TYPE.MICRO, ns.UI.COLOR.goldText, "", "")
+    btn.keyFs = ns.UI.Text(btn.keyWrap, ns.UI.TYPE.MICRO, ns.UI.COLOR.white, "", "OUTLINE")
+    ns.UI.Shadow(btn.keyFs, true)
     btn.keyFs:SetPoint("CENTER", btn.keyWrap, "CENTER", 0, ns.UI.FigureDrop(ns.UI.TYPE.MICRO))
     btn.keyFs:SetWordWrap(false)
     btn.keyFs:Hide()
@@ -2537,8 +2508,63 @@ local function TimerSize(sz)
     return sz <= 28 and T.LABEL or sz <= 32 and T.WORD or T.TIME
 end
 
-local function MissLabel(sz)
-    return sz <= 32 and L.CONS_WORD_MISS:lower() or L.CONS_WORD_MISS
+local TIGHT_KEY = { WU = "^", WD = "v", DEL = "DL", INS = "IN" }
+
+-- Fits a keybind label strictly within maxW pixels without ever bleeding into adjacent slots.
+local function FitKeyLabel(fs, text, maxW)
+    if not text or text == "" then return "" end
+    fs:SetWidth(0)
+    fs:SetText(text)
+    if ns.UI.TextWidth(fs) <= maxW then return text end
+    local compact = CompactKey(text)
+    if compact ~= text then
+        fs:SetText(compact)
+        if ns.UI.TextWidth(fs) <= maxW then return compact end
+    end
+    local noDash = compact:gsub("%-", "")
+    if noDash ~= compact then
+        fs:SetText(noDash)
+        if ns.UI.TextWidth(fs) <= maxW then return noDash end
+    end
+    -- Shorten wide multi-letter keys (WU/WD) while keeping every modifier intact before trimming modifiers.
+    local mods, button = compact:match("^([SCA]+)%-(.+)$")
+    if mods and button then
+        local short = TIGHT_KEY[button]
+        if short then
+            local candidate = mods .. "-" .. short
+            fs:SetText(candidate)
+            if ns.UI.TextWidth(fs) <= maxW then return candidate end
+            candidate = mods .. short
+            fs:SetText(candidate)
+            if ns.UI.TextWidth(fs) <= maxW then return candidate end
+        end
+        for keep = #mods - 1, 1, -1 do
+            local head = mods:sub(1, keep)
+            local candidate = head .. "-" .. button
+            fs:SetText(candidate)
+            if ns.UI.TextWidth(fs) <= maxW then return candidate end
+            candidate = head .. button
+            fs:SetText(candidate)
+            if ns.UI.TextWidth(fs) <= maxW then return candidate end
+            if short then
+                candidate = head .. "-" .. short
+                fs:SetText(candidate)
+                if ns.UI.TextWidth(fs) <= maxW then return candidate end
+                candidate = head .. short
+                fs:SetText(candidate)
+                if ns.UI.TextWidth(fs) <= maxW then return candidate end
+            end
+        end
+        fs:SetText(button)
+        if ns.UI.TextWidth(fs) <= maxW then return button end
+        noDash = button
+    end
+    for len = #noDash - 1, 1, -1 do
+        local candidate = noDash:sub(1, len)
+        fs:SetText(candidate)
+        if ns.UI.TextWidth(fs) <= maxW then return candidate end
+    end
+    return noDash:sub(1, 1)
 end
 
 local function GaugeHeight(sz, style)
@@ -2566,19 +2592,30 @@ function CS.LayoutFace(btn, style, sz, width, label, timed)
     btn.countChip:SetPoint("BOTTOMRIGHT", btn.inner, "BOTTOMRIGHT", 0, chipY)
     btn.timeFs:ClearAllPoints()
     btn.timeFs:SetPoint("TOP", btn.inner, "TOP", 0, sz <= 28 and -1 or -2)
-    btn.keyFs:SetText(label or "")
-    btn.keyFs:SetShown(label ~= nil)
-    btn.keyWrap:SetShown(label ~= nil)
     btn.keyWrap:ClearAllPoints()
+    btn.keyFs:ClearAllPoints()
     if bar then
-        local w = math.min(width, math.max(12, 2 * math.ceil((ns.UI.TextWidth(btn.keyFs) + 4) / 2)))
-        btn.keyWrap:SetSize(w, 12)
-        btn.keyWrap:SetPoint("TOPLEFT", btn.inner, "TOPLEFT", math.min(0, (sz - 2 - w) / 2), 0)
+        local maxW = math.max(12, sz - 4)
+        local fitted = label and FitKeyLabel(btn.keyFs, label, maxW) or ""
+        btn.keyWrap:SetSize(maxW, 13)
+        btn.keyWrap:SetPoint("TOPLEFT", btn.inner, "TOPLEFT", 1, -1)
+        btn.keyFs:SetPoint("TOPLEFT", btn.keyWrap, "TOPLEFT", 0, 0)
+        btn.keyFs:SetWidth(maxW)
+        btn.keyFs:SetJustifyH("LEFT")
+        btn.keyFs:SetText(fitted)
     else
+        local maxW = math.max(12, width - 2)
+        local fitted = label and FitKeyLabel(btn.keyFs, label, maxW) or ""
         btn.keyWrap:SetSize(width, C.UNDER_H)
         btn.keyWrap:SetPoint("TOP", btn, "BOTTOM", 0, 0)
+        btn.keyFs:SetPoint("CENTER", btn.keyWrap, "CENTER", 0, ns.UI.FigureDrop(ns.UI.TYPE.MICRO))
+        btn.keyFs:SetWidth(maxW)
+        btn.keyFs:SetJustifyH("CENTER")
+        btn.keyFs:SetText(fitted)
     end
-    ns.UI.Tint(btn.keyFs, bar and ns.UI.SIGNAL.wait.text or ns.UI.COLOR.goldText)
+    btn.keyFs:SetShown(label ~= nil)
+    btn.keyWrap:SetShown(label ~= nil)
+    ns.UI.Tint(btn.keyFs, bar and ns.UI.COLOR.text or ns.UI.COLOR.goldText)
 end
 
 local function BuildSlotFrame(parent, idx)
@@ -2842,10 +2879,11 @@ local function EnsureNativeSlotAuras(btn, slot, meta)
         rc:Show()
         btn._runBox = rc
 
-        -- 2. Missing buff native gate: TOP anchored to moving TOPLEFT edge (CombatGuard.lua:645).
+        -- 2. Missing buff native gate: TOP anchored to moving TOPLEFT edge (CombatGuard.lua).
+        -- Crisp 1 px ember border only (no red wash, no exclamation badge, no MISS text).
         btn.nativeMissWrap:ClearAllPoints()
         btn.nativeMissWrap:SetPoint("TOPLEFT", btn.inner, "TOPLEFT", 0, 0)
-        btn.nativeMissWrap:SetPoint("BOTTOMRIGHT", btn.inner, "BOTTOMRIGHT", 0, style == "bar" and -1 - C.UNDER_H or 0)
+        btn.nativeMissWrap:SetPoint("BOTTOMRIGHT", btn.inner, "BOTTOMRIGHT", 0, 0)
         btn.nativeMissWrap:SetClipsChildren(true)
         local mc = CreateFrame("AuraContainer", nil, btn.nativeMissWrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
         if mc:SetUnit("player") == false then error("miss unit refused", 0) end
@@ -2871,22 +2909,6 @@ local function EnsureNativeSlotAuras(btn, slot, meta)
         overlay:SetPoint("TOP", mc, "TOPLEFT", sz / 2, 0)
         overlay:EnableMouse(false)
         ns.UI.Border(overlay, ns.UI.SIGNAL.miss.line, 1, "OVERLAY", 1)
-        local wash = ns.UI.Fill(overlay, "OVERLAY", ns.UI.SIGNAL.miss.line, 0.16, 0)
-        wash:SetAllPoints()
-        if style == "bar" then
-            local text = ns.UI.Text(overlay, ns.UI.TYPE.MICRO, ns.UI.SIGNAL.miss.text, MissLabel(sz + 2), "OUTLINE")
-            text:SetPoint("CENTER", overlay, "BOTTOM", 0, baseline)
-            overlay.label = text
-        else
-            local tag = CreateFrame("Frame", nil, overlay)
-            tag:SetSize(12, 12)
-            tag:SetPoint("TOPLEFT", overlay, "TOPLEFT", 1, -1)
-            local tagBg = ns.UI.Fill(tag, "BACKGROUND", ns.UI.SIGNAL.miss.line, 1)
-            tagBg:SetAllPoints()
-            ns.UI.Border(tag, ns.UI.COLOR.key, 1, "BORDER", 1)
-            local tagTx = ns.UI.Text(tag, ns.UI.TYPE.MICRO, ns.UI.COLOR.white, "!")
-            tagTx:SetPoint("CENTER", tag, "CENTER", 0, 0)
-        end
         overlay:Show()
         btn._missBox = mc
         btn._missOverlay = overlay
@@ -3115,156 +3137,72 @@ local function PlaceRect(tex, parent, x, y, w, h)
     tex:SetSize(w, h)
 end
 
--- Stepped obsidian backdrop hugging up to 3 active button rows with opaque key backing
--- (matching UI.Slab's 0.88 ink over 1.0 black key), zero overlap between rows, and a
--- continuous 1 px outer key border (plus top hairline rule on exposed top edges).
--- All textures are pre-allocated once so RebuildBar / Sample.Refresh allocate nothing and
--- toggling consumableBg during combat only flips :SetShown() on non-secure textures.
+-- Clean single rectangular obsidian backdrop (matching UI.Slab's 0.88 ink over 1.0 black key
+-- with a 1 px outer key border and top hairline rule). Pre-allocated once so RebuildBar / Sample.Refresh
+-- allocate nothing and toggling consumableBg during combat only flips :SetShown() on non-secure textures.
 function ux.BuildSteppedBand(parent)
     local COL = ns.UI.COLOR
-    local band = { parent = parent, rows = {}, joins = {}, shown = false, rowCount = 0 }
-    for r = 1, 3 do
-        local row = {
-            back = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 0),
-            ink = ns.UI.Fill(parent, "BACKGROUND", COL.ink, ns.UI.INK_ALPHA.band, 1),
-            left = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
-            right = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
-            top = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
-            bot = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
-            rule = ns.UI.Fill(parent, "BACKGROUND", COL.rule, 1, 3),
-            active = false,
-            hasTop = false,
-            hasBot = false,
-            hasRule = false,
-        }
-        row.back:Hide(); row.ink:Hide(); row.left:Hide(); row.right:Hide()
-        row.top:Hide(); row.bot:Hide(); row.rule:Hide()
-        band.rows[r] = row
-    end
-    for j = 1, 2 do
-        local join = {
-            capL = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
-            capR = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
-            ruleL = ns.UI.Fill(parent, "BACKGROUND", COL.rule, 1, 3),
-            ruleR = ns.UI.Fill(parent, "BACKGROUND", COL.rule, 1, 3),
-            hasCapL = false,
-            hasCapR = false,
-            hasRuleL = false,
-            hasRuleR = false,
-        }
-        join.capL:Hide(); join.capR:Hide(); join.ruleL:Hide(); join.ruleR:Hide()
-        band.joins[j] = join
-    end
+    local band = {
+        parent = parent,
+        shown = false,
+        active = false,
+        rowCount = 0,
+        back = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 0),
+        ink = ns.UI.Fill(parent, "BACKGROUND", COL.ink, ns.UI.INK_ALPHA.band, 1),
+        left = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
+        right = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
+        top = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
+        bot = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
+        rule = ns.UI.Fill(parent, "BACKGROUND", COL.rule, 1, 3),
+    }
+    band.back:Hide(); band.ink:Hide(); band.left:Hide(); band.right:Hide()
+    band.top:Hide(); band.bot:Hide(); band.rule:Hide()
 
     function band:SetShown(vis)
-        local on = vis == true
-        self.shown = on
-        for r = 1, 3 do
-            local row = self.rows[r]
-            local act = on and row.active
-            row.back:SetShown(act)
-            row.ink:SetShown(act)
-            row.left:SetShown(act)
-            row.right:SetShown(act)
-            row.top:SetShown(act and row.hasTop)
-            row.bot:SetShown(act and row.hasBot)
-            row.rule:SetShown(act and row.hasRule)
-        end
-        for j = 1, 2 do
-            local join = self.joins[j]
-            join.capL:SetShown(on and join.hasCapL)
-            join.capR:SetShown(on and join.hasCapR)
-            join.ruleL:SetShown(on and join.hasRuleL)
-            join.ruleR:SetShown(on and join.hasRuleR)
-        end
+        local on = vis == true and self.active
+        self.shown = vis == true
+        self.back:SetShown(on)
+        self.ink:SetShown(on)
+        self.left:SetShown(on)
+        self.right:SetShown(on)
+        self.top:SetShown(on)
+        self.bot:SetShown(on)
+        self.rule:SetShown(on)
     end
 
     function band:Layout(rowRects, vis, pad)
         local p = pad or C.PAD
-        local n = rowRects and math.min(#rowRects, 3) or 0
+        local n = rowRects and #rowRects or 0
         self.rowCount = n
-        local host = self.parent
-        local Ls, Rs, Ts, Bs = {}, {}, {}, {}
+        if n == 0 then
+            self.active = false
+            self:SetShown(false)
+            return
+        end
+        local minL, maxR, minT, maxB = math.huge, -math.huge, math.huge, -math.huge
         for r = 1, n do
             local rr = rowRects[r]
-            Ls[r] = rr.xLeft - p
-            Rs[r] = rr.xRight + p
+            if rr.xLeft < minL then minL = rr.xLeft end
+            if rr.xRight > maxR then maxR = rr.xRight end
+            if rr.yTop < minT then minT = rr.yTop end
+            if rr.yBot > maxB then maxB = rr.yBot end
         end
-        if n > 0 then
-            Ts[1] = rowRects[1].yTop - p
-            Bs[n] = rowRects[n].yBot + p
-            for r = 1, n - 1 do
-                local yMid = math.floor((rowRects[r].yBot + rowRects[r + 1].yTop) / 2)
-                Bs[r] = yMid
-                Ts[r + 1] = yMid
-            end
+        local Lr, Rr, Tr, Br = minL - p, maxR + p, minT - p, maxB + p
+        local rw, rh = Rr - Lr, Br - Tr
+        if rw < 2 or rh < 2 then
+            self.active = false
+            self:SetShown(false)
+            return
         end
-
-        for r = 1, 3 do
-            local row = self.rows[r]
-            if r <= n and (Rs[r] - Ls[r]) >= 2 and (Bs[r] - Ts[r]) >= 2 then
-                local Lr, Rr, Tr, Br = Ls[r], Rs[r], Ts[r], Bs[r]
-                local rw, rh = Rr - Lr, Br - Tr
-                local iy = (r == 1) and (Tr + 1) or Tr
-                local ib = (r == n) and (Br - 1) or Br
-                local ih = math.max(1, ib - iy)
-                PlaceRect(row.back, host, Lr + 1, iy, rw - 2, ih)
-                PlaceRect(row.ink, host, Lr + 1, iy, rw - 2, ih)
-                PlaceRect(row.left, host, Lr, Tr, 1, rh)
-                PlaceRect(row.right, host, Rr - 1, Tr, 1, rh)
-                row.active = true
-                row.hasTop = (r == 1)
-                row.hasBot = (r == n)
-                row.hasRule = (r == 1) and (rw > 2)
-                if row.hasTop then PlaceRect(row.top, host, Lr, Tr, rw, 1) end
-                if row.hasBot then PlaceRect(row.bot, host, Lr, Br - 1, rw, 1) end
-                if row.hasRule then PlaceRect(row.rule, host, Lr + 1, Tr + 1, rw - 2, 1) end
-            else
-                row.active, row.hasTop, row.hasBot, row.hasRule = false, false, false, false
-            end
-        end
-
-        for j = 1, 2 do
-            local join = self.joins[j]
-            join.hasCapL, join.hasCapR, join.hasRuleL, join.hasRuleR = false, false, false, false
-            if j < n and self.rows[j].active and self.rows[j + 1].active then
-                local Lu, Ru, Ll, Rl = Ls[j], Rs[j], Ls[j + 1], Rs[j + 1]
-                local yMid = Bs[j]
-                if Ru <= Ll or Rl <= Lu then
-                    PlaceRect(join.capL, host, Lu, yMid - 1, Ru - Lu, 1)
-                    PlaceRect(join.capR, host, Ll, yMid, Rl - Ll, 1)
-                    join.hasCapL, join.hasCapR = true, true
-                    if (Rl - Ll) > 2 then
-                        PlaceRect(join.ruleR, host, Ll + 1, yMid + 1, (Rl - Ll) - 2, 1)
-                        join.hasRuleR = true
-                    end
-                else
-                    if Lu < Ll then
-                        PlaceRect(join.capL, host, Lu, yMid - 1, (Ll - Lu) + 1, 1)
-                        join.hasCapL = true
-                    elseif Ll < Lu then
-                        PlaceRect(join.capL, host, Ll, yMid, (Lu - Ll) + 1, 1)
-                        join.hasCapL = true
-                        if (Lu - Ll) > 1 then
-                            PlaceRect(join.ruleL, host, Ll + 1, yMid + 1, (Lu - Ll) - 1, 1)
-                            join.hasRuleL = true
-                        end
-                    end
-                    if Ru > Rl then
-                        PlaceRect(join.capR, host, Rl - 1, yMid - 1, (Ru - Rl) + 1, 1)
-                        join.hasCapR = true
-                    elseif Rl > Ru then
-                        PlaceRect(join.capR, host, Ru - 1, yMid, (Rl - Ru) + 1, 1)
-                        join.hasCapR = true
-                        if (Rl - Ru) > 1 then
-                            PlaceRect(join.ruleR, host, Ru, yMid + 1, (Rl - Ru) - 1, 1)
-                            join.hasRuleR = true
-                        end
-                    end
-                end
-            end
-        end
-
+        local host = self.parent
+        PlaceRect(self.back, host, Lr + 1, Tr + 1, rw - 2, math.max(1, rh - 2))
+        PlaceRect(self.ink, host, Lr + 1, Tr + 1, rw - 2, math.max(1, rh - 2))
+        PlaceRect(self.left, host, Lr, Tr, 1, rh)
+        PlaceRect(self.right, host, Rr - 1, Tr, 1, rh)
+        PlaceRect(self.top, host, Lr, Tr, rw, 1)
+        PlaceRect(self.bot, host, Lr, Br - 1, rw, 1)
+        PlaceRect(self.rule, host, Lr + 1, Tr + 1, math.max(1, rw - 2), 1)
+        self.active = true
         self:SetShown(vis)
     end
 
@@ -4290,8 +4228,9 @@ CS.FlowBands = ux.FlowBands
 
 -- Measure once per rebuild. Bag changes never move the bar. Keep short
 -- chords readable and only increase column spacing for genuinely wide keys.
-function ux.KeyLayout(slots, iconSize, bar)
+function ux.KeyLayout(slots, iconSize, bar, style)
     local labels, width = nil, iconSize
+    local inSlot = style == "bar"
     for i, entry in ipairs(slots) do
         if entry.key then
             labels = labels or {}
@@ -4300,17 +4239,21 @@ function ux.KeyLayout(slots, iconSize, bar)
                 ui.keyProbe:Hide()
             end
             local fs = ui.keyProbe
-            ns.SetFont(fs, ns.UI.TYPE.MICRO, "")
+            ns.SetFont(fs, ns.UI.TYPE.MICRO, "OUTLINE")
             local text = FormatShortKey(entry.key)
-            fs:SetText(text)
-            local needed = ns.UI.TextWidth(fs)
-            if needed + 4 > iconSize then
-                text = CompactKey(text)
+            if inSlot then
+                text = FitKeyLabel(fs, text, math.max(12, iconSize - 4))
+            else
                 fs:SetText(text)
-                needed = ns.UI.TextWidth(fs)
+                local needed = ns.UI.TextWidth(fs)
+                if needed + 4 > iconSize then
+                    text = CompactKey(text)
+                    fs:SetText(text)
+                    needed = ns.UI.TextWidth(fs)
+                end
+                if needed == 0 then needed = #text * ns.UI.TYPE.MICRO end
+                width = math.max(width, math.min(iconSize + 12, 4 * math.ceil((needed + 4) / 4)))
             end
-            if needed == 0 then needed = #text * ns.UI.TYPE.MICRO end
-            width = math.max(width, 4 * math.ceil((needed + 4) / 4))
             labels[i] = text
         end
     end
@@ -4321,9 +4264,9 @@ end
 -- aura containers and key bindings live until the loadout itself changes.
 function ux.LayoutBar(bar, slots)
     local iconSize = SlotSize()
-    local labels, sz = ux.KeyLayout(slots, iconSize, bar)
-    local inset = (sz - iconSize) / 2
     local style = BarStyle()
+    local labels, sz = ux.KeyLayout(slots, iconSize, bar, style)
+    local inset = (sz - iconSize) / 2
     local layout = BarLayout()
     local align = RowAlign()
     local cellH = iconSize + (style == "compact" and labels and C.UNDER_H or 0)
@@ -4719,15 +4662,23 @@ function CS.PaintFace(btn, stateTag, timeTxt, footRatio, count, style)
     local COL, SIG = ns.UI.COLOR, ns.UI.SIGNAL
     local hasRun = stateTag == "run" or stateTag == "amber"
     local empty = count == 0 and not hasRun
-    if btn._empty ~= empty then
+    local miss = stateTag == "miss" and count ~= 0
+    local iconMode = empty and "empty" or (miss and "miss" or "lit")
+    if btn._iconMode ~= iconMode then
+        btn._iconMode = iconMode
         btn._empty = empty
-        local color = empty and COL.muted or COL.white
-        btn.icon:SetDesaturated(empty)
-        btn.icon:SetVertexColor(color[1], color[2], color[3], 1)
+        local desat = empty or miss
+        btn.icon:SetDesaturated(desat)
+        if empty then
+            btn.icon:SetVertexColor(COL.muted[1], COL.muted[2], COL.muted[3], 1)
+        elseif miss then
+            btn.icon:SetVertexColor(0.72, 0.72, 0.72, 1)
+        else
+            btn.icon:SetVertexColor(1, 1, 1, 1)
+        end
     end
     SetCountStyle(btn.countChip, count, empty)
 
-    local miss = stateTag == "miss" and count ~= 0
     local compact = style == "compact"
     local showRunRim = stateTag == "run" and compact and count ~= 0
     local showRim = miss or showRunRim or (stateTag == "amber" and count ~= 0)
@@ -4737,8 +4688,6 @@ function CS.PaintFace(btn, stateTag, timeTxt, footRatio, count, style)
         edge:SetShown(showRim)
         if showRim then Paint(edge, rimCol, rimAlpha) end
     end
-    btn.missWash:SetShown(miss)
-    btn.missTag:SetShown(compact and miss)
 
     btn.footTrack:SetShown(hasRun and sz > 28)
     if hasRun and sz > 28 then
@@ -4756,10 +4705,10 @@ function CS.PaintFace(btn, stateTag, timeTxt, footRatio, count, style)
         end
     else
         local text = btn.under.text
-        ns.SetFont(text, miss and ns.UI.TYPE.MICRO or TimerSize(sz), "OUTLINE")
-        text:SetText(miss and MissLabel(sz) or txtKey)
-        ns.UI.Tint(text, miss and SIG.miss.text or color)
-        btn.under:SetShown(miss or txtKey ~= "")
+        ns.SetFont(text, TimerSize(sz), "OUTLINE")
+        text:SetText(txtKey)
+        ns.UI.Tint(text, color)
+        btn.under:SetShown(txtKey ~= "")
     end
 end
 
@@ -5279,11 +5228,10 @@ function CS.RefreshFonts()
         local b = ui.slots[i]
         if b then
             if b.timeFs then pcall(ns.SetFont, b.timeFs, ns.UI.TYPE.MICRO, "OUTLINE") end
-            if b.keyFs then pcall(ns.SetFont, b.keyFs, ns.UI.TYPE.MICRO, "") end
-            if b.countChip and b.countChip.text then pcall(ns.SetFont, b.countChip.text, ns.UI.TYPE.MICRO, "") end
+            if b.keyFs then pcall(ns.SetFont, b.keyFs, ns.UI.TYPE.MICRO, "OUTLINE") end
+            if b.countChip and b.countChip.text then pcall(ns.SetFont, b.countChip.text, ns.UI.TYPE.MICRO, "OUTLINE") end
             if b.under and b.under.text then
-                local sz = b._stateTag == "miss" and ns.UI.TYPE.MICRO or TimerSize(b._iconSize)
-                pcall(ns.SetFont, b.under.text, sz, "OUTLINE")
+                pcall(ns.SetFont, b.under.text, TimerSize(b._iconSize), "OUTLINE")
             end
         end
     end

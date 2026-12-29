@@ -50,7 +50,7 @@ S.Text({
     PRIEST_PAGE_SUB = { "Mind Flay, Shadow Word: Death and DoTs", "Gedankenschinden, Schattenwort: Tod und DoTs" },
     PRIEST_TILE_NAME = { "Shadow Tile", "Schatten-Kachel" },
     PRIEST_PAIN_ANCHOR = { "SW: Pain", "Schmerz" },
-    PRIEST_PLAGUE_ANCHOR = { "Devouring Plague", "Verschl. Seuche" },
+    PRIEST_PLAGUE_ANCHOR = { "Devouring Plague", "Seuche" },
     PRIEST_TILE = { "Shadow Tile", "Schatten-Kachel" },
     PRIEST_TILE_TIP = {
         "Mind Blast on the left, Shadow Word: Death on the right. HOLD FLAY until the last tick.",

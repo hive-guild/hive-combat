@@ -62,20 +62,17 @@ S.Text({
     HEAL_PAL_NAME = { "Holy Tile", "Heilig-Kachel" },
     HEAL_PAL_OPT = { "Holy Tile", "Heilig-Kachel" },
     HEAL_PAL_TIP = {
-        "Cast Light's Vigil on VIGIL, then Holy Shock on SHOCK. If Infusion of Light is up, its timer stays "
-            .. "beside them.",
-        "Bei VIGIL kommt Wacht des Lichts, bei SHOCK der Heilige Schock. Läuft Lichtinfusion noch, siehst du die "
-            .. "Restzeit daneben.",
+        "VIGIL for Light's Vigil, then SHOCK for Holy Shock. Infusion of Light's timer stays beside them.",
+        "VIGIL für Wacht des Lichts, dann SHOCK für Heiligen Schock. Lichtinfusion läuft als Timer daneben mit.",
     },
     HEAL_SHA_PAGE = { "Restoration", "Wiederherstellung" },
     HEAL_SHA_SEC = { "Riptide & Mana Tide", "Springflut & Manaflut" },
     HEAL_SHA_NAME = { "Restoration Tile", "Wiederherstellungs-Kachel" },
     HEAL_SHA_OPT = { "Restoration Tile", "Wiederherstellungs-Kachel" },
     HEAL_SHA_TIP = {
-        "CH +50% means Chain Heal can still land in time on your Riptide target. At low mana, MANA TIDE takes the "
-            .. "middle and Riptide moves to the side.",
-        "Bei CH +50% kommt Kettenheilung auf deinem Springflut-Ziel noch rechtzeitig an. Bei wenig Mana rückt "
-            .. "MANA TIDE in die Mitte und Springflut zur Seite.",
+        "CH +50% means Chain Heal still hits your Riptide target in time. Low mana puts MANA TIDE in the middle.",
+        "CH +50% heißt: Kettenheilung trifft dein Springflut-Ziel noch rechtzeitig. Bei wenig Mana rückt MANA TIDE "
+            .. "in die Mitte.",
     },
     HEAL_SHA_MANA = { "Mana Tide below", "Manaflut unter" },
     HEAL_SHA_MANA_TIP = { "", "" },
@@ -94,10 +91,8 @@ S.Text({
     HEAL_PRI_NAME = { "Healing Tile", "Heil-Kachel" },
     HEAL_PRI_OPT = { "Healing Tile", "Heil-Kachel" },
     HEAL_PRI_TIP = {
-        "FOCUS comes up when mana runs low and Inner Focus is ready. You can still see how long Power Infusion "
-            .. "lasts on you.",
-        "FOCUS erscheint bei wenig Mana, wenn Innerer Fokus bereit ist. Daneben siehst du, wie lange Seele der "
-            .. "Macht noch auf dir läuft.",
+        "FOCUS at low mana when Inner Focus is ready. Power Infusion's timer stays beside it.",
+        "FOCUS bei wenig Mana, wenn Innerer Fokus bereit ist. Daneben läuft die Restzeit von Seele der Macht.",
     },
     HEAL_PRI_MANA = { "Inner Focus below", "Innerer Fokus unter" },
     HEAL_PRI_MANA_TIP = { "", "" },

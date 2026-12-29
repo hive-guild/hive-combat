@@ -77,9 +77,8 @@ S.Text({
     },
     TANK_LOOSE = { "Loose Enemies", "Lose Gegner" },
     TANK_LOOSE_TIP = {
-        "A small ! on enemies that left you for someone else. Raids need tank roles or main tank marks for this.",
-        "Ein kleines ! an Gegnern, die von dir zu jemand anderem gelaufen sind. Im Raid braucht es Tankrollen oder "
-            .. "Maintank-Markierungen.",
+        "A small ! on mobs that left you. Raids need tank roles or main tank marks.",
+        "Ein ! an Gegnern, die von dir weglaufen. Im Raid braucht es Tankrollen oder Maintank-Markierungen.",
     },
     TANK_BLOCK = { "Shield Block", "Schildblock" },
     TANK_BLOCK_TIP = {
@@ -94,15 +93,13 @@ S.Text({
     },
     TANK_REND = { "Rend", "Verwunden" },
     TANK_REND_TIP = {
-        "In Defensive Stance, see how long your bleed has left or NO REND if it's missing. Both disappear at 20% "
-            .. "health.",
-        "In Verteidigungshaltung siehst du die Restzeit deiner Blutung oder NO REND, wenn sie fehlt. Bei 20 % "
-            .. "Zielleben verschwindet beides.",
+        "In Defensive Stance: Rend timer, or NO REND when missing. Both hide below 20% target health.",
+        "In Verteidigungshaltung: Restzeit oder NO REND, wenn es fehlt. Unter 20 % Zielleben verschwindet beides.",
     },
     TANK_GROWL_TILE = { "Growl Tile", "Knurren-Kachel" },
     TANK_GROWL_TILE_TIP = {
         "Growl, Challenging Roar and your target's Lacerate stacks, in Bear Form.",
-        "Knurren, Herausforderndes Gebrüll und die Aufschlitzen-Stapel am Ziel, in Bärengestalt.",
+        "Knurren, Herausforderndes Gebrüll und die Aufschlitzen-Stacks am Ziel, in Bärengestalt.",
     },
     TANK_GROWL_CARD = { "Failed Growls", "Verfehltes Knurren" },
     TANK_GROWL_CARD_TIP = {
@@ -1328,7 +1325,7 @@ function warrior.Check(m, add)
     elseif mode ~= "on" and not prof then add("tile=off why=" .. noTalWhy) end
     if S.registered.UNIT_COMBAT ~= true then add("block charges silent: UNIT_COMBAT not heard") end
     -- The resisted card starts from the HIVE log's spell miss line: without it, it stays quiet.
-    if ns.db and ns.db.logSpellMisses == false then add("card silent: spell miss line off (Combat log page)") end
+    if ns.LogEventOff and ns.LogEventOff("SPELL_MISSED") then add("card silent: spell miss line off") end
     local tanking = TK.WarriorTanking(mode == "on")
     local st = TK.state.warrior
     add("stance=" .. (st.stance == true and "def" or (st.stance == false and "other" or "unread")) .. "(" .. formRead.how .. ")"
@@ -1367,7 +1364,7 @@ function bear.Check(m, add)
         .. " drop=" .. string.format("%d", S.MainDrop and S.MainDrop("bearTankTile") or 0)
         .. (ns.unlocked and (" unlock=" .. (m.unlocked and "shown" or "hidden")) or ""))
     -- The resisted card starts from the HIVE log's spell miss line: without it, it stays quiet.
-    if ns.db and ns.db.logSpellMisses == false then add("card silent: spell miss line off (Combat log page)") end
+    if ns.LogEventOff and ns.LogEventOff("SPELL_MISSED") then add("card silent: spell miss line off") end
     local tanking = mode == "on" or inForm
     local st = TK.state.bear
     add("form=" .. (st.form == true and "bear" or (st.form == false and "other" or "unread")) .. "(" .. formRead.how .. ")")

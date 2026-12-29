@@ -52,7 +52,7 @@ S.Text({
     BAL_TILE = { "Balance Tile", "Gleichgewichts-Kachel" },
     BAL_TILE_TIP = {
         "WRATH, and STARFIRE with the charges left while Eclipse is up. FREE is Clearcasting.",
-        "WRATH, und STARFIRE mit den übrigen Aufladungen, solange Finsternis läuft. FREE steht für Freizaubern.",
+        "WRATH, und STARFIRE mit den übrigen Ladungen, solange Finsternis läuft. FREE steht für Freizaubern.",
     },
     BAL_AUTO = { "Auto", "Auto" },
     BAL_ON = { "On", "An" },

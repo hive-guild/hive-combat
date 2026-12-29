@@ -45,7 +45,7 @@ S.Text({
     RET_VENG_OPT = { "Vengeance", "Rache" },
     RET_VENG_TIP = {
         "Stacks and time left, next to your class tile.",
-        "Stapel und Restzeit neben deiner Klassenkachel.",
+        "Stacks und Restzeit neben deiner Klassenkachel.",
     },
     ANCHOR_SIDE_VENG = { "Vengeance", "Rache" },
 })

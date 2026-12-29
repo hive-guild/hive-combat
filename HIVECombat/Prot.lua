@@ -160,8 +160,8 @@ S.Text({
     },
     PROT_TAUNT = { "Taunt Tile", "Spott-Kachel" },
     PROT_TAUNT_TIP = {
-        "With Seal of Fury, Auto shows TAUNT when your target gets loose. Turn it on to keep the tile in view.",
-        "Mit Seal of Fury zeigt Auto dir TAUNT, wenn dein Ziel ausbricht. Mit An bleibt die Kachel sichtbar.",
+        "With Seal of Fury, Auto shows TAUNT when your target breaks loose. On keeps the tile visible.",
+        "Mit Seal of Fury zeigt Auto TAUNT, wenn dein Ziel ausbricht. Mit An bleibt die Kachel sichtbar.",
     },
     PROT_SWIFT = { "Swift Judgement", "Swift Judgement" },
     PROT_SWIFT_TIP = {
@@ -177,13 +177,11 @@ S.Text({
     PROT_CARD = { "Failed Taunts", "Verfehlter Spott" },
     PROT_CARD_TIP = {
         "A card with the reason when Judgement misses under Seal of Fury. Needs the HIVE combat log.",
-        "Eine Karte mit dem Grund, wenn Judgement unter Seal of Fury danebengeht. Braucht den HIVE-Kampflog.",
+        "Eine Karte mit dem Grund, wenn Richturteil unter Seal of Fury danebengeht. Braucht den HIVE-Kampflog.",
     },
     PROT_LOOSE_TIP = {
-        "A small ! on enemies that left you for someone else. In groups without tank roles it can mark the other "
-            .. "tank's targets too.",
-        "Ein kleines ! an Gegnern, die von dir zu jemand anderem gelaufen sind. Ohne Tankrollen trifft es auch mal "
-            .. "Ziele vom zweiten Tank.",
+        "A small ! on mobs that left you. Without tank roles, it can also mark the other tank's mobs.",
+        "Ein ! an Gegnern, die von dir weglaufen. Ohne Tankrollen trifft es auch Ziele vom zweiten Tank.",
     },
     PROT_NO_RF = { "No Righteous Fury", "Kein Righteous Fury" },
     PROT_NO_RF_TIP = {
@@ -191,10 +189,7 @@ S.Text({
         "Im Kampf, in Dungeons und Raids, nach dem Wiederbeleben und mit einem Gegner im Ziel.",
     },
     PROT_SHIELD_WARN = { "No Shield", "Kein Schild" },
-    PROT_SHIELD_WARN_TIP = {
-        "When you fight as Protection without a shield.",
-        "Wenn du als Schutz ohne Schild kämpfst.",
-    },
+    PROT_SHIELD_WARN_TIP = { "", "" },
     PROT_RF_MIN = { "Righteous Fury below", "Righteous Fury unter" },
     PROT_RF_MIN_TIP = {
         "Warns before the pull when it's about to run out. 0 turns it off.",
@@ -205,7 +200,7 @@ S.Text({
         "LOW MANA in combat. 0% turns it off, 25% is a good start.",
         "LOW MANA im Kampf. 0 % schaltet die Warnung aus, 25 % sind ein guter Anfang.",
     },
-    PROT_MINUTES = { "%d min", "%d min" },
+    PROT_MINUTES = { "%d min", "%d Min." },
     PROT_ON = { "On", "An" },
     PROT_OFF = { "Off", "Aus" },
     PROT_SHIELD_ANCHOR = { "Shield Tile", "Schild-Kachel" },
@@ -2521,7 +2516,7 @@ function m.Check(_, add)
         return
     end
     -- TAUNT MISSED starts from the HIVE log's spell miss line.
-    if ns.db and ns.db.logSpellMisses == false then add("card silent: spell miss line off (Combat log page)") end
+    if ns.LogEventOff and ns.LogEventOff("SPELL_MISSED") then add("card silent: spell miss line off") end
     local hears, missing = S.Hears(m)
     if not hears then add("missing " .. tostring(missing)) end
     local now = Now()

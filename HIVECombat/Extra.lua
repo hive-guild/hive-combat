@@ -66,8 +66,6 @@ local SOURCES = { "reckoning", "sword", "thrash", "ironfoe", "flurryAxe", "hoj" 
 local TITLE = { reckoning = "Reckoning", sword = "Sword Specialization", swordWarrior = "Weaponmaster",
     thrash = "Thrash Blade", ironfoe = "Ironfoe", flurryAxe = "Flurry Axe", hoj = "Hand of Justice" }
 local SPELL_ICON = { reckoning = 20178, sword = 16459, swordWarrior = 1290261, thrash = 21919 }
-local SETTING = { reckoning = "xaReckoning", sword = "xaSword", thrash = "xaThrash", ironfoe = "xaIronfoe",
-    flurryAxe = "xaFlurryAxe", hoj = "xaHoj" }
 local MELEE = { WARRIOR = true, PALADIN = true, ROGUE = true, SHAMAN = true, DRUID = true, HUNTER = true }
 -- The classes' colours (RAID_CLASS_COLORS as the game gives them); grey for a card of no known source.
 local CLASS_COLOR = { WARRIOR = { 0.78, 0.61, 0.43 }, PALADIN = { 0.96, 0.55, 0.73 }, ROGUE = { 1.00, 0.96, 0.41 },
@@ -77,37 +75,10 @@ X.CLASS_COLOR, X.NEUTRAL = CLASS_COLOR, NEUTRAL
 
 S.Text({
     XA_PAGE = { "Extra Attacks", "Extra-Angriffe" },
-    XA_SEC_CARDS = { "Cards", "Karten" },
-    XA_SEC_SOURCES = { "Sources", "Quellen" },
-    XA_SHOW = { "Extra Attack Cards", "Karten für Extra-Angriffe" },
     XA_SHOW_TIP = {
-        "The damage of every extra swing. Needs \"Extra Attacks\" on the Combat Log page.",
-        "Der Schaden jedes Zusatzschlags. Braucht „Extra-Angriffe“ auf der Kampflog-Seite.",
+        "Extra swings from Hand of Justice, Ironfoe, Thrash Blade, Reckoning and sword talents.",
+        "Zusatzschläge von Hand of Justice, Ironfoe, Thrash Blade, Reckoning und Schwert-Talenten.",
     },
-    XA_SHOW_HINT = { "", "" },
-    XA_RECKONING = { "Reckoning", "Reckoning" },
-    XA_SWORD = { "Sword Specialization & Weaponmaster", "Sword Specialization & Weaponmaster" },
-    XA_SWORD_TIP = {
-        "Hack and Slash for rogues, Weaponmaster for warriors.",
-        "Hack and Slash für Schurken, Weaponmaster für Krieger.",
-    },
-    XA_THRASH = { "Thrash Blade", "Thrash Blade" },
-    XA_IRONFOE = { "Ironfoe", "Ironfoe" },
-    XA_FLURRY_AXE = { "Flurry Axe", "Flurry Axe" },
-    XA_HOJ = { "Hand of Justice", "Hand of Justice" },
-    XA_SOURCE_TIP = {
-        "The card says this name only if nothing else could have done it.",
-        "Der Name steht nur auf der Karte, wenn nichts anderes infrage kommt.",
-    },
-    XA_UNKNOWN = { "Unknown Source", "Unbekannte Quelle" },
-    XA_UNKNOWN_TIP = {
-        "A card that just says EXTRA ATTACK when it could be more than one.",
-        "Eine Karte, auf der nur EXTRA-ANGRIFF steht, wenn mehrere Quellen möglich sind.",
-    },
-    XA_COLOR = { "Card Color", "Kartenfarbe" },
-    XA_COLOR_TIP = { "", "" },
-    XA_COLOR_CLASS = { "Class", "Klasse" },
-    XA_COLOR_NEUTRAL = { "Neutral", "Neutral" },
     XA_SND = { "Extra Attack", "Extra-Angriff" },
     XA_SND_TIP = { "", "" },
 })
@@ -690,9 +661,6 @@ local function Decide(p)
     -- The sources as they stood when the window opened (a weapon swapped before the decision
     -- lent its name to an earlier window's hit).
     local source, unknownWhy = OneSource(p.sources or SourceStates())
-    local db = Db()
-    if source and db[SETTING[source]] == false then Decision("held", "source off"); return end
-    if not source and db.xaUnknown == false then Decision("held", "unknown off"); return end
     local class = Class()
     -- No known source: the one extra attack card, in the client's language (L.CARD_EXTRA: EXTRA ATTACK,
     -- EXTRA-ANGRIFF); a known source names it, in English as every spell's heading.
@@ -708,7 +676,7 @@ end
 -- The settings' sample of a sword talent's hit: its title, icon and colour, nil without the talent or with its card off.
 function X.SwordSample()
     local db, class = Db(), Class()
-    if not db or db.xaShow == false or db[SETTING.sword] == false then return nil end
+    if not db or db.xaShow == false then return nil end
     if class == "ROGUE" and S.Has("hackAndSlash") then return TITLE.sword, SPELL_ICON.sword, CardColor("sword") end
     if class == "WARRIOR" and S.Has("weaponmaster") then return TITLE.swordWarrior, SPELL_ICON.swordWarrior, CardColor("sword") end
 end
@@ -944,7 +912,7 @@ function m.Check(_, add)
     add("changed=" .. (#changed > 0 and table.concat(changed, ","):sub(1, 60) or "none"))
     add("show=" .. TF(On()) .. " lines=" .. TF(Wanted()) .. (On() and "" or (" why=" .. (not ns.ProcCardsOn(db) and "addonOff" or "option"))))
     -- Without the extra-attack line of the HIVE log there is nothing to start from.
-    if ns.db and ns.db.logExtraAttacks == false then add("silent: extra-attack line off (Combat log page)") end
+    if ns.LogEventOff and ns.LogEventOff("SPELL_EXTRA_ATTACKS") then add("silent: extra-attack line off") end
     if type(ns.LogForeign) == "function" then
         local okF, foreign = pcall(ns.LogForeign)
         if okF and Plain(foreign) and (foreign == "nsctr" or foreign == "msbt") then
@@ -1029,65 +997,6 @@ function X.SampleCard(parent, title, hits, source, sub)
     end
     return f
 end
-
--- ---------------------------------------------------------------------------------------------
--- The page: ALL CLASSES → Extra attacks.
--- ---------------------------------------------------------------------------------------------
-S.Page({
-    key = "extra", group = "all", name = L.XA_PAGE, module = m, order = 10, icon = 674,   -- Dual Wield's crossed blades
-    build = function(page, kit)
-        local L2 = kit.L
-        kit.Heading(page, L2.XA_SEC_CARDS, 674)
-        kit.ToggleRow(page, "xaShow", L2.XA_SHOW, L2.XA_SHOW_TIP, L2.XA_SHOW_HINT)
-        kit.SegmentRow(page, "xaColor", L2.XA_COLOR, L2.XA_COLOR_TIP, 200,
-            { { "class", L2.XA_COLOR_CLASS }, { "neutral", L2.XA_COLOR_NEUTRAL } }).dimBy = "xaShow"
-        kit.Heading(page, L2.XA_SEC_SOURCES, 16459)
-        kit.Needs(kit.ToggleRow(page, "xaReckoning", L2.XA_RECKONING, L2.XA_SOURCE_TIP), "reckoning").dimBy = "xaShow"
-        -- Rogue: Hack and Slash; warrior: Weaponmaster ("Needs" where missing).
-        -- One of the two: each class has only its own (the other reads nil), whatever class the page was built for.
-        local swordRow = kit.ToggleRow(page, "xaSword", L2.XA_SWORD, L2.XA_SWORD_TIP)
-        kit.Needs(swordRow, { "hackAndSlash", "weaponmaster" })
-        swordRow.dimBy = function()
-            local db = Db()
-            local class = Class()
-            return (db and db.xaShow == false) or not (class == "ROGUE" or class == "WARRIOR")
-        end
-        for _, row in ipairs({ { "xaThrash", L2.XA_THRASH }, { "xaIronfoe", L2.XA_IRONFOE }, { "xaFlurryAxe", L2.XA_FLURRY_AXE },
-            { "xaHoj", L2.XA_HOJ } }) do
-            kit.ToggleRow(page, row[1], row[2], L2.XA_SOURCE_TIP).dimBy = "xaShow"
-        end
-        kit.ToggleRow(page, "xaUnknown", L2.XA_UNKNOWN, L2.XA_UNKNOWN_TIP).dimBy = "xaShow"
-    end,
-    sample = function(parent)
-        local f = CreateFrame("Frame", nil, parent)
-        local class = Class()
-        -- Each class's own example: Reckoning (paladin), Thrash Blade (warrior), Sword Specialization (rogue), else
-        -- Hand of Justice, which every melee class can wear.
-        local firstSource = class == "PALADIN" and "reckoning" or (class == "WARRIOR" and "thrash" or (class == "ROGUE" and "sword" or "hoj"))
-        local firstOpt = SETTING[firstSource]
-        local a = X.SampleCard(f, TITLE[firstSource], { { amount = 312 } }, firstSource)
-        a:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
-        local b = X.SampleCard(f, TITLE.ironfoe, { { amount = 251 }, { amount = 263 } }, "ironfoe", "×2")
-        b:SetPoint("TOPLEFT", a, "TOPRIGHT", CARD.GAP, 0)
-        local c = X.SampleCard(f, L.CARD_EXTRA or "Extra attack", { { amount = 301 } })
-        c:SetPoint("TOPLEFT", b, "TOPRIGHT", CARD.GAP, 0)
-        local function Refresh()
-            local db = Db()
-            local cardColor = CardColor(firstSource)
-            local width = a.RefreshSample(cardColor) + b.RefreshSample(cardColor) + c.RefreshSample(NEUTRAL)
-            f:SetSize(width + 2 * CARD.GAP, a:GetHeight())
-            local on = not db or db.xaShow ~= false
-            a:SetAlpha((on and (not db or db[firstOpt] ~= false)) and 1 or 0.35)
-            b:SetAlpha((on and (not db or db.xaIronfoe ~= false)) and 1 or 0.35)
-            c:SetAlpha((on and (not db or db.xaUnknown ~= false)) and 1 or 0.35)
-        end
-        Refresh()
-        f.Scale = ns.MessageScale
-        f.Refresh = Refresh
-        f.cards = { a, b, c }
-        return f
-    end,
-})
 
 -- Not built, and why:
 --   * C_DamageMeter after a fight in /hc check: the API is there (Gethe/wow-ui-source 3d8abb1,

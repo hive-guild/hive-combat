@@ -96,8 +96,9 @@ S.Text({
     PULL_RANGE = { "Healer Out of Range", "Heiler außer Reichweite" },
     PULL_RANGE_TIP = {
         "Yellow when a healer is more than about 40 yards away, in combat too. Doesn't check line of sight.",
-        "Gelb, wenn ein Heiler mehr als rund 40 Meter weg ist, auch im Kampf. Sichtlinie prüft sie nicht.",
+        "Gelb, wenn ein Heiler mehr als rund 40 Meter weg ist, auch im Kampf. Sichtlinie wird nicht geprüft.",
     },
+    PULL_SET_ROLES = { "Set Roles", "Rollen festlegen" },
     PULL_ROAST = { "Red Pull Card", "Strafzettel" },
     PULL_ROAST_TIP = {
         "Only for your own pulls. Patrols don't count.",
@@ -144,8 +145,7 @@ S.Text({
 -- Measures, colours, levels.
 -- ---------------------------------------------------------------------------------------------
 local SHAPES = "Interface\\AddOns\\HIVECombat\\Media\\Shapes\\"
-local HOUSING, DOT_HOUSING = SHAPES .. "housing", SHAPES .. "dot_housing"
-local WELL, LENS, HALO, SPEC = SHAPES .. "well", SHAPES .. "lens", SHAPES .. "halo", SHAPES .. "spec"
+local HOUSING, CIRCLE = SHAPES .. "housing", SHAPES .. "circle"
 -- The Signal design: the tokens of UI.lua, no palette of the light's own. A lamp and its edge
 -- in the signal's line, its word in the signal's text: PULL runs (emerald), SLOW is amber ("only just": not
 -- TWIST's gold, which means "press now"), STOP is ember. The tables are UI.SIGNAL's own: read, never written.
@@ -161,13 +161,12 @@ local WARN_H, WARN_MIN, WARN_MAX = 32, 136, 220
 -- The light's whole-unit look (no half pixel anywhere) and the fight's dim. Fields, not locals: the main
 -- chunk stands near Lua 5.1's limit of 200 locals.
 local LOOK = {
-    EDGE_X = 2, EDGE_W = 3,                 -- the signal edge in the housing's left channel
+    EDGE_X = 1, EDGE_W = 3,                 -- the signal edge along the slab's left edge inside the 1 px keyline
     WORD = 13, DOT_WORD = 14,               -- the lamp words (14 does not fit the tall housing's 48 wide bay)
     DOT_CX = 16, DOT_WORD_X = 56,           -- the dot: its lamp's and its word's middles
     REASON = 12, ROLE_W = 72, ROLE_H = 16,  -- DEAD / SET ROLES under the light, two fixed rows
     SHADE = 0.60,                           -- ink over housing and unlit lenses in a fight
     LIST_DIM = 0.85,                        -- the list in a fight (text never under 0.85 but where chosen)
-    SMALL_WELL = 4, SMALL_HALO = 6,         -- the card's mini light: lamps 8, bezel 12, bloom 14 (even, whole)
     BELOW = 36,                             -- a range banner under the light keeps clear of the two text rows
 }
 local HEAL_ICON = {
@@ -179,17 +178,15 @@ local HEAL_ICON = {
 local HEAL_ICON_FALLBACK = { 139, "Spell_Holy_Renew" }
 local ORDER = { "red", "yellow", "green" }  -- the lamps from the top
 local RANK = { green = 2, yellow = 10, red = 20 }   -- face levels over the light's own
-local UNLIT = 0.22                          -- an unlit Fresnel lens: dark smoked glass in its bezel
+local UNLIT = 0.24                          -- an unlit signal circle: calm dimmed disc
 
--- The light (styles "list" and "light"): machined dark housing 48 x 100, three hooded Fresnel lamps, recessed word bay.
--- 48 wide so that the lenses' middle (24) and every ring around it (18, 24, 32) stand on whole units.
+-- The light (styles "list" and "light"): flat obsidian slab 48 x 100, three signal circles, word directly below.
+-- 48 wide so that the circles' middle (24) and every keyline around them stand on whole units.
 local LAMP, PAD, GAP = 18, 6, 7
 local LIGHT_W, LIGHT_H = 48, 100
 local LIGHT_CX, LIGHT_WORD_Y = 24, 88
--- The dot: machined dark housing 84 x 28, hooded Fresnel lamp on the left, divider groove, recessed word bay on the right.
+-- The dot: flat obsidian slab 84 x 28, signal circle on the left, word directly on the slab on the right.
 local DOT_W, DOT_H, DOT_LAMP = 84, 28, 16
-local WELL_GROW = 6                         -- machined circular bezel ring around each glass lens
-local HALO_GROW = 14                        -- soft optical bloom around a lit lamp
 -- The list beside it (PullLightList.lua keeps its own measures; these the light shares for its place).
 -- rows 168 x 28, 2 apart, 6 in: three rows are the housing's 100.
 local LIST_GAP, LIST_PAD, ROW_H, ROW_W, ROW_GAP = 6, 6, 28, 168, 2
@@ -1334,40 +1331,27 @@ local function Box(f, x, y, w, h, sub)
     return outline, body
 end
 
--- A lamp at its centre (cx, cy from the parent's top left): a machined circular bezel/hood (well), concentric
--- Fresnel glass lens, curved specular crescent; lit with an atmospheric ADD bloom. Every ring even and its middle on a
--- whole unit. Layers: an unlit lamp on BORDER, under the fight's shade (BORDER 7); a lit one on ARTWORK,
--- over it, so that the dim never takes the lit lens.
+-- A flat, high-contrast Signal circle at its centre (cx, cy from the parent's top left): crisp 1 px black keyline
+-- behind a saturated full-tone disc when lit, calmly dimmed when unlit. No bloom, no glossy highlight, no bezel.
+-- Layers: an unlit disc on BORDER under the fight's shade (BORDER 7); a lit one on ARTWORK over it.
 local function Lamp(f, cx, cy, size, color, lit)
-    local wellGrow = size >= 14 and WELL_GROW or LOOK.SMALL_WELL
-    local haloGrow = size >= 14 and HALO_GROW or LOOK.SMALL_HALO
     local layer = lit and "ARTWORK" or "BORDER"
-    local socket = f:CreateTexture(nil, layer, nil, 0)
-    socket:SetTexture(WELL)
-    socket:SetSize(size + wellGrow, size + wellGrow)
-    socket:SetPoint("CENTER", f, "TOPLEFT", cx, -cy)
-    if lit then
-        local halo = f:CreateTexture(nil, layer, nil, 1)
-        halo:SetTexture(HALO)
-        halo:SetBlendMode("ADD")
-        halo:SetVertexColor(color[1], color[2], color[3], 0.62)
-        halo:SetSize(size + haloGrow, size + haloGrow)
-        halo:SetPoint("CENTER", socket, "CENTER", 0, 0)
-    end
-    local glass = f:CreateTexture(nil, layer, nil, 2)
-    glass:SetTexture(LENS)
+    local keyRing = f:CreateTexture(nil, layer, nil, 0)
+    keyRing:SetTexture(CIRCLE)
+    keyRing:SetVertexColor(0, 0, 0, 1)
+    keyRing:SetSize(size + 2, size + 2)
+    keyRing:SetPoint("CENTER", f, "TOPLEFT", cx, -cy)
+    UI.Unsnap(keyRing)
+    local disc = f:CreateTexture(nil, layer, nil, 1)
+    disc:SetTexture(CIRCLE)
     local k = lit and 1 or UNLIT
-    glass:SetVertexColor(color[1] * k, color[2] * k, color[3] * k, 1)
-    glass:SetSize(size, size)
-    glass:SetPoint("CENTER", socket, "CENTER", 0, 0)
-    local glint = f:CreateTexture(nil, layer, nil, 3)
-    glint:SetTexture(SPEC)
-    glint:SetVertexColor(1, 1, 1, lit and 0.65 or 0.16)
-    glint:SetSize(size, size)
-    glint:SetPoint("CENTER", socket, "CENTER", 0, 0)
+    disc:SetVertexColor(color[1] * k, color[2] * k, color[3] * k, 1)
+    disc:SetSize(size, size)
+    disc:SetPoint("CENTER", keyRing, "CENTER", 0, 0)
+    UI.Unsnap(disc)
     -- The layer it was drawn on, for /hc check's and the tests' look at the dim (the client keeps no such field).
-    glass.hpLayer = layer
-    return glass
+    disc.hpLayer = layer
+    return disc
 end
 
 -- The size of a face in a style.
@@ -1392,21 +1376,19 @@ function PL.Shade(f, w, h)
     return shade
 end
 
--- A face of the light in one state, in a style. Everything in it opaque, so that a copy over another is as one.
--- In a fight only the housing and the unlit lenses dim (PL.Shade); the lit lens and the word stay whole.
+-- A face of the light in one state, in a style. Opaque UI.Slab so stacked conditional copies never bleed through.
+-- In a fight only the slab and the unlit circles dim (PL.Shade); the lit circle and the word stay whole.
 -- The blink has covers of its own (RedCover).
 local function Face(parent, state, style)
     local f = CreateFrame("Frame", nil, parent)
     local w, h = FaceSize(style)
     f:SetSize(w, h)
     local color = STATE_COLOR[state]
-    local bg = f:CreateTexture(nil, "BACKGROUND", nil, 0)
-    bg:SetTexture(style == "dot" and DOT_HOUSING or HOUSING)
-    bg:SetAllPoints(f)
-    -- The signal edge seated inside the housing's recessed left channel: 3 wide at 2.
-    local edge = Solid(f, "BACKGROUND", color, 2)
-    edge:SetPoint("TOPLEFT", f, "TOPLEFT", LOOK.EDGE_X, -3)
-    edge:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", LOOK.EDGE_X, 3)
+    UI.Slab(f, { alpha = 1, rule = true })
+    -- The signal edge seated cleanly inside the slab's left keyline: 3 wide at x = 1, on BACKGROUND so shade dims it.
+    local edge = Solid(f, "BACKGROUND", color, 3)
+    edge:SetPoint("TOPLEFT", f, "TOPLEFT", LOOK.EDGE_X, -1)
+    edge:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", LOOK.EDGE_X, 1)
     edge:SetWidth(LOOK.EDGE_W)
     edge:SetShown(state ~= "green")   -- an edge warns: SLOW and STOP have it, PULL has not
     f.edge = edge
@@ -1418,12 +1400,12 @@ local function Face(parent, state, style)
     else
         for i, s in ipairs(ORDER) do
             local cy = PAD + LAMP / 2 + (i - 1) * (LAMP + GAP)
-            local glass = Lamp(f, LIGHT_CX, cy, LAMP, STATE_COLOR[s], s == state)
-            if s == state then f.lit = glass end
+            local disc = Lamp(f, LIGHT_CX, cy, LAMP, STATE_COLOR[s], s == state)
+            if s == state then f.lit = disc end
         end
         wordX, wordY, size = LIGHT_CX, LIGHT_WORD_Y, LOOK.WORD
     end
-    -- The word in the signal's text colour, 13 (the dot's 14), by the figures' middle (UI.FigureDrop).
+    -- The word sits directly on the slab surface (no inner box), 13 (dot 14), vertically centered by UI.FigureDrop.
     local word = Text(f, size, STATE_TEXT[state])
     word:SetPoint("CENTER", f, "TOPLEFT", wordX, -wordY + ns.UI.FigureDrop(size))
     word:SetText(WORDS[state])
@@ -1434,32 +1416,42 @@ local function Face(parent, state, style)
 end
 PL.Face = Face
 
--- The blink's cover: exact slice of the machined housing + unlit red Fresnel lamp over the lit one (its bloom goes
--- too). Opaque, so that two over each other look as one; its own shade, as a face's.
+-- The blink's cover: exact slice of the opaque slab + unlit red circle over the lit one.
+-- Opaque, so that two over each other look as one; its own shade, as a face's.
 local function RedCover(parent, style)
     local cover = CreateFrame("Frame", nil, parent)
     local w, h = FaceSize(style)
     cover:SetSize(w, h)
-    local bg = cover:CreateTexture(nil, "BACKGROUND", nil, 0)
-    bg:SetTexture(style == "dot" and DOT_HOUSING or HOUSING)
-    local edge = Solid(cover, "BACKGROUND", STATE_COLOR.red, 2)
-    edge:SetPoint("TOPLEFT", cover, "TOPLEFT", LOOK.EDGE_X, -3)
+    local edge = Solid(cover, "BACKGROUND", STATE_COLOR.red, 3)
+    edge:SetPoint("TOPLEFT", cover, "TOPLEFT", LOOK.EDGE_X, -1)
     edge:SetWidth(LOOK.EDGE_W)
     if style == "dot" then
-        local right = 32   -- past the lit lamp's bloom (16 +- 15), short of the word bay
-        bg:SetPoint("TOPLEFT", cover, "TOPLEFT", 0, 0)
-        bg:SetSize(right, h)
-        bg:SetTexCoord(0, right / w, 0, 1)
-        edge:SetPoint("BOTTOMLEFT", cover, "BOTTOMLEFT", LOOK.EDGE_X, 3)
+        local right = 28   -- past the lit circle's keyline (16 + 9), short of the word
+        local key = Solid(cover, "BACKGROUND", UI.COLOR.key, 0)
+        key:SetPoint("TOPLEFT", cover, "TOPLEFT", 0, 0)
+        key:SetSize(right, h)
+        local ink = Solid(cover, "BACKGROUND", INK, 1)
+        ink:SetPoint("TOPLEFT", cover, "TOPLEFT", 1, -1)
+        ink:SetSize(right - 1, h - 2)
+        local rule = Solid(cover, "BACKGROUND", RULE, 2)
+        rule:SetPoint("TOPLEFT", cover, "TOPLEFT", 1, -1)
+        rule:SetSize(right - 1, 1)
+        edge:SetPoint("BOTTOMLEFT", cover, "BOTTOMLEFT", LOOK.EDGE_X, 1)
         PL.Shade(cover, right, h)
         Lamp(cover, LOOK.DOT_CX, DOT_H / 2, DOT_LAMP, STATE_COLOR.red, false)
     else
         local cy = PAD + LAMP / 2
-        local bottom = cy + LAMP / 2 + WELL_GROW / 2 + 1
-        bg:SetPoint("TOPLEFT", cover, "TOPLEFT", 0, 0)
-        bg:SetSize(w, bottom)
-        bg:SetTexCoord(0, 1, 0, bottom / h)
-        edge:SetHeight(bottom - 3)
+        local bottom = cy + LAMP / 2 + 2
+        local key = Solid(cover, "BACKGROUND", UI.COLOR.key, 0)
+        key:SetPoint("TOPLEFT", cover, "TOPLEFT", 0, 0)
+        key:SetSize(w, bottom)
+        local ink = Solid(cover, "BACKGROUND", INK, 1)
+        ink:SetPoint("TOPLEFT", cover, "TOPLEFT", 1, -1)
+        ink:SetSize(w - 2, bottom - 1)
+        local rule = Solid(cover, "BACKGROUND", RULE, 2)
+        rule:SetPoint("TOPLEFT", cover, "TOPLEFT", 1, -1)
+        rule:SetSize(w - 2, 1)
+        edge:SetHeight(bottom - 1)
         PL.Shade(cover, w, bottom)
         Lamp(cover, LIGHT_CX, cy, LAMP, STATE_COLOR.red, false)
     end
@@ -1925,12 +1917,8 @@ local function Build()
         PL.root = root
         list = CreateFrame("Frame", nil, root)
         list:SetSize(ROW_W + 2 * LIST_PAD, ROW_H + 2 * LIST_PAD)
-        -- The material (key, ink 0.94, the rule) and in the guard's blue (mana is a resource) the
-        -- link bridging the 6 unit gap to the housing, on the yellow lamp's line (y 39..41).
+        -- Calm obsidian slab separated cleanly from the light by LIST_GAP (no connecting bar).
         ns.UI.Slab(list, { alpha = 0.94, rule = true })
-        local listLink = Solid(list, "BORDER", ns.UI.SIGNAL.guard.line, 2)
-        listLink:SetPoint("RIGHT", list, "TOPLEFT", 0, -(PAD + LAMP * 1.5 + GAP))
-        listLink:SetSize(LIST_GAP, 2)
         PL.list = list
         -- Status text on fixed row 1 (DEAD / OFFLINE / DEAD ×N, or SET ROLES when no status stands) plus two
         -- fixed-position role buttons built once OOC (row 1 hit button + row 2 SET ROLES button 16 lower)
@@ -1965,7 +1953,7 @@ local function Build()
                 local tip = _G.GameTooltip
                 if tip then
                     tip:SetOwner(self, "ANCHOR_RIGHT")
-                    ns.UI.TipTitle(tip, "SET ROLES")
+                    ns.UI.TipTitle(tip, L.PULL_SET_ROLES or "Set Roles")
                     ns.UI.TipLine(tip, L.PULL_ROLE_TIP)
                     tip:Show()
                 end

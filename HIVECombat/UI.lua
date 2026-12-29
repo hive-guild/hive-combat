@@ -1607,7 +1607,7 @@ end
 UI.NOTICE = { H = 24, EDGE = 2, EDGE_H = 12, EDGE_X = 0, BOX = 20, BOX_X = 5, BOX_X_BARE = 3, PAD_ICON = 32, PAD_ICON_BARE = 29,
     PAD = 11, PAD_BARE = 8, PAD_R = 12, WORD = 15, SUB = 12, SUB_GAP = 7, MIN_W = 96, CROP = 0.08 }
 UI.NOTICE_SEAL = { H = 28, EDGE_H = 22, BOX = 22, PAD_ICON = 34, WORD = 17, GAP = 5, PAD_R = 49, MIN_W = 163, TAIL = 42 }
-UI.NOTICE_SIDE = { H = 24, BOX = 18, PAD_ICON = 28, WORD = 14, GAP = 4, PAD_R = 10, MIN_W = 96 }
+UI.NOTICE_SIDE = { H = 24, BOX = 18, PAD_ICON = 28, WORD = 14, GAP = 4, PAD_R = 14, MIN_W = 96, TAIL = 12 }
 
 -- The seal has its own dark red lead-in. Leave full contrast under both words, then let the tail disappear.
 local function SealLead(n)
@@ -1624,10 +1624,27 @@ local function SealLead(n)
     return lead
 end
 
+local function ApplyNoticeTail(n, opaque)
+    local layout = n.layout
+    local seal = layout == UI.NOTICE_SEAL
+    local tail = rawget(n, "tail")
+    local fade = tail and (not rawget(n, "_joinRight")) and (layout.TAIL or UI.NOTICE.PAD_R) or 0
+    local alpha = opaque and 1 or (seal and 0.95 or UI.INK_ALPHA.notice)
+    if tail then
+        tail:SetShown(fade > 0)
+        if fade > 0 then tail:SetWidth(fade) end
+        tail:SetVertexColor(COLOR.ink[1], COLOR.ink[2], COLOR.ink[3], alpha)
+    end
+    Paint(n.ink, COLOR.ink, alpha)
+    n.ink:ClearAllPoints()
+    n.ink:SetPoint("TOPLEFT", n, "TOPLEFT", seal and 48 or 0, 0)
+    n.ink:SetPoint("BOTTOMRIGHT", n, "BOTTOMRIGHT", -fade, 0)
+end
+
 -- Keep the plate itself reusable when the missing seal expires and a normal reminder takes its place.
 local function NoticeLayout(n, layout, opaque)
     local base = UI.NOTICE
-    local seal, side = layout == UI.NOTICE_SEAL, layout == UI.NOTICE_SIDE
+    local seal = layout == UI.NOTICE_SEAL
     n.layout = layout
     n:SetHeight(layout.H)
     n.edge:SetHeight(layout.EDGE_H or base.EDGE_H)
@@ -1648,18 +1665,8 @@ local function NoticeLayout(n, layout, opaque)
     end
     if seal and not rawget(n, "lead") then n.lead = SealLead(n) end
     if rawget(n, "lead") then n.lead:SetShown(seal) end
-    local tail = rawget(n, "tail")
-    local fade = tail and not side and (layout.TAIL or base.PAD_R) or 0
-    local alpha = opaque and 1 or (seal and 0.95 or UI.INK_ALPHA.notice)
-    if tail then
-        tail:SetShown(fade > 0)
-        if fade > 0 then tail:SetWidth(fade) end
-        tail:SetVertexColor(COLOR.ink[1], COLOR.ink[2], COLOR.ink[3], alpha)
-    end
-    Paint(n.ink, COLOR.ink, alpha)
-    n.ink:ClearAllPoints()
-    n.ink:SetPoint("TOPLEFT", n, "TOPLEFT", seal and 48 or 0, 0)
-    n.ink:SetPoint("BOTTOMRIGHT", n, "BOTTOMRIGHT", -fade, 0)
+    if layout ~= UI.NOTICE_SIDE then n._joinRight = false end
+    ApplyNoticeTail(n, opaque)
     n._toneTbl, n.hpPad = nil, nil
 end
 
@@ -1702,6 +1709,12 @@ function UI.Notice(parent, opts)
         if layout.GAP then w = w + StrW(self.prefix) + layout.GAP end
         if rawget(self, "hpHasSub") then w = w + N.SUB_GAP + StrW(self.sub) end
         return math.max(layout.MIN_W, 2 * math.ceil(w / 2))
+    end
+    function n:SetJoinRight(joined)
+        local j = joined == true
+        if rawget(self, "_joinRight") == j then return end
+        self._joinRight = j
+        ApplyNoticeTail(self, opts.opaque)
     end
     function n:SetSignal(tone, urgent)
         local t, key = UI.Tone(tone, "miss")
@@ -2290,8 +2303,9 @@ function UI.Band(host, opts)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Out-of-combat handles. Names remain legible at every HUD scale. The selected
--- frame and its caption share one silver highlight, linked groups are blue.
+-- Out-of-combat handles. Names remain legible at every HUD scale. Every selected
+-- mover shares one gold highlight (UI.MOVER_EDGE); linked groups keep sky blue when idle.
+UI.MOVER_EDGE = SIGNAL.now.line
 UI.MOVER = { FILL = 0.05, HOVER = 0.14, TAB_H = 20, TAB_PAD = 7, TAB_SIZE = 13 }
 local movers = setmetatable({}, { __mode = "k" })
 UI.movers = movers
@@ -2311,7 +2325,7 @@ local function MarkChrome(t) if t then t.hpChrome = true end return t end
 function UI.MoverChrome(frame, opts)
     opts = opts or {}
     local MV = UI.MOVER
-    local edgeColor = opts.color or COLOR.menuMark
+    local edgeColor = opts.color or UI.MOVER_EDGE
     local fillAlpha = opts.fillAlpha or MV.FILL
     local hoverAlpha = opts.hoverAlpha or (opts.fillAlpha and (fillAlpha + 0.08) or MV.HOVER)
     local edgeAlpha = opts.edgeAlpha or 1
@@ -2722,9 +2736,7 @@ function UI.CheckLines()
             scaleRefreshPending and " pend=T" or ""),
         ("kit=v2 tabs=%s below=%s fitMin=%d grid=%d snap=%s dock=%s"):format(tabs and tostring(tabs.laid) or "-",
             tabs and tostring(tabs.below) or "-", (ns.Twist and ns.Twist.Kit and ns.Twist.Kit.FIT_MIN) or 0,
-            (ns.db and tonumber(ns.db.unlockGrid)) or 32,
-            (ns.db and ns.db.unlockSnap == false) and "F" or "T",
-            (ns.db and ns.db.unlockDock == false) and "F" or "T"),
+            (ns.db and tonumber(ns.db.unlockGrid)) or 32, "T", "T"),
     }
 end
 
@@ -2738,10 +2750,9 @@ do
     UI.Unlock = U
     local L = ns.L
 
-    local GRID_STEPS = { 0, 8, 16, 32, 64 }
-    local GAP_STEPS = { 0, 4, 8 }
     local SNAP_DIST = 8
     local AXIS_DIST = 8
+    local lastGridStep = 32
     local gridFrame, gridLines, guideV, guideH, coordBadge, toolbar
 
     local function Db() return ns.db or {} end
@@ -2755,8 +2766,8 @@ do
         if v == 0 or v == 4 or v == 8 then return v end
         return 4
     end
-    local function SnapOn() return Db().unlockSnap ~= false end
-    local function DockOn() return Db().unlockDock ~= false end
+    local function SnapOn() return true end
+    local function DockOn() return true end
     local function ShiftHeld()
         local fn = _G.IsShiftKeyDown
         if type(fn) ~= "function" then return false end
@@ -3122,8 +3133,8 @@ do
         for i = used + 1, #gridLines do gridLines[i]:Hide() end
         gridFrame.axisV:SetWidth(px)
         gridFrame.axisH:SetHeight(px)
-        gridFrame.axisV:SetShown(step > 0 or SnapOn())
-        gridFrame.axisH:SetShown(step > 0 or SnapOn())
+        gridFrame.axisV:SetShown(step > 0)
+        gridFrame.axisH:SetShown(step > 0)
         guideV:SetWidth(px)
         guideH:SetHeight(px)
         local size = Db().largeText and 15 or UI.TYPE.LABEL
@@ -3162,18 +3173,18 @@ do
             guideH:Hide()
         end
         if coordBadge then
-            local msg = ("X: %d  Y: %d"):format(sx, sy)
             if dock and dock.target then
                 local tItem = U.items[dock.target]
-                msg = msg .. "  [" .. tostring(tItem and tItem.label or dock.target) .. "]"
+                coordBadge.text:SetText(tostring(tItem and tItem.label or dock.target))
+                Tint(coordBadge.text, SIGNAL.guard.text)
+                local bw = math.max(88, math.ceil(StrW(coordBadge.text)) + 16)
+                coordBadge:SetSize(bw, 22)
+                coordBadge:ClearAllPoints()
+                coordBadge:SetPoint("CENTER", gridFrame.guideHost, "CENTER", sx, sy - 30)
+                coordBadge:Show()
+            else
+                coordBadge:Hide()
             end
-            coordBadge.text:SetText(msg)
-            Tint(coordBadge.text, (sx == 0 or sy == 0) and SIGNAL.run.text or (dock and SIGNAL.guard.text or COLOR.text))
-            local bw = math.max(116, math.ceil(StrW(coordBadge.text)) + 16)
-            coordBadge:SetSize(bw, 22)
-            coordBadge:ClearAllPoints()
-            coordBadge:SetPoint("CENTER", gridFrame.guideHost, "CENTER", sx, sy - 30)
-            coordBadge:Show()
         end
     end
 
@@ -3372,36 +3383,68 @@ do
         HideTip()
     end
 
+    function U.ResetActive()
+        if not ns.unlocked or CombatLocked() or U.dragging then return false end
+        local key = U.activeKey
+        local item = Current(key)
+        if not (item and ns.db) then return false end
+        Unlink(key)
+        if type(item.resetPos) == "function" then
+            pcall(item.resetPos)
+        else
+            local a = ns.Specs and ns.Specs.anchors and ns.Specs.anchors[key]
+            if a then
+                if a.mainClass then
+                    local kx, ky = ns.Specs.MainKeys(a.mainClass)
+                    ns.SetOption(kx, ns.FreshOf(kx))
+                    ns.SetOption(ky, ns.FreshOf(ky))
+                elseif a.relClass then
+                    ns.SetOption(a.key .. "DX", ns.FreshOf(a.key .. "DX"))
+                    ns.SetOption(a.key .. "DY", ns.FreshOf(a.key .. "DY"))
+                else
+                    ns.SetOption(a.key .. "X", ns.FreshOf(a.key .. "X"))
+                    ns.SetOption(a.key .. "Y", ns.FreshOf(a.key .. "Y"))
+                    if a.side and a.linkKey then ns.SetOption(a.linkKey, ns.FreshOf(a.linkKey)) end
+                end
+                local sk = a.scaleKey or "twistScale"
+                ns.SetOption(sk, ns.FreshOf(sk))
+                if ns.Specs.OnOption then pcall(ns.Specs.OnOption) end
+            elseif item.scaleKey then
+                ns.SetOption(item.scaleKey, ns.FreshOf(item.scaleKey))
+            end
+        end
+        U.PropagateDocks(key)
+        U.SyncSides()
+        U.RefreshToolbar()
+        UI.LayMoverTabs()
+        if ns.OptionsChanged then pcall(ns.OptionsChanged) end
+        return true
+    end
+
     local function EnsureToolbar()
         if toolbar then return toolbar end
         local bar = CreateFrame("Frame", "HIVECombatUnlockBar", UIParent)
         bar:SetFrameStrata("FULLSCREEN_DIALOG")
-        bar:SetSize(712, 108)
+        bar:SetSize(480, 40)
         bar:SetPoint("TOP", UIParent, "TOP", 0, -UI.ToolbarInset(UIParent:GetHeight()))
         bar:SetClampedToScreen(true)
         bar:EnableMouse(true)
-        UI.Slab(bar, { alpha = 0.98, rule = true })
+        UI.Slab(bar, { alpha = 0.94, rule = true })
         UI.MakeDraggable(bar, bar, { onStop = UI.LayMoverTabs })
         bar.words = {}
-        local function SmallBtn(x, y, w, label, onClick, tip, primary)
+        local function SmallBtn(w, label, onClick, tip, primary)
             local b = UI.Button(bar, label, w, primary, function(self, button)
                 if not ns.unlocked or CombatLocked() or U.dragging then return end
                 if self ~= bar.names then bar.list:Hide() end
                 onClick(self, button)
             end, tip)
             b:SetSize(w, 28)
-            if x >= 460 then b:SetPoint("TOPLEFT", bar, "TOPRIGHT", x - 712, -y)
-            else b:SetPoint("TOPLEFT", bar, "TOPLEFT", x, -y) end
             b.label:SetWordWrap(false)
             bar.words[#bar.words + 1] = b.label
             return b
         end
-        local function Cycle(list, cur)
-            for i = 1, #list do if list[i] == cur then return list[(i % #list) + 1] end end
-            return list[1]
-        end
 
-        bar.names = SmallBtn(12, 10, 136, L.MOVE_NAMES, function() ShowList(bar) end, L.MOVE_NAMES_TIP)
+        bar.names = SmallBtn(112, L.MOVE_NAMES, function() ShowList(bar) end, L.MOVE_NAMES_TIP)
         bar.list = CreateFrame("Frame", nil, bar)
         bar.list:SetPoint("TOPLEFT", bar.names, "BOTTOMLEFT", 0, -4)
         bar.list:SetFrameLevel(bar:GetFrameLevel() + 15)
@@ -3410,90 +3453,43 @@ do
         bar.list.rows = {}
         UI.Slab(bar.list, { alpha = 1, rule = true })
         bar.list:Hide()
-        bar.selName = Text(bar, 18, COLOR.menuOn, "")
-        bar.selName:SetPoint("LEFT", bar.names, "RIGHT", 12, 0)
-        bar.selName:SetWidth(324)
+        bar.selName = Text(bar, 15, COLOR.menuOn, "")
         bar.selName:SetJustifyH("LEFT")
         bar.selName:SetWordWrap(false)
-        bar.hint = Text(bar, 15, COLOR.dim, "")
-        bar.hint:SetPoint("LEFT", bar, "TOPLEFT", 14, -53)
-        bar.hint:SetWordWrap(false)
-        bar.linkBtn = SmallBtn(488, 10, 110, L.MOVE_DETACH, U.ToggleLink, function()
+        bar.linkBtn = SmallBtn(88, L.MOVE_DETACH, U.ToggleLink, function()
             return bar.attach and L.MOVE_ATTACH_TIP or L.MOVE_DETACH_TIP
         end)
-        bar.lockBtn = SmallBtn(606, 10, 94, L.MOVE_DONE, function()
-            if ns.SetUnlocked then ns.SetUnlocked(false) end
-        end, nil, true)
-        local line = Fill(bar, "ARTWORK", COLOR.line, 1)
-        line:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -66)
-        line:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -66)
-        line:SetHeight(1)
-        local function Sync()
+        bar.scMinus = SmallBtn(26, "-", function() ApplyScaleStep(Current(U.activeKey), -0.05) end, L.MOVE_SCALE_TIP)
+        bar.scText = Text(bar, 13, COLOR.text, "100%", "")
+        bar.scText:SetJustifyH("CENTER")
+        bar.scText:SetWordWrap(false)
+        bar.scPlus = SmallBtn(26, "+", function() ApplyScaleStep(Current(U.activeKey), 0.05) end, L.MOVE_SCALE_TIP)
+        bar.words[#bar.words + 1] = bar.scText
+
+        local function SyncGrid()
             U.DrawGrid()
             U.RefreshToolbar()
             if ns.OptionsChanged then ns.OptionsChanged() end
         end
-        bar.gridBtn = SmallBtn(12, 73, 88, "", function()
-            ns.SetOption("unlockGrid", Cycle(GRID_STEPS, GridStep()))
-            Sync()
+        bar.gridBtn = SmallBtn(76, L.MOVE_GRID, function()
+            local cur = GridStep()
+            if cur > 0 then
+                lastGridStep = cur
+                ns.SetOption("unlockGrid", 0)
+            else
+                ns.SetOption("unlockGrid", lastGridStep > 0 and lastGridStep or 32)
+            end
+            SyncGrid()
         end, L.UNLOCK_GRID_TIP)
-        bar.snapBtn = SmallBtn(104, 73, 88, L.MOVE_SNAP, function()
-            ns.SetOption("unlockSnap", not SnapOn())
-            Sync()
-        end, L.UNLOCK_SNAP_TIP)
-        bar.dockBtn = SmallBtn(196, 73, 98, "", function(_, btn)
-            if btn == "RightButton" then ns.SetOption("unlockDockGap", Cycle(GAP_STEPS, DockGap()))
-            else ns.SetOption("unlockDock", not DockOn()) end
-            Sync()
-        end, L.MOVE_MAGNET_TIP)
-        bar.dockBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        for _, b in ipairs({bar.gridBtn, bar.snapBtn, bar.dockBtn}) do
-            b.on = Fill(b, "OVERLAY", SIGNAL.guard.line, 1)
-            b.on:SetHeight(2)
-            b.on:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
-            b.on:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
-        end
+        bar.gridBtn.on = Fill(bar.gridBtn, "OVERLAY", SIGNAL.guard.line, 1)
+        bar.gridBtn.on:SetHeight(2)
+        bar.gridBtn.on:SetPoint("BOTTOMLEFT", bar.gridBtn, "BOTTOMLEFT", 0, 0)
+        bar.gridBtn.on:SetPoint("BOTTOMRIGHT", bar.gridBtn, "BOTTOMRIGHT", 0, 0)
 
-        local function CoordBox(prefix, x)
-            local lbl = Text(bar, 14, COLOR.dim, prefix, "")
-            lbl:SetPoint("LEFT", bar, "TOPRIGHT", x - 712, -87)
-            bar.words[#bar.words + 1] = lbl
-            local eb = UI.EditBox(bar)
-            eb:SetSize(52, 28)
-            eb:SetPoint("LEFT", bar, "TOPRIGHT", x + 14 - 712, -87)
-            eb:SetAutoFocus(false)
-            if eb.SetFontObject and _G.GameFontHighlightSmall then eb:SetFontObject(_G.GameFontHighlightSmall) end
-            ns.SetFont(eb, 14, "")
-            bar.words[#bar.words + 1] = eb
-            eb:SetJustifyH("CENTER")
-            UI.Box(eb, nil, nil, nil, nil, { ink = COLOR.inset, alpha = 1 })
-            eb:SetScript("OnEnterPressed", function(self)
-                self:ClearFocus()
-                local n, item = tonumber(self:GetText()), Current(U.activeKey)
-                if ns.unlocked and not CombatLocked() and not U.dragging and n and item and item.getScreenPos and item.setScreenPos then
-                    local sx, sy = item.getScreenPos()
-                    if PlainNum(sx) and PlainNum(sy) then
-                        local w, h = ScreenSize()
-                        local limit = (prefix == "X" and w or h) / 2 - 8
-                        n = math.floor(math.max(-limit, math.min(limit, n)) + 0.5)
-                        Unlink(item.key)
-                        item.setScreenPos(prefix == "X" and n or sx, prefix == "Y" and n or sy)
-                        U.PropagateDocks(item.key)
-                    end
-                end
-                U.RefreshToolbar()
-            end)
-            eb:SetScript("OnEscapePressed", function(self) self:ClearFocus(); U.RefreshToolbar() end)
-            return eb
-        end
-
-        bar.xBox = CoordBox("X", 308)
-        bar.yBox = CoordBox("Y", 382)
-        local nudgeTip = L.UNLOCK_NUDGE_TIP
-        bar.nudgeL = SmallBtn(460, 73, 28, "<", function() NudgeActive(-1, 0) end, nudgeTip)
-        bar.nudgeU = SmallBtn(490, 73, 28, "^", function() NudgeActive(0, 1) end, nudgeTip)
-        bar.nudgeD = SmallBtn(520, 73, 28, "v", function() NudgeActive(0, -1) end, nudgeTip)
-        bar.nudgeR = SmallBtn(550, 73, 28, ">", function() NudgeActive(1, 0) end, nudgeTip)
+        bar.resetBtn = SmallBtn(72, L.MOVE_RESET, U.ResetActive, L.MOVE_RESET_TIP)
+        bar.lockBtn = SmallBtn(76, L.MOVE_DONE, function()
+            if ns.SetUnlocked then ns.SetUnlocked(false) end
+        end, nil, true)
 
         bar:SetScript("OnKeyDown", function(self, key)
             if CombatLocked() then return end
@@ -3523,13 +3519,7 @@ do
             end
         end)
 
-        bar.scMinus = SmallBtn(590, 73, 28, "-", function() ApplyScaleStep(Current(U.activeKey), -0.05) end, L.MOVE_SCALE_TIP)
-        bar.scText = Text(bar, 14, COLOR.text, "100%", "")
-        bar.scText:SetPoint("CENTER", bar, "TOPRIGHT", -67, -87)
-        bar.scPlus = SmallBtn(672, 73, 28, "+", function() ApplyScaleStep(Current(U.activeKey), 0.05) end, L.MOVE_SCALE_TIP)
-        bar.words[#bar.words + 1] = bar.scText
-        bar.signs = { nudgeL = "left", nudgeU = "up", nudgeD = "down", nudgeR = "right",
-            scMinus = "minus", scPlus = "plus" }
+        bar.signs = { scMinus = "minus", scPlus = "plus" }
         bar:Hide()
         toolbar = bar
         return bar
@@ -3539,35 +3529,16 @@ do
         local bar = toolbar
         if not bar or not ns.unlocked or CombatLocked() then return end
         local step, large = GridStep(), Db().largeText
-        local w, h = ScreenSize()
-        local width = large and 760 or 712
-        bar:SetSize(width, 108)
-        -- Reflow on a viewport change, never on a nudge or selection. The
-        -- toolbar can be dragged away from the very frame being adjusted.
-        if bar.screenW ~= w or bar.screenH ~= h then
-            bar.screenW, bar.screenH = w, h
-            bar:ClearAllPoints()
-            bar:SetPoint("TOP", UIParent, "TOP", 0, -UI.ToolbarInset(h))
-        end
-        bar.editorScale = w > 0 and w < width + 16 and math.max(0.5, (w - 16) / width) or 1
-        bar:SetScale(bar.editorScale)
-        -- Keep the three toggle captions and their glyphs together, including
-        -- the longer off-state words. The numeric controls stay right-aligned.
-        bar.gridBtn:SetSize(large and 108 or 94, 28)
-        bar.snapBtn:SetSize(large and 100 or 84, 28)
-        bar.dockBtn:SetSize(large and 116 or 100, 28)
-        bar.snapBtn:ClearAllPoints()
-        bar.snapBtn:SetPoint("LEFT", bar.gridBtn, "RIGHT", 4, 0)
-        bar.dockBtn:ClearAllPoints()
-        bar.dockBtn:SetPoint("LEFT", bar.snapBtn, "RIGHT", 4, 0)
-        for _, word in ipairs(bar.words) do ns.SetFont(word, large and 16 or 14, "") end
-        ns.SetFont(bar.hint, large and 16 or 14, "")
-        ns.SetFont(bar.selName, large and 20 or 18, "")
-        bar.gridBtn.label:SetText(L.MOVE_GRID .. " " .. (step > 0 and step or L.MOVE_STATE_OFF))
-        bar.gridBtn.on:SetShown(step > 0)
-        bar.snapBtn.on:SetShown(SnapOn())
-        bar.dockBtn.label:SetText(L.MOVE_MAGNET .. " " .. (DockOn() and DockGap() or L.MOVE_STATE_OFF))
-        bar.dockBtn.on:SetShown(DockOn())
+        local uw, uh = ScreenSize()
+        local btnH = large and 30 or 28
+        local barH = large and 44 or 40
+        local iconSz = large and 16 or 14
+        local fontSz = large and 15 or 13
+        local padX, gap, groupGap = 8, 6, 10
+
+        for _, word in ipairs(bar.words) do ns.SetFont(word, fontSz, "") end
+        ns.SetFont(bar.selName, large and 16 or 14, "")
+
         local item = Current(U.activeKey)
         if not item then
             local class = ns.PlayerClass()
@@ -3586,45 +3557,96 @@ do
         for chrome in pairs(movers) do
             if chrome.frame:IsShown() then chrome.RefreshTab() else chrome.hover = nil end
         end
+
         local key = item and item.key
         local a = key and ns.Specs.anchors[key]
         local side = a and a.side and not (a.noHost and a.noHost())
         local dock = item and not item.linked and Magnet(key)
-        local hint = L.MOVE_HINT
-        if dock then
-            local parent = U.items[dock.target]
-            hint = L.MOVE_MANUAL_HINT
-            if parent and parent.label then hint = L.MOVE_FOLLOW:format(parent.label) .. "  ·  " .. hint end
-        elseif item and item.linked then hint = L.MOVE_LINK_HINT
-        elseif side then hint = L.MOVE_FREE_HINT end
         bar.attach = side and not (item.linked or dock)
-        bar.linkBtn:SetShown(side or dock ~= nil)
-        bar.linkBtn.label:SetText(bar.attach and L.MOVE_ATTACH or L.MOVE_DETACH)
-        UI.Action(bar.names, "frames", nil, 16)
-        UI.Action(bar.linkBtn, bar.attach and "link" or "unlink", nil, 16)
-        UI.Action(bar.lockBtn, "check", nil, 16)
-        UI.Action(bar.gridBtn, "grid", nil, 14)
-        UI.Action(bar.snapBtn, "snap", nil, 14)
-        UI.Action(bar.dockBtn, "magnet", nil, 14)
-        for control, name in pairs(bar.signs) do UI.Action(bar[control], name, "only", 16) end
-        if key == "consumables" and ns.Consumables then
-            local fitted, saved = ns.Consumables.FittedPercent()
-            if fitted then hint = L.CONS_SCALE_FIT_NOTE:format(saved, fitted) end
+        local showLink = side or dock ~= nil
+
+        local function FitActionBtn(b, iconName, minW)
+            local word = StrW(b.label)
+            if word <= 0 then word = #(b.label:GetText() or "") * (large and 9 or 8) end
+            -- UI.Action drops the glyph when (w - iconSz - 6 - word) / 2 < 4; +24 keeps generous air in EN & DE.
+            local bw = 2 * math.ceil(math.max(minW or 0, math.ceil(word) + iconSz + 24) / 2)
+            b:SetSize(bw, btnH)
+            UI.Action(b, iconName, nil, iconSz)
+            return bw
         end
-        bar.hint:SetText(hint)
-        if StrW(bar.hint) > 684 then bar.hint:SetText(L.MOVE_MANUAL_HINT) end
-        Tint(bar.hint, (item and item.linked or dock) and SIGNAL.guard.text or COLOR.dim)
+
+        local x = padX
+        bar.names.label:SetText(L.MOVE_NAMES)
+        local wNames = FitActionBtn(bar.names, "frames", 88)
+        bar.names:ClearAllPoints()
+        bar.names:SetPoint("LEFT", bar, "LEFT", x, 0)
+        x = x + wNames + groupGap
+
+        bar.selName:SetWidth(0)
         bar.selName:SetText(item and (item.label or item.key) or "-")
-        if StrW(bar.selName) > 324 then ns.SetFont(bar.selName, 15, "") end
-        local x, y
-        if item and item.getScreenPos then
-            local ok, sx, sy = pcall(item.getScreenPos)
-            if ok and PlainNum(sx) and PlainNum(sy) then x, y = sx, sy end
+        local selW = math.max(64, math.min(156, math.ceil(StrW(bar.selName)) + 4))
+        bar.selName:SetWidth(selW)
+        bar.selName:ClearAllPoints()
+        bar.selName:SetPoint("LEFT", bar, "LEFT", x, 0)
+        x = x + selW + groupGap
+
+        bar.linkBtn:SetShown(showLink)
+        if showLink then
+            bar.linkBtn.label:SetText(bar.attach and L.MOVE_ATTACH or L.MOVE_DETACH)
+            local wLink = FitActionBtn(bar.linkBtn, bar.attach and "link" or "unlink", 72)
+            bar.linkBtn:ClearAllPoints()
+            bar.linkBtn:SetPoint("LEFT", bar, "LEFT", x, 0)
+            x = x + wLink + gap
         end
-        bar.xBox:SetText(x and tostring(math.floor(x + 0.5)) or "")
-        bar.yBox:SetText(y and tostring(math.floor(y + 0.5)) or "")
+
+        local stepBtnW = large and 28 or 26
+        local scW = large and 44 or 38
         local sc = (item and item.scaleKey and tonumber(Db()[item.scaleKey])) or 1
         bar.scText:SetText(("%d%%"):format(math.floor(sc * 100 + 0.5)))
+        bar.scMinus:SetSize(stepBtnW, btnH)
+        bar.scMinus:ClearAllPoints()
+        bar.scMinus:SetPoint("LEFT", bar, "LEFT", x, 0)
+        x = x + stepBtnW + 2
+        bar.scText:SetWidth(scW)
+        bar.scText:ClearAllPoints()
+        bar.scText:SetPoint("LEFT", bar, "LEFT", x, 0)
+        x = x + scW + 2
+        bar.scPlus:SetSize(stepBtnW, btnH)
+        bar.scPlus:ClearAllPoints()
+        bar.scPlus:SetPoint("LEFT", bar, "LEFT", x, 0)
+        x = x + stepBtnW + groupGap
+        for control, name in pairs(bar.signs) do UI.Action(bar[control], name, "only", iconSz) end
+
+        bar.gridBtn.label:SetText(L.MOVE_GRID)
+        bar.gridBtn.on:SetShown(step > 0)
+        local wGrid = FitActionBtn(bar.gridBtn, "grid", 60)
+        bar.gridBtn:ClearAllPoints()
+        bar.gridBtn:SetPoint("LEFT", bar, "LEFT", x, 0)
+        x = x + wGrid + gap
+
+        bar.resetBtn.label:SetText(L.MOVE_RESET)
+        local wReset = FitActionBtn(bar.resetBtn, "restore", 64)
+        bar.resetBtn:ClearAllPoints()
+        bar.resetBtn:SetPoint("LEFT", bar, "LEFT", x, 0)
+        x = x + wReset + gap
+
+        bar.lockBtn.label:SetText(L.MOVE_DONE)
+        local wDone = FitActionBtn(bar.lockBtn, "check", 66)
+        bar.lockBtn:ClearAllPoints()
+        bar.lockBtn:SetPoint("LEFT", bar, "LEFT", x, 0)
+        x = x + wDone + padX
+
+        local width = 2 * math.ceil(x / 2)
+        bar:SetSize(width, barH)
+        -- Reflow on a viewport change, never on a nudge or selection. The
+        -- toolbar can be dragged away from the very frame being adjusted.
+        if bar.screenW ~= uw or bar.screenH ~= uh then
+            bar.screenW, bar.screenH = uw, uh
+            bar:ClearAllPoints()
+            bar:SetPoint("TOP", UIParent, "TOP", 0, -UI.ToolbarInset(uh))
+        end
+        bar.editorScale = uw > 0 and uw < width + 16 and math.max(0.5, (uw - 16) / width) or 1
+        bar:SetScale(bar.editorScale)
     end
 
     function U.Select(key)
@@ -3801,10 +3823,6 @@ do
                 local sx, sy, gx, gy, dock = U.ComputeSnap(d.key, cx, cy, x1 - x0, y1 - y0)
                 d.sx, d.sy, d.dock = sx, sy, dock
                 ShowGuides(gx, gy, sx, sy, dock)
-                if toolbar then
-                    toolbar.xBox:SetText(tostring(sx))
-                    toolbar.yBox:SetText(tostring(sy))
-                end
             end)
         end
         dragDriver:Show()

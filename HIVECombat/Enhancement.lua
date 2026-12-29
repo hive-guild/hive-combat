@@ -59,15 +59,13 @@ S.Text({
     ENH_TILE_NAME = { "Enhancement Tile", "Verstärker-Kachel" },
     ENH_TILE = { "Enhancement Tile", "Verstärker-Kachel" },
     ENH_TILE_TIP = {
-        "The next button: STORM, SHOCK, NOVA, or BOLT at 5 stacks. Beside it your Maelstrom stacks and the time left on "
-            .. "your Flame Shock.",
-        "Der nächste Knopf: STORM, SHOCK, NOVA oder BOLT bei 5 Stapeln. Daneben deine Mahlstrom-Stapel und die Restzeit "
-            .. "deines Flammenschocks.",
+        "STORM, SHOCK, NOVA, or BOLT at 5 stacks. Maelstrom stacks and your Flame Shock timer sit beside it.",
+        "STORM, SHOCK, NOVA oder BOLT bei 5 Stacks. Daneben Mahlstrom-Stacks und die Restzeit deines Flammenschocks.",
     },
     ENH_CC = { "Clearcasting", "Freizaubern" },
     ENH_CC_TIP = {
         "FREE with time left, on a shock or Fire Nova. BOLT comes first at 5 stacks.",
-        "FREE mit Restzeit, bei Schocks und Feuernova. Bei 5 Stapeln geht BOLT vor.",
+        "FREE mit Restzeit, bei Schocks und Feuernova. Bei 5 Stacks geht BOLT vor.",
     },
     ENH_AUTO = { "Auto", "Auto" },
     ENH_ON = { "On", "An" },
@@ -85,16 +83,15 @@ S.Text({
     ENH_CARD = { "Maelstrom Cards", "Mahlstrom-Karten" },
     ENH_CARD_TIP = {
         "The damage of your instant Lightning Bolt at 5 stacks. Needs the HIVE combat log.",
-        "Der Schaden deines sofortigen Blitzschlags bei 5 Stapeln. Braucht den HIVE-Kampflog.",
+        "Der Schaden deines sofortigen Blitzschlags bei 5 Stacks. Braucht den HIVE-Kampflog.",
     },
     ENH_SND_MW = { "Maelstrom Bolt", "Mahlstrom-Blitzschlag" },
     ENH_SND_MW_TIP = { "When your instant Lightning Bolt hits.", "Wenn dein sofortiger Blitzschlag trifft." },
     ENH_SND_SEC = { "Shaman · Enhancement", "Schamane · Verstärkung" },
     ENH_SHIELD = { "No Shield", "Kein Schild" },
     ENH_SHIELD_TIP = {
-        "In combat, and in dungeons and raids before the pull. Auto takes Water Shield if you know it, otherwise "
-            .. "Lightning Shield.",
-        "Im Kampf, in Dungeons und Raids auch vor dem Pull. Auto nimmt Wasserschild, wenn du ihn kennst, sonst "
+        "In combat, and pre-pull in dungeons and raids. Auto picks Water Shield if learned, else Lightning Shield.",
+        "Im Kampf, in Dungeons und Raids auch vor dem Pull. Auto nimmt Wasserschild, wenn gelernt, sonst "
             .. "Blitzschlagschild.",
     },
     ENH_SHIELD_WATER = { "Water", "Wasser" },

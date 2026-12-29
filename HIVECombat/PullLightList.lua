@@ -16,16 +16,15 @@ local DIM, TAGS, MANA = sh.DIM, sh.TAGS, sh.MANA
 local LIST_PAD, ROW_H, ROW_W, ROW_GAP = sh.LIST_PAD, sh.ROW_H, sh.ROW_W, sh.ROW_GAP
 local members = PL.members
 
--- The list's own measures (rows 168 x 28 of key, raised and the rule; the class icon 20
--- in a key 22 at 3/3; the role glyph beside it, not over it: a key 16 at 27/6 with the role's colour 14 and
--- its letter 12; the name 12 at 47/3; the mana bar key 117 x 6 at 47/19 on the track, filled in the guard's line; the
--- tags as pills 16 high with a 12 word). Every colour a token of UI.lua.
+-- Flat Signal rows on the list's single UI.Slab surface: 1 px rule divider between rows,
+-- 20 px class icon with 1 px keyline, understated freestanding role letter (no loud box),
+-- class-coloured name and clean 4 px mana bar with no double border. Every colour from UI.lua.
 local UI = ns.UI
 local C, SIG = UI.COLOR, UI.SIGNAL
 local LIST_ROWS = 8
 PL.maxListHeight = LIST_ROWS * (ROW_H + ROW_GAP) - ROW_GAP + 2 * LIST_PAD
-local LIST_ICON, BADGE, NAME_X = 20, 14, 47
-local ICON_X, BADGE_X, BADGE_Y, BAR_Y, BAR_W = 3, 27, 6, 19, 117
+local LIST_ICON, BADGE, NAME_X = 20, 12, 41
+local ICON_X, BADGE_X, BAR_Y, BAR_W = 2, 32, 20, 123
 local PILL_H, PILL_SIZE, PILL_PAD, PILL_GAP = 16, 12, 10, 4
 local BAR_TEX = sh.SHAPES .. "bar"
 
@@ -34,8 +33,8 @@ local BAR_TEX = sh.SHAPES .. "bar"
 -- ---------------------------------------------------------------------------------------------
 local rows = {}
 PL.rows = rows
--- The role's colour: a healer runs (emerald), a damage dealer is dim, one without a role is gold: "set it here".
-local ROLE_COLOR = { healer = SIG.run.line, dps = C.dim, unknown = SIG.now.line }
+-- Subtle text colour per role: emerald for healer, dim for DPS, gold for unset role.
+local ROLE_TEXT = { healer = SIG.run.text, dps = C.dim, unknown = SIG.now.text }
 -- The tags' tones: dead and offline are missing (ember), far is "only just" (amber).
 local TAG_TONE = { DEAD = SIG.miss, OFFLINE = SIG.miss, FAR = SIG.amber }
 
@@ -55,51 +54,39 @@ local function ClassIconPath(class)
     return UI.ClassIconPath(class)
 end
 
--- Shared row visuals for both the live list (Row) and the options preview (PullLightPage.lua).
-local function DecorateRow(r, subBase)
+-- Shared flat row visuals for both the live list (Row) and the options preview (PullLightPage.lua).
+local function DecorateRow(r, subBase, showSep)
     local sb = subBase or 0
-    -- The row's material: key all round, raised inside, the rule's hairline along its top.
-    local rowEdge = Solid(r, "BACKGROUND", C.key, sb)
-    rowEdge:SetAllPoints(r)
-    local rowBg = Solid(r, "BACKGROUND", C.raised, sb + 1)
-    rowBg:SetPoint("TOPLEFT", r, "TOPLEFT", 1, -1)
-    rowBg:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -1, 1)
-    local rowRule = Solid(r, "BACKGROUND", C.rule, sb + 2)
-    rowRule:SetPoint("TOPLEFT", rowBg, "TOPLEFT", 0, 0)
-    rowRule:SetPoint("TOPRIGHT", rowBg, "TOPRIGHT", 0, 0)
-    rowRule:SetHeight(1)
-    -- Class icon (20 inside a key 22 at 3/3).
+    -- Hairline separator between rows on the shared slab (no nested row boxes).
+    if showSep then
+        local sep = UI.Fill(r, "BACKGROUND", C.rule, 0.7, sb)
+        sep:SetPoint("TOPLEFT", r, "TOPLEFT", 2, 1)
+        sep:SetPoint("TOPRIGHT", r, "TOPRIGHT", -2, 1)
+        sep:SetHeight(1)
+        r.sep = sep
+    end
+    -- Class icon (20 inside a crisp 1 px keyline).
     local iconBg = Solid(r, "ARTWORK", C.key, 0)
     iconBg:SetSize(LIST_ICON + 2, LIST_ICON + 2)
-    iconBg:SetPoint("TOPLEFT", r, "TOPLEFT", ICON_X, -ICON_X)
+    iconBg:SetPoint("TOPLEFT", r, "TOPLEFT", ICON_X, -3)
     local icon = r:CreateTexture(nil, "ARTWORK", nil, 1)
     icon:SetPoint("TOPLEFT", iconBg, "TOPLEFT", 1, -1)
     icon:SetSize(LIST_ICON, LIST_ICON)
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     r.iconBg, r.icon = iconBg, icon
-    -- The role glyph beside the icon (H / D / ?): the role's colour 14 in a key 16, the letter 12 in the ink.
-    local badgeBg = Solid(r, "ARTWORK", C.key, 2)
-    badgeBg:SetSize(BADGE + 2, BADGE + 2)
-    badgeBg:SetPoint("TOPLEFT", r, "TOPLEFT", BADGE_X, -BADGE_Y)
-    local glyph = Solid(r, "ARTWORK", C.dim, 3)
-    glyph:SetSize(BADGE, BADGE)
-    glyph:SetPoint("TOPLEFT", badgeBg, "TOPLEFT", 1, -1)
-    r.glyph = glyph
-    r.letter = Text(r, PILL_SIZE, C.ink, "")
-    r.letter:SetPoint("CENTER", glyph, "CENTER", 0, UI.FigureDrop(PILL_SIZE))
+    -- Subtle freestanding role letter (H / D / ?) with no boxed background.
+    r.letter = Text(r, PILL_SIZE, C.dim, "OUTLINE")
+    r.letter:SetPoint("CENTER", r, "TOPLEFT", BADGE_X, -14 + UI.FigureDrop(PILL_SIZE))
     -- Class-coloured name, 12.
     r.name = Text(r, PILL_SIZE, C.text)
     r.name:SetPoint("TOPLEFT", r, "TOPLEFT", NAME_X, -3)
     r.name:SetWidth(ROW_W - NAME_X - 4)
     r.name:SetJustifyH("LEFT")
-    -- The mana bar: key 117 x 6, the track inside it.
-    local barRim = Solid(r, "BORDER", C.key, 0)
-    barRim:SetPoint("TOPLEFT", r, "TOPLEFT", NAME_X, -BAR_Y)
-    barRim:SetSize(BAR_W, 6)
+    -- Clean 4 px mana bar directly on the track, no double border.
     local track = Solid(r, "BORDER", C.track, 1)
-    track:SetPoint("TOPLEFT", barRim, "TOPLEFT", 1, -1)
-    track:SetPoint("BOTTOMRIGHT", barRim, "BOTTOMRIGHT", -1, 1)
-    r.barRim, r.track = barRim, track
+    track:SetPoint("TOPLEFT", r, "TOPLEFT", NAME_X, -BAR_Y)
+    track:SetSize(BAR_W, 4)
+    r.track = track
 end
 
 -- A pill's even width from its plain word (12, 10 of room), the design's measure where the client gives none yet.
@@ -141,7 +128,7 @@ local function Row(i)
     local r = CreateFrame("Button", nil, list)
     r:SetSize(ROW_W, ROW_H)
     r:SetPoint("TOPLEFT", list, "TOPLEFT", LIST_PAD, -LIST_PAD - (i - 1) * (ROW_H + ROW_GAP))
-    DecorateRow(r, 0)
+    DecorateRow(r, 0, i > 1)
     -- Plain status tag pill (DEAD / OFFLINE).
     local tagPill = Pill(r, SIG.miss)
     tagPill:SetPoint("TOPRIGHT", r, "TOPRIGHT", -3, -2)
@@ -195,8 +182,7 @@ end
 local function Paint(r, e)
     r.member = e
     local role = e.unknown and "unknown" or e.role
-    UI.Paint(r.glyph, ROLE_COLOR[role] or DIM)
-    -- The letter always in the ink: dark on emerald, slate and gold alike.
+    UI.Tint(r.letter, ROLE_TEXT[role] or DIM)
     r.letter:SetText(role == "healer" and "H" or (role == "unknown" and "?" or "D"))
     if r.icon then
         local path = ClassIconPath(e.class)
@@ -250,7 +236,6 @@ local function Bar(r, on)
     local b = on == true
     if r._barOn == b then return end
     r._barOn = b
-    if r.barRim then r.barRim:SetShown(b) end
     r.track:SetShown(b)
     r.bar:SetShown(b)
 end
@@ -327,7 +312,7 @@ local function BuildSampleRow(panel, top, entry)
     local r = CreateFrame("Frame", nil, panel)
     r:SetSize(ROW_W, ROW_H)
     r:SetPoint("TOPLEFT", panel, "TOPLEFT", LIST_PAD, -top)
-    DecorateRow(r, 3)
+    DecorateRow(r, 3, top > LIST_PAD)
     local preview = {
         name = entry.unknown and "?" or (L.PULL_ROLE_HEALER or "Healer"),
         role = entry.role, unknown = entry.unknown, class = entry.class,
@@ -338,8 +323,7 @@ local function BuildSampleRow(panel, top, entry)
     local guard = SIG.guard.line
     fill:SetVertexColor(guard[1], guard[2], guard[3], 1)
     fill:SetPoint("TOPLEFT", r.track, "TOPLEFT", 0, 0)
-    -- Whole units of the track's 115.
-    fill:SetSize(math.floor((BAR_W - 2) * entry.sample + 0.5), 4)
+    fill:SetSize(math.floor(BAR_W * entry.sample + 0.5), 4)
     return r
 end
 

@@ -57,9 +57,8 @@ S.Text({
     PLATE_OVERPOWER = { "Overpower", "Überwältigen" },
     PLATE_OVERPOWER_HINT = { "", "" },
     PLATE_OVERPOWER_TIP = {
-        "A gold icon at the nameplate for 5 s after a dodge. With many melees on one target it can miss a few.",
-        "Ein goldenes Symbol an der Namensplakette, 5 s nach dem Ausweichen. Bei vielen Nahkämpfern am Ziel fehlt "
-            .. "mal eins.",
+        "Gold nameplate icon for 5 s after a dodge. Can miss some with many melees on one target.",
+        "Goldenes Symbol an der Namensplakette, 5 s nach Ausweichen. Bei vielen Nahkämpfern am Ziel fehlt mal eins.",
     },
     PLATE_SIGNETS_SEC = { "Nameplate Icons", "Plaketten-Symbole" },
     PLATE_DOCK_SIDE = { "Side", "Seite" },
@@ -74,7 +73,7 @@ S.Text({
         "Nimm 36 bis 40 px, wenn dein UI Zielpfeile neben dem Balken zeigt.",
     },
     PLATE_DOCK_GAP = { "Other Enemies", "Andere Gegner" },
-    PLATE_DOCK_GAP_TIP = { "Gap at all other nameplates.", "Abstand an allen anderen Namensplaketten." },
+    PLATE_DOCK_GAP_TIP = { "", "" },
     PLATE_EXAMPLE_TARGET = { "Your target", "Dein Ziel" },
     PLATE_EXAMPLE_OTHER = { "Other enemy", "Anderer Gegner" },
 })
@@ -2693,8 +2692,8 @@ function m.Check(_, add)
                 end
             end
             if logWhy then add("op berserker log=" .. logWhy) end
-            if Db().logSpellMisses == false then add("op berserker lines: spellMiss=F") end
-            if Db().logSwingMisses == false then add("op berserker lines: swingMiss=F") end
+            if ns.LogEventOff and ns.LogEventOff("SPELL_MISSED") then add("op berserker lines: spellMiss=F") end
+            if ns.LogEventOff and ns.LogEventOff("SWING_MISSED") then add("op berserker lines: swingMiss=F") end
             -- In a group a white swing's dodge waits for the end of its window (OnTargetResult); solo it shows at once.
             if OP.InRaid() then add("opSwing=raid:confirm") end
             local sn = OP.seen
@@ -2780,12 +2779,11 @@ end
 local function InstallMultiDot()
     S.Text({
         DOTS_TITLE = { "Multi-DoT", "Multi-DoT" },
-        DOTS_ON = { "DoTs on other targets", "DoTs auf weiteren Zielen" },
+        DOTS_ON = { "DoTs on Other Targets", "DoTs auf weiteren Zielen" },
         DOTS_ON_TIP = {
-            "A separate list shows which of your DoTs or bleeds ends first on up to four other enemies. "
-                .. "They need visible nameplates.",
-            "Deine DoTs und Blutungen auf bis zu vier weiteren Gegnern mit sichtbarer Namensplakette. "
-                .. "Pro Gegner siehst du, was zuerst ausläuft.",
+            "Lists your soonest-ending DoT or bleed on up to four other enemies with visible nameplates.",
+            "Deine DoTs und Blutungen auf bis zu vier weiteren Gegnern mit Namensplakette, jeweils die kürzeste "
+                .. "Restzeit.",
         },
         DOTS_SIZE_TIP = {
             "Move the list with /hc unlock.", "Mit /hc unlock kannst du die Liste verschieben.",
@@ -2943,7 +2941,7 @@ local function InstallMultiDot()
         ui.Shadow(time)
         local line = CreateFrame("StatusBar", nil, f)
         line:SetPoint("BOTTOMLEFT", tile, "BOTTOMLEFT", 0, 0)
-        line:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+        line:SetPoint("BOTTOMRIGHT", tile, "BOTTOMRIGHT", 0, 0)
         line:SetFrameLevel(tile:GetFrameLevel() + 3)
         line:SetHeight(2)
         line:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")

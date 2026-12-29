@@ -239,6 +239,7 @@ local function HeaderContext()
     if clsName and specName then return clsName .. " · " .. specName end
     return clsName or ""
 end
+I.HeaderContext = HeaderContext
 
 -- ---------------------------------------------------------------------------------------------
 -- The example: the spec's own tile, a proc card where no talent decides on a tile yet
@@ -456,7 +457,7 @@ function I.LayoutNotice()
     local px = UI.PixelSize(f, scale)
     for _, edges in ipairs({ f.border, f.keep.edges, f.restore.edges, f.review.edges }) do UI.ResizeBorder(edges, px) end
     f.head:SetText(ns.Upper(L.V1_PORT_HEAD))
-    f.note:SetText(L.V1_PORT_NOTE:format(L.V1_LAYOUT))
+    f.note:SetText(L.V1_PORT_NOTE:format(L.V1_LAYOUT .. " › " .. L.TAB_POSITION))
     SizeButton(f.keep, 88, L.V1_PORT_KEEP)
     SizeButton(f.restore, 88, L.V1_RESTORE, "restore")
     SizeButton(f.review, 88, L.V1_PORT_CHECK, "move")

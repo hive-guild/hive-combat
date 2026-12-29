@@ -1155,6 +1155,12 @@ function H.Build()
                 return math.floor(rx * sc + 0.5), math.floor(ry * sc + 0.5)
             end,
             setScreenPos = SaveRemScreen,
+            resetPos = function()
+                ns.SetOption("remX", ns.FreshOf("remX"))
+                ns.SetOption("remY", ns.FreshOf("remY"))
+                ns.SetOption("warningScale", ns.FreshOf("warningScale"))
+                if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
+            end,
             -- Untouched followers track Shaman reminders automatically; never let dragging Shaman reminders
             -- magnetically dock back onto its own still-default shield or coverage movers.
             ignoreTarget = function(otherKey)
@@ -2334,6 +2340,12 @@ function H.BuildCoverSample()
                 return math.floor(cx * sc + 0.5), math.floor(cy * sc + 0.5)
             end,
             setScreenPos = SaveCoverScreen,
+            resetPos = function()
+                ns.SetOption("coverX", ns.FreshOf("coverX"))
+                ns.SetOption("coverY", ns.FreshOf("coverY"))
+                ns.SetOption("warningScale", ns.FreshOf("warningScale"))
+                if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
+            end,
         })
     end
     s:SetScript("OnMouseDown", function()
@@ -2771,7 +2783,7 @@ function H.SetMoverChrome(frame, on, caption, place)
             h = ((okH and Plain(h) and type(h) == "number" and h > 0) and h or CFG.PAIR_H) * scale
             return x * scale - w / 2, y * scale - h / 2, x * scale + w / 2, y * scale + h / 2, scale
         end
-        chrome = ns.UI.MoverChrome(frame, { label = caption or "", rect = place and Rect or nil })
+        chrome = ns.UI.MoverChrome(frame, { label = caption or "", color = ns.UI.MOVER_EDGE, rect = place and Rect or nil })
         frame.moverChrome = chrome
     end
     for _, part in ipairs(H.ChromeParts(chrome)) do if part then part:SetShown(on) end end
@@ -2859,6 +2871,12 @@ function H.BuildShieldSample()
                 return math.floor(sx * sc + 0.5), math.floor(sy * sc + 0.5)
             end,
             setScreenPos = SaveShieldScreen,
+            resetPos = function()
+                ns.SetOption("shieldX", ns.FreshOf("shieldX"))
+                ns.SetOption("shieldY", ns.FreshOf("shieldY"))
+                ns.SetOption("warningScale", ns.FreshOf("warningScale"))
+                if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
+            end,
         })
     end
     s:SetScript("OnMouseDown", function()

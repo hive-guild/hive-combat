@@ -55,14 +55,14 @@ local L = ns.L
 S.Text({
     HUNTER_PAGE = { "Survival", "Überleben" },
     HUNTER_SEC_SURVIVAL = { "Survival", "Überleben" },
-    HUNTER_SEC_MARK = { "Hunter's Mark · All Specs", "Mal des Jägers · alle Specs" },
-    HUNTER_SEC_STING = { "Serpent Sting · All Specs", "Schlangenbiss · alle Specs" },
-    HUNTER_SEC_PET = { "Pet · All Specs", "Begleiter · alle Specs" },
-    HUNTER_SEC_TRACK = { "Tracking · All Specs", "Aufspüren · alle Specs" },
+    HUNTER_SEC_MARK = { "Hunter's Mark", "Mal des Jägers" },
+    HUNTER_SEC_STING = { "Serpent Sting", "Schlangenbiss" },
+    HUNTER_SEC_PET = { "Pet", "Begleiter" },
+    HUNTER_SEC_TRACK = { "Tracking", "Aufspüren" },
     HUNTER_AUTO = { "Auto", "Auto" },
     HUNTER_ON = { "On", "An" },
     HUNTER_OFF = { "Off", "Aus" },
-    HUNTER_WEAVE = { "Survival Tile", "Survival-Kachel" },
+    HUNTER_WEAVE = { "Survival Tile", "Überleben-Kachel" },
     HUNTER_WEAVE_TIP = {
         "With Expose Prey alone, Auto shows your next shot. Choose On if you want to weave too.",
         "Mit Expose Prey allein zeigt Auto deinen nächsten Schuss. Wähl An, wenn du trotzdem weaven willst.",
@@ -72,10 +72,9 @@ S.Text({
     HUNTER_TIMERS_4 = { "4 Icons", "4 Symbole" },
     HUNTER_TIMERS_COMPACT = { "Compact", "Kompakt" },
     HUNTER_TIMERS_TIP = {
-        "Watch the line on Raptor Strike for your next swing, or pick 4 Icons to see the seconds next to Auto "
-            .. "Shot. Compact keeps just the next move.",
-        "Die Linie auf Raptor Strike zeigt deinen nächsten Schwung. Mit 4 Symbolen siehst du die Sekunden neben "
-            .. "Auto Shot, mit Kompakt nur den nächsten Schritt.",
+        "3 Icons shows swing timing on Raptor Strike, 4 Icons adds Auto Shot seconds, Compact only the next move.",
+        "3 Symbole zeigen den Schwung auf Raptorstoß, 4 Symbole dazu Auto-Shot-Sekunden, Kompakt nur den nächsten "
+            .. "Schritt.",
     },
     HUNTER_WEAVE_MODE = { "Weave Style", "Weave-Modus" },
     HUNTER_WEAVE_MODE_TIP = {
@@ -86,21 +85,18 @@ S.Text({
     HUNTER_MODE_MELEE = { "Melee", "Nahkampf" },
     HUNTER_TRAP = { "Trap in Melee", "Falle im Nahkampf" },
     HUNTER_TRAP_TIP = {
-        "TRAP shows when you can drop Immolation Trap or Explosive Trap between swings. Choose On to see it even "
-            .. "with the Survival Tile off.",
-        "Bei TRAP kannst du zwischen den Schlägen eine Feuerbrand- oder Sprengfalle legen. Mit An siehst du den "
-            .. "Hinweis auch ohne Survival-Kachel.",
+        "TRAP when Immolation or Explosive Trap fits between swings. On shows it without the Survival Tile.",
+        "TRAP, wenn Feuerbrand- oder Sprengfalle zwischen Schläge passt. Mit An auch ohne Überleben-Kachel.",
     },
     HUNTER_WINDOW = { "Time to Go In", "Zeit zum Reingehen" },
     HUNTER_WINDOW_TIP = {
-        "How long WEAVE can show after an Auto Shot. The earlier you go in, the more time you have to get back out.",
-        "So lange kann WEAVE nach einem Auto Shot erscheinen. Je früher du reinläufst, desto mehr Zeit bleibt für "
-            .. "den Rückweg.",
+        "How long WEAVE stays open after an Auto Shot. Shorter leaves more time to get back out.",
+        "So lange bleibt WEAVE nach einem Auto Shot offen. Kürzer lässt mehr Puffer für den Rückweg.",
     },
-    HUNTER_RAPTOR_CARD = { "Raptor Strike damage", "Schaden von Raptorstoß" },
+    HUNTER_RAPTOR_CARD = { "Raptor Strike Damage", "Schaden von Raptorstoß" },
     HUNTER_RAPTOR_CARD_TIP = {
-        "Shows the hit beside your target. If you use Weave Cards, the hit goes on that card instead.",
-        "Zeigt den Treffer neben deinem Ziel. Hast du Weave-Karten an, steht der Schaden dort.",
+        "Damage card beside your target. With Weave Cards on, it joins that card.",
+        "Schadenskarte neben deinem Ziel. Mit Weave-Karten steht der Treffer dort mit drauf.",
     },
     HUNTER_CARD = { "Weave Cards", "Weave-Karten" },
     HUNTER_CARD_TIP = {
@@ -154,10 +150,8 @@ S.Text({
     },
     HUNTER_TRACK_DUNGEON = { "Key in Dungeons", "Taste in Dungeons" },
     HUNTER_TRACK_DUNGEON_TIP = {
-        "Picker opens a small bar at your cursor with the right one marked. Cycle goes through the types of this "
-            .. "dungeon.",
-        "Leiste öffnet eine kleine Auswahl am Cursor, die passende ist markiert. Wechseln geht die Typen des "
-            .. "Dungeons durch.",
+        "Picker opens a cursor bar with the right type marked. Cycle steps through this dungeon's types.",
+        "Leiste öffnet eine Auswahl am Cursor mit markiertem Typ. Wechseln schaltet die Dungeon-Typen durch.",
     },
     HUNTER_TRACK_PICKER = { "Picker", "Leiste" },
     HUNTER_TRACK_CYCLE = { "Cycle", "Wechseln" },
@@ -181,10 +175,8 @@ S.Text({
     HUNTER_HAWK_TILE = { "Hawk Tile", "Falken-Kachel" },
     HUNTER_HAWK = { "Hawk Tile", "Falken-Kachel" },
     HUNTER_HAWK_TIP = {
-        "Hawk and Arcane Shot share a cooldown. HAWK comes first if you're missing a hawk or the older one is "
-            .. "about to leave.",
-        "Falke und Arkaner Schuss teilen sich einen Cooldown. HAWK hat Vorrang, wenn ein Falke fehlt oder der "
-            .. "ältere bald verschwindet.",
+        "HAWK overrides Arcane Shot on their shared cooldown when a hawk is missing or about to expire.",
+        "HAWK geht vor Arkanem Schuss, wenn ein Falke fehlt oder der ältere bald ausläuft.",
     },
     HUNTER_HAWK_REFRESH = { "Renew Hawk below", "Falken erneuern unter" },
     HUNTER_HAWK_REFRESH_TIP = {
@@ -195,10 +187,8 @@ S.Text({
     HUNTER_SNIPER_TILE = { "Sniper Tile", "Scharfschützen-Kachel" },
     HUNTER_SNIPER = { "Sniper Tile", "Scharfschützen-Kachel" },
     HUNTER_SNIPER_TIP = {
-        "After Sniper Shot you get extra range for up to 3 shots in 10 seconds. The marks show how many you have "
-            .. "left while you line up your next shot.",
-        "Nach Scharfschützenschuss hast du 10 Sekunden lang mehr Reichweite für bis zu 3 Schüsse. Die Striche "
-            .. "zeigen dir, wie viele noch übrig sind.",
+        "Marks the 3 extra-range shots after Sniper Shot and their 10 s beside your next shot.",
+        "Markiert die 3 Schüsse mit Extra-Reichweite (10 s) nach Scharfschützenschuss direkt an der Kachel.",
     },
 })
 
@@ -3747,26 +3737,26 @@ do
 
     -- What every hunter spec shares, on each of the three pages alike (Hunter's Mark, Serpent Sting, the pet with the
     -- aspect warning, Tracking): Mark.Wanted, Sting.Wanted, P and T ask no spec.
-    local function BuildSharedSections(page, kit)
+    local function BuildSharedSections(page, kit, visible)
         local Lk = kit.L
-        kit.Heading(page, Lk.HUNTER_SEC_MARK, 1130)
-        kit.Needs(kit.ToggleRow(page, "hunterMark", Lk.HUNTER_MARK, Lk.HUNTER_MARK_TIP), "exposePrey")
-        kit.ToggleRow(page, "hunterMarkAlways", Lk.HUNTER_MARK_ALWAYS, Lk.HUNTER_MARK_ALWAYS_TIP)
-        kit.Heading(page, Lk.HUNTER_SEC_STING, 1978)
+        kit.Section(page, Lk.HUNTER_SEC_MARK, visible)
+        kit.Needs(kit.ToggleRow(page, "hunterMark", Lk.HUNTER_MARK, Lk.HUNTER_MARK_TIP, nil, visible), "exposePrey")
+        kit.ToggleRow(page, "hunterMarkAlways", Lk.HUNTER_MARK_ALWAYS, Lk.HUNTER_MARK_ALWAYS_TIP, nil, visible)
+        kit.Section(page, Lk.HUNTER_SEC_STING, visible)
         kit.SegmentRow(page, "hunterSting", Lk.HUNTER_STING, Lk.HUNTER_STING_TIP, 180,
-            { { "auto", Lk.HUNTER_AUTO }, { "on", Lk.HUNTER_ON }, { "off", Lk.HUNTER_OFF } })
-        kit.Heading(page, Lk.HUNTER_SEC_PET, 883)
-        kit.ToggleRow(page, "hunterPetLow", Lk.HUNTER_PET_LOW, Lk.HUNTER_PET_LOW_TIP)
+            { { "auto", Lk.HUNTER_AUTO }, { "on", Lk.HUNTER_ON }, { "off", Lk.HUNTER_OFF } }, false, nil, visible)
+        kit.Section(page, Lk.HUNTER_SEC_PET, visible)
+        kit.ToggleRow(page, "hunterPetLow", Lk.HUNTER_PET_LOW, Lk.HUNTER_PET_LOW_TIP, nil, visible)
         kit.SliderRow(page, "hunterPetLowAt", Lk.HUNTER_PET_LOW_AT, Lk.HUNTER_PET_LOW_AT_TIP,
-            0.10, 0.50, 0.05, kit.Percent, true).dimBy = "hunterPetLow"
-        kit.Needs(kit.ToggleRow(page, "hunterPetOut", Lk.HUNTER_PET_OUT, Lk.HUNTER_PET_OUT_TIP), "loneWolf")
-        kit.ToggleRow(page, "hunterNoPet", Lk.HUNTER_NO_PET, Lk.HUNTER_NO_PET_TIP)
-        kit.ToggleRow(page, "hunterAspectWarn", Lk.HUNTER_ASPECT_WARN, Lk.HUNTER_ASPECT_WARN_TIP)
-        kit.Heading(page, Lk.HUNTER_SEC_TRACK, 19883)
-        kit.Needs(kit.ToggleRow(page, "hunterTrack", Lk.HUNTER_TRACK, Lk.HUNTER_TRACK_TIP), "improvedTracking")
-        kit.Needs(kit.KeybindRow(page, TRACK_BINDING, Lk.HUNTER_TRACK_KEY, Lk.HUNTER_TRACK_KEY_TIP), "improvedTracking")
+            0.10, 0.50, 0.05, kit.Percent, true, nil, visible).dimBy = "hunterPetLow"
+        kit.Needs(kit.ToggleRow(page, "hunterPetOut", Lk.HUNTER_PET_OUT, Lk.HUNTER_PET_OUT_TIP, nil, visible), "loneWolf")
+        kit.ToggleRow(page, "hunterNoPet", Lk.HUNTER_NO_PET, Lk.HUNTER_NO_PET_TIP, nil, visible)
+        kit.ToggleRow(page, "hunterAspectWarn", Lk.HUNTER_ASPECT_WARN, Lk.HUNTER_ASPECT_WARN_TIP, nil, visible)
+        kit.Section(page, Lk.HUNTER_SEC_TRACK, visible)
+        kit.Needs(kit.ToggleRow(page, "hunterTrack", Lk.HUNTER_TRACK, Lk.HUNTER_TRACK_TIP, nil, visible), "improvedTracking")
+        kit.Needs(kit.KeybindRow(page, TRACK_BINDING, Lk.HUNTER_TRACK_KEY, Lk.HUNTER_TRACK_KEY_TIP, nil, visible), "improvedTracking")
         kit.Needs(kit.SegmentRow(page, "hunterTrackDungeon", Lk.HUNTER_TRACK_DUNGEON, Lk.HUNTER_TRACK_DUNGEON_TIP, 180,
-            { { "picker", Lk.HUNTER_TRACK_PICKER }, { "cycle", Lk.HUNTER_TRACK_CYCLE } }), "improvedTracking")
+            { { "picker", Lk.HUNTER_TRACK_PICKER }, { "cycle", Lk.HUNTER_TRACK_CYCLE } }, false, nil, visible), "improvedTracking")
     end
     H.BuildSharedSections = BuildSharedSections
 
@@ -3775,7 +3765,7 @@ do
         sample = Sample, sub = L.HUNTER_PAGE_SUB, segW = 240,
         build = function(page, kit)
             local Lk = kit.L
-            kit.Heading(page, Lk.HUNTER_SEC_SURVIVAL, 2973)
+            kit.Heading(page, Lk.HUNTER_SEC_SURVIVAL)
             kit.SegmentRow(page, "hunterWeave", Lk.HUNTER_WEAVE, Lk.HUNTER_WEAVE_TIP, 180,
                 { { "auto", Lk.HUNTER_AUTO }, { "on", Lk.HUNTER_ON }, { "off", Lk.HUNTER_OFF } })
             kit.SegmentRow(page, "hunterWeaveView", Lk.HUNTER_TIMERS, Lk.HUNTER_TIMERS_TIP, 236,
@@ -3788,7 +3778,6 @@ do
             kit.SliderRow(page, "hunterWeaveWarn", Lk.HUNTER_WARN, Lk.HUNTER_WARN_TIP, 0.5, 3, 0.1, kit.Seconds, true)
             kit.SegmentRow(page, "hunterTrap", Lk.HUNTER_TRAP, Lk.HUNTER_TRAP_TIP, 180,
                 { { "auto", Lk.HUNTER_AUTO }, { "on", Lk.HUNTER_ON }, { "off", Lk.HUNTER_OFF } })
-            BuildSharedSections(page, kit)
         end,
     })
 
@@ -3797,11 +3786,10 @@ do
         sample = HawkSample, sub = L.HUNTER_PAGE_SUB_BM,
         build = function(page, kit)
             local Lk = kit.L
-            kit.Heading(page, Lk.HUNTER_SEC_HAWK, 1293241)
+            kit.Heading(page, Lk.HUNTER_SEC_HAWK)
             kit.Needs(kit.SegmentRow(page, "hunterHawk", Lk.HUNTER_HAWK, Lk.HUNTER_HAWK_TIP, 180,
                 { { "auto", Lk.HUNTER_AUTO }, { "on", Lk.HUNTER_ON }, { "off", Lk.HUNTER_OFF } }), "summonHawk")
             kit.SliderRow(page, "hunterHawkRefresh", Lk.HUNTER_HAWK_REFRESH, Lk.HUNTER_HAWK_REFRESH_TIP, 1, 8, 0.5, kit.Seconds, true)
-            BuildSharedSections(page, kit)
         end,
     })
 
@@ -3810,10 +3798,9 @@ do
         sample = SniperSample, sub = L.HUNTER_PAGE_SUB_MM,
         build = function(page, kit)
             local Lk = kit.L
-            kit.Heading(page, Lk.HUNTER_SEC_SNIPER, 1310687)
+            kit.Heading(page, Lk.HUNTER_SEC_SNIPER)
             kit.Needs(kit.SegmentRow(page, "hunterSniper", Lk.HUNTER_SNIPER, Lk.HUNTER_SNIPER_TIP, 180,
                 { { "auto", Lk.HUNTER_AUTO }, { "on", Lk.HUNTER_ON }, { "off", Lk.HUNTER_OFF } }), "sniperShot")
-            BuildSharedSections(page, kit)
         end,
     })
 end

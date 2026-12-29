@@ -90,10 +90,8 @@ S.Text({
     },
     WL_DEMO_BRAND = { "Demonic Brand", "Demonic Brand" },
     WL_DEMO_BRAND_TIP = {
-        "Watch for the amber timer when you can refresh Demonic Brand with Searing Pain in the last 2.5 seconds. "
-            .. "NO BRAND means it's missing.",
-        "Kannst du Demonic Brand mit Sengender Schmerz erneuern, siehst du die letzten 2,5 Sekunden in Gelb. "
-            .. "Fehlt das Mal, erscheint NO BRAND.",
+        "Timer turns amber in the last 2.5 s to refresh with Searing Pain. NO BRAND when it's missing.",
+        "Wird in den letzten 2,5 s orange fürs Erneuern mit Sengender Schmerz. Fehlt es, steht NO BRAND.",
     },
     WL_DEMO_NOPET = { "No Demon", "Kein Dämon" },
     WL_DEMO_NOPET_TIP = {

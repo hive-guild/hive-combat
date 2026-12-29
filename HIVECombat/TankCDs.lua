@@ -146,6 +146,7 @@ local function UnlockProfile()
     end
     return false
 end
+CD.IsTank = UnlockProfile
 
 local function DisplaySpellName(spec, spellID)
     return (spellID and S.SpellName(spellID)) or S.Name(spec.key) or spec.fallback

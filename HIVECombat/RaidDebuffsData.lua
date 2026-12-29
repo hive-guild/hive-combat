@@ -319,7 +319,7 @@ local RAW_ENTRIES = {
     {
         key = "giftOfArthas", kind = "raid", default = false,
         nameEn = "Gift of Arthas", nameDe = "Gabe von Arthas",
-        subEn = "+8 physical damage taken", subDe = "+8 körperlicher Schaden erlitten",
+        subEn = "+8 physical damage taken", subDe = "+8 erlittener körperlicher Schaden",
         spell = 11374, icon = 136066, stackable = false,
         idList = { 11374 },
     },
@@ -341,7 +341,7 @@ local RAW_ENTRIES = {
     {
         key = "judgementOfJustice", kind = "raid", default = false,
         nameEn = "Judgement of Justice", nameDe = "Richturteil der Gerechtigkeit",
-        subEn = "Prevents fleeing / limits speed", subDe = "Verhindert Fliehen / Tempo-Limit",
+        subEn = "Prevents fleeing / limits speed", subDe = "Verhindert Fliehen, begrenzt Tempo",
         spell = 20184, icon = 135971, stackable = false,
         classes = { PALADIN = true },
         idList = { 20184, 25944, 25945 },
@@ -351,7 +351,7 @@ local RAW_ENTRIES = {
     {
         key = "stormstrike", kind = "personal", default = false, personal = true,
         nameEn = "Stormstrike", nameDe = "Sturmschlag",
-        subEn = "Personal (own Nature spells)", subDe = "Persönlich (eigene Naturzauber)",
+        subEn = "Own Nature spells", subDe = "Eigene Naturzauber",
         spell = 17364, icon = 132314, stackable = false,
         classes = { SHAMAN = true },
         idList = { 17364, 410156 },
@@ -359,7 +359,7 @@ local RAW_ENTRIES = {
     {
         key = "fireVulnerability", kind = "personal", default = false, personal = true,
         nameEn = "Fire Vulnerability", nameDe = "Feuerverwundbarkeit",
-        subEn = "Personal (Improved Scorch)", subDe = "Persönlich (Verb. Versengen)",
+        subEn = "Improved Scorch", subDe = "Verbessertes Versengen",
         spell = 22959, icon = 135827, stackable = true, maxStacks = 5,
         classes = { MAGE = true },
         idList = { 22959 },
@@ -367,7 +367,7 @@ local RAW_ENTRIES = {
     {
         key = "wintersChill", kind = "personal", default = false, personal = true,
         nameEn = "Winter's Chill", nameDe = "Winterkälte",
-        subEn = "Personal (Cone of Cold stacks)", subDe = "Persönlich (Kältekegel-Stapel)",
+        subEn = "Cone of Cold stacks", subDe = "Kältekegel-Stacks",
         spell = 12579, icon = 135836, stackable = true, maxStacks = 5,
         classes = { MAGE = true },
         idList = { 11180, 12579 },
@@ -375,7 +375,7 @@ local RAW_ENTRIES = {
     {
         key = "shadowWeaving", kind = "personal", default = false, personal = true,
         nameEn = "Shadow Weaving", nameDe = "Schattenwirken",
-        subEn = "Personal (5 Shadow stacks)", subDe = "Persönlich (5 Schatten-Stapel)",
+        subEn = "5 Shadow stacks", subDe = "5 Schatten-Stacks",
         spell = 15258, icon = 136123, stackable = true, maxStacks = 5,
         classes = { PRIEST = true },
         idList = { 15257, 15258 },
@@ -383,7 +383,7 @@ local RAW_ENTRIES = {
     {
         key = "shadowVulnerability", kind = "personal", default = false, personal = true,
         nameEn = "Shadow Vulnerability", nameDe = "Schattenverwundbarkeit",
-        subEn = "Personal (Improved Shadow Bolt)", subDe = "Persönlich (Verb. Schattenblitz)",
+        subEn = "Improved Shadow Bolt", subDe = "Verbesserter Schattenblitz",
         spell = 17794, icon = 136197, stackable = false,
         classes = { WARLOCK = true },
         idList = { 17794 },

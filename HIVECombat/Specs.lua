@@ -2687,7 +2687,7 @@ function S.PlaceAnchor(a)
     end
 end
 
-local MOVER_EDGE = { 1.000, 0.812, 0.329 }
+local MOVER_EDGE = (ns.UI and ns.UI.MOVER_EDGE) or { 1.000, 0.812, 0.329 }
 -- Where an anchor's own content stands beyond its frame, for its name's tab, until its module says so
 -- itself (a.over, a.under, a.tabSide; the Protection taunt tile says its TAUNT's room itself, Prot.lua): the shield
 -- tile under the paladin's holy row, which is no mover, so its name hangs at its foot.
@@ -2765,11 +2765,46 @@ function S.DockItem(key)
         local x, y, drop = AnchorPlace(a)
         return math.floor(ns.TwistUnits(x) * scale + 0.5), math.floor((ns.TwistUnits(y) - drop) * scale + 0.5)
     end
+    local function ResetPos()
+        if a.mainClass then
+            local kx, ky = S.MainKeys(a.mainClass)
+            ns.SetOption(kx, ns.FreshOf(kx))
+            ns.SetOption(ky, ns.FreshOf(ky))
+        elseif a.relClass then
+            ns.SetOption(a.key .. "DX", ns.FreshOf(a.key .. "DX"))
+            ns.SetOption(a.key .. "DY", ns.FreshOf(a.key .. "DY"))
+        else
+            ns.SetOption(a.key .. "X", ns.FreshOf(a.key .. "X"))
+            ns.SetOption(a.key .. "Y", ns.FreshOf(a.key .. "Y"))
+            if a.side and a.linkKey then
+                ns.SetOption(a.linkKey, ns.FreshOf(a.linkKey))
+            end
+            if a.key == "consumables" then
+                ns.SetOption("consumablesWrap", ns.FreshOf("consumablesWrap"))
+            end
+            if a.chipOwnerKey and ns.db and type(ns.db.chipAutoDrop) == "table" then
+                ns.db.chipAutoDrop[a.key] = nil
+            end
+        end
+        local sk = a.scaleKey or "twistScale"
+        ns.SetOption(sk, ns.FreshOf(sk))
+        if a.mainClass then
+            S.PlaceMains(a.mainClass)
+            if a.mainClass == "PALADIN" then
+                if ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
+                if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
+            end
+            S.OnOption(sk)
+        else
+            S.OnOption()
+        end
+    end
     return {
         key = key, frame = a.frame, scaleKey = a.scaleKey or "twistScale",
         getScale = function() return S.AnchorScale(a) end,
         getRect = Rect, extraRight = ExtraRight,
         getScreenPos = GetScreenPos, setScreenPos = SaveScreenPos,
+        resetPos = ResetPos,
         onParentMove = a.OnDockParent,
     }
 end
@@ -3305,13 +3340,18 @@ function S.BlessingDock(width)
     if not plate then return end
     local x = plate.hintWidth
     if hintAnchor.noticeRoom and x + width > hintAnchor.noticeRoom then return end
+    if plate.SetJoinRight then plate:SetJoinRight(true) end
     return x, plate.hintY
 end
 
 local function DockAura(node)
-    if not (node and node.active and node.side and node.dock and node.previous) then return end
+    if not (node and node.active and node.side and node.dock and node.previous) then
+        if hints.blessing and hints.blessing.SetJoinRight then hints.blessing:SetJoinRight(false) end
+        return
+    end
     local x, y = S.BlessingDock(node.side.width)
     local paired = x ~= nil
+    if hints.blessing and hints.blessing.SetJoinRight then hints.blessing:SetJoinRight(paired) end
     -- On a narrow screen, or when the seal is the only hint, use the next free
     -- row below. A full hint column leaves the aura in the native column above.
     if not paired and (hints.seal or hints.blessing) and hints.shownCount < S.HINT.MAX then
@@ -3770,6 +3810,7 @@ local function Lay()
             -- to its own text + right padding so short alerts like NO AURA / NO BLESSING never carry empty space.
             plate:SetWidth(pw)
             widest = math.max(widest, FitHint(plate, i, pw))
+            if plate.SetJoinRight then plate:SetJoinRight(false) end
             if h.word == "NO BLESSING" then hints.blessing = plate end
             local click = h.action and h.action.onClick or nil
             plate.onClick = click
@@ -5140,7 +5181,12 @@ function S.NativeCount(button, host, opts)
     if not (ns.UI and ns.UI.CountChip) then return nil, nil, false end
     local gate = CreateFrame("StatusBar", nil, opts.parent or button)
     gate:SetAllPoints(host or button)
-    local chip = ns.UI.CountChip(gate, { field = gate, wide = opts.wide, up = not S.CARD.ROW and opts.up or host and S.CardFoot(host) or S.TILE.RUN_H, plain = not S.CARD.ROW })
+    local chip = ns.UI.CountChip(gate, {
+        field = gate,
+        wide = opts.wide,
+        up = not S.CARD.ROW and opts.up or host and S.CardFoot(host) or S.TILE.RUN_H,
+        plain = opts.plain or not S.CARD.ROW,
+    })
     if not S.CARD.ROW and opts.up == S.CARD.COUNT or host and rawget(host, "hpCardW") then S.CardCount(chip) end
     local okCount = pcall(button.SetApplicationCount, button, chip.text, opts.formatter and { formatter = opts.formatter } or {})
         or (opts.formatter and pcall(button.SetApplicationCount, button, chip.text, {}))
@@ -5206,13 +5252,15 @@ function S.TimedStackFace(parent, opts)
         and pcall(shade.SetGradient, shade, "VERTICAL", _G.CreateColor(0, 0, 0, 0), _G.CreateColor(0, 0, 0, 0.52))
     if not okGrad then shade:SetColorTexture(0, 0, 0, 0.28) end
     local barBack, barTrack
-    -- Both ends of the bar: along the top, or on the card's strip at the foot.
+    -- Both ends of the bar: along the top, along the bottom (opts.bottom), or on the card's strip at the foot.
     local edge, up, inset, high = "TOP", -1, cell and 2 or 1, runH
     if opts.foot and kit and UI and UI.MARKS then
         edge, up, inset, high = "BOTTOM", S.CARD.LINE, S.CARD.IN, UI.MARKS.H
         barBack = S.CardStrip(face, face)
         barTrack = barBack[3]
         icon:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -1, 8)
+    elseif opts.bottom then
+        edge, up, inset, high = "BOTTOM", 1, 1, runH
     end
     local function Along(region, by)
         region:SetPoint(edge .. "LEFT", face, edge .. "LEFT", by, up)
@@ -5253,12 +5301,14 @@ function S.TimedStackFace(parent, opts)
         secs:SetPoint("CENTER", textHolder, "TOP", 0, (S.CARD.H - size) / 2)
     else
         secs:SetJustifyH("LEFT")
-        secs:SetPoint("TOPLEFT", textHolder, "TOPLEFT", opts.foot and 4 or 3, opts.foot and -3 or -4)
+        secs:SetPoint("TOPLEFT", textHolder, "TOPLEFT", opts.foot and 4 or 3, opts.bottom and -2 or (opts.foot and -3 or -4))
     end
     if opts.secs ~= nil then secs:SetText(tostring(opts.secs)) end
+    local chipPlain = opts.foot == true or opts.bottom == true
+    local chipUp = opts.foot and S.CARD.COUNT or (opts.bottom and (runH + 1) or nil)
     local chip
     if opts.stacks ~= nil and UI and UI.CountChip then
-        chip = UI.CountChip(textHolder, { field = face, up = opts.foot and S.CARD.COUNT or nil, plain = opts.foot })
+        chip = UI.CountChip(textHolder, { field = face, up = chipUp, plain = chipPlain })
         chip:SetFrameLevel(textHolder:GetFrameLevel() + 1)
         if opts.foot then S.CardCount(chip) end
         chip:SetCount(opts.stacks)
@@ -5266,7 +5316,7 @@ function S.TimedStackFace(parent, opts)
     face.hpBar, face.hpChip = bar, chip   -- as measured by the tests with every other field's
     return {
         frame = face, cell = cell, icon = icon, fixedIcon = opts.art ~= nil, shade = shade, barBack = barBack, barTrack = barTrack,
-        bar = bar, textHolder = textHolder, secs = secs, chip = chip, chipUp = opts.foot and S.CARD.COUNT or nil,
+        bar = bar, textHolder = textHolder, secs = secs, chip = chip, chipUp = chipUp, plain = chipPlain,
     }
 end
 
@@ -5297,6 +5347,7 @@ function S.BindTimedStack(button, faceObj, opts)
         max = opts.max or 5,
         formatter = stackFmt,
         up = faceObj.chipUp,
+        plain = faceObj.plain,
     })
     if gate and gate.SetFrameLevel then
         gate:SetFrameLevel(faceObj.textHolder:GetFrameLevel() + 1)

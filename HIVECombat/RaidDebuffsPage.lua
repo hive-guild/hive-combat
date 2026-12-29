@@ -14,14 +14,8 @@ local UI = ns.UI
 local m = RD.module
 
 S.Text({
-    RD_WARN_LIMIT_HINT = { "No sound and no border change in combat", "Kein Ton und kein Rahmenwechsel im Kampf" },
-    RD_GRID_FMT_ONE = { "%d x %d px (1 row · %d active)", "%d x %d px (1 Zeile · %d aktiv)" },
-    RD_GRID_FMT_MULTI = { "%d x %d px (%d rows · %d active)", "%d x %d px (%d Zeilen · %d aktiv)" },
-    RD_GRID_EMPTY = {
-        "Nothing picked yet. Choose below or take a preset.",
-        "Noch nichts ausgewählt. Such dir unten was aus oder nimm eine Vorlage.",
-    },
     RD_COUNT_FMT = { "%d selected", "%d ausgewählt" },
+    RD_PRESET_LABEL = { "Preset:", "Vorlage:" },
     RD_CAT_ALL = { "All", "Alle" },
     RD_CAT_GROUPS_SHORT = { "One Counts", "Einer zählt" },
     RD_CAT_RAID_SHORT = { "Raid", "Raid" },
@@ -40,7 +34,7 @@ S.Text({
 local C = {
     MAX_ROWS = 40,
     ROW_H = 52,
-    PRESET_H = 36,
+    PRESET_H = 30,
     CAT_H = 36,
     PENDING_H = 32,
     PERSONAL_NOTE_H = 56,
@@ -59,17 +53,10 @@ local C = {
     },
 }
 
-local function Db() return ns.db or {} end
 local function Off() return not RD.Enabled() end
-local function NotHighlight() return Off() or Db().rdMissing ~= "highlight" end
-local function WarnMasterDim() return Off() or Db().rdTimer == false end
-local function WarnSubDim() return Off() or Db().rdTimer == false or Db().rdWarn == false end
-local function BgDim() return Off() or Db().rdMissing == "hide" end
 local function ClassNow() return (ns.PlayerClass and ns.PlayerClass()) or S.class end
 
 local function IntFormat(v) return ("%d"):format(math.floor((tonumber(v) or 0) + 0.5)) end
-local function PxFormat(v) return ("%d px"):format(math.floor((tonumber(v) or 0) + 0.5)) end
-local function SecFormat(v) return ("%d s"):format(math.floor((tonumber(v) or 0) + 0.5)) end
 
 local function BuildSearchTip(def, subText)
     local parts = {}
@@ -144,15 +131,17 @@ local function BuildDebuffManager(page, kit, debuffsHead)
         return b
     end
 
-    -- 5 Role Presets strip (Tank · Melee · Caster · Healer · Raid Lead).
+    -- 5 Role Presets pills (Tank · Melee · Caster · Healer · Raid Lead), separated cleanly above the filter tabs.
     local presetWrap = CreateFrame("Frame", nil, page)
     presetWrap:SetHeight(C.PRESET_H)
     local presetBar = CreateFrame("Frame", nil, presetWrap)
     presetBar:SetHeight(C.PRESET_H)
     presetBar:SetPoint("TOPLEFT", presetWrap, "TOPLEFT", 8, 0)
     presetBar:SetPoint("TOPRIGHT", presetWrap, "TOPRIGHT", -8, 0)
-    UI.Fill(presetBar, "BACKGROUND", COL.inset, 1):SetAllPoints()
-    UI.Border(presetBar, COL.line, 1, "BORDER", 0.85)
+    local presetLbl = WK.Text(presetBar, "META", COL.dim, L.RD_PRESET_LABEL)
+    presetLbl:SetPoint("LEFT", presetBar, "LEFT", 2, 0)
+    presetLbl:SetJustifyH("LEFT")
+    if presetLbl.SetWordWrap then presetLbl:SetWordWrap(false) end
 
     local RefreshAll
 
@@ -160,13 +149,9 @@ local function BuildDebuffManager(page, kit, debuffsHead)
         local p = Data.PRESETS[i]
         local b = CreateFrame("Button", nil, presetBar)
         b:SetHeight(C.PRESET_H - 2)
-        b.bg = UI.Fill(b, "BACKGROUND", COL.menuHover, 0)
+        b.bg = UI.Fill(b, "BACKGROUND", COL.menuRaised, 0.72)
         b.bg:SetAllPoints()
-        b.sep = UI.Fill(b, "BORDER", COL.line, 0.45)
-        b.sep:SetWidth(1)
-        b.sep:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -4)
-        b.sep:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 4)
-        b.sep:SetShown(i > 1)
+        b.rim = UI.Border(b, COL.line, 1, "BORDER", 0.75)
         b.accent = UI.Fill(b, "OVERLAY", COL.lit, 1)
         b.accent:SetHeight(2)
         b.accent:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 1, 0)
@@ -185,7 +170,10 @@ local function BuildDebuffManager(page, kit, debuffsHead)
             RD.ApplyPreset(self._presetKey)
         end)
         b:SetScript("OnEnter", function(self)
-            if not self._active then UI.Paint(self.bg, COL.menuHover, WIN.HOVER) end
+            if not self._active then
+                UI.Paint(self.bg, COL.selected, 0.65)
+                UI.PaintBorder(self.rim, COL.menuOn, 0.85)
+            end
             if UI.ShowTip then
                 local names = {}
                 for j = 1, #p.keys do
@@ -196,12 +184,15 @@ local function BuildDebuffManager(page, kit, debuffsHead)
             end
         end)
         b:SetScript("OnLeave", function(self)
-            if not self._active then UI.Paint(self.bg, COL.menuHover, 0) end
+            if not self._active then
+                UI.Paint(self.bg, COL.menuRaised, 0.72)
+                UI.PaintBorder(self.rim, COL.line, 0.75)
+            end
             if UI.HideTip then UI.HideTip() end
         end)
         state.presetBtns[i] = b
     end
-    kit.Place(page, presetWrap, C.PRESET_H + 4)
+    kit.Place(page, presetWrap, C.PRESET_H + 8)
 
     -- Category filter strip (All · Groups · Raid · Personal).
     local catWrap = CreateFrame("Frame", nil, page)
@@ -402,12 +393,20 @@ local function BuildDebuffManager(page, kit, debuffsHead)
         state.rows[i] = r
     end
 
+    local function BarWidth(bar)
+        local barW = bar.GetWidth and bar:GetWidth() or 0
+        if not (type(barW) == "number" and barW > 120) then
+            local parent = bar.GetParent and bar:GetParent()
+            local ww = parent and parent.GetWidth and parent:GetWidth() or 0
+            barW = (type(ww) == "number" and ww > 136) and (ww - 16) or WK.InnerWidth()
+        end
+        return barW
+    end
+
     local function LayoutStrip(bar, btns)
         local n = #btns
         if n == 0 then return end
-        local barW = bar.GetWidth and bar:GetWidth() or 0
-        if not (type(barW) == "number" and barW > 120) then barW = 580 end
-        local innerW = barW - 2
+        local innerW = BarWidth(bar) - 2
         local eachW = math.floor(innerW / n)
         for i = 1, n do
             local b = btns[i]
@@ -415,6 +414,25 @@ local function BuildDebuffManager(page, kit, debuffsHead)
             b:SetWidth(w)
             b:ClearAllPoints()
             b:SetPoint("LEFT", bar, "LEFT", 1 + (i - 1) * eachW, 0)
+        end
+    end
+
+    local function LayoutPresetPills()
+        local btns = state.presetBtns
+        local n = #btns
+        if n == 0 then return end
+        local gap = 6
+        local labelW = math.ceil(UI.TextWidth(presetLbl)) + 12
+        local availW = math.max(120, BarWidth(presetBar) - labelW)
+        local eachW = math.floor((availW - (n - 1) * gap) / n)
+        local x = labelW
+        for i = 1, n do
+            local b = btns[i]
+            local w = (i == n) and (availW - (n - 1) * (eachW + gap)) or eachW
+            b:SetWidth(w)
+            b:ClearAllPoints()
+            b:SetPoint("LEFT", presetBar, "LEFT", x, 0)
+            x = x + w + gap
         end
     end
 
@@ -490,14 +508,15 @@ local function BuildDebuffManager(page, kit, debuffsHead)
             UI.Tint(countFs, activeCount > 0 and not Off() and SIG.run.text or COL.dim)
         end
 
-        -- Update Role Presets strip.
-        LayoutStrip(presetBar, state.presetBtns)
+        -- Update Role Presets pills.
+        LayoutPresetPills()
         local curPreset = RD.ActivePreset()
         for i = 1, #state.presetBtns do
             local b = state.presetBtns[i]
             local active = curPreset == b._presetKey
             b._active = active
-            UI.Paint(b.bg, COL.selected, active and 0.9 or 0)
+            UI.Paint(b.bg, active and COL.selected or COL.menuRaised, active and 0.95 or 0.72)
+            UI.PaintBorder(b.rim, active and COL.menuMark or COL.line, active and 0.95 or 0.75)
             b.accent:SetShown(active)
             UI.Tint(b.lbl, active and COL.text or COL.dim)
         end
@@ -624,6 +643,7 @@ local function BuildDebuffManager(page, kit, debuffsHead)
         if rawget(page, "_rdState") then RefreshAll(true) end
     end)
     RefreshAll(true)
+    page.FitContents = function() RefreshAll(true) end
     page._rdState = state
     page._rdPresetBar = presetBar
     page._rdCatBar = catBar
@@ -668,59 +688,37 @@ S.Page({
         kit.Place(page, pendWrap, C.PENDING_H, function() return RD.IsPending() == true end)
         page._rdPending = pendWrap
 
-        -- Section 1: Visibility & Target
-        kit.Heading(page, L.RD_SEC_GENERAL, "Ability_Warrior_Sunder")
-        local shownIn = kit.SegmentRow(page, "rdShow", L.RD_SHOW, L.RD_SHOW_TIP, 344, {
+        -- Primary task first: Tracked Debuffs (Role Presets + Categories + Searchable Rows).
+        local debuffsHead = kit.Heading(page, L.RD_SEC_DEBUFFS)
+        BuildDebuffManager(page, kit, debuffsHead)
+
+        -- Compact core settings below in two balanced columns (icon size lives centrally under Layout > Sizes).
+        kit.Heading(page, L.RD_SEC_GENERAL).column = 1
+        kit.SegmentRow(page, "rdShow", L.RD_SHOW, L.RD_SHOW_TIP, 320, {
             { "always", L.RD_SHOW_ALWAYS },
             { "party", L.RD_SHOW_PARTY },
             { "raid", L.RD_SHOW_RAID },
             { "partyRaid", L.RD_SHOW_PARTY_RAID },
-        }); shownIn.wide = true; shownIn.dimBy = Off
-        kit.SegmentRow(page, "rdTarget", L.RD_TARGET, L.RD_TARGET_TIP, 304, {
+        }).dimBy = Off
+        kit.SegmentRow(page, "rdTarget", L.RD_TARGET, L.RD_TARGET_TIP, 288, {
             { "all", L.RD_TARGET_ALL },
             { "elite", L.RD_TARGET_ELITE },
             { "boss", L.RD_TARGET_BOSS },
         }).dimBy = Off
-
-        -- Section 2: Missing Debuffs & Warnings
-        kit.Heading(page, L.RD_SEC_MISSING, "Spell_Shadow_CurseOfSargeras")
         kit.SegmentRow(page, "rdMissing", L.RD_MISSING, L.RD_MISSING_TIP, 288, {
             { "dim", L.RD_MISSING_DIM },
             { "highlight", L.RD_MISSING_HIGHLIGHT },
             { "hide", L.RD_MISSING_HIDE },
         }).dimBy = Off
-        kit.ToggleRow(page, "rdHighlightCombat", L.RD_HIGHLIGHT_COMBAT, L.RD_HIGHLIGHT_COMBAT_TIP).dimBy = NotHighlight
-        kit.ToggleRow(page, "rdWarn", L.RD_WARN, L.RD_WARN_TIP, L.RD_WARN_LIMIT_HINT).dimBy = WarnMasterDim
-        kit.SliderRow(page, "rdWarnAt", L.RD_WARN_AT, L.RD_WARN_AT_TIP, 3, 10, 1, SecFormat, true).dimBy = WarnSubDim
-        kit.ToggleRow(page, "rdWarnBlink", L.RD_WARN_BLINK, L.RD_WARN_BLINK_TIP).dimBy = WarnSubDim
 
-        -- Section 3: Grid & Size + live pixel readout & Unlock button
-        kit.Heading(page, L.RD_SEC_LAYOUT, "INV_Misc_Map_01")
+        kit.Heading(page, L.RD_SEC_LAYOUT).column = 2
         kit.SliderRow(page, "rdPerRow", L.RD_PER_ROW, L.RD_PER_ROW_TIP, 1, 16, 1, IntFormat, true).dimBy = Off
         kit.SegmentRow(page, "rdGrowH", L.RD_GROW_H, L.RD_GROW_H_TIP, 228, {
             { "left", L.RD_GROW_LEFT },
             { "center", L.RD_GROW_CENTER },
             { "right", L.RD_GROW_RIGHT },
         }).dimBy = Off
-        kit.SegmentRow(page, "rdGrowV", L.RD_GROW_V, L.RD_GROW_V_TIP, 200, {
-            { "down", L.RD_GROW_DOWN },
-            { "up", L.RD_GROW_UP },
-        }).dimBy = Off
-        kit.SliderRow(page, "rdSize", L.RD_SIZE, L.RD_SIZE_TIP, 28, 44, 2, PxFormat, true).dimBy = Off
-        kit.SliderRow(page, "rdGapX", L.RD_GAP_X, L.RD_GAP_X_TIP, 0, 12, 2, PxFormat, true).dimBy = Off
-        kit.SliderRow(page, "rdGapY", L.RD_GAP_Y, L.RD_GAP_Y_TIP, 0, 12, 2, PxFormat, true).dimBy = Off
-
-        -- Section 4: Icon Details (rdBg dims automatically in Hide mode)
-        kit.Heading(page, L.RD_SEC_DISPLAY, "INV_Misc_Gem_Variety_02")
-        kit.ToggleRow(page, "rdBg", L.RD_BG, L.RD_BG_TIP).dimBy = BgDim
-        kit.ToggleRow(page, "rdSwipe", L.RD_SWIPE, L.RD_SWIPE_TIP).dimBy = Off
-        kit.ToggleRow(page, "rdTimer", L.RD_TIMER, L.RD_TIMER_TIP).dimBy = Off
-        kit.ToggleRow(page, "rdStacks", L.RD_STACKS, L.RD_STACKS_TIP).dimBy = Off
         kit.ToggleRow(page, "rdClassMark", L.RD_CLASS_MARK, L.RD_CLASS_MARK_TIP).dimBy = Off
-
-        -- Section 5: Tracked Debuffs (Presets + Categories + Searchable Rows)
-        local debuffsHead = kit.Heading(page, L.RD_SEC_DEBUFFS, nil, L.RD_SEC_DEBUFFS)
-        BuildDebuffManager(page, kit, debuffsHead)
     end,
 })
 

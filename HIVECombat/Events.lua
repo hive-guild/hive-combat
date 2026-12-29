@@ -1696,10 +1696,9 @@ C.LOG_EXTRAS = {
     -- account's other characters (Blizzard's filters are the account's), so no class asks for a reload.
     { event = "DAMAGE_SHIELD", key = "logShieldHits", paladin = true },
 }
--- Unset is the default (on), false is off, anything unreadable adds nothing.
-local function ExtraWanted(key)
-    local v = ns.db[key]
-    return Plain(v) and (v == nil or v == true)
+-- Extra combat-log lines stay on; old saved false values no longer turn them off.
+local function ExtraWanted()
+    return true
 end
 
 -- Plan on private copies. Only SaveLogColors applies it, at PLAYER_LOGOUT.
@@ -1731,6 +1730,10 @@ local function LogColorPlan(f)
                 elseif intact then
                     unticked[extra.event] = true
                 end
+            elseif PublicTable(item) and item.unticked == true and intact and base.events[extra.event] ~= true then
+                unticked[extra.event] = true
+            elseif PublicTable(saved.seen) and saved.seen[extra.event] == true and intact and base.events[extra.event] ~= true then
+                unticked[extra.event] = true
             end
         end
     end
@@ -1755,7 +1758,7 @@ local function LogColorPlan(f)
     end
     local desired = CopySetting(base)
     for _, extra in ipairs(C.LOG_EXTRAS) do
-        if ExtraWanted(extra.key) and not unticked[extra.event]
+        if ExtraWanted() and not unticked[extra.event]
             and (not extra.paladin or ns.sealClass or owned[extra.event]) then
             desired.events[extra.event] = true
         end
@@ -1785,12 +1788,19 @@ local function LogColorPlan(f)
             desired.colors[name] = CopySetting(value)
         end
     end
-    local backup = {version=2,settings={},colors={},events={}}
+    local backup = {version=2,settings={},colors={},events={},seen={}}
     for _, part in ipairs(C.LOG_PARTS) do
         for key, value in pairs(desired[part]) do
             if not SameSetting(value, base[part][key]) then
                 backup[part][key] = {value=CopySetting(base[part][key]),applied=CopySetting(value)}
             end
+        end
+    end
+    for _, extra in ipairs(C.LOG_EXTRAS) do
+        if unticked[extra.event] then
+            backup.events[extra.event] = { unticked = true }
+        elseif desired.events[extra.event] == true then
+            backup.seen[extra.event] = true
         end
     end
     return desired, backup, not SameSetting(parts, desired), unticked
@@ -1893,7 +1903,7 @@ local function HighlightClashes(f)
     end
     if ns.db then
         for _, extra in ipairs(C.LOG_EXTRAS) do
-            if ExtraWanted(extra.key) and (not extra.paladin or ns.sealClass) then active[extra.event] = true end
+            if ExtraWanted() and (not extra.paladin or ns.sealClass) then active[extra.event] = true end
         end
     end
     local variants = LogVariants(active, false)
@@ -2116,12 +2126,9 @@ function SaveLogColors()
     end
     repairRequested = false
     if not f then return end
-    local desired, backup, changed, unticked = LogColorPlan(f)
+    local desired, backup, changed = LogColorPlan(f)
     if not desired then return end
     if not repaired then SelectMyActions() end
-    for _, extra in ipairs(C.LOG_EXTRAS) do
-        if unticked[extra.event] then ns.db[extra.key] = false end
-    end
     if changed then
         local parts = LogParts(f)
         for _, part in ipairs(C.LOG_PARTS) do
@@ -2440,13 +2447,11 @@ function LogWatch.Header(w)
         _G.COMBATLOG_FILTER_MINE, _G.COMBATLOG_FILTER_MY_PET, _G.QUICKBUTTON_NAME_MY_ACTIONS,
         _G.Blizzard_CombatLog_CurrentSettings, _G.Blizzard_CombatLog_Filters)
     if not PublicTable(db) then w.unsafe = true; return end
-    local swing, spell, extra, shield, backup = LogWatch.Values(w, db.logSwingMisses, db.logSpellMisses,
-        db.logExtraAttacks, db.logShieldHits, db.logColorsBackup)
+    local backup = LogWatch.Values(w, db.logColorsBackup)
     w.sameHeader = function()
         return ns.db == db and ns.sealClass == seal and _G.COMBATLOG_FILTER_MINE == mine and _G.COMBATLOG_FILTER_MY_PET == pet
             and _G.QUICKBUTTON_NAME_MY_ACTIONS == name and _G.Blizzard_CombatLog_CurrentSettings == current
-            and _G.Blizzard_CombatLog_Filters == saved and db.logSwingMisses == swing and db.logSpellMisses == spell
-            and db.logExtraAttacks == extra and db.logShieldHits == shield and db.logColorsBackup == backup
+            and _G.Blizzard_CombatLog_Filters == saved and db.logColorsBackup == backup
     end
     return PublicTable(current) and current or nil, PublicTable(saved) and saved or nil
 end
@@ -2749,6 +2754,16 @@ local function ReadLogSettings()
     ns.swingMissLines = readCurrent.filters[1].eventList.SWING_MISSED == true
     ns.spellMissLines = readCurrent.filters[1].eventList.SPELL_MISSED == true
     readProof = w
+end
+
+function ns.LogEventOff(event)
+    if ns.LogStatus and ns.LogStatus() ~= nil then return false end
+    local cur = _G.Blizzard_CombatLog_CurrentSettings
+    if not PublicTable(cur) or not PublicTable(cur.filters) or not PublicTable(cur.filters[1]) then return false end
+    local list = cur.filters[1].eventList
+    if not PublicTable(list) then return false end
+    local v = list[event]
+    return Plain(v) and v ~= true
 end
 
 function ns.LogColorsPending()
@@ -5206,7 +5221,7 @@ end
 
 do
 local function Help()
-    ns.Print((ns.DEV and L.HELP_DEV or L.HELP) .. "\n" .. L.HELP_INTRO:format(ns.TITLE))
+    ns.Print(ns.DEV and L.HELP_DEV or L.HELP)
 end
 
 local function OnOff(v)
@@ -5287,7 +5302,11 @@ SlashCmdList.HIVECOMBAT = function(msg)
             local okC = ns.Consumables.SetQuickBind(want, true)
             local okT = ns.Trinkets.SetQuickBind(want, true)
             if want then
-                if okC or okT then
+                if okC and okT then
+                    if ns.Print then ns.Print(L.KB_BOTH_ON or L.CONS_KB_ON) end
+                elseif okT then
+                    if ns.Print then ns.Print(L.TRK_KB_ON or L.CONS_KB_ON) end
+                elseif okC then
                     if ns.Print then ns.Print(L.CONS_KB_ON) end
                 elseif ns.Print then
                     ns.Print(L.TRK_KB_COMBAT or L.IN_COMBAT)

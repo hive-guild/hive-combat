@@ -13,14 +13,18 @@ if not (S and PL and PL.share) then return end
 local L = ns.L
 local m = PL.module
 local sh = PL.share
-local Db, Solid, Box = sh.Db, sh.Solid, sh.Box
+local Db, Box = sh.Db, sh.Box
 local Face, FaceSize, CardFace, Style, BigRaid = PL.Face, PL.FaceSize, PL.CardFace, PL.Style, PL.BigRaid
 local ORDER, STATE_COLOR, SAMPLE, ROASTS, german = sh.ORDER, sh.STATE_COLOR, sh.SAMPLE, PL.ROASTS, sh.german
-local PAD, LAMP, GAP, LIST_GAP, LIST_PAD = sh.PAD, sh.LAMP, sh.GAP, sh.LIST_GAP, sh.LIST_PAD
+local LIST_GAP, LIST_PAD = sh.LIST_GAP, sh.LIST_PAD
 local ROW_W, ROW_H, ROW_GAP = sh.ROW_W, sh.ROW_H, sh.ROW_GAP
 local CARD_W, CARD_H = sh.CARD_W, sh.CARD_H
 local DISC = sh.SHAPES .. "circle"
 local UI = ns.UI
+
+S.Text({
+    PULL_FLASH_HINT = { "Flashes the screen edge", "Lässt den Rand aufblitzen" },
+})
 
 -- ---------------------------------------------------------------------------------------------
 -- The options page: ALL CLASSES → Pull light. Few rows, sound defaults.
@@ -65,8 +69,7 @@ S.Page({
             local map = PL.UseDps() and STRICT_HINT.dps or STRICT_HINT.healer
             return L2[map[Db().pullStrict] or map.normal]
         end
-        -- The sections' icons: a lantern, a mana potion, a red ticket.
-        kit.Heading(page, L2.PULL_SEC_LIGHT, "INV_Misc_Lantern_01")
+        kit.Heading(page, L2.PULL_SEC_LIGHT)
         -- Changing the role while editing a disabled module must never turn it on.
         local _, setMode = kit.Bind("pullLight")
         kit.SegmentRow(page, "pullLight", L2.PULL_MODE, L2.PULL_MODE_TIP, 252,
@@ -79,7 +82,7 @@ S.Page({
             { { "list", L2.PULL_STYLE_LIST }, { "light", L2.PULL_STYLE_LIGHT }, { "dot", L2.PULL_STYLE_DOT } }).dimBy = Off
         kit.SegmentRow(page, "pullCombat", L2.PULL_COMBAT, L2.PULL_COMBAT_TIP, 252,
             { { "show", L2.PULL_COMBAT_SHOW }, { "dim", L2.PULL_COMBAT_DIM }, { "hide", L2.PULL_COMBAT_HIDE } }).dimBy = Off
-        kit.Heading(page, L2.PULL_SEC_GROUP, "INV_Potion_76")
+        kit.Heading(page, L2.PULL_SEC_GROUP)
         local strict = kit.SegmentRow(page, "pullStrict", L2.PULL_STRICT, L2.PULL_STRICT_TIP, 252,
             { { "relaxed", L2.PULL_STRICT_RELAXED }, { "normal", L2.PULL_STRICT_NORMAL }, { "strict", L2.PULL_STRICT_STRICT } },
             false, StrictHint())
@@ -90,10 +93,10 @@ S.Page({
         end
         kit.ToggleRow(page, "pullDps", L2.PULL_DPS, L2.PULL_DPS_TIP).dimBy = Off
         kit.ToggleRow(page, "pullRange", L2.PULL_RANGE, L2.PULL_RANGE_TIP).dimBy = Off
-        kit.Heading(page, L2.PULL_SEC_RED, "INV_Misc_Ticket_Darkmoon_01")
+        kit.Heading(page, L2.PULL_SEC_RED)
         local roast = kit.ToggleRow(page, "pullRoast", L2.PULL_ROAST, L2.PULL_ROAST_TIP, L2.PULL_ROAST_HINT)
         -- The speed camera's flash over the whole screen, its own switch (some players cannot take a flash).
-        local flash = kit.ToggleRow(page, "pullFlash", L2.PULL_FLASH or "Screen flash", L2.PULL_FLASH_TIP)
+        local flash = kit.ToggleRow(page, "pullFlash", L2.PULL_FLASH or "Screen flash", L2.PULL_FLASH_TIP, L2.PULL_FLASH_HINT)
         flash.dimBy = Off
         kit.ToggleRow(page, "pullHorn", L2.V1_HORN, L2.V1_HORN_TIP, L2.V1_HORN_HINT).dimBy = Off
         roast.dimBy = Off
@@ -153,11 +156,8 @@ S.Page({
                 panel:SetPoint("TOPLEFT", box, "TOPLEFT", x + LIST_GAP, 0)
                 local rowsH = #SAMPLE * (ROW_H + ROW_GAP) - ROW_GAP + 2 * LIST_PAD
                 panel:SetSize(ROW_W + 2 * LIST_PAD, rowsH)
-                -- The live list's material (PullLight.lua, Build): key, ink 0.94, the rule, the guard's link.
+                -- The live list's material (PullLight.lua, Build): key, ink 0.94, the rule.
                 UI.Slab(panel, { alpha = 0.94, rule = true, sheen = true })
-                local listLink = Solid(panel, "BORDER", UI.SIGNAL.guard.line, 2)
-                listLink:SetPoint("RIGHT", panel, "TOPLEFT", 0, -(PAD + LAMP * 1.5 + GAP))
-                listLink:SetSize(LIST_GAP, 2)
                 for n, e in ipairs(SAMPLE) do
                     local top = LIST_PAD + (n - 1) * (ROW_H + ROW_GAP)
                     PL.BuildSampleRow(panel, top, e)

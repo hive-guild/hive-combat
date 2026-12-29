@@ -85,10 +85,8 @@ S.Text({
     },
     ARMS_REND = { "Rend", "Verwunden" },
     ARMS_REND_TIP = {
-        "Your Rend timer turns amber in the last 1.5 seconds. NO REND means the bleed is missing, and both "
-            .. "disappear at 20% health.",
-        "Die Restzeit wird in den letzten 1,5 Sekunden gelb. Fehlt deine Blutung, erscheint NO REND, bei 20 % "
-            .. "Zielleben verschwindet beides.",
+        "Turns amber in the last 1.5 s. NO REND when missing. Both hide below 20% target health.",
+        "Wird in den letzten 1,5 s orange; fehlt Verwunden, steht NO REND. Unter 20 % Zielleben aus.",
     },
 })
 
@@ -1253,7 +1251,9 @@ S.Page({
         local rage = kit.SliderRow(page, "armsDanceRage", Lk.ARMS_DANCE_AT, Lk.ARMS_DANCE_AT_TIP, 0.10, 0.40, 0.05, RageLabel, true)
         rage.dimBy = "armsDance"
         -- "25 rage" is wider than a percentage: the value's field a little wider (the page's only slider).
-        if rage.slider and rage.slider.value then rage.slider.value:SetWidth(64) end
+        ns.WinKit.OnVisit(page, function()
+            if type(rage.slider) == "table" and rage.slider.value then rage.slider.value:SetWidth(64) end
+        end)
         kit.ToggleRow(page, "armsRend", Lk.ARMS_REND, Lk.ARMS_REND_TIP)
         if ns.Plates and ns.Plates.BuildOverpowerOption then
             ns.Plates.BuildOverpowerOption(page, kit)

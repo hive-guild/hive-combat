@@ -65,15 +65,15 @@ S.Text({
     },
     FURY_RECKLESS_HINT = { "", "" },
     FURY_FLURRY = { "Flurry", "Schlaghagel" },
-    FURY_FLURRY_TIP = { "Your stacks. With Gore Drinker you see that instead.", "Deine Stapel. Mit Gore Drinker siehst du stattdessen den." },
+    FURY_FLURRY_TIP = { "Your stacks. With Gore Drinker you see that instead.", "Deine Stacks. Mit Gore Drinker siehst du stattdessen den." },
     FURY_GORE_DRINKER = { "Gore Drinker", "Gore Drinker" },
     FURY_GORE_DRINKER_TIP = { "Your healing charges, up to 3.", "Deine Heilladungen, bis zu 3." },
     FURY_ROT = { "Next Strike", "Nächster Schlag" },
     FURY_ROT_TIP = {
-        "Shows OP, BLOOD, WHIRL or EXECUTE. With one-handed weapons, use Execute before OP or SPEAR on a single target when you have the rage.",
-        "Zeigt OP, BLOOD, WHIRL oder EXECUTE. Mit Einhandwaffen geht Hinrichten am Einzelziel vor OP und SPEAR, sobald die Wut reicht.",
+        "OP, BLOOD, WHIRL or EXECUTE. With one-handers on one target, Execute beats OP and SPEAR.",
+        "OP, BLOOD, WHIRL oder EXECUTE. Mit Einhandwaffen geht Hinrichten am Einzelziel vor OP und SPEAR.",
     },
-    FURY_MULTI = { "Multiple enemies", "Mehrere Gegner" },
+    FURY_MULTI = { "Multiple Enemies", "Mehrere Gegner" },
     FURY_MULTI_HINT = { "One-handed weapons only", "Nur mit Einhandwaffen" },
     FURY_MULTI_TIP = {
         "Whirlwind comes first against packs. OP and, in Battle Stance, SPEAR take priority over Execute.",
@@ -95,10 +95,8 @@ S.Text({
     },
     FURY_REND = { "Rend", "Verwunden" },
     FURY_REND_TIP = {
-        "If you use Rend, see how long your bleed has left or NO REND if it's missing. Both disappear at 20% "
-            .. "health.",
-        "Wenn du Verwunden spielst, siehst du die Restzeit deiner Blutung oder NO REND, wenn sie fehlt. Bei 20 % "
-            .. "Zielleben verschwindet beides.",
+        "Rend timer, or NO REND when missing. Both hide below 20% target health.",
+        "Restzeit von Verwunden oder NO REND, wenn es fehlt. Unter 20 % Zielleben verschwindet beides.",
     },
     FURY_TILE = { "Reckless Swings", "Reckless Swings" },
 })

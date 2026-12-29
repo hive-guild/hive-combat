@@ -196,8 +196,8 @@ S.Text({
     EP_POTIONS_TIP = { "Seconds left until the potion runs out. Includes Oil of Immolation.", "Restsekunden, bis der Trank ausläuft. Auch für Öl des Feuerbrandes." },
     EP_WARD = { "Fear Ward", "Furchtzauberschutz" },
     EP_WARD_TIP = {
-        "Shows while Fear Ward is on you. Gone once a fear uses it up.",
-        "Zeigt, solange der Schutz auf dir ist. Weg, sobald ein Fear ihn verbraucht.",
+        "Counts down while active. Gone once a fear uses it up.",
+        "Läuft mit, solange aktiv. Weg, sobald ein Fear ihn verbraucht.",
     },
     EP_AUTO = { "Auto", "Auto" },
     EP_ON = { "On", "An" },
@@ -244,7 +244,7 @@ local EVENTS = {
 -- Stop watching equipment once neither group needs it.
 local function WatchingItems()
     local db = ns.db
-    return ns.GearTimersOn(db) or (ns.ProcCardsOn(db) and (db.flameWrath ~= false or db.trinketDamageProcs ~= false))
+    return ns.GearTimersOn(db) or (ns.ProcCardsOn(db) and db.trinketDamageProcs ~= false)
 end
 
 local m = S.Module({
@@ -725,7 +725,7 @@ local function RebuildDamageProcs()
     local fireConflict = SchoolEnchantConflict(4, tempIds, hasImbue, 11809)
     st.flameWrathFiery = (st.flameWrathWorn and fireConflict == "enchant") or false
 
-    if st.flameWrathWorn and db.flameWrath ~= false then
+    if st.flameWrathWorn and db.trinketDamageProcs ~= false then
         add({ id = 11809, school = 4, title = "FLAME WRATH", spellIcon = 16559, procSpells = { 16559, 16560 }, isFlameWrath = true })
     end
     if db.trinketDamageProcs ~= false then
@@ -782,7 +782,7 @@ local function RebuildDamageProcs()
     end
     st.activeProcs = active
     st.procConflict = conflict
-    st.flameOpt, st.trinketOpt = db.flameWrath, db.trinketDamageProcs
+    st.trinketOpt = db.trinketDamageProcs
     ns.hasDamageProc = next(active) ~= nil
 end
 
@@ -873,7 +873,7 @@ local function ResumeItems()
     local db = Db()
     if st.itemsPaused then
         if WatchingItems() then ScanEnchants() end
-    elseif st.activeProcs and (st.flameOpt ~= db.flameWrath or st.trinketOpt ~= db.trinketDamageProcs) then
+    elseif st.activeProcs and st.trinketOpt ~= db.trinketDamageProcs then
         -- The equipped items are current. Re-evaluate only their eligibility
         -- before ApplyEvents decides which lines the new settings need.
         RebuildDamageProcs()
@@ -1032,7 +1032,7 @@ EP.NoteObservedProc = NoteObservedProc
 function EP.FlameWrathActive()
     local db = Db()
     local p4 = st.activeProcs and st.activeProcs[4]
-    return p4 ~= nil and p4.id == 11809 and db.flameWrath ~= false and ns.ProcCardsOn(db)
+    return p4 ~= nil and p4.id == 11809 and db.trinketDamageProcs ~= false and ns.ProcCardsOn(db)
 end
 
 function EP.DamageProcActive()
@@ -1047,8 +1047,7 @@ function EP.HasActiveDamageProcSchool(school)
     if not ns.ProcCardsOn(db) then return false end
     local proc = st.activeProcs and st.activeProcs[school]
     if not proc then return false end
-    if proc.isFlameWrath and db.flameWrath == false then return false end
-    if not proc.isFlameWrath and db.trinketDamageProcs == false then return false end
+    if db.trinketDamageProcs == false then return false end
     return true
 end
 
@@ -1108,8 +1107,7 @@ function EmitDamageProcHit(unit, now, action, flag, amount, school, own, lineKin
     local proc = st.activeProcs and st.activeProcs[school]
     if not proc then return false end
     local db = Db()
-    if not ns.ProcCardsOn(db) or (proc.isFlameWrath and db.flameWrath == false)
-        or (not proc.isFlameWrath and db.trinketDamageProcs == false) then
+    if not ns.ProcCardsOn(db) or db.trinketDamageProcs == false then
         fw.dpVetoOpt = (fw.dpVetoOpt or 0) + 1
         return false
     end

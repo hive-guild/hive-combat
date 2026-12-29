@@ -204,7 +204,7 @@ local function Build()
     f.ruler:SetWordWrap(true)
     f.ruler:Hide()
 
-    -- Footer: what Ctrl+C does, Copy and Close.
+    -- Footer: what Ctrl+C does, Select all and Close.
     local foot = UI.Fill(f, "ARTWORK", COLOR.line)
     foot:SetHeight(px)
     foot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD, FOOTER_H)
@@ -212,11 +212,10 @@ local function Build()
     f.footRule = foot
     f.hint = WK.Text(f, "HINT", COLOR.dim, L.CHECK_KEYS)
     f.hint:SetPoint("LEFT", f, "BOTTOMLEFT", PAD, FOOTER_H / 2)
-    f.copy = WK.Button(f, L.CHECK_COPY, 112, true, OnCopy, nil, px)
-    f.copy:SetPoint("RIGHT", f, "BOTTOMRIGHT", -PAD, FOOTER_H / 2)
-    f.closeButton = WK.Ghost(f, L.CHECK_CLOSE, 96, function() f:Hide() end, nil, px)
-    f.closeButton:SetPoint("RIGHT", f.copy, "LEFT", -8, 0)
-    UI.Action(f.copy, "copy")
+    f.closeButton = WK.Button(f, L.CHECK_CLOSE, 104, true, function() f:Hide() end, nil, px)
+    f.closeButton:SetPoint("RIGHT", f, "BOTTOMRIGHT", -PAD, FOOTER_H / 2)
+    f.copy = WK.Ghost(f, L.CHECK_COPY, 132, OnCopy, nil, px)
+    f.copy:SetPoint("RIGHT", f.closeButton, "LEFT", -8, 0)
 
     local prevHide = f.GetScript and f:GetScript("OnHide")
     f:SetScript("OnHide", function(self, ...)

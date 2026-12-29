@@ -646,9 +646,7 @@ local PROC_SAMPLE = {
     OTHER = 278957,   -- Buriza-Do Kyanon, with Flame Wrath's cards switched off: it chains to three targets too
 }
 local function SampleProc()
-    local db, ep = Db(), ns.EndgameProcs
-    return db.flameWrath == false and db.trinketDamageProcs ~= false and ep.TRINKET_DAMAGE_PROCS[PROC_SAMPLE.OTHER]
-        or PROC_SAMPLE.FLAME
+    return PROC_SAMPLE.FLAME
 end
 function R.ItemProcColor() return ns.EndgameProcs.DAMAGE_SCHOOLS[SampleProc().school].color end
 function R.ItemProcSample(parent)
@@ -707,7 +705,7 @@ function R.ItemProcSample(parent)
             y = y - (row.y1 - row.y0) - PROC_SAMPLE.GAP_Y
         end
         -- The module's own switch dims the whole stage (Options.lua, WK.PlacePage).
-        local on = db.flameWrath ~= false or db.trinketDamageProcs ~= false
+        local on = db.trinketDamageProcs ~= false
         f:SetAlpha(on and 1 or 0.4)
     end
     function f.Extent() return 0, 0, 0, 0 end
@@ -760,9 +758,6 @@ S.Page({
         local L2 = kit.L
         local ep, UI = ns.EndgameProcs, ns.UI
         if not ep then return end
-        if L2.FLAME_WRATH_OPT then
-            kit.ToggleRow(page, "flameWrath", L2.FLAME_WRATH_OPT, L2.FLAME_WRATH_TIP).dimBy = "enabled"
-        end
         if L2.DP_TRINKET_OPT and ep.GetCustomDamageProcs then
             kit.ToggleRow(page, "trinketDamageProcs", L2.DP_TRINKET_OPT, L2.DP_TRINKET_TIP).dimBy = "enabled"
             if not (UI and kit.Button and kit.Place) then return end
@@ -922,15 +917,31 @@ S.Page({
     end,
 })
 
+S.Text({
+    TAB_ALL_SPECS = { "All Specs", "Alle Specs" },
+})
+
+local function HasAllSpecsTab()
+    local c = Class()
+    return ManaClassSupported(c) or ExecClassSupported(c) or c == "PALADIN" or c == "SHAMAN" or c == "HUNTER"
+end
+
 S.Page({
     key = "classExtras", group = "all", name = L.MOD_SPEC, order = 17, icon = 12051,
-    tabName = function() return ManaClassSupported() and L.RAID_SEC_MANA or L.RAID_SEC_EXEC end,
-    visible = function() return ManaClassSupported() or ExecClassSupported() end,
+    tabName = function() return L.TAB_ALL_SPECS end,
+    visible = HasAllSpecsTab,
     build = function(page, kit)
         local L2 = kit.L
+        if kit.BuildPaladinShared then kit.BuildPaladinShared(page, kit.ClassIs("PALADIN")) end
+        if kit.BuildShamanShared then kit.BuildShamanShared(page, kit.ClassIs("SHAMAN")) end
+        if ns.Hunter and ns.Hunter.BuildSharedSections then
+            ns.Hunter.BuildSharedSections(page, kit, kit.ClassIs("HUNTER"))
+        end
+        kit.Section(page, L2.RAID_SEC_MANA, ManaClassSupported)
         kit.ToggleRow(page, "raidMana", L2.RAID_MANA, L2.RAID_MANA_TIP, L2.RAID_MANA_HINT, ManaClassSupported)
         kit.SliderRow(page, "raidManaAt", L2.RAID_MANA_AT, L2.RAID_MANA_AT_TIP, 0.10, 0.80, 0.05,
             kit.Percent, true, nil, ManaClassSupported).dimBy = "raidMana"
+        kit.Section(page, L2.RAID_SEC_EXEC, ExecClassSupported)
         kit.ToggleRow(page, "plateExecute", L2.PLATE_EXEC, L2.PLATE_EXEC_TIP, L2.PLATE_EXEC_HINT, ExecClassSupported)
     end,
     sample = R.Sample,

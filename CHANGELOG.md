@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.10.0
+
+**Cleaner settings menu**
+
+- Options that apply to your whole class, like Hammer of Wrath, Shaman totems and weapon imbues, or mana helpers, now sit once under the **All Specs** tab instead of repeating on every spec page.
+- **Trinket Menu**, **Consumables** and **Raid Debuffs** now put your list right at the top. All sizes sit in one place under **Layout → Sizes**, with a shortcut in the page header.
+- **Pre-Cast** and **Pull Light** now share **Pull Tools**, **Interrupts & Taunt** sit directly under **Warnings**, and **Extra Attacks** is now a single switch on **Proc Cards** instead of a separate tab.
+- **Move mode** (`/hc unlock`) now fits on one row with a **Reset** button. The four extra combat log lines stay active automatically without separate switches.
+- Shorter labels and cleaner tooltips across the menu, plus more natural German wording throughout.
+
+**In-game display**
+
+- **Pull Light** now uses flat, crisp lights instead of 3D lamp glow.
+- **Consumables** drops the `!` badge on missing items and fits long keybinds inside the icon.
+- **Raid Debuffs** moves the duration bar to the bottom edge with plain stack numbers, and **Multi-DoT** duration bars stay inside the icon instead of running under the timer.
+- **Trinket Menu** moves the queued-swap badge to the bottom-left corner and drops the extra click text from the flyout.
+- Fresh installs place the warning column without overlapping other panels on 1080p and start Shaman Windfury coverage in compact mode.
+
+---
+
+**Aufgeräumtes Einstellungsmenü**
+
+- Optionen für die ganze Klasse, etwa Hammer des Zorns, Schamanen-Totems und Waffenverzauberungen oder Mana-Helfer, liegen jetzt einmal im Tab **Alle Specs** statt doppelt auf jeder Spec-Seite.
+- Bei **Trinket-Menü**, **Verbrauchsgüter** und **Raid-Debuffs** steht deine Liste direkt ganz oben. Alle Größen liegen gebündelt unter **Layout → Größen**, mit direktem Sprung oben auf der Seite.
+- **Pre-Cast** und **Pull-Ampel** teilen sich jetzt **Pull-Hilfen**, **Unterbrecher & Spott** stehen direkt unter **Warnungen**, und **Extra-Angriffe** ist ein einzelner Schalter unter **Proc-Karten** statt eines eigenen Reiters.
+- Der **Verschiebe-Modus** (`/hc unlock`) passt jetzt in eine Zeile und hat einen **Zurücksetzen**-Knopf. Die vier Kampflog-Zusatzzeilen laufen still mit, ohne eigene Schalter.
+- Kürzere Bezeichnungen, knappere Tooltips und natürlicheres Deutsch im gesamten Menü.
+
+**Anzeigen im Spiel**
+
+- Die **Pull-Ampel** ist jetzt flach und klar gezeichnet statt mit 3D-Glühen.
+- Bei **Verbrauchsgüter** entfällt das `!`-Abzeichen auf fehlenden Items, und lange Tastenbelegungen bleiben sauber im Symbol.
+- Bei **Raid-Debuffs** läuft der Balken jetzt am unteren Rand mit schlichten Stack-Zahlen, und bei **Multi-DoT** bleibt der Balken im Symbol statt unter die Zeit zu laufen.
+- Das **Trinket-Menü** setzt das Abzeichen für vorgemerkte Wechsel nach unten links und spart sich den Hinweistext unten in der Auswahl.
+- Neuinstallationen setzen die Warnspalte auf 1080p ohne Überlappung und starten die Windfury-Abdeckung beim Schamanen kompakt.
+
 ## 1.9.4
 
 **Combat log repair**
@@ -274,21 +310,39 @@ Bei einer Neuinstallation ist **Darunter** voreingestellt. Deine bisherige Auswa
 
 ## 1.5.5
 
-Two of you wrote that HIVE only shows a black box. We couldn't reproduce it in game, but we found three weak spots that fit, and fixed them:
+Two players reported seeing only a black box. I couldn't reproduce it in game, so I fixed three places that could cause it:
 
-- **Hunter:** Since 1.5.2, Auto Shot is the only icon on the weave tile while it says **SHOOT**, so without that icon all you'd see is a black box. The tile now brings its own Auto Shot icon.
-- **Missing icon:** If the game didn't hand over a spell's icon right away, the tile could stay black. Now it shows a question mark and gets the icon as soon as the game has it.
-- **Interrupted setup:** If something went wrong while a class tile was being built, its black background could stay on your screen. Now an unfinished tile stays hidden.
+- **Hunter** · Since 1.5.2, Auto Shot is the only icon on the weave tile while it says **SHOOT**, so without that icon all you'd see is a black box. The tile now brings its own Auto Shot icon.
+- **Missing icon** · If the game didn't hand over a spell's icon right away, the tile could stay black. Now it shows a question mark and gets the icon as soon as the game has it.
+- **Interrupted setup** · If something went wrong while a class tile was being built, its black background could stay on your screen. Now an unfinished tile stays hidden.
 
-Still seeing a black box? Type `/hc check` while it's there and send us the text, along with your class.
+If you still see a black box, run `/hc check` while it's there and send me the text with your class.
+
+---
+
+Zwei Spieler haben gemeldet, dass HIVE nur ein schwarzes Feld zeigt. Im Spiel ließ sich das nicht nachstellen, daher habe ich drei passende Stellen behoben:
+
+- **Jäger** · Seit 1.5.2 ist Automatischer Schuss das einzige Symbol auf der Weave-Kachel bei **SHOOT**. Fehlte das Symbol, blieb nur ein schwarzes Feld. Die Kachel bringt ihr eigenes Symbol mit.
+- **Fehlendes Symbol** · Lieferte das Spiel ein Zaubersymbol nicht sofort, konnte die Kachel schwarz bleiben. Jetzt steht dort ein Fragezeichen, bis das Spiel das Symbol nachreicht.
+- **Abgebrochener Aufbau** · Ging beim Aufbau einer Klassenkachel etwas schief, konnte ihr schwarzer Hintergrund auf dem Bildschirm stehen bleiben. Eine unfertige Kachel bleibt jetzt ausgeblendet.
+
+Siehst du weiterhin ein schwarzes Feld, gib direkt dabei `/hc check` ein und schick mir den Text mit deiner Klasse.
 
 ## 1.5.4
 
 Protection Paladins no longer see empty placeholders, Vengeance now shows in the unlocked layout, and the remaining seconds for Redoubt and Vengeance sit above the icons instead of being crammed next to the stack count. In the Retribution tab, 0/21/30 builds now see Holy Shield instead of an inactive twist preview.
 
+---
+
+Schutz-Paladine sehen keine leeren Platzhalter mehr, Rache erscheint jetzt auch beim Verschieben, und die Restzeit von Verschanzen und Rache steht über den Symbolen statt gequetscht neben den Stacks. Im Vergelter-Reiter sehen 0/21/30-Skillungen jetzt Heiligen Schild statt einer inaktiven Twist-Vorschau.
+
 ## 1.5.3
 
-Protection Paladins, your bar is whole again: we fixed the empty slot to the right of Holy Shield in the class preview, along with the numbers that showed up in-game without a visible icon.
+Protection Paladins, your bar is whole again: I fixed the empty slot to the right of Holy Shield in the class preview, along with the numbers that showed up in-game without a visible icon.
+
+---
+
+Schutz-Paladine, eure Leiste ist wieder vollständig: Das leere Feld rechts neben Heiliger Schild in der Klassenvorschau ist weg, ebenso die Zahlen, die im Spiel ohne sichtbares Symbol erschienen.
 
 ## 1.5.2
 

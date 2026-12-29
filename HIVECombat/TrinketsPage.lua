@@ -1,4 +1,4 @@
--- TrinketsPage.lua: the ALL CLASSES -> Trinket Menu options page with the Auto-Queue and Preset editor
+-- TrinketsPage.lua: the ALL CLASSES -> Trinket Menu options page with the Priority List editor
 -- for the optional trinket menu (Trinkets.lua).
 --
 -- Split off from Trinkets.lua to stay well under Lua 5.1's slot/upvalue limits.
@@ -12,9 +12,25 @@ local L = ns.L
 local UI = ns.UI
 local m = TRK.module
 
+S.Text({
+    TRK_SEC_KEYS_MOUNT = { "Keys & Riding", "Tasten & Reiten" },
+    TRK_KB_STOP = { "Stop", "Beenden" },
+    TRK_COPY_BTN = { "Copy from...", "Kopieren von…" },
+    TRK_COPY_EMPTY_TIP = { "No other spec has a list yet.", "Kein anderer Spec hat bisher eine Liste." },
+    TRK_COPY_ITEM_FMT = { "%s (%d)", "%s (%d)" },
+    TRK_COPY_TARGET = { "Replace %s's lists?", "Listen von %s ersetzen?" },
+    TRK_CLEAR_BTN = { "Clear", "Leeren" },
+    TRK_CLEAR_TARGET = { "Clear %s?", "%s leeren?" },
+    TRK_CONFIRM_COPY = { "Replace", "Ersetzen" },
+    TRK_CONFIRM_CLEAR = { "Clear", "Leeren" },
+    TRK_CANCEL = { "Cancel", "Abbrechen" },
+})
+
+local MAX_TABS = 5
+
 local function Db() return ns.db or ns.DEFAULTS end
 local function Off() return not TRK.Enabled() end
-local function PxFormat(v) return ("%d px"):format(math.floor(v + 0.5)) end
+local function MountOn() return Db().trinketMountSwap == true end
 
 local function ItemNameSafe(itemID)
     if not itemID or itemID <= 0 then return L.TRK_PRESET_EMPTY end
@@ -41,43 +57,63 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Priority lists of both slots, for the spec picked in the strip above them
 -- ---------------------------------------------------------------------------------------------
--- Register the destinations in page order. Looking up an option does not
--- need a bag scan, the list listener, or controls for every saved trinket.
-local function ActionState(button, enabled)
-    button:SetEnabled(enabled)
-    if not enabled then button:SetPrimary(false) end
-    -- Row layout adjusts the parent alpha independently of availability.
-    button.label:SetAlpha(enabled and 1 or 0.62)
-    button.bg:SetAlpha(enabled and 1 or 0.5)
-end
-
-local function FillAutoQueue(page, kit, strip, ctrlRow, actRow, wrap, copyRow, hidRow)
-    local COL = UI.COLOR
+local function FillAutoQueue(page, kit, head, strip, ctrlRow, wrap, actWrap, hidRow)
+    local COL, SIG = UI.COLOR, UI.SIGNAL
+    local WK = ns.WinKit
     local editSlot = 13
     local pickPage = 1
     local editSpec, lastSpec = TRK.SpecKey(), TRK.SpecKey()
-    local pendingCopy
-    local function CancelCopy()
-        if not pendingCopy then return end
-        UI.HideTip(pendingCopy.button)
-        pendingCopy = nil
+    page._trkEditSpec = editSpec
+    local pending
+
+    local RefreshAQ
+
+    -- Header line: Priority List title, active slot count and Quick Bind button (matches ConsumablesPage).
+    local quickBindBtn = kit.Button(head, L.TRK_KB_BTN, 148, false, function()
+        if TRK.ToggleQuickBind then TRK.ToggleQuickBind() end
+        RefreshAQ()
+    end, L.TRK_KB_TIP)
+    head.control = quickBindBtn
+    local hLabel = head.label
+    WK.Font(WK.Track(hLabel, "SECTION"), "SECTION")
+    UI.Tint(hLabel, COL.navText)
+    hLabel:SetText(ns.Upper(L.TRK_AQ_LIST))
+    local countFs = WK.Text(head, "META", COL.dim, "")
+    countFs:SetPoint("LEFT", hLabel, "RIGHT", 12, 0)
+    function head:measure()
+        local h = WK.WIN.BTN_H + 20
+        local lh = WK.TextHeight(hLabel, math.ceil(UI.TextWidth(hLabel)) + 2, WK.WIN.SECTION)
+        hLabel:ClearAllPoints()
+        hLabel:SetPoint("TOPLEFT", self, "TOPLEFT", 8, -math.floor((h - lh) / 2))
+        quickBindBtn:ClearAllPoints()
+        quickBindBtn:SetPoint("RIGHT", self, "TOPRIGHT", -8, -h / 2)
+        self.stacked, self.controlWidth = false, quickBindBtn:GetWidth()
+        return h
+    end
+
+    local copyMenu
+    local function HideCopyMenu()
+        if copyMenu and copyMenu:IsShown() then copyMenu:Hide() end
     end
 
     local _, specBar, specTabs, PaintSpecs = ns.Consumables.SpecStrip(page, function(key)
-        CancelCopy()
+        pending = nil
+        HideCopyMenu()
         editSpec, pickPage = key, 1
-        page._trkRefreshAQ()
+        page._trkEditSpec = editSpec
+        RefreshAQ()
     end, L.TRK_SPEC_TAB_ACTIVE, L.TRK_SPEC_TAB_TIP, strip)
     page._trkSpecBar, page._trkSpecTabs = specBar, specTabs
 
-    -- Slot selector + On/Off switch + Add/Clear actions
-    local slotSeg = ns.WinKit.Segments(ctrlRow, 172, {
+    -- Slot selector + Auto-Swap switch.
+    local slotSeg = WK.Segments(ctrlRow, 172, {
         { 13, L.TRK_SLOT1 },
         { 14, L.TRK_SLOT2 },
     }, function() return editSlot end, function(v)
-        CancelCopy()
+        pending = nil
+        HideCopyMenu()
         editSlot, pickPage = v, 1
-        if page._trkRefreshAQ then page._trkRefreshAQ() end
+        RefreshAQ()
     end)
     local enToggle = kit.Toggle(ctrlRow, function()
         local sp = TRK.EnsureSpecProfile(editSpec)
@@ -87,54 +123,15 @@ local function FillAutoQueue(page, kit, strip, ctrlRow, actRow, wrap, copyRow, h
     end)
     ctrlRow.control = enToggle
     ctrlRow.sideButton = slotSeg
+    page._trkSlotSeg = slotSeg
 
-    local function Add(id) TRK.AddQueueItem(editSlot, id, editSpec) end
-    local function QuickAdd(label, width)
-        local b
-        b = kit.Button(actRow, label, width, false, nil, function()
-            local id = rawget(b, "entry")
-            return id and ItemNameSafe(id)
-        end)
-        UI.ClickEntry(b, nil, Add)
-        return b
+    local function Add(id)
+        pending = nil
+        HideCopyMenu()
+        TRK.AddQueueItem(editSlot, id, editSpec)
     end
-    local addBagBtn = QuickAdd(L.TRK_AQ_ADD_BAG, 152)
-    local addEqBtn = QuickAdd(L.TRK_AQ_ADD_EQUIP, 148)
-    local clrBtn, armed
-    local function CancelClear()
-        if not armed then return end
-        armed = nil
-        clrBtn.label:SetText(L.TRK_AQ_CLEAR)
-        clrBtn:SetPrimary(false)
-    end
-    local function SameList(cfg)
-        return armed and armed.cfg == cfg and armed.stop == cfg.stopAt and armed.items == table.concat(cfg.items, ",")
-    end
-    clrBtn = kit.Button(actRow, L.TRK_AQ_CLEAR, 112, false, function(self)
-        local cfg = TRK.EnsureSpecProfile(editSpec).queue[editSlot]
-        if #cfg.items == 0 then return end
-        if SameList(cfg) then
-            CancelClear()
-            TRK.ClearQueueSlot(editSlot, editSpec)
-            return
-        end
-        if pendingCopy then CancelCopy(); page._trkRefreshAQ() end
-        local token = { cfg = cfg, stop = cfg.stopAt, items = table.concat(cfg.items, ",") }
-        armed = token
-        self.label:SetText(L.TRK_AQ_CLEAR_NOW)
-        self:SetPrimary(true, true)
-        ns.After(4, function() if armed == token then CancelClear() end end)
-    end)
-    page:HookScript("OnHide", function()
-        CancelClear()
-        CancelCopy()
-    end)
-    actRow.control = addEqBtn
-    actRow.sideButton = addBagBtn
-    actRow.auxButton = clrBtn
-    actRow.wide = true
 
-    -- Dynamic list container (reuses row frames across refreshes)
+    -- Dynamic list container (reuses row frames across refreshes).
     local box = CreateFrame("Frame", nil, wrap)
     box:SetPoint("TOPLEFT", wrap, "TOPLEFT", 8, -2)
     box:SetPoint("TOPRIGHT", wrap, "TOPRIGHT", -8, -2)
@@ -142,7 +139,6 @@ local function FillAutoQueue(page, kit, strip, ctrlRow, actRow, wrap, copyRow, h
     box.bg:SetAllPoints()
     UI.Border(box, COL.line, 1, "BORDER", 1)
 
-    local WK = ns.WinKit
     local emptyFs = WK.Body(box, "HINT", COL.dim, L.TRK_AQ_EMPTY)
     emptyFs:SetPoint("LEFT", box, "LEFT", 10, 0)
     box.emptyFs = emptyFs
@@ -258,94 +254,141 @@ local function FillAutoQueue(page, kit, strip, ctrlRow, actRow, wrap, copyRow, h
         return r
     end
 
-    -- The class's other specs as icons: a click takes over what the picked one has.
-    local copyBox = CreateFrame("Frame", nil, copyRow)
-    copyBox:SetHeight(28)
-    copyRow.control = copyBox
-    local copyBtns = {}
-    page._trkCopyBtns, page._trkCopyRow = copyBtns, copyRow
-    local function EnsureCopyBtn(i)
-        if copyBtns[i] then return copyBtns[i] end
-        local b = CreateFrame("Button", nil, copyBox)
-        b:SetSize(28, 28)
-        b:SetPoint("RIGHT", copyBox, "RIGHT", -(i - 1) * 34, 0)
-        b.ico = b:CreateTexture(nil, "ARTWORK")
-        b.ico:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
-        b.ico:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
-        b.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        b.rim = UI.Border(b, COL.line, 1, "OVERLAY", 1)
-        UI.ClickEntry(b, nil, function(entry)
-            CancelClear()
-            local confirmed = pendingCopy and pendingCopy.entry == entry
-            CancelCopy()
-            if not confirmed and TRK.SpecInUse(entry.to) then
-                local request = { button = b, entry = entry }
-                pendingCopy = request
-                ns.After(4, function()
-                    if pendingCopy == request then
-                        CancelCopy()
-                        if page:IsShown() then page._trkRefreshAQ() end
-                    end
-                end)
-                page._trkRefreshAQ()
-                UI.ShowTip(b, b._label, L.TRK_COPY_AGAIN)
+    -- Footer actions below the list (1:1 with ConsumablesPage: Copy from..., ghost Clear, inline confirm bar).
+    local actions = CreateFrame("Frame", nil, actWrap)
+    actions:SetHeight(32)
+    actions:SetPoint("TOPLEFT", actWrap, "TOPLEFT", 8, 0)
+    actions:SetPoint("TOPRIGHT", actWrap, "TOPRIGHT", -8, 0)
+
+    copyMenu = CreateFrame("Frame", nil, actions)
+    copyMenu:SetFrameLevel(actions:GetFrameLevel() + 20)
+    copyMenu.bg = UI.Fill(copyMenu, "BACKGROUND", COL.bg, 0.98)
+    copyMenu.bg:SetAllPoints()
+    UI.Border(copyMenu, COL.menuMark, 1, "BORDER", 0.9)
+    copyMenu:Hide()
+
+    local confirm = CreateFrame("Frame", nil, actWrap)
+    confirm:SetPoint("TOPLEFT", actWrap, "TOPLEFT", 8, 0)
+    confirm:SetPoint("BOTTOMRIGHT", actWrap, "BOTTOMRIGHT", -8, 4)
+    confirm.question = WK.Body(confirm, "HINT", SIG.amber.text, "")
+    confirm.question:SetPoint("LEFT", confirm, "LEFT", 0, 0)
+    confirm.apply = kit.Button(confirm, L.TRK_CONFIRM_COPY, 132, true, function()
+        local choice = pending
+        if not choice or choice.target ~= editSpec then return end
+        pending = nil
+        if choice.source then TRK.CopySpec(choice.source, editSpec)
+        else TRK.ClearQueueSlot(editSlot, editSpec) end
+        RefreshAQ()
+    end)
+    if confirm.apply.SetPrimary then confirm.apply:SetPrimary(true, true) end
+    confirm.apply:SetPoint("RIGHT", confirm, "RIGHT", 0, 0)
+    confirm.cancel = kit.Button(confirm, L.TRK_CANCEL, 112, false, function()
+        pending = nil
+        RefreshAQ()
+    end)
+    confirm.cancel:SetPoint("RIGHT", confirm.apply, "LEFT", -8, 0)
+    confirm:Hide()
+
+    local function SpecLabelNow(key)
+        return ns.Consumables and ns.Consumables.SpecLabel and ns.Consumables.SpecLabel(key) or tostring(key)
+    end
+
+    local function RequestChange(source)
+        HideCopyMenu()
+        if source then
+            if not TRK.SpecInUse(editSpec) then
+                TRK.CopySpec(source, editSpec)
                 return
             end
-            TRK.CopySpec(entry.from, entry.to)
-        end)
-        b:SetScript("OnEnter", function(self)
-            local armedCopy = pendingCopy and pendingCopy.button == self
-            UI.PaintBorder(self.rim, armedCopy and COL.lit or COL.menuMark, 1)
-            UI.ShowTip(self, self._label, armedCopy and L.TRK_COPY_AGAIN or L.TRK_COPY_TIP)
-        end)
-        b:SetScript("OnLeave", function(self)
-            UI.PaintBorder(self.rim, pendingCopy and pendingCopy.button == self and COL.accent or COL.line, 1)
-            UI.HideTip(self)
-        end)
-        copyBtns[i] = b
-        return b
+            pending = { source = source, target = editSpec }
+            confirm.question:SetText(L.TRK_COPY_TARGET:format(SpecLabelNow(editSpec)))
+            confirm.apply.label:SetText(L.TRK_CONFIRM_COPY)
+        else
+            local cfg = TRK.EnsureSpecProfile(editSpec).queue[editSlot]
+            if #cfg.items == 0 then return end
+            pending = { source = nil, target = editSpec }
+            local slotLabel = editSlot == 13 and L.TRK_SLOT1 or L.TRK_SLOT2
+            confirm.question:SetText(L.TRK_CLEAR_TARGET:format(slotLabel))
+            confirm.apply.label:SetText(L.TRK_CONFIRM_CLEAR)
+        end
+        RefreshAQ()
     end
+
+    local copyRows = {}
+    for i = 1, MAX_TABS do
+        local cb = CreateFrame("Button", nil, copyMenu)
+        cb:SetHeight(32)
+        cb:SetPoint("TOPLEFT", copyMenu, "TOPLEFT", 4, -(4 + (i - 1) * 34))
+        cb:SetPoint("TOPRIGHT", copyMenu, "TOPRIGHT", -4, -(4 + (i - 1) * 34))
+        cb.bg = UI.Fill(cb, "BACKGROUND", COL.menuRaised, 0.6)
+        cb.bg:SetAllPoints()
+        cb.ico = cb:CreateTexture(nil, "ARTWORK")
+        cb.ico:SetSize(20, 20)
+        cb.ico:SetPoint("LEFT", cb, "LEFT", 6, 0)
+        cb.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        cb.lbl = WK.Text(cb, "META", COL.text, "")
+        cb.lbl:SetPoint("LEFT", cb.ico, "RIGHT", 6, 0)
+        cb.lbl:SetPoint("RIGHT", cb, "RIGHT", -6, 0)
+        cb.lbl:SetJustifyH("LEFT")
+        cb:SetScript("OnEnter", function(self) UI.Paint(self.bg, COL.selected, 1) end)
+        cb:SetScript("OnLeave", function(self) UI.Paint(self.bg, COL.menuRaised, 0.6) end)
+        cb:SetScript("OnClick", function(self)
+            if self._srcKey then RequestChange(self._srcKey) end
+        end)
+        cb:Hide()
+        copyRows[i] = cb
+    end
+
+    local function CopySources()
+        local out = {}
+        for _, ch in ipairs(TRK.SpecChoices()) do
+            if ch.key ~= editSpec and (ch.count > 0 or TRK.SpecInUse(ch.key)) then
+                out[#out + 1] = ch
+            end
+        end
+        return out
+    end
+
+    local copyBtn
+    copyBtn = kit.Button(actions, L.TRK_COPY_BTN, 156, false, function()
+        if copyMenu:IsShown() then copyMenu:Hide(); return end
+        local sources = CopySources()
+        if #sources == 0 then return end
+        local shown = math.min(#sources, MAX_TABS)
+        for i = 1, MAX_TABS do
+            local cb = copyRows[i]
+            local src = sources[i]
+            if src and i <= shown then
+                cb._srcKey = src.key
+                cb.ico:SetTexture(ns.Consumables.SpecIcon(src.key))
+                cb.lbl:SetText(src.count > 0 and L.TRK_COPY_ITEM_FMT:format(src.label, src.count) or src.label)
+                cb:Show()
+            else
+                cb._srcKey = nil
+                cb:Hide()
+            end
+        end
+        copyMenu:SetSize(264, 8 + shown * 34 - 2)
+        copyMenu:ClearAllPoints()
+        copyMenu:SetPoint("BOTTOMLEFT", copyBtn, "TOPLEFT", 0, 4)
+        copyMenu:Show()
+    end)
+    copyBtn:SetPoint("LEFT", actions, "LEFT", 0, 0)
+    UI.Action(copyBtn, "copy")
+    copyBtn:HookScript("OnEnter", function(self)
+        if UI.ShowTip then UI.ShowTip(self, L.TRK_COPY_BTN, self._tip or L.TRK_COPY_TIP) end
+    end)
+
+    local clearBtn = kit.Button(actions, L.TRK_CLEAR_BTN, 104, false, function()
+        RequestChange(nil)
+    end)
+    clearBtn:SetPoint("LEFT", copyBtn, "RIGHT", 8, 0)
+    if clearBtn.SetGhost then clearBtn:SetGhost(true) end
 
     local hidBtn = kit.Button(hidRow, L.TRK_RESET_HIDDEN:format(0), 172, false, function()
         TRK.ClearHidden(editSpec)
     end, L.TRK_RESET_HIDDEN_TIP)
     hidRow.control, page._trkHidBtn = hidBtn, hidBtn
-
-    local function RefreshSpecs()
-        local active, choices = TRK.SpecKey(), TRK.SpecChoices()
-        local found = false
-        for _, ch in ipairs(choices) do found = found or ch.key == editSpec end
-        if active ~= lastSpec or not found then
-            CancelCopy()
-            editSpec, lastSpec, pickPage = active, active, 1
-        end
-        PaintSpecs(choices, editSpec)
-        local n, label = 0, nil
-        for i = #choices, 1, -1 do
-            local ch = choices[i]
-            if ch.key == editSpec then
-                label = ch.label
-            else
-                n = n + 1
-                local b = EnsureCopyBtn(n)
-                local entry = rawget(b, "entry")
-                if not entry or entry.from ~= ch.key or entry.to ~= editSpec then
-                    if entry then UI.HideTip(b) end
-                    b.entry = { from = ch.key, to = editSpec }
-                end
-                b._specKey, b._label = ch.key, ch.label
-                b.ico:SetTexture(ns.Consumables.SpecIcon(ch.key))
-                UI.PaintBorder(b.rim, pendingCopy and pendingCopy.button == b and COL.accent or COL.line, 1)
-                b:Show()
-            end
-        end
-        for i = n + 1, #copyBtns do copyBtns[i]:Hide() end
-        copyBox:SetWidth(math.max(28, n * 34 - 6))
-        local hidden = TRK.HiddenCount(editSpec)
-        hidBtn.label:SetText(L.TRK_RESET_HIDDEN:format(hidden))
-        ActionState(hidBtn, hidden > 0)
-        copyRow.label:SetText(pendingCopy and L.TRK_COPY_SURE:format(label or "") or L.TRK_COPY)
-    end
 
     local function SetEntry(button, id)
         local before = rawget(button, "entry")
@@ -354,8 +397,27 @@ local function FillAutoQueue(page, kit, strip, ctrlRow, actRow, wrap, copyRow, h
             button.entry = id
         end
     end
-    local function RefreshAQ()
-        RefreshSpecs()
+
+    RefreshAQ = function(fitting)
+        local kbOn = TRK.IsQuickBind and TRK.IsQuickBind() or false
+        quickBindBtn.label:SetText(kbOn and L.TRK_KB_STOP or L.TRK_KB_BTN)
+        if quickBindBtn.SetPrimary then quickBindBtn:SetPrimary(kbOn) end
+        UI.Action(quickBindBtn, kbOn and "check" or "keyboard")
+
+        local active, choices = TRK.SpecKey(), TRK.SpecChoices()
+        local found = false
+        for _, ch in ipairs(choices) do found = found or ch.key == editSpec end
+        if active ~= lastSpec or not found then
+            pending = nil
+            HideCopyMenu()
+            editSpec, lastSpec, pickPage = active, active, 1
+        end
+        page._trkEditSpec = editSpec
+        PaintSpecs(choices, editSpec)
+
+        local hidden = TRK.HiddenCount(editSpec)
+        hidBtn.label:SetText(L.TRK_RESET_HIDDEN:format(hidden))
+
         local sp = TRK.EnsureSpecProfile(editSpec)
         local cfg = sp.queue[editSlot]
         local maximum = TRK.CONST.MAX_QUEUE
@@ -363,39 +425,42 @@ local function FillAutoQueue(page, kit, strip, ctrlRow, actRow, wrap, copyRow, h
         local have = {}
         for i = 1, #cfg.items do have[cfg.items[i]] = true end
         ctrlRow.label:SetText(editSlot == 13 and L.TRK_AQ_SLOT13 or L.TRK_AQ_SLOT14)
+        countFs:SetText(("%d / %d"):format(n, maximum))
         if enToggle.Refresh then enToggle:Refresh() end
         if slotSeg.Refresh then slotSeg:Refresh() end
 
-        -- Collect unique available trinkets (equipped + bags) not yet in this slot's Auto-Queue for 1-click picking
-        local avail = {}
-        local seenAvail = {}
+        if n == 0 and pending and not pending.source then pending = nil end
+        local footerH = 36
+        actions:SetShown(not pending)
+        confirm:SetShown(pending ~= nil)
+        if pending then
+            WK.FitButton(confirm.apply)
+            local width = WK.InnerWidth() - confirm.apply:GetWidth() - confirm.cancel:GetWidth() - 24
+            footerH = math.max(footerH, WK.TextHeight(confirm.question, width, WK.WIN.HINT) + 12)
+        end
+        actWrap.dynamicHeight = footerH
+        actWrap:SetHeight(footerH)
+
+        clearBtn:SetAlpha(n > 0 and 1 or 0.4)
+        local sources = CopySources()
+        copyBtn:SetAlpha(#sources > 0 and 1 or 0.4)
+        copyBtn._tip = #sources > 0 and L.TRK_COPY_TIP or L.TRK_COPY_EMPTY_TIP
+        if #sources == 0 then HideCopyMenu() end
+
+        -- Collect unique available trinkets (equipped + bags) not yet in this slot's list for 1-click picking.
+        local avail, seenAvail = {}, {}
         local function Offer(id)
             if id and not have[id] and not seenAvail[id] then
                 seenAvail[id] = true
                 avail[#avail + 1] = id
             end
         end
-        local fromBag, equipped
         if n < maximum then
-            local first, second = TRK.EquippedID(13), TRK.EquippedID(14)
-            Offer(first)
-            Offer(second)
-            if editSlot == 13 then equipped = first else equipped = second end
-            if have[equipped] then equipped = nil end
+            Offer(TRK.EquippedID(13))
+            Offer(TRK.EquippedID(14))
             local bags = TRK.ScanBags(false)
-            for i = 1, #bags do
-                local id = bags[i].itemID
-                Offer(id)
-                if not fromBag and not have[id] then fromBag = id end
-            end
+            for i = 1, #bags do Offer(bags[i].itemID) end
         end
-        if not SameList(cfg) then CancelClear() end
-        SetEntry(addEqBtn, equipped)
-        SetEntry(addBagBtn, fromBag)
-        ActionState(addEqBtn, equipped ~= nil)
-        ActionState(addBagBtn, fromBag ~= nil)
-        ActionState(clrBtn, n > 0)
-        actRow.label:SetText(n == 0 and L.TRK_AQ_LIST or L.TRK_AQ_LIST .. " · " .. n .. "/" .. maximum)
 
         local y
         if n == 0 then
@@ -449,7 +514,7 @@ local function FillAutoQueue(page, kit, strip, ctrlRow, actRow, wrap, copyRow, h
         if pages > 1 and not TRK.pickPager then
             TRK.pickPager = TRK.PageBar(box, function(step)
                 pickPage = pickPage + step
-                page._trkRefreshAQ()
+                RefreshAQ()
             end)
             WK.Font(WK.Track(TRK.pickPager.label, "META"), "META")
         end
@@ -484,46 +549,34 @@ local function FillAutoQueue(page, kit, strip, ctrlRow, actRow, wrap, copyRow, h
         box:SetHeight(y + 4)
         wrap.dynamicHeight = y + 10
         wrap:SetHeight(y + 10)
-        if kit.Relayout then kit.Relayout(page) end
+        if kit.Relayout and not fitting then kit.Relayout(page) end
     end
 
     wrap.Refresh = RefreshAQ
     page._trkRefreshAQ = RefreshAQ
-    page.FitContents = RefreshAQ   -- another menu text size: the empty text may need a second line
+    page._trkCopyBtn, page._trkCopyMenu, page._trkCopyRows = copyBtn, copyMenu, copyRows
+    page._trkClearBtn, page._trkConfirm, page._trkQuickBindBtn = clearBtn, confirm, quickBindBtn
+    page.FitContents = function() RefreshAQ(true) end
     local function RefreshAll()
         RefreshAQ()
         if page._trkRefreshExtras then page._trkRefreshExtras() end
     end
     TRK.OnListChange(function(editedSpec)
-        if pendingCopy and (editedSpec == pendingCopy.entry.from or editedSpec == pendingCopy.entry.to) then CancelCopy() end
+        if pending and (editedSpec == pending.source or editedSpec == pending.target) then pending = nil end
         if page:IsVisible() then RefreshAll() end
     end)
     page:HookScript("OnShow", function()
-        CancelClear()
-        CancelCopy()
+        pending = nil
+        HideCopyMenu()
         editSpec, pickPage = TRK.SpecKey(), 1
+        page._trkEditSpec = editSpec
         RefreshAll()
     end)
-    RefreshAQ()
-end
-
-local function BuildAutoQueueEditor(page, kit)
-    local WK = ns.WinKit
-    local strip = CreateFrame("Frame", nil, page)
-    kit.Place(page, strip, 40)
-    local ctrl = WK.IndexRow(page, L.TRK_AQ_SLOT13, L.TRK_AQ_TIP)
-    local actions = WK.IndexRow(page, L.TRK_AQ_LIST, L.TRK_AQ_LIST_TIP)
-    local wrap = CreateFrame("Frame", nil, page)
-    wrap:SetHeight(48)
-    wrap.dynamicHeight = 48
-    kit.Place(page, wrap, 48)
-    local copy = WK.IndexRow(page, L.TRK_COPY, L.TRK_COPY_TIP)
-    local hidden = WK.IndexRow(page, L.TRK_HIDDEN, L.TRK_RESET_HIDDEN_TIP)
-    ctrl.setting = "trinketPreSwap30"
-    ctrl.dimBy, actions.dimBy, copy.dimBy, hidden.dimBy = Off, Off, Off, Off
-    WK.OnVisit(page, function()
-        FillAutoQueue(page, kit, strip, ctrl, actions, wrap, copy, hidden)
+    page:HookScript("OnHide", function()
+        pending = nil
+        HideCopyMenu()
     end)
+    RefreshAQ(true)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -540,19 +593,60 @@ S.Page({
     sample = TRK.Sample,
     build = function(page, kit)
         local L2 = kit.L
+        local WK = ns.WinKit
 
-        -- Keys and Riding share the left column, as high together as Look & List beside them; the lists go across below.
-        kit.Heading(page, L2.TRK_SEC_MAIN, "INV_Misc_Key_03")
-        -- Dedicated Hotkey rows for BOTH trinket slots (synced with Quick bind & WoW Key Bindings)
+        -- Primary task first: Priority List (1:1 layout with ConsumablesPage).
+        local head = WK.IndexRow(page, L2.TRK_AQ_LIST, L2.TRK_AQ_LIST_TIP)
+        head.setting = "trinketMenu"
+        head.searchItem.section = L2.TRK_AQ_LIST .. " · " .. L2.TRK_KB_BTN
+        local strip = CreateFrame("Frame", nil, page)
+        kit.Place(page, strip, 40)
+        local ctrl = WK.IndexRow(page, L2.TRK_AQ_SLOT13, L2.TRK_AQ_TIP)
+        ctrl.setting = "trinketPreSwap30"
+        ctrl.dimBy = Off
+        local wrap = CreateFrame("Frame", nil, page)
+        wrap:SetHeight(48)
+        wrap.dynamicHeight = 48
+        kit.Place(page, wrap, 48)
+        local actWrap = CreateFrame("Frame", nil, page)
+        actWrap:SetHeight(36)
+        actWrap.dynamicHeight = 36
+        kit.Place(page, actWrap, 36)
+
+        -- Left column: Keys & Riding (mount sub-options appear only while Mount Trinket is enabled).
+        kit.Heading(page, L2.TRK_SEC_KEYS_MOUNT).column = 1
         kit.KeybindRow(page, TRK.BIND_13, L2.TRK_BIND_13, L2.TRK_BIND_TIP).dimBy = Off
         kit.KeybindRow(page, TRK.BIND_14, L2.TRK_BIND_14, L2.TRK_BIND_TIP).dimBy = Off
-        local main = kit.Row(page, L2.TRK_KB_BTN, L2.TRK_KB_TIP)
-        local kb = kit.Button(main, L2.TRK_KB_START, 196, false, function()
-            if TRK.ToggleQuickBind then TRK.ToggleQuickBind() end
-        end, L2.TRK_KB_TIP)
-        main.control, main.setting = kb, "trinketMenu"
+        kit.ToggleRow(page, "trinketMountSwap", L2.TRK_MOUNT_SWAP, L2.TRK_MOUNT_SWAP_TIP).dimBy = Off
+        kit.SegmentRow(page, "trinketMountSlot", L2.TRK_MOUNT_SLOT, L2.TRK_MOUNT_SLOT_TIP, 220, {
+            { 13, L2.TRK_SLOT1 },
+            { 14, L2.TRK_SLOT2 },
+        }, false, nil, MountOn).dimBy = Off
+        kit.ToggleRow(page, "trinketMountNoInst", L2.TRK_MOUNT_NOINST,
+            L2.TRK_MOUNT_NOINST_TIP .. "\n" .. L2.TRK_GUARD_NOTE, nil, MountOn).dimBy = Off
 
-        kit.Heading(page, L2.TRK_SEC_LOOK, "INV_Jewelry_Talisman_01")
+        local mPickRow = kit.Row(page, L2.TRK_MOUNT_PICK, L2.TRK_MOUNT_PICK_TIP, nil, MountOn)
+        local mResetBtn = kit.Button(mPickRow, L2.TRK_MOUNT_RESET, 72, false, function()
+            TRK.SetMountItem(0)
+            if mPickRow.Refresh then mPickRow:Refresh() end
+        end)
+        local mUseBtn = kit.Button(mPickRow, L2.TRK_MOUNT_USE_EQ, 148, false, function()
+            local slot = (Db().trinketMountSlot == 13) and 13 or 14
+            local id = TRK.EquippedID(slot)
+            if id then TRK.SetMountItem(id) end
+            if mPickRow.Refresh then mPickRow:Refresh() end
+        end)
+        mPickRow.control = mUseBtn
+        mPickRow.sideButton = mResetBtn
+        mPickRow.dimBy = Off
+        mPickRow.Refresh = function(self)
+            local id = TRK.GetMountItem()
+            self.label:SetText(L2.TRK_MOUNT_PICK .. ": " .. (id > 0 and ItemNameSafe(id) or L2.TRK_MOUNT_AUTO))
+        end
+        mPickRow:Refresh()
+
+        -- Right column: Look & List (icon size lives centrally under Layout > Sizes; Hidden row only when > 0).
+        kit.Heading(page, L2.TRK_SEC_LOOK).column = 2
         kit.SegmentRow(page, "trinketLayout", L2.TRK_LAYOUT, L2.TRK_LAYOUT_TIP, 210, {
             { "row", L2.TRK_LAYOUT_ROW },
             { "col", L2.TRK_LAYOUT_COL },
@@ -566,47 +660,15 @@ S.Page({
             { "grid", L2.TRK_VIEW_GRID },
             { "list", L2.TRK_VIEW_LIST },
         }).dimBy = Off
-        kit.SliderRow(page, "trinketSlotSize", L2.TRK_SLOT_SIZE, L2.TRK_SLOT_SIZE_TIP, 36, 48, 4, PxFormat, true).dimBy = Off
-        kit.SliderRow(page, "trinketGap", L2.TRK_GAP, L2.TRK_GAP_TIP, 0, 20, 1, PxFormat, true).dimBy = Off
-        kit.ToggleRow(page, "trinketBg", L2.TRK_BG, L2.TRK_BG_TIP).dimBy = Off
-        kit.ToggleRow(page, "trinketShowBuff", L2.TRK_SHOW_BUFF, L2.TRK_SHOW_BUFF_TIP).dimBy = Off
-        kit.ToggleRow(page, "trinketShowEquipCd", L2.TRK_SHOW_EQ, L2.TRK_SHOW_EQ_TIP).dimBy = Off
-        kit.ToggleRow(page, "trinketShowReady", L2.TRK_SHOW_READY, L2.TRK_SHOW_READY_TIP).dimBy = Off
-
-        kit.Heading(page, L2.TRK_SEC_MOUNT, "INV_Misc_PocketWatch_01")
-        kit.ToggleRow(page, "trinketMountSwap", L2.TRK_MOUNT_SWAP, L2.TRK_MOUNT_SWAP_TIP).dimBy = Off
-        kit.SegmentRow(page, "trinketMountSlot", L2.TRK_MOUNT_SLOT, L2.TRK_MOUNT_SLOT_TIP, 220, {
-            { 13, L2.TRK_SLOT1 },
-            { 14, L2.TRK_SLOT2 },
-        }).dimBy = function() return Off() or Db().trinketMountSwap ~= true end
-        kit.ToggleRow(page, "trinketMountNoInst", L2.TRK_MOUNT_NOINST,
-            L2.TRK_MOUNT_NOINST_TIP .. "\n" .. L2.TRK_GUARD_NOTE).dimBy = function()
-            return Off() or Db().trinketMountSwap ~= true
-        end
-
-        local mPickRow = kit.Row(page, L2.TRK_MOUNT_PICK, L2.TRK_MOUNT_PICK_TIP)
-        local mResetBtn = kit.Button(mPickRow, L2.TRK_MOUNT_RESET, 72, false, function()
-            TRK.SetMountItem(0)
-            if mPickRow.Refresh then mPickRow:Refresh() end
-        end)
-        local mUseBtn = kit.Button(mPickRow, L2.TRK_MOUNT_USE_EQ, 148, false, function()
-            local slot = (Db().trinketMountSlot == 13) and 13 or 14
-            local id = TRK.EquippedID(slot)
-            if id then TRK.SetMountItem(id) end
-            if mPickRow.Refresh then mPickRow:Refresh() end
-        end)
-        mPickRow.control = mUseBtn
-        mPickRow.sideButton = mResetBtn
-        mPickRow.dimBy = function() return Off() or Db().trinketMountSwap ~= true end
-        mPickRow.Refresh = function(self)
-            local id = TRK.GetMountItem()
-            self.label:SetText(L2.TRK_MOUNT_PICK .. ": " .. (id > 0 and ItemNameSafe(id) or L2.TRK_MOUNT_AUTO))
-        end
-        mPickRow:Refresh()
-
-        kit.Heading(page, L2.TRK_SEC_AQ, nil, L2.TRK_AQ_LIST)
-        BuildAutoQueueEditor(page, kit)
         kit.ToggleRow(page, "trinketPreSwap30", L2.TRK_PRESWAP, L2.TRK_PRESWAP_TIP).dimBy = Off
+        local hidRow = WK.IndexRow(page, L2.TRK_HIDDEN, L2.TRK_RESET_HIDDEN_TIP, nil, function()
+            return TRK.HiddenCount(rawget(page, "_trkEditSpec") or TRK.SpecKey()) > 0
+        end)
+        hidRow.dimBy = Off
+
+        WK.OnVisit(page, function()
+            FillAutoQueue(page, kit, head, strip, ctrl, wrap, actWrap, hidRow)
+        end)
 
         page._trkRefreshExtras = function()
             if mPickRow.Refresh then mPickRow:Refresh() end

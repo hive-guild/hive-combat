@@ -10,7 +10,7 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.9.4"
+ns.VERSION = "1.10.0"
 -- The class tiles as a row: known before their files run, since the client loads the settings first (the TOC's
 -- LoadSavedVariablesFirst). Another choice stands after a reload.
 ns.tileRow = type(_G.HIVECombatDB) == "table" and _G.HIVECombatDB.tileLayout == "row"
@@ -263,7 +263,8 @@ ns.INTERNAL_KEYS = { pullResume = true, introSeen = true, introShown = true, int
 ns.FRESH = {
     critScale = 1.2, softMotion = true, sndSeal2 = "own:Chime2", sndSeal3 = "own:Saber",
     x = 206, y = 32, rx = 0, ry = 2, tx = 0, ty = -142,
-    specHintX = 185, specHintY = 121, endgameProcX = 160, endgameProcY = -96,
+    specHintX = 335, specHintY = -150, endgameProcX = 160, endgameProcY = -96,
+    coverStyle = "compact",
     holySpellsDockLink = "free", holySpellsDockX = -156, holySpellsDockY = -184,
     trinketMenu = true, trinketBg = false, trinketsX = -269, trinketsY = -309,
     pullLight = "off", pullLightX = -469, pullLightY = 191,
@@ -809,7 +810,7 @@ function ns.ProcCardsOn(db)
 end
 function ns.MissCardsOn(db)
     db = db or ns.db
-    return db ~= nil and db.missCards ~= false
+    return db ~= nil and db.combatWarnings ~= false and db.missCards ~= false
 end
 function ns.HolyCuesOn(db)
     db = db or ns.db

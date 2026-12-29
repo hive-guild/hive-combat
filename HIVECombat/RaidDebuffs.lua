@@ -43,8 +43,8 @@ S.Text({
     RD_SHOW = { "Show in", "Zeigen in" },
     RD_SHOW_TIP = { "Party & Raid leaves out solo play and PvP.", "Gruppe & Raid lässt Solo und PvP aus." },
     RD_SHOW_ALWAYS = { "Always", "Immer" },
-    RD_SHOW_PARTY = { "Party Only", "Nur Gruppe" },
-    RD_SHOW_RAID = { "Raid Only", "Nur Raid" },
+    RD_SHOW_PARTY = { "Party", "Gruppe" },
+    RD_SHOW_RAID = { "Raid", "Raid" },
     RD_SHOW_PARTY_RAID = { "Party & Raid", "Gruppe & Raid" },
     RD_TARGET = { "Targets", "Ziele" },
     RD_TARGET_TIP = { "", "" },
@@ -78,7 +78,6 @@ S.Text({
     RD_GAP_X_TIP = { "", "" },
     RD_GAP_Y = { "Row Gap", "Zeilenabstand" },
     RD_GAP_Y_TIP = { "", "" },
-    RD_SCALE = { "Size", "Größe" },
     RD_SCALE_TIP = { "", "" },
     RD_BG = { "Background", "Hintergrund" },
     RD_BG_TIP = { "Off while missing debuffs are hidden.", "Aus, solange fehlende Debuffs ausgeblendet sind." },
@@ -86,7 +85,7 @@ S.Text({
     RD_SWIPE_TIP = { "", "" },
     RD_TIMER = { "Seconds Left", "Restsekunden" },
     RD_TIMER_TIP = { "", "" },
-    RD_STACKS = { "Stacks", "Stapel" },
+    RD_STACKS = { "Stacks", "Stacks" },
     RD_STACKS_TIP = { "", "" },
     RD_WARN = { "Color before the End", "Farbe vor dem Ende" },
     RD_WARN_TIP = { "The seconds turn amber, then red.", "Die Sekunden werden erst orange, dann rot." },
@@ -99,15 +98,11 @@ S.Text({
         "A gold dot on debuffs your class can cast.",
         "Ein goldener Punkt an Debuffs, die deine Klasse wirken kann.",
     },
-    RD_PRESETS = { "Presets", "Vorlagen" },
     RD_PRESET_TANK = { "Tank", "Tank" },
     RD_PRESET_MELEE = { "Melee", "Nahkampf" },
     RD_PRESET_CASTER = { "Caster", "Caster" },
     RD_PRESET_HEALER = { "Healer", "Heiler" },
     RD_PRESET_RAIDLEAD = { "Raid Lead", "Raidlead" },
-    RD_CAT_GROUPS = { "Only One Counts", "Nur einer zählt" },
-    RD_CAT_RAID = { "Raid Debuffs", "Raid-Debuffs" },
-    RD_CAT_PERSONAL = { "Your Own", "Deine eigenen" },
     RD_HINT_PERSONAL = {
         "On Forever these only boost your own spells, so you only see yours.",
         "Auf Forever verstärken sie nur deine eigenen Zauber, deshalb siehst du nur deine.",
@@ -729,8 +724,8 @@ local function ConfigSig()
         tostring(db.rdHighlightCombat ~= false),
         tostring(PerRow()), GrowH(), GrowV(),
         tostring(IconSize()), tostring(GapX()), tostring(GapY()),
-        tostring(db.rdBg == true),
-        tostring(db.rdSwipe ~= false), tostring(db.rdTimer ~= false), tostring(db.rdStacks ~= false),
+        "false",
+        "true", "true", "true",
         DurationSig(),
         tostring(db.rdClassMark ~= false),
         tostring(db.rdBarScale or 1),
@@ -953,7 +948,7 @@ local function InitAuraButton(button, rec, cell, isSlot)
     local swipe, secs, face, gate, chip, veil
 
     if stackable and S.TimedStackFace and S.BindTimedStack then
-        face = S.TimedStackFace(button, { fillParent = true, size = sz, tone = "run" })
+        face = S.TimedStackFace(button, { fillParent = true, size = sz, tone = "run", bottom = true })
         if iconTex and face.icon then face.icon:SetTexture(iconTex) end
         veil = face.frame:CreateTexture(nil, "ARTWORK", nil, 1)
         veil:SetAllPoints(face.icon)
@@ -1014,13 +1009,13 @@ local function InitAuraButton(button, rec, cell, isSlot)
 
         local barBack = frame:CreateTexture(nil, "ARTWORK", nil, 2)
         barBack:SetColorTexture(0, 0, 0, 0.90)
-        barBack:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
-        barBack:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
+        barBack:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+        barBack:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
         barBack:SetHeight(C.RUN_H + 1)
         local bar = CreateFrame("StatusBar", nil, frame)
         bar:SetFrameLevel((swipe and swipe:GetFrameLevel() or frame:GetFrameLevel()) + 1)
-        bar:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
-        bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
+        bar:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+        bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
         bar:SetHeight(C.RUN_H)
         bar:SetStatusBarTexture(C.WHITE)
         local runCol = (UI and UI.SIGNAL and UI.SIGNAL.run and UI.SIGNAL.run.line) or { 0.227, 0.816, 0.471 }
@@ -1051,11 +1046,10 @@ local function InitAuraButton(button, rec, cell, isSlot)
     local tier = ApplyDurationText(button, secs)
     st.durTier = tier
 
-    -- Apply current OOC display switches while still inside the open creation window.
-    local db = Db()
-    if swipe then pcall(swipe.SetAlpha, swipe, db.rdSwipe ~= false and 1 or 0) end
-    if secs then pcall(secs.SetAlpha, secs, db.rdTimer ~= false and 1 or 0) end
-    if gate then pcall(gate.SetAlpha, gate, db.rdStacks ~= false and 1 or 0) end
+    -- Apply fixed OOC display defaults while still inside the open creation window.
+    if swipe then pcall(swipe.SetAlpha, swipe, 1) end
+    if secs then pcall(secs.SetAlpha, secs, 1) end
+    if gate then pcall(gate.SetAlpha, gate, 1) end
     local showVeil = isSlot and MissingMode() == "highlight"
     if veil then pcall(veil.SetShown, veil, showVeil) end
 
@@ -1069,10 +1063,7 @@ local function InitAuraButton(button, rec, cell, isSlot)
         veil = veil,
         durSig = DurationSig(),
         sizeApplied = sz,
-        visSig = (db.rdSwipe ~= false and "1" or "0")
-            .. (db.rdTimer ~= false and "1" or "0")
-            .. (db.rdStacks ~= false and "1" or "0")
-            .. (showVeil and "1" or "0"),
+        visSig = "111" .. (showVeil and "1" or "0"),
     }
     -- Forever's AddAuraGroup pre-creates a 10-button batch (CreateFrameBatch): track every button so
     -- OOC updates and RefreshFonts never leave button #1 stale while only updating button #10.
@@ -1092,13 +1083,13 @@ local function InitAuraButton(button, rec, cell, isSlot)
     end
 end
 
--- Strictly OOC, change-guarded update of display toggles & warning ColorCurve on all buttons of a rec.
-local function SyncButtonEntryOOC(entry, def, isSlot, visSig, durSig, sz, db, showVeil)
+-- Strictly OOC, change-guarded update of display defaults & warning ColorCurve on all buttons of a rec.
+local function SyncButtonEntryOOC(entry, def, isSlot, visSig, durSig, sz, showVeil)
     if not (entry and entry.button) then return end
     if entry.visSig ~= visSig then
-        if entry.swipe then pcall(entry.swipe.SetAlpha, entry.swipe, db.rdSwipe ~= false and 1 or 0) end
-        if entry.secs then pcall(entry.secs.SetAlpha, entry.secs, db.rdTimer ~= false and 1 or 0) end
-        if entry.gate then pcall(entry.gate.SetAlpha, entry.gate, db.rdStacks ~= false and 1 or 0) end
+        if entry.swipe then pcall(entry.swipe.SetAlpha, entry.swipe, 1) end
+        if entry.secs then pcall(entry.secs.SetAlpha, entry.secs, 1) end
+        if entry.gate then pcall(entry.gate.SetAlpha, entry.gate, 1) end
         if entry.veil then pcall(entry.veil.SetShown, entry.veil, showVeil) end
         entry.visSig = visSig
     end
@@ -1125,16 +1116,12 @@ local function SyncButtonOOC(rec, isSlot)
     if not rec or AurasClosed() then return end
     local list = rec.buttons
     if not (list and #list > 0) then return end
-    local db = Db()
     local showVeil = isSlot and MissingMode() == "highlight"
-    local visSig = (db.rdSwipe ~= false and "1" or "0")
-        .. (db.rdTimer ~= false and "1" or "0")
-        .. (db.rdStacks ~= false and "1" or "0")
-        .. (showVeil and "1" or "0")
+    local visSig = "111" .. (showVeil and "1" or "0")
     local durSig = DurationSig()
     local sz = IconSize()
     for i = 1, #list do
-        SyncButtonEntryOOC(list[i], rec.def, isSlot, visSig, durSig, sz, db, showVeil)
+        SyncButtonEntryOOC(list[i], rec.def, isSlot, visSig, durSig, sz, showVeil)
     end
     local first = list[1]
     rec.visSig, rec.durSig, rec.sizeApplied = first.visSig, first.durSig, first.sizeApplied
@@ -1393,11 +1380,7 @@ local function SyncSlotModeOOC(slots, totalW, totalH, sz, gx, gy, perRow, growH,
     end
 
     if ui.bgBand then
-        if Db().rdBg == true and #slots > 0 then
-            ui.bgBand:Span(ui.bgSpan, ui.bgSpan)
-        else
-            ui.bgBand:Hide()
-        end
+        ui.bgBand:Hide()
     end
     st.activeContainer = "slot"
     return true
@@ -1604,14 +1587,14 @@ local function BuildSampleCell(parent)
 
     local barBack = cell:CreateTexture(nil, "ARTWORK", nil, 3)
     barBack:SetColorTexture(0, 0, 0, 0.90)
-    barBack:SetPoint("TOPLEFT", cell, "TOPLEFT", 1, -1)
-    barBack:SetPoint("TOPRIGHT", cell, "TOPRIGHT", -1, -1)
+    barBack:SetPoint("BOTTOMLEFT", cell, "BOTTOMLEFT", 1, 1)
+    barBack:SetPoint("BOTTOMRIGHT", cell, "BOTTOMRIGHT", -1, 1)
     barBack:SetHeight(C.RUN_H + 1)
 
     local bar = cell:CreateTexture(nil, "ARTWORK", nil, 4)
     local runCol = (UI and UI.SIGNAL and UI.SIGNAL.run and UI.SIGNAL.run.line) or { 0.227, 0.816, 0.471 }
     bar:SetColorTexture(runCol[1], runCol[2], runCol[3], 1)
-    bar:SetPoint("TOPLEFT", cell, "TOPLEFT", 1, -1)
+    bar:SetPoint("BOTTOMLEFT", cell, "BOTTOMLEFT", 1, 1)
     bar:SetHeight(C.RUN_H)
 
     local rim = UI and UI.Lines and UI.Lines(cell, UI.COLOR.key, 0, "OVERLAY", 1, "tlrb", 1) or nil
@@ -1630,7 +1613,7 @@ local function BuildSampleCell(parent)
     secs:SetTextColor(1, 1, 1)
     secs:SetPoint("CENTER", over, "CENTER", 0, 0)
 
-    local chip = UI and UI.CountChip and UI.CountChip(over, { field = cell }) or nil
+    local chip = UI and UI.CountChip and UI.CountChip(over, { field = cell, plain = true, up = C.RUN_H + 1 }) or nil
     if chip then chip:Hide() end
 
     local pip = BuildClassPip(cell, cell:GetFrameLevel() + 4)
@@ -1677,7 +1660,7 @@ function RD.Sample(parent)
         local sz, gx, gy = IconSize(), GapX(), GapY()
         local perRow, growH, growV = PerRow(), GrowH(), GrowV()
         local warnOn, warnAt = db.rdWarn ~= false, WarnAt()
-        local showSwipe, showTimer, showStacks = db.rdSwipe ~= false, db.rdTimer ~= false, db.rdStacks ~= false
+        local showSwipe, showTimer, showStacks = true, true, true
         local classMark, class = db.rdClassMark ~= false, ClassNow()
 
         local resolved = RD.ResolveSlots()
@@ -1734,14 +1717,14 @@ function RD.Sample(parent)
                 end
                 cell.hlInner:SetShown(litMiss)
 
+                local hasStacks = (not isMiss) and showStacks and slot.stackable == true and (preset.stacks or 0) >= 1
                 if (not isMiss) and showTimer then
-                    local stackable = slot.stackable == true
-                    local fSize = TimerFontSize(sz, stackable)
+                    local fSize = TimerFontSize(sz, hasStacks)
                     ns.SetFont(cell.secs, fSize, "OUTLINE")
                     cell.secs:ClearAllPoints()
-                    if stackable then
+                    if hasStacks then
                         if cell.secs.SetJustifyH then cell.secs:SetJustifyH("LEFT") end
-                        cell.secs:SetPoint("TOPLEFT", cell.over, "TOPLEFT", 3, -4)
+                        cell.secs:SetPoint("TOPLEFT", cell.over, "TOPLEFT", 3, -2)
                     else
                         if cell.secs.SetJustifyH then cell.secs:SetJustifyH("CENTER") end
                         local drop = UI and UI.FigureDrop and UI.FigureDrop(fSize) or 0
@@ -1761,7 +1744,7 @@ function RD.Sample(parent)
                 end
 
                 if cell.chip then
-                    if (not isMiss) and showStacks and slot.stackable and (preset.stacks or 0) >= 1 then
+                    if hasStacks then
                         cell.chip:SetCount(preset.stacks)
                     else
                         cell.chip:Hide()
@@ -1775,11 +1758,7 @@ function RD.Sample(parent)
         end
 
         if bgBand then
-            if db.rdBg == true and mode ~= "hide" then
-                bgBand:Span(bgSpan, bgSpan)
-            else
-                bgBand:Hide()
-            end
+            bgBand:Hide()
         end
     end
 

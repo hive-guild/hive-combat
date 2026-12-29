@@ -9,10 +9,10 @@ ns.Modules = M
 local TEXTS = {
     MOD_GRP_COMBAT   = { "Fight", "Kampf" },
     MOD_GRP_GROUP    = { "Group", "Gruppe" },
-    MOD_GRP_ITEMS    = { "Items", "Gegenstände" },
+    MOD_GRP_ITEMS    = { "Items", "Items" },
 
     MOD_SPEC         = { "Class Tile", "Klassenkachel" },
-    MOD_SPEC_DESC    = { "Your spec's buffs, timers and next step.", "Buffs, Timer und nächster Schritt deiner Spezialisierung." },
+    MOD_SPEC_DESC    = { "Your spec's buffs, timers and next step.", "Buffs, Timer und nächster Schritt deines Specs." },
     MOD_WARN         = { "Warnings", "Warnungen" },
     MOD_WARN_DESC    = { "Missing buffs, stances and poisons.", "Fehlende Buffs, Haltungen und Gifte." },
     MOD_PROC         = { "Proc Cards", "Proc-Karten" },
@@ -25,9 +25,10 @@ local TEXTS = {
     MOD_PRECAST      = { "Pre-Cast", "Pre-Cast" },
     MOD_PRECAST_DESC = { "When to start your first cast in a pull countdown.", "Wann du beim Pull-Countdown loszaubern musst." },
     MOD_PULL         = { "Pull Light", "Pull-Ampel" },
+    MOD_PULL_TOOLS   = { "Pull Tools", "Pull-Hilfen" },
     MOD_PULL_DESC    = { "Healer mana and range before the pull.", "Mana und Reichweite der Heiler vor dem Pull." },
     MOD_DEBUFF       = { "Raid Debuffs", "Raid-Debuffs" },
-    MOD_DEBUFF_DESC  = { "Debuffs on your target, with stacks and time left.", "Debuffs auf deinem Ziel mit Stapeln und Restzeit." },
+    MOD_DEBUFF_DESC  = { "Debuffs on your target, with stacks and time left.", "Debuffs auf deinem Ziel mit Stacks und Restzeit." },
     MOD_FOOD         = { "Consumables", "Verbrauchsgüter" },
     MOD_FOOD_DESC    = { "A bar for flasks, elixirs, food and oils.", "Eine Leiste für Fläschchen, Elixiere, Essen und Öle." },
     MOD_TRINKET      = { "Trinket Menu", "Trinket-Menü" },
@@ -51,7 +52,7 @@ local TEXTS = {
     MOD_INTERRUPT    = { "Interrupts", "Unterbrecher" },
     MOD_TAUNT        = { "Taunt", "Spott" },
     MOD_TEST         = { "Try it", "Ausprobieren" },
-    MOD_NO_CAST      = { "Your spec has no opener with a cast time.", "Deine Spezialisierung hat keinen Eröffnungszauber mit Zauberzeit." },
+    MOD_NO_CAST      = { "Your spec has no opener with a cast time.", "Dein Spec hat keinen Zauber für Pre-Cast." },
     MOD_COPY_SOUND   = { "This sound needs Unsealed Wrath.", "Dieser Ton braucht Unsealed Wrath." },
     MOD_HOJ_SOUND    = { "This sound needs Windfury cards.", "Dieser Ton braucht Windfury-Karten." },
     MOD_HOJ_TALENT   = { "An extra-attack talent hides Hand of Justice, so this stays quiet.",
@@ -72,13 +73,14 @@ local list = {
         terms = "standard combat warnings warnungen kampfwarnungen guard buff fehlende buffs", alert = true },
     { key = "procModule", page = "messages", group = 1, title = "PROC", icon = "card",
         terms = "proc cards procs karten meldungen combat feed kampfmeldungen messages" },
-    { key = "missCards", page = "misses", group = 1, title = "MISS", icon = "ban",
+    { key = "missCards", page = "combatGuard", subOf = "combatWarnings", group = 1, title = "MISS", icon = "ban",
         terms = "interrupt unterbrecher unterbrechen kick taunt spott misses fehlschläge", alert = true },
     { key = "combatTimer", page = "combatTimer", group = 1, title = "TIMER", icon = "timer",
         terms = "kampfzeit combat timer stopwatch kampftimer kampf timer" },
-    { key = "pullOpener", page = "pullOpener", group = 2, title = "PRECAST", icon = "hourglass",
+    { key = "pullOpener", page = "pullOpener", subOf = "pullLight", group = 2, title = "PRECAST", icon = "hourglass",
         terms = "precast pre cast precasting opener countdown pulltimer dbm bigwigs zeitlinie raid tools timer" },
-    { key = "pullLight", page = "pull", group = 2, title = "PULL", icon = "light", terms = "ampel pull light tank", alert = true },
+    { key = "pullLight", page = "pull", group = 2, title = "PULL", icon = "light",
+        terms = "ampel pull light pull tools pull-hilfen pull hilfen tank", alert = true },
     { key = "rdOn", page = "raidDebuffs", group = 2, title = "DEBUFF", icon = "skull", terms = "debuffs raiddebuffs schwächungszauber" },
     { key = "consumables", page = "consumables", group = 3, title = "FOOD", icon = "food",
         terms = "food flask essen fläschchen verbrauchsgüter consumes" },
@@ -92,9 +94,10 @@ local list = {
 M.list, M.byKey, M.byPage = list, {}, {}
 for _, def in ipairs(list) do
     def.name, def.desc = L["MOD_" .. def.title], L["MOD_" .. def.title .. "_DESC"]
-    M.byKey[def.key], M.byPage[def.page] = def, def
+    M.byKey[def.key] = def
+    if not def.subOf or not M.byPage[def.page] then M.byPage[def.page] = def end
 end
-M.byPage.extra, M.byPage.itemProcs = M.byKey.procModule, M.byKey.procModule
+M.byPage.itemProcs = M.byKey.procModule
 M.byPage.classExtras = M.byKey.classDisplays
 
 function M.ForPage(page)
@@ -112,9 +115,15 @@ function M.Name(def)
     return def.name
 end
 
+function M.NavName(def)
+    if def.key == "pullLight" and ns.PullOpener and ns.PullOpener.Supported() then return L.MOD_PULL_TOOLS end
+    return M.Name(def)
+end
+
 function M.On(def)
     local db = ns.db or ns.DEFAULTS
     if def.key == "pullLight" then return db.pullLight ~= "off" end
+    if def.key == "missCards" then return ns.MissCardsOn(db) end
     return db[def.key] == true
 end
 

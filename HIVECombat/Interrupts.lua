@@ -320,7 +320,7 @@ local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
 function m.State()
     if not S.Active(m) then return false, "class" end
     local db = Db()
-    if not ns.MissCardsOn(db) then return false, "option:missCards" end
+    if not ns.MissCardsOn(db) then return false, db.combatWarnings == false and "option:combatWarnings" or "option:missCards" end
     if db.interruptCard == false then return false, "option:interruptCard" end
     if KnowsAny() ~= true then return false, "noSpell" end
     return true, nil
@@ -330,7 +330,8 @@ function m.Check(_, add)
     if not S.Active(m) then add("active=no why=class"); return end
     local db = Db()
     local on = CardOn()
-    local why = not ns.MissCardsOn(db) and "option:missCards" or (db.interruptCard == false and "option:interruptCard")
+    local why = not ns.MissCardsOn(db) and (db.combatWarnings == false and "option:combatWarnings" or "option:missCards")
+        or (db.interruptCard == false and "option:interruptCard")
         or (KnowsAny() ~= true and "noSpell") or nil
     local known = {}
     for _, key in ipairs(ClassKeys()) do known[#known + 1] = key .. "=" .. TF(S.Knows(key)) end
@@ -340,7 +341,7 @@ function m.Check(_, add)
     add("spells=" .. (#known > 0 and table.concat(known, ",") or "none")
         .. " snd=" .. ((db.sndInterrupt and db.sndInterrupt ~= "none") and "on" or "off")
         .. (st.last and (" last=" .. st.last:sub(1, 36)) or ""))
-    if db.logSpellMisses == false then add("silent: missed-abilities line off") end
+    if ns.LogEventOff and ns.LogEventOff("SPELL_MISSED") then add("silent: missed-abilities line off") end
 end
 
 return IN

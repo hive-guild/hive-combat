@@ -116,6 +116,7 @@ S.Text({
         "When you still wear a mount trinket or teleporter in a dungeon or raid.",
         "Wenn du im Dungeon oder Raid noch ein Reit-Trinket oder einen Teleporter trägst.",
     },
+    V1_WARN_ONLY_HINT = { "Pauses class tiles and proc cards", "Pausiert Kacheln und Proc-Karten" },
 })
 
 S.WatchKnown("shadowform", "innerFire", "mageArmors", "demonArmor", "battleShout", "paladinAuraBase", "righteousFury", "aspectViper")
@@ -1528,7 +1529,7 @@ S.Page({
     build = function(page, kit)
         local L2 = kit.L
         local cls = kit.ClassIs
-        kit.ToggleRow(page, "warningsOnly", L2.V1_WARN_ONLY, L2.V1_WARN_ONLY_TIP)
+        kit.ToggleRow(page, "warningsOnly", L2.V1_WARN_ONLY, L2.V1_WARN_ONLY_TIP, L2.V1_WARN_ONLY_HINT)
         -- The page's own switch stands in its head. This one only for who has turned these checks off before 1.4.0.
         kit.ToggleRow(page, "combatGuard", L2.CG_ENABLE, L2.CG_ENABLE_TIP, nil, function()
             return CG.HasChecks() and Db().combatGuard == false
@@ -1550,7 +1551,7 @@ S.Page({
         end
         kit.ToggleRow(page, "cgPetTaunt", L2.CG_PET_TAUNT, L2.CG_PET_TAUNT_TIP, nil, IsPetClass).dimBy = Off
 
-        -- What is no buff. OUT OF MELEE (Hammer.lua, ns.MeleeRange) has a mode of its own under the page's switch.
+        -- What is no buff. OUT OF MELEE (Hammer.lua, ns.MeleeRange) and failed interrupts/taunts live here.
         kit.Section(page, L2.CG_SEC_MORE)
         kit.ToggleRow(page, "cgTrinketWarn", L2.CG_TRINKET_WARN, L2.CG_TRINKET_WARN_TIP).dimBy = WarnOff
         local melee = ns.MeleeRange and ns.MeleeRange.Supported
@@ -1558,6 +1559,23 @@ S.Page({
             kit.SegmentRow(page, "meleeRange", L2.MELEE_RANGE, L2.MELEE_RANGE_TIP, 180,
                 { { "auto", L2.RANGE_AUTO }, { "on", L2.RANGE_ON }, { "off", L2.RANGE_OFF } }, false, L2.MELEE_RANGE_HINT, melee).dimBy = WarnOff
         end
+        local function MissOff() return not ns.MissCardsOn() end
+        local function HasMiss()
+            return (ns.Interrupts and ns.Interrupts.Supported() == true)
+                or (Class() == "PALADIN" and (S.Has("holyShield") == true or Db().protTauntCard == false))
+                or Class() == "WARRIOR" or Class() == "DRUID"
+        end
+        kit.ToggleRow(page, "missCards", L2.MOD_MISS_SUB or L2.MOD_MISS, L2.MOD_MISS_DESC, nil, function()
+            return HasMiss() and Db().missCards == false
+        end).dimBy = WarnOff
+        if ns.Interrupts then
+            kit.ToggleRow(page, "interruptCard", L2.INT_CARD, L2.INT_CARD_TIP, L2.INT_CARD_HINT, ns.Interrupts.Supported).dimBy = MissOff
+        end
+        kit.Needs(kit.ToggleRow(page, "protTauntCard", L2.PROT_CARD, L2.PROT_CARD_TIP, nil, function()
+            return Class() == "PALADIN" and (S.Has("holyShield") == true or Db().protTauntCard == false)
+        end), "holyShield").dimBy = MissOff
+        kit.ToggleRow(page, "warriorTauntCard", L2.TANK_TAUNT_CARD, L2.TANK_TAUNT_CARD_TIP, nil, cls("WARRIOR")).dimBy = MissOff
+        kit.ToggleRow(page, "bearGrowlCard", L2.TANK_GROWL_CARD, L2.TANK_GROWL_CARD_TIP, nil, cls("DRUID")).dimBy = MissOff
 
         -- Pauses in PvP, for every class (off by default).
         kit.Section(page, L2.SEC_PVP)

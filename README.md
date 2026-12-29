@@ -1,18 +1,18 @@
 # HIVE Combat
 
-Combat HUD for all nine classes in **World of Warcraft: Forever** (1.60.1). It reads your talents and shows what your spec is waiting for, what each proc hit for and what you're missing.
+Combat HUD for all nine classes in **World of Warcraft: Forever**. It reads your talents and shows what your spec is waiting for, what each proc hit for and what you're missing.
 
 [CurseForge](https://www.curseforge.com/wow/addons/hive-combat) · [Releases](https://github.com/hive-guild/hive-combat/releases/latest) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/hive-guild/hive-combat/issues)
 
-![HIVE Combat in a fight: class tile, proc cards at the target and warnings](.previews/01-overview.png)
+![HIVE Combat at Gahz'rilla: Retribution class tile and proc cards beside the target](.previews/01-overview.png)
 
 ## Install
 
 - **CurseForge:** search for HIVE Combat.
-- **WowUp:** Get Addons → Install from URL → `https://github.com/hive-guild/hive-combat`
+- **WoWUp:** Get Addons → Install from URL → `https://github.com/hive-guild/hive-combat`
 - **By hand:** unzip the [latest release](https://github.com/hive-guild/hive-combat/releases/latest) into `_forever_/Interface/AddOns`.
 
-Restart WoW once. Damage numbers come from your combat log, and one `/reload` sets that up.
+Restart WoW once. One `/reload` sets up the combat log for damage cards. English and German (deDE) in-game.
 
 ## What it shows
 

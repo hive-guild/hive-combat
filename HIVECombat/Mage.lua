@@ -104,7 +104,7 @@ S.Text({
     MAGE_ARCANE = { "Arcane Tile", "Arkan-Kachel" },
     MAGE_ARCANE_TIP = {
         "Your Arcane Blast stacks and their 18 seconds. TOO LATE when there's no time left for Arcane Wrath.",
-        "Deine Arkanschlag-Stapel und ihre 18 Sekunden. TOO LATE, wenn die Zeit für Arkanen Zorn nicht mehr reicht.",
+        "Deine Arkanschlag-Stacks und ihre 18 Sekunden. TOO LATE, wenn die Zeit für Arkanen Zorn nicht mehr reicht.",
     },
     MAGE_ARCANE_MODE = { "Mana Mode", "Mana-Modus" },
     MAGE_ARCANE_MODE_TIP = {
@@ -119,7 +119,7 @@ S.Text({
     MAGE_WRATH_AT = { "Arcane Wrath from", "Arkaner Zorn ab" },
     MAGE_WRATH_AT_TIP = {
         "Stacks you need for WRATH. Auto takes 4 with Heating Up, otherwise any.",
-        "So viele Stapel braucht WRATH. Auto nimmt 4 mit Aufheizen, sonst jeden Stand.",
+        "So viele Stacks braucht WRATH. Auto nimmt 4 mit Aufheizen, sonst jeden Stand.",
     },
     MAGE_FIRE_TILE = { "Fire Tile", "Feuer-Kachel" },
     MAGE_SCORCH_ANCHOR = { "Scorch", "Versengen" },
@@ -127,24 +127,22 @@ S.Text({
     MAGE_FIRE = { "Fire Tile", "Feuer-Kachel" },
     MAGE_FIRE_TIP = {
         "FIRE BLAST when it's ready, PYRO 1.5s at 3 stacks of Heating Up. ARCANE when that buff needs renewing.",
-        "FIRE BLAST, wenn er bereit ist, PYRO 1.5s bei 3 Stapeln Aufheizen. ARCANE, wenn dieser Buff erneuert "
+        "FIRE BLAST, wenn er bereit ist, PYRO 1.5s bei 3 Stacks Aufheizen. ARCANE, wenn dieser Buff erneuert "
             .. "werden muss.",
     },
     MAGE_FROST_TILE = { "Frost Tile", "Frost-Kachel" },
     MAGE_FROST = { "Frost Tile", "Frost-Kachel" },
     MAGE_FROST_TIP = {
-        "SHATTER is Frostbolt on your last Fingers of Frost, LANCE comes while it casts. CONE at 5 stacks of Winter's "
-            .. "Chill.",
-        "SHATTER heißt Frostblitz auf den letzten Stapel Eisige Finger, LANCE kommt, während er zaubert. CONE bei "
-            .. "5 Stapeln Winterkälte.",
+        "SHATTER for Frostbolt on your last Fingers of Frost, then LANCE mid-cast. CONE at 5 Winter's Chill.",
+        "SHATTER heißt Frostblitz auf den letzten Stack Eisige Finger, LANCE im Cast. CONE bei 5 Stacks Winterkälte.",
     },
     MAGE_FOF_MODE = { "Fingers of Frost", "Eisige Finger" },
     MAGE_FOF_MODE_TIP = {
         "1 stack: SHATTER on the last one, then LANCE. 1-2 stacks: LANCE x4 on both, good for packs.",
-        "1 Stapel: SHATTER beim letzten, danach LANCE. 1–2 Stapel: LANCE x4 bei beiden, gut für Gruppen.",
+        "1 Stack: SHATTER beim letzten, danach LANCE. 1–2 Stacks: LANCE x4 bei beiden, gut für Gruppen.",
     },
-    MAGE_FOF_SHATTER = { "1 Stack (Shatter)", "1 Stapel (Shatter)" },
-    MAGE_FOF_ANY = { "1-2 Stacks", "1–2 Stapel" },
+    MAGE_FOF_SHATTER = { "1 Stack (Shatter)", "1 Stack (Shatter)" },
+    MAGE_FOF_ANY = { "1-2 Stacks", "1–2 Stacks" },
     MAGE_COLD_SNAP = { "Cold Snap", "Kälteeinbruch" },
     MAGE_COLD_SNAP_TIP = {
         "SNAP for 3 seconds after Cone of Cold, when the reset is worth the most.",
@@ -159,7 +157,7 @@ S.Text({
     MAGE_SCORCH_TIMER = { "Scorch Timer", "Versengen-Timer" },
     MAGE_SCORCH_TIMER_TIP = {
         "Stacks and time left of your Fire Vulnerability. Amber under 5 s, red under 3 s.",
-        "Stapel und Restzeit deiner Feuerverwundbarkeit. Unter 5 s orange, unter 3 s rot.",
+        "Stacks und Restzeit deiner Feuerverwundbarkeit. Unter 5 s orange, unter 3 s rot.",
     },
     MAGE_BARRIER = { "Ice Barrier", "Eisbarriere" },
     MAGE_BARRIER_TIP = {

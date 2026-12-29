@@ -1046,7 +1046,6 @@ end
 -- Register standalone ALL CLASSES -> Consumables page (order = 18, right beside Pull light)
 -- ---------------------------------------------------------------------------------------------
 local function MinFormat(v) return L.CONS_MIN_FMT:format(math.floor(v + 0.5)) end
-local function PxFormat(v) return ("%d px"):format(math.floor(v + 0.5)) end
 local function WarnMinDim()
     return Off() or (CS.GlobalScope ~= nil and CS.GlobalScope() == "off")
 end
@@ -1071,7 +1070,7 @@ S.Page({
         main.searchItem.section = L2.CONS_ACTIONS .. " · " .. L2.CONS_KB_BTN
         ns.WinKit.OnVisit(page, function() BuildSlotManager(page, kit, main) end)
 
-        kit.Heading(page, L2.CONS_CHECKS, nil, L2.CONS_CHECKS .. " & " .. L2.CONS_SEC_LOOK)
+        kit.Heading(page, L2.CONS_CHECKS)
         kit.SegmentRow(page, "consumableScope", L2.CONS_SCOPE, L2.CONS_SCOPE_TIP, 320, {
             { "raid", L2.CONS_SCOPE_RAID },
             { "both", L2.CONS_SCOPE_BOTH },
@@ -1086,7 +1085,7 @@ S.Page({
         kit.ToggleRow(page, "consumableWarnPills", L2.CONS_PILLS, L2.CONS_PILLS_TIP).dimBy = Off
         kit.SliderRow(page, "consumableWarnMin", L2.CONS_WARN_MIN, L2.CONS_WARN_MIN_TIP, 1, 15, 1, MinFormat, true).dimBy = WarnMinDim
 
-        kit.Heading(page, L2.CONS_SEC_LOOK, "INV_Misc_Gem_Variety_02")
+        kit.Heading(page, L2.CONS_SEC_LOOK)
         kit.SegmentRow(page, "consumableStyle", L2.CONS_STYLE, L2.CONS_STYLE_TIP, 200, {
             { "compact", L2.CONS_STYLE_COMPACT },
             { "bar", L2.CONS_STYLE_BAR },
@@ -1103,7 +1102,6 @@ S.Page({
             { "right", L2.CONS_ALIGN_RIGHT },
         }).dimBy = RowAlignDim
         kit.ToggleRow(page, "consumableBg", L2.CONS_BG, L2.CONS_BG_TIP).dimBy = Off
-        kit.SliderRow(page, "consumableSlotSize", L2.CONS_SLOT_SIZE, L2.CONS_SLOT_SIZE_TIP, 28, 44, 4, PxFormat, true).dimBy = Off
     end,
 })
 

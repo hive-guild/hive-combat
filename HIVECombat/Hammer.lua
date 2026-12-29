@@ -1276,6 +1276,7 @@ function M.SetUnlocked(unlock)
             holder.chromeFrame = cf
             holder.chrome = ns.UI.MoverChrome(cf, {
                 label = (ns.L and ns.L.ANCHOR_SIDE_HOLY) or "Holy spells",
+                color = ns.UI.MOVER_EDGE,
                 tabSide = "above",
                 tip = ns.L and ns.L.MOVER_DOCKED_TIP,
             })
@@ -1752,7 +1753,7 @@ do
         f.chromeFrame = chromeFrame
         local name = (ns.L and ns.L.RANGE_ANCHOR) or "Melee range"
         if UI and UI.MoverChrome then
-            local chrome = UI.MoverChrome(chromeFrame, { label = name, handle = f, px = 1, hover = false })
+            local chrome = UI.MoverChrome(chromeFrame, { label = name, color = UI.MOVER_EDGE, handle = f, px = 1, hover = false })
             f.chrome, f.moverLabel = chrome, chrome.label
         else
             local moverLabel = chromeFrame:CreateFontString(nil, "OVERLAY")
@@ -1795,6 +1796,13 @@ do
                     return math.floor((pill.rx or tonumber(db.rx) or 0) + 0.5), math.floor((pill.ry or tonumber(db.ry) or -90) + 0.5)
                 end,
                 setScreenPos = SaveMeleePos,
+                resetPos = function()
+                    ns.SetOption("rx", ns.FreshOf("rx"))
+                    ns.SetOption("ry", ns.FreshOf("ry"))
+                    ns.SetOption("warningScale", ns.FreshOf("warningScale"))
+                    f.rx, f.ry, f.wScale = nil, nil, nil
+                    PlacePill()
+                end,
             })
         end
         f:SetMovable(true)

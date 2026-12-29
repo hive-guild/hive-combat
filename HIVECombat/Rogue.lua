@@ -132,8 +132,7 @@ S.Text({
     ROGUE_SHANK_AT = { "Shank below Energy", "Shank unter Energie" },
     ROGUE_SHANK_AT_TIP = {
         "Auto takes 60% with Flash of Steel, otherwise 80%. With Boot Knife, use it at 3 combo points or fewer.",
-        "Auto nimmt 60 % mit Flash of Steel, sonst 80 %. Mit Boot Knife am besten bei höchstens 3 Combopunkten "
-            .. "drücken.",
+        "Auto nimmt 60 % mit Flash of Steel, sonst 80 %. Mit Boot Knife bis 3 Combopunkte nutzen.",
     },
     ROGUE_SLICE = { "No Slice and Dice", "Kein Zerhäckseln" },
     ROGUE_SLICE_TIP = {

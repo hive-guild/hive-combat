@@ -993,6 +993,12 @@ local function StandIn()
                 return math.floor((tonumber(db.x) or 260) + 0.5), math.floor((tonumber(db.y) or 40) + 0.5)
             end,
             setScreenPos = SaveStandInScreen,
+            resetPos = function()
+                ns.SetOption("x", ns.FreshOf("x"))
+                ns.SetOption("y", ns.FreshOf("y"))
+                ns.SetOption("scale", ns.FreshOf("scale"))
+                ns.PlaceAnchor()
+            end,
         })
     end
     f:SetScript("OnMouseDown", function(self)
@@ -1049,7 +1055,7 @@ local function StandIn()
         local host = CreateFrame("Frame", nil, f)
         host:SetAllPoints(f)
         host:Hide()
-        local chrome = UI.MoverChrome(host, { label = ns.L.ANCHOR, handle = f, inline = true, hover = false })
+        local chrome = UI.MoverChrome(host, { label = ns.L.ANCHOR, color = UI.MOVER_EDGE, handle = f, inline = true, hover = false })
         f.chromeHost, f.chrome = host, chrome
         f:SetScript("OnEnter", function(self)
             if not self.unlocked then return end

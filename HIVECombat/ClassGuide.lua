@@ -51,7 +51,7 @@ ns.Specs.Text({
         "NO INNER FIRE im Kampf und Karten, wenn Stille verfehlt.",
     },
     CLASS_GUIDE_RET = {
-        "Cards for your seal hits. TWIST: switch. JUDGE: judge before you switch, struck out: wait. Holy Shock builds get FAVOR "
+        "Cards for your seal hits. TWIST: switch. JUDGE: judge before you switch, crossed out: wait. Holy Shock builds get FAVOR "
             .. "and CRIT instead.",
         "Karten für deine Siegel-Treffer. TWIST: wechseln. JUDGE: vor dem Wechsel richten, durchgestrichen: noch warten. Mit "
             .. "Holy Shock kommen stattdessen FAVOR und CRIT.",
@@ -71,7 +71,7 @@ ns.Specs.Text({
     CLASS_GUIDE_ENH = {
         "Look for BOLT at 5 Maelstrom stacks and FREE on Clearcasting. Your stacks are on the left and Flame "
             .. "Shock counts down on the right.",
-        "Bei 5 Mahlstrom-Stapeln siehst du BOLT, bei Freizaubern FREE. Links stehen die Stapel, rechts läuft "
+        "Bei 5 Mahlstrom-Stacks siehst du BOLT, bei Freizaubern FREE. Links stehen die Stacks, rechts läuft "
             .. "die Zeit für Flammenschock.",
     },
     CLASS_GUIDE_ELE = {
@@ -93,10 +93,9 @@ ns.Specs.Text({
             .. "aus, hat dort der Spott Vorrang.",
     },
     CLASS_GUIDE_ARMS = {
-        "OP means Overpower. Reckless Swings charges sit on the left. On the right, Rend turns amber with 1.5 "
-            .. "seconds left. NO REND means the bleed is missing.",
-        "OP steht für Überwältigen. Links siehst du die Ladungen von Reckless Swings. Rechts wird Verwunden in "
-            .. "den letzten 1,5 Sekunden gelb. Fehlt die Blutung, erscheint NO REND.",
+        "OP is Overpower, Reckless Swings sits on the left. Rend turns amber at 1.5 s on the right, NO REND when missing.",
+        "OP ist Überwältigen, links stehen die Ladungen von Reckless Swings. Rechts wird Verwunden bei 1,5 s orange, ohne "
+            .. "Blutung steht NO REND.",
     },
     CLASS_GUIDE_FURY = {
         "For OP, the tile checks your Rage and when you can change stance. Reckless Swings on the left, Flurry "
@@ -107,7 +106,7 @@ ns.Specs.Text({
     CLASS_GUIDE_DRUID_TANKING = {
         "TAUNT for Growl, Lacerate with stacks and time on the left, Challenging Roar on the right. Nameplates "
             .. "mark loose enemies.",
-        "TAUNT für Knurren, links Aufschlitzen mit Stapeln und Restzeit, rechts Herausforderndes Gebrüll. Die "
+        "TAUNT für Knurren, links Aufschlitzen mit Stacks und Restzeit, rechts Herausforderndes Gebrüll. Die "
             .. "Namensplaketten markieren lose Gegner.",
     },
     CLASS_GUIDE_FERAL = {
@@ -142,14 +141,14 @@ ns.Specs.Text({
     CLASS_GUIDE_ROGUE_SUB = {
         "Death Mark counts down beside SHANK. After Ghostly Strike, look for GARROTE while you can use it out "
             .. "of stealth.",
-        "Neben SHANK siehst du die Zeit, bis Death Mark platzt. GARROTE zeigt dir, wann Erdrosseln nach Ghostly "
-            .. "Strike ohne Verstohlenheit geht.",
+        "Neben SHANK siehst du die Zeit, bis Death Mark platzt. GARROTE zeigt, wann Erdrosseln nach Geisterhafter "
+            .. "Stoß ohne Verstohlenheit geht.",
     },
     CLASS_GUIDE_HUNTER = {
-        "Raptor Strike on the left, Auto Shot in the middle, trap on the right. WEAVE to go in, BACK to get out "
-            .. "for the next shot. If you play at range, you'll see your next shot and the time until Auto Shot.",
-        "Links Raptor Strike, in der Mitte Auto Shot, rechts die Falle. Bei WEAVE läufst du rein, bei BACK für "
-            .. "den nächsten Schuss wieder raus. Im Fernkampf siehst du den nächsten Schuss und die Zeit bis zum Auto Shot.",
+        "Raptor Strike on the left, Auto Shot in the middle, trap on the right. WEAVE to go in, BACK to get out. At "
+            .. "range you see your next shot and the Auto Shot timer.",
+        "Links Raptorstoß, in der Mitte Auto Shot, rechts die Falle. Bei WEAVE rein, bei BACK wieder raus. Im "
+            .. "Fernkampf siehst du den nächsten Schuss und den Auto-Shot-Timer.",
     },
     CLASS_GUIDE_HUNTER_BM = {
         "HAWK if a hawk is missing or the older one is about to leave. Its timer stays beside ARCANE or AIMED.",
@@ -165,18 +164,18 @@ ns.Specs.Text({
         "WRATH or TOO LATE depends on the time left on your cast and Arcane Wrath's cast time. HOLD during "
             .. "Arcane Missiles. With Heating Up, look for PYRO at three stacks.",
         "Für WRATH oder TOO LATE zählt auch, wie lange du noch am aktuellen Zauber wirkst. Während Arkane "
-            .. "Geschosse laufen, steht dort HOLD. Bei drei Stapeln Aufheizen erscheint PYRO.",
+            .. "Geschosse laufen, steht dort HOLD. Bei drei Stacks Aufheizen erscheint PYRO.",
     },
     CLASS_GUIDE_MAGE_FIRE = {
         "FIRE BLAST, PYRO 1.5s at 3 Heating Up stacks and MISSILES on Missile Barrage. Heating Up on the left, "
             .. "the Scorch timer for your Fire Vulnerability on the right.",
-        "FIRE BLAST, PYRO 1.5s bei 3 Stapeln Aufheizen und MISSILES bei Geschosssalve. Links deine Stapel, rechts "
+        "FIRE BLAST, PYRO 1.5s bei 3 Stacks Aufheizen und MISSILES bei Geschosssalve. Links deine Stacks, rechts "
             .. "der Versengen-Timer für deine Feuerverwundbarkeit.",
     },
     CLASS_GUIDE_MAGE_FROST = {
         "SHATTER, then LANCE for your last Fingers of Frost, CONE at 5 stacks of Winter's Chill, BARRIER when "
             .. "it's missing.",
-        "SHATTER, dann LANCE für deine letzten Eisigen Finger, CONE bei 5 Stapeln Winterkälte, BARRIER, wenn sie "
+        "SHATTER, dann LANCE für deine letzten Eisigen Finger, CONE bei 5 Stacks Winterkälte, BARRIER, wenn sie "
             .. "fehlt.",
     },
     CLASS_GUIDE_WL_AFF = {
@@ -188,8 +187,8 @@ ns.Specs.Text({
     CLASS_GUIDE_WL_DEMO = {
         "BRAND shows charges on your target. Watch for the last 2.5 seconds in amber to refresh with Searing "
             .. "Pain. SOUL FIRE on Decimation.",
-        "BRAND zeigt die Ladungen am Ziel. Die gelbe Restzeit gibt dir 2,5 Sekunden fürs Erneuern mit Sengender "
-            .. "Schmerz. SOUL FIRE bei Dezimierung.",
+        "BRAND zeigt die Ladungen am Ziel. Orange gibt dir 2,5 s fürs Erneuern mit Sengender Schmerz. SOUL FIRE bei "
+            .. "Dezimierung.",
     },
     CLASS_GUIDE_WL_DESTRO = {
         "CONFLAG for Conflagrate, BURN for Shadowburn. +SHADOW and +FIRE for Shadow and Flame, NO IMMOLATE "
@@ -229,7 +228,7 @@ ns.Specs.Text({
     },
     INTRO_CUE_enh = {
         "STORM lights up for Stormstrike, with Maelstrom stacks on the left.",
-        "Bei STORM ist Sturmschlag bereit, links siehst du deine Stapel.",
+        "Bei STORM ist Sturmschlag bereit, links siehst du deine Mahlstrom-Stacks.",
     },
     INTRO_CUE_elemental = {
         "MASTERY counts down your Lightning Mastery.",
@@ -237,11 +236,11 @@ ns.Specs.Text({
     },
     INTRO_CUE_healShaman = {
         "MANA TIDE in the middle, your Riptide timer on the right.",
-        "In der Mitte Manaflut, rechts die Restzeit von Springflut.",
+        "MANA TIDE in der Mitte, rechts die Restzeit von Springflut.",
     },
     INTRO_CUE_warriorTanking = {
         "REVENGE is ready, with Shield Block charges on the left.",
-        "Rache ist bereit, links siehst du die Schildblock-Ladungen.",
+        "REVENGE ist bereit, links siehst du die Schildblock-Ladungen.",
     },
     INTRO_CUE_arms = {
         "Use Mortal Strike when MORTAL turns gold.",
@@ -297,11 +296,11 @@ ns.Specs.Text({
     },
     INTRO_CUE_mageArcane = {
         "WRATH lights up if Arcane Wrath can land before your stacks expire.",
-        "Bei WRATH reicht die Zeit für Arkanen Zorn, bevor die Stapel ablaufen.",
+        "Bei WRATH reicht die Zeit für Arkanen Zorn, bevor die Stacks ablaufen.",
     },
     INTRO_CUE_mageFire = {
         "Fire Blast gives you the third Heating Up stack.",
-        "Feuerschlag gibt dir hier den dritten Stapel Aufheizen.",
+        "Feuerschlag gibt dir hier den dritten Stack Aufheizen.",
     },
     INTRO_CUE_mageFrost = {
         "Start Frostbolt on SHATTER, then queue Ice Lance.",

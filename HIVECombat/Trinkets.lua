@@ -74,26 +74,26 @@ S.Text({
     TRK_PAGE_SUB = { "Swap trinkets with a click", "Trinkets per Klick wechseln" },
     TRK_ANCHOR = { "Trinket Menu", "Trinket-Menü" },
     TRK_SEC_MAIN = { "Keys", "Tasten" },
-    TRK_KB_BTN = { "Quick Bind", "Schnell-Tasten" },
+    TRK_KB_BTN = { "Quick Bind", "Tasten belegen" },
     TRK_KB_START = { "Start", "Starten" },
     TRK_KB_TIP = {
         "Hover a trinket and press a key, Mouse 3–5 or the wheel. Right-click clears, ESC exits.",
         "Fahr über ein Trinket und drück eine Taste, Maus 3–5 oder das Mausrad. Rechtsklick löscht, ESC beendet.",
     },
-    TRK_KB_TITLE = { "QUICK BIND", "SCHNELL-TASTEN" },
+    TRK_KB_TITLE = { "QUICK BIND", "TASTEN BELEGEN" },
     TRK_KB_HINT = {
         "Hover & press a key · Right-click clears · ESC exits",
         "Maus drauf & Taste drücken · Rechtsklick löscht · ESC beendet",
     },
     TRK_KB_ON = {
         "Quick Bind is on. Hover a trinket and press a key. Right-click clears, ESC exits.",
-        "Schnell-Tasten sind an. Fahr über ein Trinket und drück eine Taste. Rechtsklick löscht, ESC beendet.",
+        "Tasten belegen ist an. Fahr über ein Trinket und drück eine Taste. Rechtsklick löscht, ESC beendet.",
     },
-    TRK_KB_OFF = { "Quick Bind is off.", "Schnell-Tasten sind aus." },
-    TRK_KB_COMBAT = { "Quick Bind doesn't work in combat.", "Schnell-Tasten gehen nicht im Kampf." },
+    TRK_KB_OFF = { "Quick Bind is off.", "Tasten belegen ist aus." },
+    TRK_KB_COMBAT = { "Quick Bind doesn't work in combat.", "Tasten belegen geht nicht im Kampf." },
     TRK_KB_OFF_ERR = {
-        "Turn on trinkets first under /hc > Trinkets.",
-        "Schalte erst die Trinkets unter /hc > Trinkets ein.",
+        "Turn on Trinket Menu first under /hc > Trinket Menu.",
+        "Schalte erst das Trinket-Menü unter /hc > Trinket-Menü ein.",
     },
     TRK_KB_BOUND_FMT = { "%s: %s", "%s: %s" },
     TRK_KB_CLEARED_FMT = { "%s: cleared", "%s: gelöscht" },
@@ -130,7 +130,7 @@ S.Text({
     TRK_SHOW_BUFF_TIP = { "In green, with a bar below.", "In Grün, mit Balken darunter." },
     TRK_SHOW_EQ = { "Mark Short Lockouts", "Kurze Sperren markieren" },
     TRK_SHOW_EQ_TIP = {
-        "Orange for the 30 seconds after equipping and for trinkets that lock each other.",
+        "Amber for the 30 seconds after equipping and for trinkets that lock each other.",
         "Orange für die 30 Sekunden nach dem Anlegen und für Trinkets, die sich gegenseitig sperren.",
     },
     TRK_SHOW_READY = { "Mark Ready Trinkets", "Bereite Trinkets markieren" },
@@ -144,23 +144,22 @@ S.Text({
     TRK_SEC_AQ = { "Automatic Swaps", "Automatisch wechseln" },
     TRK_SPEC_TAB_ACTIVE = {
         "Your current spec. Lists, saved pairs, favorites and hidden trinkets switch with it.",
-        "Dein aktueller Spec. Listen, gespeicherte Paare, Favoriten und Ausgeblendetes wechseln mit.",
+        "Dein aktueller Spec. Listen, gespeicherte Paare, Favoriten und versteckte Trinkets wechseln mit.",
     },
-    TRK_SPEC_TAB_TIP = { "Click to edit this spec's lists.", "Klick, um die Listen dieses Specs zu bearbeiten." },
+    TRK_SPEC_TAB_TIP = { "", "" },
     TRK_COPY = { "Copy from", "Kopieren von" },
     TRK_COPY_TIP = {
         "Takes over lists, saved pairs, favorites and hidden trinkets.",
-        "Übernimmt Listen, gespeicherte Paare, Favoriten und Ausgeblendetes.",
+        "Übernimmt Listen, gespeicherte Paare, Favoriten und versteckte Trinkets.",
     },
     TRK_COPY_SURE = { "Replace %s?", "%s ersetzen?" },
     TRK_COPY_AGAIN = { "Click again to replace.", "Zum Ersetzen noch mal klicken." },
     TRK_AQ_SLOT13 = { "Swap Trinket 1", "Trinket 1 wechseln" },
     TRK_AQ_SLOT14 = { "Swap Trinket 2", "Trinket 2 wechseln" },
     TRK_AQ_TIP = {
-        "Out of combat it takes the first ready trinket from your list. It waits for buffs and helpers, so your "
-            .. "Battle Chicken gets to finish.",
-        "Außerhalb des Kampfs nimmt es das erste bereite Trinket aus deiner Liste. Es wartet auf Buffs und Helfer, "
-            .. "dein Kampfhuhn darf also zu Ende kämpfen.",
+        "Equips the first ready trinket out of combat. Waits for active buffs and summons, so your Battle Chicken "
+            .. "finishes.",
+        "Legt außerhalb des Kampfs das erste bereite Trinket an. Wartet auf Buffs und Helfer wie dein Kampfhuhn.",
     },
     TRK_PRESWAP = { "Swap 30 Seconds Early", "30 Sekunden früher wechseln" },
     TRK_PRESWAP_TIP = {
@@ -189,9 +188,8 @@ S.Text({
     TRK_SEC_MOUNT = { "Riding", "Beim Reiten" },
     TRK_MOUNT_SWAP = { "Mount Trinket", "Reit-Trinket" },
     TRK_MOUNT_SWAP_TIP = {
-        "Equips it when you mount up and brings the old one back when you dismount. If the old one still works, it "
-            .. "waits for that.",
-        "Legt es beim Aufsitzen an und holt beim Absitzen das alte zurück. Wirkt das alte noch, wartet es so lange.",
+        "Swaps in when you mount and back when you dismount. Waits if your current trinket is still active.",
+        "Wechselt beim Aufsitzen rein und beim Absitzen zurück. Ist dein aktuelles Trinket noch aktiv, wartet es.",
     },
     TRK_MOUNT_SLOT = { "Replaces", "Ersetzt" },
     TRK_MOUNT_SLOT_TIP = { "", "" },
@@ -208,10 +206,7 @@ S.Text({
     },
     TRK_HIDDEN = { "Hidden Trinkets", "Versteckte Trinkets" },
     TRK_RESET_HIDDEN = { "Show All Hidden (%d)", "Alle wieder zeigen (%d)" },
-    TRK_RESET_HIDDEN_TIP = {
-        "Brings back what you hid from the list.",
-        "Holt zurück, was du aus der Auswahl versteckt hast.",
-    },
+    TRK_RESET_HIDDEN_TIP = { "", "" },
 
     -- Flyout & HUD labels
     TRK_FLY_HIDDEN = { "Hidden (%d)", "Versteckt (%d)" },
@@ -219,8 +214,6 @@ S.Text({
     TRK_FLY_GRID = { "Icons", "Symbole" },
     TRK_FLY_LIST = { "Names", "Namen" },
     TRK_FLY_EMPTY = { "No other trinkets in your bags", "Keine weiteren Trinkets in den Taschen" },
-    TRK_FLY_FOOT_13 = { "L: Trinket 1 · R: Trinket 2", "L: Trinket 1 · R: Trinket 2" },
-    TRK_FLY_FOOT_14 = { "L: Trinket 2 · R: Trinket 1", "L: Trinket 2 · R: Trinket 1" },
     TRK_FLY_COMBAT = { "After Combat", "Nach dem Kampf" },
     TRK_FLY_SWAP = { "Swaps Now", "Wechselt sofort" },
     TRK_TIP_PASSIVE = { "Passive", "Passiv" },
@@ -240,8 +233,8 @@ S.Text({
     },
     TRK_SLOT_NAME_13 = { "Trinket 1", "Trinket 1" },
     TRK_SLOT_NAME_14 = { "Trinket 2", "Trinket 2" },
-    TRK_BIND_13 = { "Trinket 1 (Slot 13)", "Trinket 1 (Slot 13)" },
-    TRK_BIND_14 = { "Trinket 2 (Slot 14)", "Trinket 2 (Slot 14)" },
+    TRK_BIND_13 = { "Trinket 1", "Trinket 1" },
+    TRK_BIND_14 = { "Trinket 2", "Trinket 2" },
     TRK_BIND_TIP = { "Uses the trinket, in combat too.", "Benutzt das Trinket, auch im Kampf." },
     TRK_MOUNT_PICK = { "Which One", "Welches" },
     TRK_MOUNT_AUTO = { "Auto (Carrot)", "Auto (Karotte)" },
@@ -1423,14 +1416,13 @@ local function ReadSlotState(invSlot, now)
     local buffRem = (bf and (bf.endAt - now) > 0.02) and (bf.endAt - now) or 0
     local buffDur = (bf and bf.dur) or 0
     local queued = st.queue[invSlot]
-    local db = Db()
 
     local kind
-    if buffRem > 0 and db.trinketShowBuff ~= false then
+    if buffRem > 0 then
         kind = "run"
-    elseif isEquip and db.trinketShowEquipCd ~= false then
+    elseif isEquip then
         kind = "equip"
-    elseif isShared and db.trinketShowEquipCd ~= false then
+    elseif isShared then
         kind = "shared"
     elseif cdRem > 0 then
         kind = "cd"
@@ -2094,10 +2086,10 @@ local function BuildDockSlot(parent, invSlot)
     BuildFace(btn, btn.overlay)
     btn.dot = ReadyDot(btn.overlay)
 
-    -- The trinket to come, small at the top left: clear of the time, the bar and the key at the right.
+    -- The trinket to come, small at the bottom left above the foot bar: clear of the keybind at top right.
     btn.qBadge = CreateFrame("Button", nil, btn.overlay)
     btn.qBadge:SetSize(14, 14)
-    btn.qBadge:SetPoint("TOPLEFT", btn.overlay, "TOPLEFT", 1, -1)
+    btn.qBadge:SetPoint("BOTTOMLEFT", btn.overlay, "BOTTOMLEFT", 1, C.FOOT_H + 1)
     btn.qBadge:SetFrameLevel((btn.overlay:GetFrameLevel() or 1) + 2)
     btn.qBadge.bg = UI.Fill(btn.qBadge, "BACKGROUND", COL.key, 1)
     btn.qBadge.bg:SetAllPoints()
@@ -2240,8 +2232,8 @@ local function MakeFlyoutButton(parent, idx)
     b.statFs = UI.Text(b, UI.TYPE.MICRO, SIG.run.text, "")
     b.statFs:SetJustifyH("RIGHT")
 
-    -- Crisp Signal favorite accent bar (replaces raw ASCII asterisk) + subtle On-Use ready corner pip
-    b.favBar = UI.Fill(b, "OVERLAY", COL.lit, 1, 3)
+    -- Crisp Signal favorite accent bar in gold + subtle On-Use ready corner pip
+    b.favBar = UI.Fill(b, "OVERLAY", SIG.now.line, 1, 3)
     b.favBar:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
     b.favBar:SetSize(2, 12)
     b.favBar:Hide()
@@ -2461,7 +2453,6 @@ local function EnsureFlyout()
     ns.SetBodyFont(f.swapBtn.tx, UI.TYPE.MICRO, "", "strong")
 
     f.emptyFs = UI.Text(f, UI.TYPE.MICRO, COL.muted, L.TRK_FLY_EMPTY)
-    f.footLeft = UI.Text(f, UI.TYPE.MICRO, COL.dim, "")
     f.footRight = UI.Text(f, UI.TYPE.MICRO, UI.SIGNAL.run.text, "")
     f.buttons, f.items = {}, {}
     f:Hide()
@@ -2735,9 +2726,6 @@ function fly.Refresh()
     f.slot2Btn:ClearAllPoints(); f.slot2Btn:SetPoint("LEFT", f.slot1Btn, "RIGHT", 3, 0)
     f.swapBtn:ClearAllPoints(); f.swapBtn:SetPoint("LEFT", f.slot2Btn, "RIGHT", 6, 0)
     f.swapBtn:SetAlpha((EquippedID(13) and EquippedID(14)) and 1 or 0.45)
-    f.footLeft:ClearAllPoints()
-    f.footLeft:SetPoint("LEFT", f.swapBtn, "RIGHT", 8, 0)
-    f.footLeft:SetText(st.hoverSlot == 14 and L.TRK_FLY_FOOT_14 or L.TRK_FLY_FOOT_13)
     f.footRight:ClearAllPoints()
     f.footRight:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -8, 12)
     local inFight = S.inCombat or S.Locked()
@@ -3230,13 +3218,12 @@ end
 local function PaintSlot(btn, invSlot, info)
     local UI = ns.UI
     local COL, SIG = UI.COLOR, UI.SIGNAL
-    local db = Db()
     local cc = ui.cache[invSlot]
 
     -- Unlock preview displays realistic sample states.
     if st.unlocked then
         local sample13 = invSlot == 13
-        local showBuff = sample13 and db.trinketShowBuff ~= false
+        local showBuff = sample13
         st.live[invSlot] = nil
         cc.prevKind, cc.idle = nil, false
         ClearSlotCooldown(btn, cc)
@@ -3247,7 +3234,7 @@ local function PaintSlot(btn, invSlot, info)
         btn.icon:SetVertexColor(1, 1, 1)
         cc.rimOff, cc.dot = nil, nil
         UI.PaintLines(btn.rim, SIG.now.line, 0)
-        btn.dot:SetShown(not showBuff and db.trinketShowReady == true)
+        btn.dot:SetShown(false)
         btn.footTrack:SetShown(showBuff)
         btn.timeFs:SetShown(showBuff)
         cc.footVal, cc.footCol, cc.timeKey, cc.lastTimeTxt, cc.timeCol = nil, nil, nil, nil, nil
@@ -3268,7 +3255,7 @@ local function PaintSlot(btn, invSlot, info)
     local idle = not (info.queued or st.quickBind or st.flyoutOpen)
         and (info.kind == "empty" or info.kind == "ready" or info.kind == "passive")
     if idle and cc.idle and cc.prevKind == info.kind and cc.tex == tex
-        and cc.idleKey == key and cc.idleReady == db.trinketShowReady then return end
+        and cc.idleKey == key then return end
     cc.idle = false
     if cc.tex ~= tex then btn.icon:SetTexture(tex); cc.tex = tex end
     local gray = info.kind == "empty" and 1 or (info.kind == "cd" and C.DOCK_GRAY or 0)
@@ -3298,11 +3285,9 @@ local function PaintSlot(btn, invSlot, info)
     end
     cc.prevKind = info.kind
 
-    -- By choice, a small light on a trinket that is ready. The frame is Quick Bind's alone.
-    local ready = info.kind == "ready" and not info.queued and not st.quickBind and db.trinketShowReady == true
-    if cc.dot ~= ready then
-        cc.dot = ready
-        btn.dot:SetShown(ready)
+    if cc.dot ~= false then
+        cc.dot = false
+        btn.dot:Hide()
     end
     if st.quickBind then
         cc.rimOff = nil
@@ -3340,10 +3325,7 @@ local function PaintSlot(btn, invSlot, info)
     end
 
     SetKey(btn, cc, Str(key) and ShortKey(key) or nil)
-    if info.queued and cc.keyTxt then
-        -- A long key gives way to the trinket to come.
-        btn.keyFs:SetShown((btn.keyFs:GetStringWidth() or 0) <= btn:GetWidth() - 20)
-    elseif cc.keyTxt then
+    if cc.keyTxt then
         btn.keyFs:Show()
     end
 
@@ -3360,7 +3342,7 @@ local function PaintSlot(btn, invSlot, info)
     if btn.flyMark then
         btn.flyMark:SetShown(st.flyoutOpen and not st.quickBind and st.hoverSlot == invSlot)
     end
-    if idle then cc.idle, cc.idleKey, cc.idleReady = true, key, db.trinketShowReady end
+    if idle then cc.idle, cc.idleKey = true, key end
 end
 
 local function NeedsOocWatch()
@@ -3869,7 +3851,7 @@ function TRK.Sample(parent)
         local showBg = db.trinketBg == true
         local pad = showBg and C.PAD or 0
         local vert, gap = db.trinketLayout == "col", SlotGap()
-        local showBuff = db.trinketShowBuff ~= false
+        local showBuff = true
         s1:SetSize(sz, sz); s2:SetSize(sz, sz)
         s1.foot:SetWidth(math.floor((sz - 2) * 0.7))
         LayFace(s1, s1.inner, sz)
@@ -3888,8 +3870,8 @@ function TRK.Sample(parent)
         s1.footTrack:SetShown(showBuff)
         s1.foot:SetShown(showBuff)
         s1.timeFs:SetShown(showBuff)
-        s1.dot:SetShown(not showBuff and db.trinketShowReady == true)
-        s2.dot:SetShown(db.trinketShowReady == true)
+        s1.dot:SetShown(false)
+        s2.dot:SetShown(false)
         shell.bg:SetShown(showBg)
         for _, e in ipairs(shell.rim) do e:SetShown(showBg) end
     end

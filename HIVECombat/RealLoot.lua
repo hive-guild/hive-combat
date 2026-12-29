@@ -33,8 +33,8 @@ local PENDING_TTL = 3600
 local LEARN_WINDOW = 180
 local LOOT_MATCH_SECS = 15
 local QUEUE_MAX = 6
--- Only the coin and its words are clickable. Keep room inside the anchor for a queue or a near-cap balance.
-local CARD_W, CARD_H = 256, 40
+-- Only the coin and its words are clickable. Keep max room for a queue or near-cap balance; the anchor hugs Fit().
+local CARD_W, CARD_H, DEFAULT_W = 256, 40, 136
 local COIN_SIZE, GAP, PAD = 26, 8, 10
 local TEXT_X = PAD + COIN_SIZE + GAP
 
@@ -628,22 +628,25 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- One free-standing coin, shared by the reminder, confirmation and previews.
 -- ---------------------------------------------------------------------------------------------
-local RenderCard
+local RenderCard, SyncAnchorSize
 
 local function BuildCardFace(parent, clickable)
     local f = CreateFrame(clickable and "Button" or "Frame", nil, parent)
-    f:SetSize(CARD_W, CARD_H)
+    f:SetSize(DEFAULT_W, CARD_H)
     if clickable and f.RegisterForClicks then f:RegisterForClicks("LeftButtonUp") end
-    -- Subtle obsidian backing with a quiet hairline (The Signal design).
-    f.bg = UI.Fill(f, "BACKGROUND", COL.ink, 0.62, 0)
-    f.bg:SetAllPoints(f)
-    local px = UI.PixelSize and UI.PixelSize(f) or 1
-    f.border = UI.Lines(f, COL.line, 0, "BORDER", 1, nil, px)
-    UI.PaintLines(f.border, COL.line, 0.52)
-    f.icon = f:CreateTexture(nil, "ARTWORK")
+    -- Obsidian Signal backing with a top hairline and square cropped coin inside a 1 px keyline.
+    local slab = UI.Slab(f, { alpha = UI.INK_ALPHA.hud, rule = true })
+    f.slab, f.bg = slab, slab.ink
+    local iconBox = CreateFrame("Frame", nil, f)
+    iconBox:SetSize(COIN_SIZE + 2, COIN_SIZE + 2)
+    iconBox:SetPoint("LEFT", f, "LEFT", PAD - 1, 0)
+    UI.Fill(iconBox, "BACKGROUND", TOK.key or { 0, 0, 0 }, 1, 0):SetAllPoints(iconBox)
+    f.iconBox = iconBox
+    f.icon = iconBox:CreateTexture(nil, "ARTWORK")
     f.icon:SetSize(COIN_SIZE, COIN_SIZE)
-    f.icon:SetPoint("LEFT", f, "LEFT", PAD, 0)
-    if f.icon.SetMask then f.icon:SetMask("Interface\\CharacterFrame\\TempPortraitAlphaMask") end
+    f.icon:SetPoint("CENTER", iconBox, "CENTER", 0, 0)
+    f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if UI.Unsnap then UI.Unsnap(f.icon) end
 
     local function Word()
         local fs = f:CreateFontString(nil, "OVERLAY")
@@ -757,7 +760,7 @@ local function BuildCardFace(parent, clickable)
     end
 
     function f:RefreshBorder()
-        local b = self.border
+        local b = rawget(self, "border")
         if not b then return end
         local w = UI.PixelSize and UI.PixelSize(self) or 1
         if b.top then b.top:SetHeight(w) end
@@ -770,27 +773,46 @@ local function BuildCardFace(parent, clickable)
         SetFonts()
         Fit(self)
         self:RefreshBorder()
+        if self == st.card and SyncAnchorSize then SyncAnchorSize() end
     end
 
+    Fit(f)
     return f
 end
 
 -- ---------------------------------------------------------------------------------------------
 -- Anchor and live HUD card
 -- ---------------------------------------------------------------------------------------------
-local anchor = S.Anchor("realLoot", L.REAL_ANCHOR, 0, 210, CARD_W, CARD_H)
+local anchor = S.Anchor("realLoot", L.REAL_ANCHOR, 0, 210, DEFAULT_W, CARD_H)
 anchor.free = true
 anchor.module = m
 anchor.scaleKey = "realScale"
 anchor.enabled = function() return Db().realLoot ~= false and not ns.WarningsOnly() end
 RL.anchor = anchor
 
+SyncAnchorSize = function()
+    local ratio = SafeRatio()
+    local w = (st.card and type(st.card._w) == "number" and st.card._w > 0) and st.card._w or DEFAULT_W
+    local changed = anchor.w ~= w
+    anchor.w = w
+    if anchor.frame and (st.anchorScaleRatio ~= ratio or st.anchorW ~= w) then
+        st.anchorScaleRatio, st.anchorW = ratio, w
+        anchor.frame:SetSize(math.floor(w * ratio + 0.5), math.floor(CARD_H * ratio + 0.5))
+    end
+    if changed and ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks and ns.db and type(ns.db.anchorDocks) == "table" then
+        local docks = ns.db.anchorDocks
+        local own = docks.realLoot
+        if type(own) == "table" and type(own.target) == "string" then
+            ns.UI.Unlock.PropagateDocks(own.target)
+        else
+            ns.UI.Unlock.PropagateDocks("realLoot")
+        end
+    end
+end
+
 local function ApplyScale()
     local ratio = SafeRatio()
-    if anchor.frame and st.anchorScaleRatio ~= ratio then
-        st.anchorScaleRatio = ratio
-        anchor.frame:SetSize(math.floor(CARD_W * ratio + 0.5), math.floor(CARD_H * ratio + 0.5))
-    end
+    SyncAnchorSize()
     if st.card and st.cardScaleRatio ~= ratio then
         st.cardScaleRatio = ratio
         st.card:SetScale(ratio)
@@ -988,6 +1010,7 @@ RenderCard = function(fromTick)
         local d = c.delta or 1
         c._pillStr = c._pillStr or FormatBalance(c.qty, c.maxQty) or ""
         card:SetVisual("looted", c.name, st.demo and "BRD · 5/11" or TickSummary(c.mapID, fromTick), nil, c._pillStr, nil, d, fromTick)
+        SyncAnchorSize()
         if not card:IsShown() then card:Show() end
         return
     end
@@ -1000,6 +1023,7 @@ RenderCard = function(fromTick)
         local left = math.max(0, cur.expiresAt - nowT)
         local secs = math.ceil(left)
         SetActive(card, cur.name, "BRD · 4/11", 0, secs, fromTick, true)
+        SyncAnchorSize()
         if not card:IsShown() then card:Show() end
         return
     end
@@ -1011,6 +1035,7 @@ RenderCard = function(fromTick)
         ApplyScale()
         SetCardAlpha(card)
         SetActive(card, L.REAL_SAMPLE_BOSS, "BRD · 4/11", 0, 84, fromTick, true)
+        SyncAnchorSize()
         if not card:IsShown() then card:Show() end
         return
     end
@@ -1022,6 +1047,7 @@ RenderCard = function(fromTick)
         local left = math.max(0, cur.expiresAt - nowT)
         local secs = math.ceil(left)
         SetActive(card, cur.name, TickSummary(cur.mapID, fromTick), visCount - 1, secs, fromTick)
+        SyncAnchorSize()
         if not card:IsShown() then card:Show() end
         return
     end
@@ -1031,8 +1057,8 @@ end
 
 anchor.OnUnlock = function(unlock)
     st.unlocked = unlock == true
-    if st.unlocked then S.PlaceAnchor(anchor) end
     RenderCard()
+    if st.unlocked then S.PlaceAnchor(anchor) end
 end
 anchor.OnMove = function() ApplyScale() end
 
@@ -1696,12 +1722,9 @@ local function BuildLedger(page, kit)
 
     kit.Place(page, box, boxH + 4)
 
-    -- Allow the large button height and room for both translated reset labels with icons.
     local actions = CreateFrame("Frame", nil, page)
     actions:SetHeight(32)
-    local previewBtn = kit.Button(actions, L2.REAL_PREVIEW, 120, false, function() RL.Demo() end, L2.REAL_PREVIEW_TIP)
-    previewBtn:SetPoint("LEFT", actions, "LEFT", 8, 0)
-    -- Clearing a list takes a second click on the same action, just like
+    -- Clearing today's list takes a second click on the same action, just like
     -- resetting the whole menu. Never keep it armed across page changes.
     local armed
     local function Disarm()
@@ -1729,22 +1752,16 @@ local function BuildLedger(page, kit)
     page:HookScript("OnHide", Disarm)
     local resetBtn = kit.Button(actions, L2.REAL_RESET_TODAY, 192, false,
         Confirm(L2.REAL_RESET_TODAY, RL.ResetToday), L2.REAL_RESET_TODAY_TIP)
-    resetBtn:SetPoint("LEFT", previewBtn, "RIGHT", 8, 0)
-    local learnedBtn = kit.Button(actions, L2.REAL_RESET_LEARNED, 188, false,
-        Confirm(L2.REAL_RESET_LEARNED, RL.ResetLearned), L2.REAL_RESET_LEARNED_TIP)
-    learnedBtn:SetPoint("LEFT", resetBtn, "RIGHT", 8, 0)
-    ns.UI.Action(previewBtn, "eye")
+    resetBtn:SetPoint("LEFT", actions, "LEFT", 8, 0)
     ns.UI.Action(resetBtn, "restore")
-    ns.UI.Action(learnedBtn, "restore")
     kit.Place(page, actions, 36)
-    actions.resetToday, actions.resetLearned = resetBtn, learnedBtn
+    actions.resetToday = resetBtn
 
     st.todayUI = {
         page = page,
         resetText = resetText,
         rows = rows,
         totalCount = totCount,
-        learnedBtn = learnedBtn,
     }
     page:HookScript("OnShow", RefreshTodayUI)
     RefreshTodayUI()
@@ -1762,7 +1779,6 @@ S.Page({
         local L2 = kit.L
         kit.ToggleRow(page, "realConfirm", L2.REAL_CONFIRM, L2.REAL_CONFIRM_TIP).dimBy = Off
         kit.SliderRow(page, "realDuration", L2.REAL_DURATION, L2.REAL_DURATION_TIP, 30, 180, 10, SecsLabel, true).dimBy = Off
-        kit.ToggleRow(page, "realAutoLearn", L2.REAL_AUTOLEARN, L2.REAL_AUTOLEARN_TIP, L2.REAL_AUTOLEARN_HINT).dimBy = Off
 
         ns.WinKit.OnVisit(page, function() BuildLedger(page, kit) end)
     end,

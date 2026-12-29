@@ -52,11 +52,11 @@ TJ.C = C
 S.Text({
     TWIST_JUDGE = { "Judgement", "Richturteil" },
     TWIST_JUDGE_TIP = {
-        "JUDGE comes right before the twist: judge first, then switch. Struck out means wait for the switch back.",
-        "JUDGE kommt kurz vor dem Twist: erst richten, dann wechseln. Durchgestrichen heißt: Warte auf den Wechsel zurück.",
+        "JUDGE right before the twist: judge first, then switch. Crossed out means wait for the switch back.",
+        "JUDGE kurz vor dem Twist: erst richten, dann wechseln. Durchgestrichen heißt: auf den Wechsel zurück warten.",
     },
     SEC_BAR = { "On the Bar", "In der Leiste" },
-    TWIST_JUDGE_HINT = { "JUDGE before switching. Crossed out? Wait.", "Bei JUDGE richten. Durchgestrichen? Warten." },
+    TWIST_JUDGE_HINT = { "", "" },
 })
 
 S.WatchKnown("judgement")

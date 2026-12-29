@@ -1961,7 +1961,7 @@ function T.SetUnlocked(unlock)
         end
         if ns.UI and ns.UI.MoverChrome then
             -- Its tab at the foot: over the tile stands the holy row, which is no mover (Specs.lua, S.MOVER_TABS).
-            local chrome = ns.UI.MoverChrome(chromeFrame, { label = L.TWIST_TILE, handle = mover, px = 1, hover = false, rect = Rect,
+            local chrome = ns.UI.MoverChrome(chromeFrame, { label = L.TWIST_TILE, color = ns.UI.MOVER_EDGE, handle = mover, px = 1, hover = false, rect = Rect,
                 tabSide = "below" })
             mover.chrome, mover.bg, mover.edges, mover.label = chrome, chrome.bg, chrome.edges, chrome.label
         else
@@ -2004,6 +2004,14 @@ function T.SetUnlocked(unlock)
                     return math.floor(x + 0.5), math.floor(y + 0.5)
                 end,
                 setScreenPos = mover.saveTwistScreen,
+                resetPos = function()
+                    ns.SetOption("tx", ns.FreshOf("tx"))
+                    ns.SetOption("ty", ns.FreshOf("ty"))
+                    ns.SetOption("twistScale", ns.FreshOf("twistScale"))
+                    T.Apply()
+                    if ns.Specs and ns.Specs.PlaceMains then pcall(ns.Specs.PlaceMains, "PALADIN") end
+                    if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
+                end,
             })
         end
         mover:SetScript("OnEnter", function(self)

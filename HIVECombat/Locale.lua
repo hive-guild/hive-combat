@@ -48,8 +48,8 @@ local L = {
     -- Behind WINDFURY, where its origin is known: Windfury Weapon or Windfury Totem, in every language.
     CARD_WF_WEAPON = "WEAPON",
     CARD_WF_TOTEM = "TOTEM",
-    WINDFURY_TIP = "Every Windfury hit with its own number, or why it did no damage. Needs the HIVE combat log on "
-        .. "an English, German or Spanish client.",
+    WINDFURY_TIP = "Each Windfury hit's damage, or why it missed. Needs the HIVE combat log on an English, German "
+        .. "or Spanish client.",
     WF_LINES = "Windfury amount from your combat log (test)",
     WF_LINES_TIP = "Reads Windfury damage from your own combat log lines, in groups too. /hc status says what's missing.",
     POS_TIP = "Above, the cards sit right in the floating damage numbers.",
@@ -77,8 +77,8 @@ local L = {
     HOLY_WRATH = "Holy Wrath",
     HOLY_WRATH_TIP = "Only against undead and demons. Dimmed on cooldown.",
     COMBAT_HINT = "No Blessing",
-    COMBAT_HINT_TIP = "NO BLESSING in dungeons and raids, outside briefly on the pull. In combat it goes by what "
-        .. "you had at the pull.",
+    COMBAT_HINT_TIP = "NO BLESSING in dungeons and raids, briefly on pull outside. In combat it checks your pull "
+        .. "buffs.",
     SEAL_STYLE = "Seal Display",
     SEAL_STYLE_TIP = "Icon sits left of the tile, Caption runs across the top.",
     SEAL_SIZE = "Seal Size",
@@ -97,8 +97,7 @@ local L = {
     SEAL_B = "Second Seal",
     AT_TIP = "Copies to store before you switch.",
     TRACE = "Diagnostic log",
-    TRACE_TIP = "Saves the last 3000 combat events the addon saw (swings, target hits and casts, no damage amounts) to "
-        .. "SavedVariables for troubleshooting. Nothing is recorded while off.",
+    TRACE_TIP = "Saves the last 3000 swings, target hits and casts (no amounts) to SavedVariables for debugging.",
     HOLD_TIP = "",
     FONT = "Font",
     FONT_TIP = "For proc cards. Shared fonts from your other addons show up here too.",
@@ -121,9 +120,9 @@ local L = {
     GROUP_SHARED = "Other Addons",
     RESET = "Reset Everything",
     RESET_CONFIRM = "Click Again",
-    RESET_TIP = "Puts every setting back to default.",
+    RESET_TIP = "",
     GLOW = "Effect",
-    GLOW_TIP = "How a tile stands out when it's ready.",
+    GLOW_TIP = "",
     GLOW_PROC = "Proc Glow",
     GLOW_CORNERS = "Corners",
     GLOW_RIM = "Thin Rim",
@@ -136,7 +135,7 @@ local L = {
     TILE_LAYOUT = "Layout", TILE_LAYOUT_CARD = "Card", TILE_LAYOUT_ROW = "Row",
     TILE_LAYOUT_TIP = "Card puts the word above the icon, Row puts it beside it. Needs a /reload.",
     ROW_HINT = "Miss the old tiles? You can have them as a row again: /hc, then Layout, Tile Look, and pick Row.",
-    CRIT_STYLE = "Crit Style", CRIT_STYLE_TIP = "How a crit stands out on your damage cards.",
+    CRIT_STYLE = "Crit Style", CRIT_STYLE_TIP = "",
     CRIT_LINE = "Underline", CRIT_STAR = "Spark", CRIT_WORD = "CRIT Tag", CRIT_SIZE = "Size Only",
     OPEN = "Open Settings",
     ABOUT = "Proc cards, class tiles and warnings for your class and talents.",
@@ -160,13 +159,12 @@ local L = {
     SEAL_SIZE_TIP = "Caption grows only as far as the tile has room.",
     GUIDE_SPECS_FMT = "%d specs", GUIDE_SPEC_ONE = "1 spec", GUIDE_YOUR_CLASS = "Your Class",
     ADDONS_STATUS_ON = "Active", ADDONS_STATUS_OFF = "Paused",
-    ADDONS_COMMANDS = "/hc  ·  /hc guide  ·  /hc unlock",
     SPEC_HINT_ANCHOR = "Warnings",
     REMINDERS_ANCHOR = "Shaman Warnings",
     COVERAGE_ANCHOR = "Windfury Coverage",
     SHIELD_ANCHOR = "Shaman Shield",
     RANGE_ANCHOR = "Melee Range",
-    MOVER_DRAG_TIP = "Drag to move · Shift ignores the grid · /hc lock when you're done",
+    MOVER_DRAG_TIP = "Drag to move · Shift skips grid and magnet · /hc lock when done",
     MOVER_DOCKED_TIP = "Follows your class tile · drag it to place it on its own",
     SEC_SHOWN = "Display", SEC_TEXT = "Text", SEC_NAMEPLATE = "At the Nameplate",
     SEC_SEALS = "Seals", SEC_TWIST = "Twist",
@@ -187,9 +185,7 @@ local L = {
     ANCHOR_SIDE_PROTAURAS = "Redoubt & Reckoning",
     SEC_RELEASES = "Seal Releases", SEC_ROTATION = "Twisting", SEC_TILE = "Tile",
     SEC_HIGHLIGHT = "Highlight", SEC_ACTIVE_SEAL = "Active Seal",
-    FOOT_HINT = "/hc or Options > AddOns",
     SHOW_PROCS = "Proc Cards",
-    SHOW_PROCS_HINT = "",
     SHOW_WINDFURY = "Windfury",
     RANGE_AUTO = "Auto",
     RANGE_ON = "On",
@@ -224,8 +220,8 @@ local L = {
     HOLD_FOR = "Duration",
     -- The combat log's page (Options.lua): the HIVE log is the only way.
     -- Blizzard's own names, as the Classic client's GlobalStrings have them, so that a player finds them.
-    LOG_TIP = "Changes your \"My actions\" filter on logout or /reload and turns \"Use Verbose Mode\" off. \"Combat "
-        .. "Log Defaults\" brings Blizzard's version back.",
+    LOG_TIP = "Updates \"My actions\" on logout or /reload and turns off \"Use Verbose Mode\". \"Combat Log "
+        .. "Defaults\" restores Blizzard's filter.",
     -- What is missing while the HIVE log is not read (Events.lua, ns.LogStatus): what's up and what to do.
     LOG_STATUS_RELOAD = "Not active yet. Your next /reload or logout turns it on.",
     LOG_STATUS_FILTER = "No numbers right now. Pick \"My actions\" at the top of the combat log.",
@@ -268,43 +264,27 @@ local L = {
     LOG_STATUS_NOADDON = "No numbers right now. Blizzard's combat log isn't loaded, maybe another addon turned it "
         .. "off.",
     -- MSBT's and NameplateSCT Reforged's filters are read as they stand (Events.lua, Foreign).
-    LOG_STATUS_MSBT = "Reads MSBT's filter. Misses show as \"Avoided\" and the switches below do nothing. A fire "
-        .. "totem hit can slip in now and then.",
-    LOG_STATUS_NSCTR = "Reads NameplateSCT Reforged's filter. Misses show as \"Avoided\" and the switches below do "
-        .. "nothing. A fire totem hit can slip in now and then.",
+    LOG_STATUS_MSBT = "Reads MSBT's filter. Misses show as \"Avoided\", and a fire totem hit can slip in now and then.",
+    LOG_STATUS_NSCTR = "Reads NameplateSCT Reforged's filter. Misses show as \"Avoided\", and a fire totem hit can slip "
+        .. "in now and then.",
     LOG_STATUS_OK = "Active on \"My actions\".",
     LOG_STATUS_PET = "No numbers right now. This filter includes your pet. Dismiss it or go back to the HIVE filter.",
     LOG_RELOAD = "Reload to Apply",
     LOG_REPAIR_ROW = "Repair \"My actions\"",
     LOG_REPAIR_TIP = "Puts the filter back to your own actions in HIVE's colors and reloads.",
     PAGE_LOG = "Combat Log",
-    SEC_LOG_LINES = "Extra Lines",
-    -- Lines in the game's combat log window (not chat messages), each with its own switch.
-    LOG_SWING_MISSES = "Missed Swings",
-    LOG_SWING_MISSES_HINT = "",
-    LOG_SWING_MISSES_TIP = "In the combat log, so Windfury can say why a swing did no damage.",
-    LOG_SPELL_MISSES = "Missed Abilities",
-    LOG_SPELL_MISSES_HINT = "",
-    LOG_SPELL_MISSES_TIP = "In the combat log. Cards for missed interrupts and taunts need this.",
-    LOG_EXTRA_ATTACKS = "Extra Attacks",
-    LOG_EXTRA_ATTACKS_HINT = "",
-    LOG_EXTRA_ATTACKS_TIP = "In the combat log. The extra attack cards need this.",
-    LOG_SHIELD_HITS = "Retribution Aura Hits",
-    LOG_SHIELD_HITS_HINT = "",
-    LOG_SHIELD_HITS_TIP = "In the combat log, so aura and shield damage doesn't count as seal hits.",
     LOGCOLORS_RELOAD = "Reload Now",
     LOGCOLORS_LATER = "Later",
     SIDE = "Side",
     SHIFT_X = "Left / Right",
     SHIFT_Y = "Up / Down",
-    MOVE_FRAMES_HINT = "Cards without a nameplate",
     RELEASES_FROM = "Releases from",
     PATTERN_HINT = "",
     COMBAT_HINT_HINT = "",
     TOTEM_HINT = "No Windfury Totem",
     TOTEM_HINT_HINT = "",
-    TOTEM_HINT_TIP = "Also when a melee in your group is out of its range. Any shaman's totem counts, and it stays "
-        .. "quiet while your own Air totem is another one.",
+    TOTEM_HINT_TIP = "Also when a melee is out of range. Any shaman's totem counts, and another Air totem keeps it "
+        .. "quiet.",
     IMBUE_HINT = "No Weapon Imbue",
     IMBUE_HINT_HINT = "",
     IMBUE_HINT_TIP = "In combat, and in dungeons and raids before the pull.",
@@ -324,8 +304,9 @@ local L = {
     TRACE_CLEARED = "Recording cleared.",
     NO_OPTIONS = "The settings window didn't open: %s",
     IN_COMBAT = "This menu doesn't open in combat, but /hc does.",
-    HELP = "/hc opens settings · /hc guide · /hc preview · /hc unlock · /hc lock · /hc kb",
-    HELP_DEV = "/hc opens settings · /hc guide · /hc test · /hc unlock · /hc lock · /hc kb · /hc status · /hc trace on|off|clear",
+    HELP = "/hc · /hc guide · /hc intro · /hc preview · /hc unlock · /hc lock · /hc kb",
+    HELP_DEV = "/hc · /hc guide · /hc intro · /hc test · /hc unlock · /hc lock · /hc kb · /hc status · /hc trace on|off|clear",
+    KB_BOTH_ON = "Quick Bind is on. Hover an item or trinket and press a key. Right-click clears, ESC exits.",
     ON = "on", OFF = "off",
     STATUS_1 = "Version %s, display %s, Windfury %s, seals %s (from %d), placement %s %d/%d, size %d%%",
     STATUS_2 = "Events: swing %s, target hits %s, combat text %s (game's floating combat text %s)",
@@ -366,12 +347,12 @@ local L = {
     INTRO_RELOAD_FOREIGN = "Your %s filter stays as it is.",
     INTRO_END_HEAD = "That's it",
     INTRO_END = "/hc opens the settings. Unlock lets you move things around.",
-    HELP_INTRO = "/hc intro - replay the %s intro",
+    HELP_INTRO = "Open the welcome screen again.",
     SND_HAMMER = "Hammer of Wrath",
     SEC_EXTRA = "Extra Attacks",
     SND_HOJ = "Hand of Justice",
     SND_HOJ_TIP = "Quiet when Windfury hits on the same swing or another extra attack source is active.",
-    SND_HAMMER_TIP = "Every time it's ready to use.",
+    SND_HAMMER_TIP = "",
     -- A shaman's reminders (Reminders.lua); the warnings themselves stay English, as NO BLESSING does.
     IMBUE_SOON = "IMBUE ENDS SOON",
     COVERAGE_TITLE = "WINDFURY",
@@ -388,7 +369,7 @@ local L = {
     COVER_STYLE_COMPACT = "Compact",
     COVER_SELF_OPT = "Include Yourself",
     COVER_SELF_HINT = "",
-    COVER_SELF_TIP = "Then it also shows when you're alone.",
+    COVER_SELF_TIP = "Also shows when you're solo.",
     SEC_SHAMAN = "Shaman",
     SEC_SHAMAN_SHARED = "Totems & Weapon · All Specs",
     REDROP_OPT = "Totem Out of Range",
@@ -401,7 +382,7 @@ local L = {
     -- The window of /hc check (CheckWindow.lua).
     CHECK_TITLE = "DIAGNOSTIC REPORT",
     CHECK_LINES = "%d lines",
-    CHECK_COPY = "Copy",
+    CHECK_COPY = "Select all",
     CHECK_CLOSE = "Close",
     CHECK_KEYS = "Ctrl+C to copy",
     CHECK_PRESS = "Press Ctrl+C",
@@ -428,7 +409,7 @@ local L = {
     WARNING_SCALE_TIP = "Out of Melee and the mana warning too.",
     BANNER_SCALE_TIP = "",
     COMBAT_TIMER_SCALE_TIP = "",
-    SEC_UNLOCK_GRID = "Grid & Docking",
+    SEC_UNLOCK_GRID = "Grid & Magnet",
     UNLOCK_GRID = "Grid",
     UNLOCK_GRID_TIP = "Only while unlocked.",
     UNLOCK_SNAP = "Snap to Grid",
@@ -436,13 +417,15 @@ local L = {
     UNLOCK_DOCK = "Magnet",
     UNLOCK_DOCK_TIP = "Frames stick together and then move as one. Hold Shift to skip it.",
     UNLOCK_DOCK_GAP = "Magnet Gap",
-    UNLOCK_DOCK_GAP_TIP = "Space between two docked frames.",
+    UNLOCK_DOCK_GAP_TIP = "",
     UNLOCK_NUDGE_TIP = "Arrow keys move the frame by 1 px, with Ctrl by 10 px.",
     MOVE_GRID = "Grid",
     MOVE_SNAP = "Snap",
     MOVE_MAGNET = "Magnet",
     MOVE_STATE_OFF = "Off",
     MOVE_DONE = "Done",
+    MOVE_RESET = "Reset",
+    MOVE_RESET_TIP = "Resets this frame's position and scale.",
     MOVE_LINKED = "Linked",
     MOVE_FREE = "Free",
     MOVE_DETACH = "Detach",
@@ -452,10 +435,10 @@ local L = {
     MOVE_LINK_HINT = "Follows your class tile · drag it to place it on its own",
     MOVE_FREE_HINT = "Stands on its own · Reattach brings it back to your class tile",
     MOVE_MAGNET_TIP = "Left-click turns it on or off, right-click changes the gap.",
-    MOVE_SCALE_TIP = "The mouse wheel works too. Some elements share one size.",
-    MOVE_MANUAL_HINT = "Drag it or click Detach to undock it",
-    MOVE_DETACH_TIP = "Undocks only this group so you can place it on its own.",
-    MOVE_ATTACH_TIP = "Puts this group back on your class tile.",
+    MOVE_SCALE_TIP = "The mouse wheel works too. Some frames share one size.",
+    MOVE_MANUAL_HINT = "Drag it or click Detach to place it on its own",
+    MOVE_DETACH_TIP = "Detaches only this group so you can place it on its own.",
+    MOVE_ATTACH_TIP = "",
     MOVE_NAMES = "All Frames",
     MOVE_NAMES_TIP = "Pick a frame from the list, even if it's hidden behind another.",
     NAV_BACK = "Back",
@@ -480,7 +463,7 @@ local L = {
     V1_LAYOUT = "Layout",
     V1_WARN_ONLY = "Warnings Only",
     V1_WARN_ONLY_TIP = "Hides class tiles and proc cards. Warnings and missed interrupts or taunts stay.",
-    V1_TEXT_SIZE = "Text Size",
+    V1_TEXT_SIZE = "Menu Font",
     V1_TEXT_TIP = "Only in this window.",
     V1_NORMAL = "Normal",
     V1_BACK_TOP = "Back to Top",
@@ -497,7 +480,7 @@ local L = {
     V1_LAYOUT_SAVED = "Your old positions are saved",
     V1_HORN = "Emergency Horn",
     V1_HORN_HINT = "You pull, a healer is dead or offline",
-    V1_HORN_TIP = "Needs the pull light. Plays even with all other sounds off, but never for low mana alone.",
+    V1_HORN_TIP = "Plays even with all other sounds off, never for low mana alone.",
     V1_MOTION = "Animations",
     V1_MOTION_HINT = "",
     V1_MOTION_TIP = "Tiles move a little. Without it, warnings stand out more.",
@@ -516,7 +499,7 @@ local L = {
     V1_NO_SPELL = "Your spec has no spell to pre-cast.",
     V1_LAYOUT_ACTIVE = "Default positions active",
     V1_PORT_HEAD = "New layout",
-    V1_PORT_NOTE = "Everything you never moved has a new spot, your own spots stayed. If you change your mind later, the old layout is in the settings under %s.",
+    V1_PORT_NOTE = "Unmoved frames got new spots, your own stayed. You can still switch back later in the settings under %s.",
     V1_PORT_CHECK = "Take a look",
     V1_PORT_KEEP = "Keep it",
 }
@@ -559,8 +542,8 @@ if GetLocale() == "deDE" then
     L.WHIFF = "0/3 zeigen"
     L.WHIFF_TIP = "Eine Karte auch dann, wenn keine deiner gespeicherten Command-Kopien trifft."
     L.MIN_1 = "Alle"
-    L.WINDFURY_TIP = "Jeder Windfury-Treffer mit eigener Zahl, sonst der Grund ohne Schaden. Braucht den "
-        .. "HIVE-Kampflog auf einem englischen, deutschen oder spanischen Client."
+    L.WINDFURY_TIP = "Jeder Windfury-Treffer mit Schaden oder Grund. Braucht den HIVE-Kampflog auf englischem, "
+        .. "deutschem oder spanischem Client."
     L.WF_LINES = "Windfury-Betrag aus deinem Kampflog (Test)"
     L.WF_LINES_TIP = "Liest Windfury-Schaden aus deinen eigenen Kampflog-Zeilen, auch in Gruppen. /hc status sagt, was fehlt."
     L.POS_TIP = "Darüber stehen die Karten mitten in den Schadenszahlen."
@@ -582,11 +565,11 @@ if GetLocale() == "deDE" then
     L.PALADIN_CUES = "Heilig-Zauber"
     L.PALADIN_CUES_SEC = "Heilig-Zauber · alle Specs"
     L.HAMMER = "Hammer des Zorns"
-    L.HAMMER_TIP = "Leuchtet, sobald dein Ziel wenig genug Leben hat. Auf Abklingzeit gedimmt."
+    L.HAMMER_TIP = "Leuchtet, sobald dein Ziel wenig genug Leben hat. Auf Cooldown gedimmt."
     L.EXORCISM = "Exorzismus"
-    L.EXORCISM_TIP = "Nur gegen Untote und Dämonen. Auf Abklingzeit gedimmt."
+    L.EXORCISM_TIP = "Nur gegen Untote und Dämonen. Auf Cooldown gedimmt."
     L.HOLY_WRATH = "Heiliger Zorn"
-    L.HOLY_WRATH_TIP = "Nur gegen Untote und Dämonen. Auf Abklingzeit gedimmt."
+    L.HOLY_WRATH_TIP = "Nur gegen Untote und Dämonen. Auf Cooldown gedimmt."
     L.COMBAT_HINT = "Kein Segen"
     L.COMBAT_HINT_TIP = "NO BLESSING in Dungeons und Raids, draußen kurz beim Pull. Im Kampf zählt, was du beim "
         .. "Pull hattest."
@@ -611,8 +594,8 @@ if GetLocale() == "deDE" then
     L.SEAL_B = "Zweites Siegel"
     L.AT_TIP = "So viele Kopien sammelst du vor dem Wechsel."
     L.TRACE = "Diagnose-Protokoll"
-    L.TRACE_TIP = "Speichert die letzten 3000 gesehenen Kampfereignisse (Schläge, Zieltreffer und Zauber ohne Beträge) "
-        .. "in den SavedVariables zur Fehlersuche. Aus wird nichts aufgezeichnet."
+    L.TRACE_TIP = "Speichert die letzten 3000 Schläge, Zieltreffer und Zauber (ohne Beträge) zur Fehlersuche in "
+        .. "SavedVariables."
     L.HOLD_TIP = ""
     L.FONT = "Schriftart"
     L.FONT_TIP = "Für Proc-Karten. Geteilte Schriften deiner anderen Addons stehen hier auch."
@@ -634,9 +617,9 @@ if GetLocale() == "deDE" then
     L.GROUP_SHARED = "Andere Addons"
     L.RESET = "Alles zurücksetzen"
     L.RESET_CONFIRM = "Noch mal klicken"
-    L.RESET_TIP = "Setzt alle Einstellungen auf Standard zurück."
+    L.RESET_TIP = ""
     L.GLOW = "Effekt"
-    L.GLOW_TIP = "Wie eine bereite Kachel auffällt."
+    L.GLOW_TIP = ""
     L.GLOW_PROC = "Proc Glow"
     L.GLOW_CORNERS = "Ecken"
     L.GLOW_RIM = "Dünner Rand"
@@ -648,7 +631,7 @@ if GetLocale() == "deDE" then
     L.TILE_LAYOUT, L.TILE_LAYOUT_CARD, L.TILE_LAYOUT_ROW = "Layout", "Karte", "Zeile"
     L.TILE_LAYOUT_TIP = "Karte zeigt das Wort über dem Symbol, Zeile daneben. Braucht ein /reload."
     L.ROW_HINT = "Fehlen dir die alten Kacheln? Als Zeile gibt es sie wieder: /hc, dann Layout, Kachel-Optik und dort Zeile."
-    L.CRIT_STYLE, L.CRIT_STYLE_TIP = "Crit-Stil", "Wie Crits auf deinen Schadenskarten auffallen."
+    L.CRIT_STYLE, L.CRIT_STYLE_TIP = "Crit-Stil", ""
     L.CRIT_LINE, L.CRIT_STAR, L.CRIT_WORD, L.CRIT_SIZE = "Unterstrich", "Funke", "CRIT-Schild", "Nur größer"
     L.OPEN = "Einstellungen öffnen"
     L.ABOUT = "Proc-Karten, Klassenkacheln und Warnungen für deine Klasse und deine Talente."
@@ -670,13 +653,12 @@ if GetLocale() == "deDE" then
     L.SEAL_SIZE_TIP = "Die Kopfzeile wächst nur, solange die Kachel Platz hat."
     L.GUIDE_SPECS_FMT, L.GUIDE_SPEC_ONE, L.GUIDE_YOUR_CLASS = "%d Specs", "1 Spec", "Deine Klasse"
     L.ADDONS_STATUS_ON, L.ADDONS_STATUS_OFF = "Aktiv", "Pausiert"
-    L.ADDONS_COMMANDS = "/hc  ·  /hc guide  ·  /hc unlock"
     L.SPEC_HINT_ANCHOR = "Warnungen"
     L.REMINDERS_ANCHOR = "Schamanen-Warnungen"
     L.COVERAGE_ANCHOR = "Windfury-Abdeckung"
     L.SHIELD_ANCHOR = "Schamanen-Schild"
     L.RANGE_ANCHOR = "Nahkampfreichweite"
-    L.MOVER_DRAG_TIP = "Ziehen verschiebt · Shift ohne Raster · /hc lock, wenn alles passt"
+    L.MOVER_DRAG_TIP = "Ziehen verschiebt · Shift ohne Raster und Magnet · /hc lock, wenn alles passt"
     L.MOVER_DOCKED_TIP = "Folgt deiner Klassenkachel · beim Ziehen löst es sich"
     L.SEC_SHOWN, L.SEC_TEXT, L.SEC_NAMEPLATE = "Anzeige", "Text", "An der Namensplakette"
     L.SEC_SEALS, L.SEC_TWIST = "Siegel", "Twist"
@@ -697,9 +679,7 @@ if GetLocale() == "deDE" then
     L.ANCHOR_SIDE_PROTAURAS = "Redoubt & Reckoning"
     L.SEC_RELEASES, L.SEC_ROTATION, L.SEC_TILE = "Siegel-Entladungen", "Twisten", "Kachel"
     L.SEC_HIGHLIGHT, L.SEC_ACTIVE_SEAL = "Hervorhebung", "Aktives Siegel"
-    L.FOOT_HINT = "/hc oder Optionen > AddOns"
     L.SHOW_PROCS = "Proc-Karten"
-    L.SHOW_PROCS_HINT = ""
     L.SHOW_WINDFURY = "Windfury"
     L.MELEE_RANGE = "Außer Nahkampf"
     L.MELEE_RANGE_HINT = ""
@@ -731,12 +711,12 @@ if GetLocale() == "deDE" then
     L.HOLD_FOR = "Dauer"
     L.LOG_TIP = "Ändert beim Logout oder /reload deinen Filter „Meine Aktionen“ und schaltet „Volltextmodus "
         .. "verwenden“ aus. „Kampflog: Standard“ holt Blizzards Version zurück."
-    L.LOG_STATUS_RELOAD = "Noch nicht aktiv. Dein nächster /reload oder Logout schaltet ihn ein."
+    L.LOG_STATUS_RELOAD = "Noch nicht aktiv. Greift nach dem nächsten /reload oder Logout."
     L.LOG_STATUS_FILTER = "Gerade keine Zahlen. Wähl oben im Kampflog „Meine Aktionen“."
     L.LOG_HINT_TITLE = "HIVE: Zahlen pausiert"
     L.LOG_HINT_SEALS = "HIVE: Siegel-Sounds aus"
     L.LOG_HINT_OVERPOWER = "HIVE: Overpower-Log aus"
-    L.LOG_HINT = "Dein Kampflog steht nicht auf „%s“. Ein Klick stellt ihn zurück."
+    L.LOG_HINT = "Dein Kampflog steht nicht auf „%s“. Ein Klick wechselt zurück."
     L.LOG_HINT_BTN = "Auf „%s“ stellen"
     L.LOG_HINT_REPAIR = "Dein Kampflog-Filter „%s“ wurde umbenannt. Ein Klick repariert ihn und lädt neu."
     L.LOG_HINT_REPAIR_CHANGED = "Dein Kampflog-Filter „%s“ wurde geändert. Ein Klick repariert ihn und lädt neu."
@@ -758,8 +738,8 @@ if GetLocale() == "deDE" then
         .. "außerhalb des Kampfs auf „Reparieren & /reload“."
     L.LOG_STATUS_REPAIR_VERBOSE = "Gerade keine Zahlen. „Volltextmodus verwenden“ ist an. Klick auf „Reparieren & "
         .. "/reload“ oder nimm den Haken unter „Format“ raus."
-    L.LOG_STATUS_REPAIR_UNDONE = "Beim Neuladen ging dein Filter verloren. Schalte alle anderen Addons aus, reparier ihn "
-        .. "noch mal und schalte sie einzeln wieder ein."
+    L.LOG_STATUS_REPAIR_UNDONE = "Gerade keine Zahlen. Beim Neuladen ging dein Filter verloren. Schalte alle anderen "
+        .. "Addons aus, reparier ihn und schalte sie einzeln wieder ein."
     L.LOG_STATUS_REPAIR_UNSAVED = "WoW speichert deinen Filter nicht. Beende WoW und lösche die Blizzard_CombatLog-Dateien in "
         .. "SavedVariables. Das setzt alle Filter zurück."
     L.LOG_STATUS_VERBOSE = "Gerade keine Zahlen. Nimm in den Kampflog-Optionen unter „Format“ den Haken bei "
@@ -770,10 +750,10 @@ if GetLocale() == "deDE" then
         .. "holt Blizzards Filter zurück."
     L.LOG_STATUS_NOADDON = "Gerade keine Zahlen. Blizzards Kampflog ist nicht geladen, vielleicht hat ein anderes "
         .. "Addon ihn abgeschaltet."
-    L.LOG_STATUS_MSBT = "Liest den Filter von MSBT. Fehlschläge heißen „Abgewehrt“, die Schalter unten tun nichts. "
-        .. "Ab und zu rutscht ein Feuertotem-Treffer mit rein."
-    L.LOG_STATUS_NSCTR = "Liest den Filter von NameplateSCT Reforged. Fehlschläge heißen „Abgewehrt“, die Schalter "
-        .. "unten tun nichts. Ab und zu rutscht ein Feuertotem-Treffer mit rein."
+    L.LOG_STATUS_MSBT = "Liest den Filter von MSBT. Fehlschläge heißen „Abgewehrt“, und ab und zu rutscht ein "
+        .. "Feuertotem-Treffer mit rein."
+    L.LOG_STATUS_NSCTR = "Liest den Filter von NameplateSCT Reforged. Fehlschläge heißen „Abgewehrt“, und ab und zu "
+        .. "rutscht ein Feuertotem-Treffer mit rein."
     L.LOG_STATUS_OK = "Aktiv auf „Meine Aktionen“."
     L.LOG_STATUS_PET = "Gerade keine Zahlen. Dieser Filter zählt deinen Begleiter mit. Schick ihn weg oder nimm "
         .. "wieder den HIVE-Filter."
@@ -781,32 +761,18 @@ if GetLocale() == "deDE" then
     L.LOG_REPAIR_ROW = "„Meine Aktionen“ reparieren"
     L.LOG_REPAIR_TIP = "Stellt den Filter wieder auf deine eigenen Aktionen in HIVE-Farben und lädt neu."
     L.PAGE_LOG = "Kampflog"
-    L.SEC_LOG_LINES = "Zusätzliche Zeilen"
-    L.LOG_SWING_MISSES = "Verfehlte Schläge"
-    L.LOG_SWING_MISSES_HINT = ""
-    L.LOG_SWING_MISSES_TIP = "Im Kampflog, damit Windfury sagen kann, warum ein Schlag keinen Schaden gemacht hat."
-    L.LOG_SPELL_MISSES = "Verfehlte Fähigkeiten"
-    L.LOG_SPELL_MISSES_HINT = ""
-    L.LOG_SPELL_MISSES_TIP = "Im Kampflog. Die Karten für verfehlte Unterbrecher und Spotts brauchen das."
-    L.LOG_EXTRA_ATTACKS = "Extra-Angriffe"
-    L.LOG_EXTRA_ATTACKS_HINT = ""
-    L.LOG_EXTRA_ATTACKS_TIP = "Im Kampflog. Die Karten für Extra-Angriffe brauchen das."
-    L.LOG_SHIELD_HITS = "Treffer der Vergeltungsaura"
-    L.LOG_SHIELD_HITS_HINT = ""
-    L.LOG_SHIELD_HITS_TIP = "Im Kampflog, damit Aura- und Schildschaden nicht als Siegel-Treffer zählt."
     L.LOGCOLORS_RELOAD = "Jetzt neu laden"
     L.LOGCOLORS_LATER = "Später"
     L.SIDE = "Seite"
     L.SHIFT_X = "Links / Rechts"
     L.SHIFT_Y = "Hoch / Runter"
-    L.MOVE_FRAMES_HINT = "Karten ohne Namensplakette"
     L.RELEASES_FROM = "Entladungen ab"
     L.PATTERN_HINT = ""
     L.COMBAT_HINT_HINT = ""
     L.TOTEM_HINT = "Kein Windfury Totem"
     L.TOTEM_HINT_HINT = ""
-    L.TOTEM_HINT_TIP = "Auch wenn ein Nahkämpfer außer Reichweite steht. Jedes Schamanen-Totem zählt, und mit einem "
-        .. "anderen Lufttotem von dir bleibt es still."
+    L.TOTEM_HINT_TIP = "Auch wenn ein Nahkämpfer außer Reichweite steht. Jedes Schamanen-Totem zählt, ein anderes "
+        .. "Lufttotem von dir hält es still."
     L.IMBUE_HINT = "Keine Waffenverzauberung"
     L.IMBUE_HINT_HINT = ""
     L.IMBUE_HINT_TIP = "Im Kampf, in Dungeons und Raids auch schon vor dem Pull."
@@ -821,8 +787,9 @@ if GetLocale() == "deDE" then
     L.TRACE_CLEARED = "Aufzeichnung geleert."
     L.NO_OPTIONS = "Das Einstellungsfenster ging nicht auf: %s"
     L.IN_COMBAT = "Dieses Menü geht im Kampf nicht auf, /hc aber schon."
-    L.HELP = "/hc Einstellungen · /hc guide · /hc preview · /hc unlock · /hc lock · /hc kb"
-    L.HELP_DEV = "/hc Einstellungen · /hc guide · /hc test · /hc unlock · /hc lock · /hc kb · /hc status · /hc trace on|off|clear"
+    L.HELP = "/hc · /hc guide · /hc intro · /hc preview · /hc unlock · /hc lock · /hc kb"
+    L.HELP_DEV = "/hc · /hc guide · /hc intro · /hc test · /hc unlock · /hc lock · /hc kb · /hc status · /hc trace on|off|clear"
+    L.KB_BOTH_ON = "Tasten belegen ist an. Fahr über ein Item oder Trinket und drück eine Taste. Rechtsklick löscht, ESC beendet."
     L.ON, L.OFF = "an", "aus"
     L.RANGE_ON, L.RANGE_OFF = "An", "Aus"
     L.STATUS_1 = "Version %s, Anzeige %s, Windfury %s, Siegel %s (ab %d), Platzierung %s %d/%d, Größe %d%%"
@@ -831,10 +798,10 @@ if GetLocale() == "deDE" then
     L.STATUS_4 = "Ziel-Namensplakette %s, Schrift %s"
     L.STATUS_TRACE = "Aufzeichnung %s (%d Zeilen)"
     L.STATUS_LINES = "Kampflog-Zeilen: %s"
-    L.LINES_FORMAT = "nicht genutzt, das Kampflog hat nicht die Standardfarben des Spiels"
+    L.LINES_FORMAT = "nicht genutzt, der Kampflog hat nicht die Standardfarben des Spiels"
     L.LINES_FONT = "nicht genutzt, die Betrags-Schriften sind noch nicht geladen (nach einem Update einmal neu starten)"
     L.LINES_WIDTHS = "nicht genutzt, dieser Client setzt Zeilen anders als erwartet"
-    L.LINES_TIMESTAMP = "nicht genutzt, das Kampflog zeigt Zeitstempel"
+    L.LINES_TIMESTAMP = "nicht genutzt, der Kampflog zeigt Zeitstempel"
     L.LINES_EVENTS = "nicht genutzt, der Filter zeigt mehr als „Meine Aktionen“ im Standard"
     L.LINES_LOCALE = "nicht genutzt, Beträge brauchen einen englischen oder geprüften deutschen bzw. spanischen Client"
     L.STATUS_WFLINES = "Windfury-Betrag aus dem Kampflog (Test): %s"
@@ -863,13 +830,13 @@ if GetLocale() == "deDE" then
     L.INTRO_RELOAD_FOREIGN = "Dein Filter von %s bleibt, wie er ist."
     L.INTRO_END_HEAD = "Das war's"
     L.INTRO_END = "/hc öffnet die Einstellungen. Mit „Entsperren“ verschiebst du deine Anzeigen."
-    L.HELP_INTRO = "/hc intro - Intro von %s noch einmal zeigen"
+    L.HELP_INTRO = "Willkommensfenster noch mal öffnen."
     L.SND_HAMMER = "Hammer des Zorns"
     L.SEC_EXTRA = "Extra-Angriffe"
     L.SND_HOJ = "Hand of Justice"
     L.SND_HOJ_TIP = "Bleibt still, wenn im selben Schlag Windfury trifft oder du noch eine andere Quelle für "
         .. "Extra-Angriffe hast."
-    L.SND_HAMMER_TIP = "Jedes Mal, wenn er bereit ist."
+    L.SND_HAMMER_TIP = ""
     L.IMBUE_SOON_OPT = "Verzauberung läuft aus"
     L.IMBUE_SOON_HINT = ""
     L.IMBUE_SOON_TIP = "Etwa eine Minute, bevor deine Waffenverzauberung ausläuft."
@@ -884,7 +851,7 @@ if GetLocale() == "deDE" then
     L.COVER_STYLE_COMPACT = "Kompakt"
     L.COVER_SELF_OPT = "Dich selbst zeigen"
     L.COVER_SELF_HINT = ""
-    L.COVER_SELF_TIP = "Dann erscheint sie auch, wenn du allein unterwegs bist."
+    L.COVER_SELF_TIP = "Dann siehst du die Abdeckung auch solo."
     L.SEC_SHAMAN = "Schamane"
     L.SEC_SHAMAN_SHARED = "Totems & Waffe · alle Specs"
     L.REDROP_OPT = "Totem außer Reichweite"
@@ -895,7 +862,7 @@ if GetLocale() == "deDE" then
     L.SND_IMBUE_TIP = ""
     L.CHECK_TITLE = "DIAGNOSEBERICHT"
     L.CHECK_LINES = "%d Zeilen"
-    L.CHECK_COPY = "Kopieren"
+    L.CHECK_COPY = "Alles markieren"
     L.CHECK_CLOSE = "Schließen"
     L.CHECK_KEYS = "Strg+C kopiert"
     L.CHECK_PRESS = "Strg+C drücken"
@@ -922,7 +889,7 @@ if GetLocale() == "deDE" then
     L.WARNING_SCALE_TIP = "Auch Außer Nahkampf und die Mana-Warnung."
     L.BANNER_SCALE_TIP = ""
     L.COMBAT_TIMER_SCALE_TIP = ""
-    L.SEC_UNLOCK_GRID = "Raster & Andocken"
+    L.SEC_UNLOCK_GRID = "Raster & Magnet"
     L.UNLOCK_GRID = "Raster"
     L.UNLOCK_GRID_TIP = "Nur im Entsperrmodus."
     L.UNLOCK_SNAP = "Am Raster einrasten"
@@ -930,13 +897,15 @@ if GetLocale() == "deDE" then
     L.UNLOCK_DOCK = "Magnet"
     L.UNLOCK_DOCK_TIP = "Rahmen haften aneinander und bewegen sich dann zusammen. Mit Shift ziehst du frei."
     L.UNLOCK_DOCK_GAP = "Magnet-Abstand"
-    L.UNLOCK_DOCK_GAP_TIP = "Platz zwischen zwei angedockten Rahmen."
+    L.UNLOCK_DOCK_GAP_TIP = ""
     L.UNLOCK_NUDGE_TIP = "Pfeiltasten schieben den Rahmen um 1 px, mit Strg um 10 px."
     L.MOVE_GRID = "Raster"
     L.MOVE_SNAP = "Einrasten"
     L.MOVE_MAGNET = "Magnet"
     L.MOVE_STATE_OFF = "Aus"
     L.MOVE_DONE = "Fertig"
+    L.MOVE_RESET = "Zurücksetzen"
+    L.MOVE_RESET_TIP = "Setzt Position und Größe dieses Rahmens zurück."
     L.MOVE_LINKED = "Angeheftet"
     L.MOVE_FREE = "Frei"
     L.MOVE_DETACH = "Lösen"
@@ -946,10 +915,10 @@ if GetLocale() == "deDE" then
     L.MOVE_LINK_HINT = "Folgt deiner Klassenkachel · beim Ziehen löst es sich"
     L.MOVE_FREE_HINT = "Steht für sich · Anheften bringt es zurück an die Klassenkachel"
     L.MOVE_MAGNET_TIP = "Linksklick schaltet an und aus, Rechtsklick ändert den Abstand."
-    L.MOVE_SCALE_TIP = "Geht auch mit dem Mausrad. Manche Elemente teilen sich eine Größe."
-    L.MOVE_MANUAL_HINT = "Ziehen oder Lösen dockt es ab"
-    L.MOVE_DETACH_TIP = "Dockt nur diese Gruppe ab, damit du sie einzeln platzieren kannst."
-    L.MOVE_ATTACH_TIP = "Hängt diese Gruppe wieder an deine Klassenkachel."
+    L.MOVE_SCALE_TIP = "Geht auch mit dem Mausrad. Manche Rahmen teilen sich eine Größe."
+    L.MOVE_MANUAL_HINT = "Ziehen oder Lösen macht es frei"
+    L.MOVE_DETACH_TIP = "Löst nur diese Gruppe, damit du sie einzeln platzieren kannst."
+    L.MOVE_ATTACH_TIP = ""
     L.MOVE_NAMES = "Alle Rahmen"
     L.MOVE_NAMES_TIP = "Wähl einen Rahmen aus der Liste, auch wenn er hinter einem anderen liegt."
     L.NAV_BACK = "Zurück"
@@ -974,7 +943,7 @@ if GetLocale() == "deDE" then
     L.V1_WARN_ONLY = "Nur Warnungen"
     L.V1_WARN_ONLY_TIP = "Blendet Klassenkacheln und Proc-Karten aus. Warnungen und verfehlte Unterbrecher und "
         .. "Spotts bleiben."
-    L.V1_TEXT_SIZE = "Schriftgröße"
+    L.V1_TEXT_SIZE = "Menü-Schrift"
     L.V1_TEXT_TIP = "Nur in diesem Fenster."
     L.V1_NORMAL = "Normal"
     L.V1_BACK_TOP = "Nach oben"
@@ -991,8 +960,7 @@ if GetLocale() == "deDE" then
     L.V1_LAYOUT_SAVED = "Deine alten Positionen sind gespeichert"
     L.V1_HORN = "Notfallhupe"
     L.V1_HORN_HINT = "Du pullst, ein Heiler ist tot oder offline"
-    L.V1_HORN_TIP = "Braucht die Pull-Ampel. Hupt auch, wenn alle anderen Töne aus sind, aber nie nur wegen wenig "
-        .. "Mana."
+    L.V1_HORN_TIP = "Hupt auch, wenn alle anderen Töne aus sind, nie nur wegen wenig Mana."
     L.V1_MOTION = "Animationen"
     L.V1_MOTION_HINT = ""
     L.V1_MOTION_TIP = "Kacheln bewegen sich leicht. Ohne fallen Warnungen mehr auf."
@@ -1008,10 +976,10 @@ if GetLocale() == "deDE" then
         .. "oder passt nicht zu deinem Spec."
     L.V1_AFTER_EMPTY = "Undermine Reals sind ausgeschaltet."
     L.V1_PAUSED_BY = "Pausiert, solange %s aus ist"
-    L.V1_NO_SPELL = "Dein Spec hat keinen Zauber zum Vorcasten."
+    L.V1_NO_SPELL = "Dein Spec hat keinen Zauber für Pre-Cast."
     L.V1_LAYOUT_ACTIVE = "Standardpositionen aktiv"
     L.V1_PORT_HEAD = "Neues Layout"
-    L.V1_PORT_NOTE = "Alles, was du nie verschoben hast, hat einen neuen Platz, deine eigenen Plätze sind geblieben. Das alte Layout findest du auch später noch in den Einstellungen unter %s."
+    L.V1_PORT_NOTE = "Unverschobene Rahmen haben neue Plätze, deine eigenen blieben. Du kannst später in den Einstellungen unter %s zurück wechseln."
     L.V1_PORT_CHECK = "Ansehen"
     L.V1_PORT_KEEP = "Passt so"
 end
