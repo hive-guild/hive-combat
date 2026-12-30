@@ -301,6 +301,11 @@ local L = {
     -- The reminders themselves stay English in every language, as NO BLESSING does (Reminders.lua).
     NO_WF_TOTEM = "NO WINDFURY TOTEM",
     WF_TOTEM_FAR = "TOTEM OUT OF RANGE",
+    -- Whom it does not reach: behind RE-DROP TOTEM, and short behind TOTEM OUT OF RANGE.
+    WF_FAR_SELF = "You are out of range",
+    WF_FAR_MELEE = "Melee out of range",
+    WF_WHO_SELF = "You",
+    WF_WHO_MELEE = "Melee",
     NO_IMBUE = "NO WEAPON IMBUE",
 
     MOVE_ON = "Unlocked. Drag to move, then Done or /hc lock.",
@@ -793,6 +798,10 @@ if GetLocale() == "deDE" then
     L.TOTEM_HINT_HINT = ""
     L.TOTEM_HINT_TIP = "Auch wenn ein Nahkämpfer außer Reichweite steht. Jedes Schamanen-Totem zählt, ein anderes "
         .. "Lufttotem von dir hält es still."
+    L.WF_FAR_SELF = "Du bist zu weit weg"
+    L.WF_FAR_MELEE = "Nahkämpfer zu weit weg"
+    L.WF_WHO_SELF = "Du"
+    L.WF_WHO_MELEE = "Nahkämpfer"
     L.IMBUE_HINT = "Keine Waffenverzauberung"
     L.IMBUE_HINT_HINT = ""
     L.IMBUE_HINT_TIP = "Im Kampf, in Dungeons und Raids auch schon vor dem Pull."

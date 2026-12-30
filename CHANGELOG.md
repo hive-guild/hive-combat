@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.11.4
+
+- Shaman: **RE-DROP TOTEM** and **TOTEM OUT OF RANGE** now tell you who is out of range, you or another melee.
+- Shaman: Part of that warning no longer stays on screen while everyone is in range.
+
+---
+
+- Schamane: **RE-DROP TOTEM** und **TOTEM OUT OF RANGE** sagen dir jetzt, wer zu weit weg steht, du oder ein anderer Nahkämpfer.
+- Schamane: Von dieser Warnung bleibt kein Rest mehr stehen, wenn alle in Reichweite sind.
+
 ## 1.11.3
 
 - The **Consumables** bar background now wraps only the icons in each row instead of covering empty spaces.

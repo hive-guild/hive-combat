@@ -50,7 +50,7 @@ local check = { active=false, duration="unqueried", position="unqueried", imbue=
     missing={ n=0 }, far={ n=0 }, weapon={ n=0 }, soon={ n=0 } }
 local CFG = {}
 CFG.CHECK_WARNINGS = { "missing", "far", "weapon", "soon" }
-CFG.WIN_W = 280
+CFG.WIN_W = 312   -- the longest line with its margins, in every font of the addon
 CFG.SHOW_KEYS = { "missing", "far", "imbue", "soon" }
 CFG.CODE_CH = { [0] = "-", [1] = "S", [2] = "L", [3] = "+" }
 -- The last decisions (a warning shown or gone, with the key of what stands) and a fault, for /hc check. Kept
@@ -139,6 +139,7 @@ CFG.PAIR_H = 2 * CFG.LABEL_H + CFG.PLATE_GAP
 CFG.SPAN_H = CFG.ROWS * CFG.LABEL_H + (CFG.ROWS - 1) * CFG.PLATE_GAP
 CFG.SPAN_DROP = (CFG.SPAN_H - CFG.PAIR_H) / 2
 CFG.SHIELD_DROP = CFG.PAIR_H / 2 + CFG.PLATE_GAP + CFG.LABEL_H / 2   -- the third row's middle under the saved place
+CFG.SELF_OVER = 10    -- levels the player's own range warning stands over the group's stack
 CFG.LEVEL_COVER, CFG.LEVEL_REM, CFG.LEVEL_SHIELD = 4, 8, 10          -- shield & reminders always render above Windfury coverage
 CFG.MOVER_SIZE = 12   -- a mover's name: as large on screen as every other mover's (UI.MoverChrome)
 CFG.MAX_TOTEMS = 4    -- Blizzard_FrameXMLBase/Constants.lua:224; Forever reports 8 slots, 1 to 4 are used
@@ -161,7 +162,6 @@ CFG.MAIN_HAND_SLOT = 16   -- INVSLOT_MAINHAND
 local FALLBACK = {
     NO_WF_TOTEM = "NO WINDFURY TOTEM", WF_TOTEM_FAR = "TOTEM OUT OF RANGE",
     WF_TOTEM_REDROP = "RE-DROP TOTEM",
-    WF_TOTEM_REDROP_SUB = (GetLocale and GetLocale() == "deDE") and "Außer Totem-Reichweite" or "Out of totem range",
     NO_WATER_SHIELD = "NO WATER SHIELD", NO_SHIELD = "NO SHIELD",
     NO_IMBUE = "NO WEAPON IMBUE", IMBUE_SOON = "IMBUE ENDS SOON", COVERAGE_TITLE = "WINDFURY",
     COVER_SELF = (GetLocale and GetLocale() == "deDE") and "DU" or "YOU",
@@ -1225,8 +1225,10 @@ function H.Build()
     holder:EnableMouse(false)
     local gate = CreateFrame("Frame", nil, holder)
     gate:SetAllPoints(holder)
-    -- The window the player buff's range warning shows through (BuildBuffWatch), in the top place.
+    -- The window the player buff's range warning shows through (BuildBuffWatch), in the top place, over the
+    -- group's: with the player and a teammate out of reach it is the player who is told.
     local window = CreateFrame("Frame", nil, gate)
+    window:SetFrameLevel(gate:GetFrameLevel() + CFG.SELF_OVER)
     window:SetSize(CFG.WIN_W, CFG.LABEL_H)
     window:SetPoint("TOP", holder, "TOP", 0, 0)
     window:SetClipsChildren(true)
@@ -1276,28 +1278,43 @@ function H.Steer(frame, value, ifTrue, ifFalse)
     return true
 end
 
--- A plate as wide as its text. Once the game steered a plate by a secret, it may return the
--- text's width as a secret too (that raised a Lua error for a shaman): then
--- keep the width the plate has; the text is the same as when it was last measured.
+-- How wide a plate's text stands. On a plate that hangs on the game's container the client keeps that secret
+-- in a fight (SimpleFontStringAPIDocumentation.lua: SecretWhenAnchoringSecret; it raised a Lua error for a shaman
+-- once), and these plates come up in a fight first: the same text is then measured on a line of the addon's own,
+-- of the same font and size, that hangs on nothing of the game's. nil: not to be read there either.
+function H.TextWidth(fs, size)
+    local w = fs:GetStringWidth()
+    if H.Num(w) then return w end
+    local text = fs:GetText()
+    if not (Plain(text) and type(text) == "string" and ns.SetFont) then return nil end
+    local ruler = ui.ruler
+    if not ruler then
+        local host = CreateFrame("Frame", nil, UIParent)
+        host:SetSize(1, 1)
+        host:SetPoint("CENTER")
+        host:SetAlpha(0)
+        ruler = host:CreateFontString(nil, "OVERLAY")
+        ruler:SetPoint("LEFT")
+        ui.ruler = ruler
+    end
+    ns.SetFont(ruler, size, "")
+    ruler:SetText(text)
+    w = ruler:GetStringWidth()
+    return H.Num(w) and w or nil
+end
+
+-- A plate as wide as its text, or as it was where that cannot be read.
 -- Keep the whole word on the solid ground before the fade.
 CFG.PAD, CFG.SUB_GAP, CFG.PAD_R = 11, 7, 12
 function H.Fit(plate, maxW)
-    local w = plate.text:GetStringWidth()
-    local sw = 0
-    if plate.sub then
-        local stxt = plate.sub.GetText and plate.sub:GetText()
-        if Plain(stxt) and type(stxt) == "string" and stxt ~= "" then
-            local raw = plate.sub:GetStringWidth()
-            if Plain(raw) and type(raw) == "number" and raw > 0 then sw = raw + CFG.SUB_GAP end
-        end
-    end
-    local extra = plate.iconExtra or 0
+    local w = H.TextWidth(plate.text, CFG.SIZE)
+    local sw = plate.sub and H.TextWidth(plate.sub, CFG.SUB_SIZE) or 0
+    if sw > 0 then sw = sw + CFG.SUB_GAP end
     local minW = H.ColW()
-    if Plain(w) and type(w) == "number" then plate.fitW = math.max(minW, math.ceil(CFG.PAD + extra + w + sw + CFG.PAD_R))
-    elseif not plate.fitted then plate.fitW = minW end
-    if maxW and type(plate.fitW) == "number" then plate.fitW = math.min(plate.fitW, maxW) end
-    if plate.fitW then plate:SetWidth(plate.fitW) end
-    plate.fitted = true
+    if w then plate.fitW = math.max(minW, math.ceil(CFG.PAD + (plate.iconExtra or 0) + w + sw + CFG.PAD_R))
+    elseif not rawget(plate, "fitW") then plate.fitW = minW end
+    if maxW then plate.fitW = math.min(plate.fitW, maxW) end
+    plate:SetWidth(plate.fitW)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1537,11 +1554,12 @@ function H.RefreshWindowClip(win)
     end
 end
 
-function H.ApplyFarWord(plate)
+-- who: "SELF" or "MELEE", whom the totem does not reach. TOTEM OUT OF RANGE already says the rest.
+function H.ApplyFarWord(plate, who)
     local redrop = H.On("totemRedrop")
     H.SetWord(plate, redrop and "WF_TOTEM_REDROP" or "WF_TOTEM_FAR")
     if plate.sub then
-        plate.sub:SetText(redrop and H.Text("WF_TOTEM_REDROP_SUB") or "")
+        plate.sub:SetText(H.Text((redrop and "WF_FAR_" or "WF_WHO_") .. who))
     end
     H.Fit(plate, CFG.WIN_W)
 end
@@ -1647,7 +1665,7 @@ function H.Show(state, sameLayout)
     rows.window:SetShown(slideOn or missSlideOn)
     rows.slideFar:SetShown(slideOn)
     if slideOn then
-        H.ApplyFarWord(rows.slideFar)
+        H.ApplyFarWord(rows.slideFar, "SELF")
         H.Steer(rows.slideFar, true, 1, 0)
     end
     if rows.missWindow and rows.slideMiss then
@@ -1670,7 +1688,7 @@ function H.Show(state, sameLayout)
         for i = 1, ui.groupRangeCount do
             local gs = ui.groupSlides[i]
             if gs and gs.active and gs.ready and gs.plate then
-                H.ApplyFarWord(gs.plate)
+                H.ApplyFarWord(gs.plate, "MELEE")
                 H.Steer(gs.plate, true, 1, 0)
                 local gw = rawget(gs.plate, "fitW")
                 if type(gw) == "number" and gw > widest then widest = gw end
@@ -3428,8 +3446,13 @@ function H.PreviewStep(id, second)
     local real = ui.holder and ui.holder:IsShown()
     local warnOn = not (ns.db and ns.db.combatWarnings == false)
     local totem = warnOn and H.On("totemHint") and not real
-    H.SetWord(preview.totem, second and "WF_TOTEM_FAR" or "NO_WF_TOTEM")
-    H.Fit(preview.totem)
+    if second then
+        H.ApplyFarWord(preview.totem, "SELF")
+    else
+        H.SetWord(preview.totem, "NO_WF_TOTEM")
+        preview.totem.sub:SetText("")
+        H.Fit(preview.totem)
+    end
     preview.totem:SetShown(totem)
     -- If only the expiry warning is enabled, show it from the first step.
     -- The preview button reports whether the first step has anything to show.
