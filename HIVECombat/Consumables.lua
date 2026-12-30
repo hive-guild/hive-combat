@@ -3183,72 +3183,165 @@ local function PlaceRect(tex, parent, x, y, w, h)
     tex:SetSize(w, h)
 end
 
--- Clean single rectangular obsidian backdrop (matching UI.Slab's 0.88 ink over 1.0 black key
--- with a 1 px outer key border and top hairline rule). Pre-allocated once so RebuildBar / Sample.Refresh
--- allocate nothing and toggling consumableBg during combat only flips :SetShown() on non-secure textures.
+-- Stepped obsidian backdrop hugging up to 3 active button bands with opaque key backing
+-- (matching UI.Slab's 0.88 ink over 1.0 black key), zero overlap between bands, and a
+-- continuous 1 px outer key border (plus top hairline rule on exposed top edges).
+-- Pre-allocated once so RebuildBar / Sample.Refresh allocate nothing and toggling
+-- consumableBg during combat only flips :SetShown() on non-secure textures.
 function ux.BuildSteppedBand(parent)
     local COL = ns.UI.COLOR
-    local band = {
-        parent = parent,
-        shown = false,
-        active = false,
-        rowCount = 0,
-        back = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 0),
-        ink = ns.UI.Fill(parent, "BACKGROUND", COL.ink, ns.UI.INK_ALPHA.band, 1),
-        left = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
-        right = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
-        top = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
-        bot = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
-        rule = ns.UI.Fill(parent, "BACKGROUND", COL.rule, 1, 3),
-    }
-    band.back:Hide(); band.ink:Hide(); band.left:Hide(); band.right:Hide()
-    band.top:Hide(); band.bot:Hide(); band.rule:Hide()
+    local band = { parent = parent, rows = {}, joins = {}, shown = false, rowCount = 0 }
+    for r = 1, 3 do
+        local row = {
+            back = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 0),
+            ink = ns.UI.Fill(parent, "BACKGROUND", COL.ink, ns.UI.INK_ALPHA.band, 1),
+            left = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
+            right = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
+            top = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
+            bot = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
+            rule = ns.UI.Fill(parent, "BACKGROUND", COL.rule, 1, 3),
+            active = false,
+            hasTop = false,
+            hasBot = false,
+            hasRule = false,
+        }
+        row.back:Hide(); row.ink:Hide(); row.left:Hide(); row.right:Hide()
+        row.top:Hide(); row.bot:Hide(); row.rule:Hide()
+        band.rows[r] = row
+    end
+    for j = 1, 2 do
+        local join = {
+            capL = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
+            capR = ns.UI.Fill(parent, "BACKGROUND", COL.key, 1, 2),
+            ruleL = ns.UI.Fill(parent, "BACKGROUND", COL.rule, 1, 3),
+            ruleR = ns.UI.Fill(parent, "BACKGROUND", COL.rule, 1, 3),
+            hasCapL = false,
+            hasCapR = false,
+            hasRuleL = false,
+            hasRuleR = false,
+        }
+        join.capL:Hide(); join.capR:Hide(); join.ruleL:Hide(); join.ruleR:Hide()
+        band.joins[j] = join
+    end
 
     function band:SetShown(vis)
-        local on = vis == true and self.active
-        self.shown = vis == true
-        self.back:SetShown(on)
-        self.ink:SetShown(on)
-        self.left:SetShown(on)
-        self.right:SetShown(on)
-        self.top:SetShown(on)
-        self.bot:SetShown(on)
-        self.rule:SetShown(on)
+        local on = vis == true
+        self.shown = on
+        for r = 1, 3 do
+            local row = self.rows[r]
+            local act = on and row.active
+            row.back:SetShown(act)
+            row.ink:SetShown(act)
+            row.left:SetShown(act)
+            row.right:SetShown(act)
+            row.top:SetShown(act and row.hasTop)
+            row.bot:SetShown(act and row.hasBot)
+            row.rule:SetShown(act and row.hasRule)
+        end
+        for j = 1, 2 do
+            local join = self.joins[j]
+            join.capL:SetShown(on and join.hasCapL)
+            join.capR:SetShown(on and join.hasCapR)
+            join.ruleL:SetShown(on and join.hasRuleL)
+            join.ruleR:SetShown(on and join.hasRuleR)
+        end
     end
 
     function band:Layout(rowRects, vis, pad)
         local p = pad or C.PAD
-        local n = rowRects and #rowRects or 0
+        local n = rowRects and math.min(#rowRects, 3) or 0
         self.rowCount = n
-        if n == 0 then
-            self.active = false
-            self:SetShown(false)
-            return
-        end
-        local minL, maxR, minT, maxB = math.huge, -math.huge, math.huge, -math.huge
+        local host = self.parent
+        local Ls, Rs, Ts, Bs = {}, {}, {}, {}
         for r = 1, n do
             local rr = rowRects[r]
-            if rr.xLeft < minL then minL = rr.xLeft end
-            if rr.xRight > maxR then maxR = rr.xRight end
-            if rr.yTop < minT then minT = rr.yTop end
-            if rr.yBot > maxB then maxB = rr.yBot end
+            Ls[r] = rr.xLeft - p
+            Rs[r] = rr.xRight + p
         end
-        local Lr, Rr, Tr, Br = minL - p, maxR + p, minT - p, maxB + p
-        local rw, rh = Rr - Lr, Br - Tr
-        if rw < 2 or rh < 2 then
-            self.active = false
-            self:SetShown(false)
-            return
+        if n > 0 then
+            Ts[1] = rowRects[1].yTop - p
+            Bs[n] = rowRects[n].yBot + p
+            for r = 1, n - 1 do
+                local Lu, Ru, Ll, Rl = Ls[r], Rs[r], Ls[r + 1], Rs[r + 1]
+                local yBot, yTop = rowRects[r].yBot, rowRects[r + 1].yTop
+                local ySplit
+                if Lu <= Ll and Ru >= Rl and (Lu < Ll or Ru > Rl) then
+                    ySplit = math.min(yBot + p, yTop)
+                elseif Ll <= Lu and Rl >= Ru and (Ll < Lu or Rl > Ru) then
+                    ySplit = math.max(yTop - p, yBot)
+                else
+                    ySplit = math.floor((yBot + yTop) / 2)
+                end
+                Bs[r] = ySplit
+                Ts[r + 1] = ySplit
+            end
         end
-        local host = self.parent
-        PlaceRect(self.back, host, Lr + 1, Tr + 1, rw - 2, math.max(1, rh - 2))
-        PlaceRect(self.ink, host, Lr + 1, Tr + 1, rw - 2, math.max(1, rh - 2))
-        PlaceRect(self.left, host, Lr, Tr, 1, rh)
-        PlaceRect(self.right, host, Rr - 1, Tr, 1, rh)
-        PlaceRect(self.top, host, Lr, Tr, rw, 1)
-        PlaceRect(self.bot, host, Lr, Br - 1, rw, 1)
-        PlaceRect(self.rule, host, Lr + 1, Tr + 1, math.max(1, rw - 2), 1)
-        self.active = true
+
+        for r = 1, 3 do
+            local row = self.rows[r]
+            if r <= n and (Rs[r] - Ls[r]) >= 2 and (Bs[r] - Ts[r]) >= 2 then
+                local Lr, Rr, Tr, Br = Ls[r], Rs[r], Ts[r], Bs[r]
+                local rw, rh = Rr - Lr, Br - Tr
+                local iy = (r == 1) and (Tr + 1) or Tr
+                local ib = (r == n) and (Br - 1) or Br
+                local ih = math.max(1, ib - iy)
+                PlaceRect(row.back, host, Lr + 1, iy, rw - 2, ih)
+                PlaceRect(row.ink, host, Lr + 1, iy, rw - 2, ih)
+                PlaceRect(row.left, host, Lr, Tr, 1, rh)
+                PlaceRect(row.right, host, Rr - 1, Tr, 1, rh)
+                row.active = true
+                row.hasTop = (r == 1)
+                row.hasBot = (r == n)
+                row.hasRule = (r == 1) and (rw > 2)
+                if row.hasTop then PlaceRect(row.top, host, Lr, Tr, rw, 1) end
+                if row.hasBot then PlaceRect(row.bot, host, Lr, Br - 1, rw, 1) end
+                if row.hasRule then PlaceRect(row.rule, host, Lr + 1, Tr + 1, rw - 2, 1) end
+            else
+                row.active, row.hasTop, row.hasBot, row.hasRule = false, false, false, false
+            end
+        end
+
+        for j = 1, 2 do
+            local join = self.joins[j]
+            join.hasCapL, join.hasCapR, join.hasRuleL, join.hasRuleR = false, false, false, false
+            if j < n and self.rows[j].active and self.rows[j + 1].active then
+                local Lu, Ru, Ll, Rl = Ls[j], Rs[j], Ls[j + 1], Rs[j + 1]
+                local yMid = Bs[j]
+                if Ru <= Ll or Rl <= Lu then
+                    PlaceRect(join.capL, host, Lu, yMid - 1, Ru - Lu, 1)
+                    PlaceRect(join.capR, host, Ll, yMid, Rl - Ll, 1)
+                    join.hasCapL, join.hasCapR = true, true
+                    if (Rl - Ll) > 2 then
+                        PlaceRect(join.ruleR, host, Ll + 1, yMid + 1, (Rl - Ll) - 2, 1)
+                        join.hasRuleR = true
+                    end
+                else
+                    if Lu < Ll then
+                        PlaceRect(join.capL, host, Lu, yMid - 1, (Ll - Lu) + 1, 1)
+                        join.hasCapL = true
+                    elseif Ll < Lu then
+                        PlaceRect(join.capL, host, Ll, yMid, (Lu - Ll) + 1, 1)
+                        join.hasCapL = true
+                        if (Lu - Ll) > 1 then
+                            PlaceRect(join.ruleL, host, Ll + 1, yMid + 1, (Lu - Ll) - 1, 1)
+                            join.hasRuleL = true
+                        end
+                    end
+                    if Ru > Rl then
+                        PlaceRect(join.capR, host, Rl - 1, yMid - 1, (Ru - Rl) + 1, 1)
+                        join.hasCapR = true
+                    elseif Rl > Ru then
+                        PlaceRect(join.capR, host, Ru - 1, yMid, (Rl - Ru) + 1, 1)
+                        join.hasCapR = true
+                        if (Rl - Ru) > 1 then
+                            PlaceRect(join.ruleR, host, Ru, yMid + 1, (Rl - Ru) - 1, 1)
+                            join.hasRuleR = true
+                        end
+                    end
+                end
+            end
+        end
+
         self:SetShown(vis)
     end
 
@@ -5275,7 +5368,19 @@ anchor.OnUnlock = function(on)
     end
     st.wasEnabled = Enabled()
     st.wasPills = Db().consumableWarnPills ~= false
-    if Enabled() and not S.Locked() then RebuildBar() end
+    if Enabled() then
+        if not S.Locked() then
+            RebuildBar()
+        else
+            st.pendingRebuild = true
+            if not st.unlocked then
+                if ui.dropBtn then ui.dropBtn:Hide() end
+                if st.noDropBandRects and ui.band and ui.band.Layout then
+                    ui.band:Layout(st.noDropBandRects, BarBg(), C.PAD)
+                end
+            end
+        end
+    end
     UpdateAll()
 end
 
@@ -5450,7 +5555,7 @@ function m.OnCombat(_, entering)
     ux.CancelDrag()
     if st.quickBind then ux.SetQuickBind(false, false) end
     if type(st.onCombatStart) == "function" then pcall(st.onCombatStart) end
-    if st.cursorItem then
+    if st.cursorItem or (ui.dropBtn and ui.dropBtn:IsShown()) then
         st.cursorItem = false
         st.pendingRebuild = true
         if ui.dropBtn then ui.dropBtn:Hide() end

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.11.3
+
+- The **Consumables** bar background now wraps only the icons in each row instead of covering empty spaces.
+
+---
+
+- Der Hintergrund der **Verbrauchsgüter**-Leiste umschließt jetzt nur noch die vorhandenen Symbole jeder Reihe statt leerer Felder.
+
 ## 1.11.2
 
 - You can move while browsing `/hc`, even with a dropdown open.
