@@ -482,43 +482,102 @@ local function CombatLocked()
     return UI.CombatLocked and UI.CombatLocked() or (InCombatLockdown and InCombatLockdown() == true)
 end
 
+function WK.EndKeyCapture(frame, fromKey)
+    if frame:GetScript("OnEvent") == WK.CancelOutsideCapture then
+        frame:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+        frame:SetScript("OnEvent", nil)
+    end
+    frame:SetScript("OnKeyDown", nil)
+    pcall(frame.EnableKeyboard, frame, false)
+    if fromKey and ns.After then
+        -- Consume this key (especially Escape), unless capture starts again.
+        ns.After(0, function()
+            if not CombatLocked() and not frame:GetScript("OnKeyDown") then
+                pcall(frame.SetPropagateKeyboardInput, frame, true)
+            end
+        end)
+    else
+        pcall(frame.SetPropagateKeyboardInput, frame, true)
+    end
+end
+
 local function RestoreKeybindCapture()
     local b = kbState.restore
     if not b or CombatLocked() then return end
     kbState.restore = nil
-    if b.EnableKeyboard then pcall(b.EnableKeyboard, b, false) end
-    if b.SetPropagateKeyboardInput then pcall(b.SetPropagateKeyboardInput, b, true) end
+    WK.EndKeyCapture(b)
     b:Show()
     b:Refresh()
 end
 ns.RestoreKeybindCapture = RestoreKeybindCapture
 
-local function StopKeybindCapture()
+local function StopRowCapture()
     if kbState.stop then kbState.stop() end
     local page = winCtx.pages and winCtx.pages[winCtx.shownPage]
     local stop = page and rawget(page, "stopKeyCapture")
     if stop then stop(false) end
 end
-ns.StopKeybindCapture = StopKeybindCapture
+
+-- A click elsewhere abandons the row, including a pending confirmation.
+-- Leave mouse buttons on the row itself available for binding.
+function WK.CancelOutsideCapture(self)
+    if not CombatLocked() and not self:IsMouseMotionFocus() then StopRowCapture() end
+end
+
+function ns.EndQuickBind(fromKey)
+    local cs, trk = ns.Consumables, ns.Trinkets
+    if cs and cs.IsQuickBind() then cs.SetQuickBind(false, fromKey) end
+    if trk and trk.IsQuickBind() then trk.SetQuickBind(false, true) end
+end
+
+local function StopKeybindCapture()
+    StopRowCapture()
+    ns.EndQuickBind()
+end
+
+-- Idle binding buttons must not listen for keys. Even a handler that
+-- returns immediately can prevent the game from receiving movement keys.
+function WK.BeginKeyCapture(frame, handler, passThrough)
+    UI.ReleaseFocus()
+    if CombatLocked() then return false end
+    StopKeybindCapture()
+    if not pcall(frame.SetPropagateKeyboardInput, frame, passThrough == true) then return false end
+    if not pcall(frame.EnableKeyboard, frame, true) then
+        pcall(frame.SetPropagateKeyboardInput, frame, true)
+        return false
+    end
+    if not passThrough then
+        if not pcall(frame.RegisterEvent, frame, "GLOBAL_MOUSE_DOWN") or not frame:IsEventRegistered("GLOBAL_MOUSE_DOWN") then
+            WK.EndKeyCapture(frame)
+            return false
+        end
+        frame:SetScript("OnEvent", WK.CancelOutsideCapture)
+    end
+    frame:SetScript("OnKeyDown", handler)
+    return true
+end
 
 local function ClearListKeys()
-    if not winCtx.list or CombatLocked() then return end
-    if winCtx.list.EnableKeyboard then pcall(winCtx.list.EnableKeyboard, winCtx.list, false) end
-    if winCtx.list.SetPropagateKeyboardInput then pcall(winCtx.list.SetPropagateKeyboardInput, winCtx.list, true) end
+    local list = winCtx.list
+    if list and not list:IsShown() and list:GetScript("OnKeyDown") and not CombatLocked() then
+        WK.EndKeyCapture(list)
+    end
 end
 
 local function CloseList(byEsc)
     if winCtx.list and winCtx.list:IsShown() then
         closingByEsc = byEsc == true
         winCtx.list:Hide()
-        if closingByEsc and ns.After then
-            ns.After(0, function()
-                if winCtx.list and not winCtx.list:IsShown() then ClearListKeys() end
-            end)
-        end
         closingByEsc = false
     end
     if winCtx.catcher then winCtx.catcher:Hide() end
+end
+
+-- /hc kb starts both bars together. Leave the other bar in Quick Bind.
+function ns.PrepareQuickBind()
+    StopRowCapture()
+    CloseList()
+    UI.ReleaseFocus()
 end
 
 function WK.EndExample()
@@ -529,7 +588,7 @@ function ns.EndMenuInput()
     StopKeybindCapture()
     WK.EndExample()
     if winCtx.disarmReset then winCtx.disarmReset() end
-    if winCtx.list and winCtx.list:IsShown() then CloseList() end
+    CloseList()
     UI.ReleaseFocus()
 end
 
@@ -593,7 +652,12 @@ local function BuildList()
             if not self.focused then Paint(self.hover, COLOR.menuHover, 0) end
             HideTip(self)
         end)
-        UI.ClickEntry(row, "key", function(entry) f.cursor = false; f:Pick(entry) end)
+        UI.ClickEntry(row, "key", function(entry)
+            local filter = rawget(f, "filter")
+            if filter then filter.box:ClearFocus() end
+            f.cursor = false
+            f:Pick(entry)
+        end)
         f.rows[i] = row
     end
 
@@ -714,7 +778,6 @@ local function BuildList()
             box:SetText("")
             writing = false
             f:Scroll(f:Matches(""))
-            box:SetFocus()
         end)
         box:SetScript("OnEscapePressed", function() CloseList(true) end)
         local function Move(step)
@@ -732,6 +795,13 @@ local function BuildList()
             if f.cursor and f.lines[f.cursor] then f:Pick(f.lines[f.cursor]) end
         end)
         return field
+    end
+
+    local function ListKey(self, key)
+        if key == "ESCAPE" then
+            if not CombatLocked() then pcall(self.SetPropagateKeyboardInput, self, false) end
+            CloseList(true)
+        end
     end
 
     -- Keep the input next to its picker even as the result list shrinks.
@@ -795,23 +865,10 @@ local function BuildList()
         if self.SetFrameLevel then self:SetFrameLevel(baseLvl + 30) end
         winCtx.catcher:Show()
         self:Show()
-        if not CombatLocked() then
-            local okProp = self.SetPropagateKeyboardInput ~= nil and pcall(self.SetPropagateKeyboardInput, self, true)
-            if okProp and self.EnableKeyboard then pcall(self.EnableKeyboard, self, true) end
-        end
+        WK.BeginKeyCapture(self, ListKey, true)
         self:Scroll(start)
     end
 
-    f:SetScript("OnKeyDown", function(self, key)
-        if key == "ESCAPE" then
-            if not CombatLocked() and self.SetPropagateKeyboardInput then
-                pcall(self.SetPropagateKeyboardInput, self, false)
-            end
-            CloseList(true)
-        elseif not CombatLocked() and self.SetPropagateKeyboardInput then
-            pcall(self.SetPropagateKeyboardInput, self, true)
-        end
-    end)
     f:SetScript("OnHide", function(self)
         if self:IsShown() then self:Hide() end
         winCtx.catcher:Hide()
@@ -823,12 +880,7 @@ local function BuildList()
             if rawget(row, "hovered") then HideTip(row) end
             row.entry, row.heldLeft, row.heldRight, row.hovered = nil, nil, nil, false
         end
-        if not CombatLocked() then
-            if self.EnableKeyboard then pcall(self.EnableKeyboard, self, false) end
-            if not closingByEsc and self.SetPropagateKeyboardInput then
-                pcall(self.SetPropagateKeyboardInput, self, true)
-            end
-        end
+        if not CombatLocked() then WK.EndKeyCapture(self, closingByEsc) end
     end)
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel", function(self, delta) self:Scroll(self.offset - delta * 3) end)
@@ -1344,7 +1396,7 @@ local function NewPage(f, y)
                 minThumb = 24,
                 edgeInset = 12,
                 onScroll = function(v)
-                    StopKeybindCapture()
+                    StopRowCapture()
                     page.scroll = v
                     viewport:Fit()
                 end,
@@ -1358,7 +1410,7 @@ local function NewPage(f, y)
         if head and head.pageKey == page.key then head:UpdateJump(page, most) end
     end
     viewport:SetScript("OnMouseWheel", function(self, delta)
-        StopKeybindCapture()
+        StopRowCapture()
         page.scroll = (page.scroll or 0) - (tonumber(delta) or 0) * WIN.SCROLL_STEP
         self:Fit()
     end)
@@ -3170,12 +3222,9 @@ local function BuildNav(parent, onPick)
 
     local guide
     function bar.OpenGuide(resume)
-        WK.EndExample()
-        StopKeybindCapture()
-        if winCtx.disarmReset then winCtx.disarmReset() end
+        ns.EndMenuInput()
         local srch = rawget(parent, "search")
         if srch and srch.Clear then srch.Clear(false) end
-        CloseList()
         if not guide then guide = BuildClassGuide(parent); winCtx.guideView = guide end
         local previous = winCtx.pages[winCtx.shownPage]
         if previous then previous:SetShown(false) end
@@ -3419,7 +3468,7 @@ local function WatchFights(f)
         winCtx.openAt = nil
         -- The running text in the font that stands now (a chosen font may come only after the window was built).
         if ns.RefreshBodyFonts then ns.RefreshBodyFonts(true) end
-        if winCtx.list and not winCtx.list:IsShown() then ClearListKeys() end
+        ClearListKeys()
         RestoreKeybindCapture()
         WK.RefreshWindow(false, opening)
     end)
@@ -3430,7 +3479,7 @@ local function WatchFights(f)
         local fighting = CombatLocked()
         if fighting and kbState.stop then StopKeybindCapture() end
         if fought and not fighting then
-            if winCtx.list and not winCtx.list:IsShown() then ClearListKeys() end
+            ClearListKeys()
             RestoreKeybindCapture()
             ns.OptionsChanged()
         elseif not fighting and winCtx.guideView and winCtx.guideView:IsShown() then
@@ -3468,7 +3517,6 @@ local function BuildCustomSounds(sounds)
 
     local edit = UI.EditBox(bar)
     edit:SetHeight(WIN.BTN_H)
-    edit:SetAutoFocus(false)
     if edit.SetMaxLetters then edit:SetMaxLetters(200) end
     WK.Font(WK.Track(edit, "BODY"), "BODY")
     edit:SetTextColor(COLOR.text[1], COLOR.text[2], COLOR.text[3])
@@ -3893,7 +3941,6 @@ local function Needs(row, ...)
 end
 
 -- A row that captures and displays a WoW keybinding (for Bindings.xml actions such as CLICK Frame:LeftButton).
-local MODIFIER_KEYS = { LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true, UNKNOWN = true }
 local function BindingLabel(binding)
     local get = _G.GetBindingKey
     if type(get) ~= "function" then return nil end
@@ -3935,17 +3982,7 @@ local function KeybindRow(page, binding, label, tip, hint, visible)
             b:Hide()
             return
         end
-        if b.EnableKeyboard then pcall(b.EnableKeyboard, b, false) end
-        if b.SetPropagateKeyboardInput then
-            if fromKey == true and ns.After then
-                -- Defer propagation restore by one frame so ESC or the bound key stays consumed in OnKeyDown.
-                ns.After(0, function()
-                    if not capturing and not CombatLocked() then pcall(b.SetPropagateKeyboardInput, b, true) end
-                end)
-            else
-                pcall(b.SetPropagateKeyboardInput, b, true)
-            end
-        end
+        WK.EndKeyCapture(b, fromKey)
         b:SetPrimary(false)
         b:Refresh()
     end
@@ -3986,34 +4023,12 @@ local function KeybindRow(page, binding, label, tip, hint, visible)
         self.label:SetText(text or L.HUNTER_UNBOUND or "Not bound")
         self:SetPrimary(false)
     end
-    b:SetScript("OnClick", function(_, button)
-        if capturing then StopCapture(); return end
-        if CombatLocked() then ns.Print(L.IN_COMBAT); return end
-        if button == "RightButton" then
-            ApplyBinding(nil)
-            return
-        end
-        if kbState.stop then kbState.stop() end
-        -- Check SetPropagateKeyboardInput before enabling keyboard capture so a restricted client can never trap input.
-        if b.SetPropagateKeyboardInput then
-            local okProp = pcall(b.SetPropagateKeyboardInput, b, false)
-            if not okProp then return end
-        end
-        capturing, confirmKey = true, nil
-        kbState.stop = StopCapture
-        if b.EnableKeyboard then pcall(b.EnableKeyboard, b, true) end
-        b:Refresh()
-    end)
-    b:SetScript("OnKeyDown", function(_, key)
+    local function CaptureKey(_, key)
         if not capturing then return end
         if CombatLocked() then StopCapture(); ns.Print(L.IN_COMBAT); return end
         if key == "ESCAPE" then StopCapture(true); return end
-        if MODIFIER_KEYS[key] then return end
-        local prefix = ""
-        if type(_G.IsControlKeyDown) == "function" and _G.IsControlKeyDown() then prefix = prefix .. "CTRL-" end
-        if type(_G.IsAltKeyDown) == "function" and _G.IsAltKeyDown() then prefix = prefix .. "ALT-" end
-        if type(_G.IsShiftKeyDown) == "function" and _G.IsShiftKeyDown() then prefix = prefix .. "SHIFT-" end
-        local combo = prefix .. key
+        local combo = UI.KeyCombo(key)
+        if not combo then return end
         -- Require a second press before overwriting an existing binding so players don't accidentally wipe action bars.
         local getAct = _G.GetBindingAction
         if type(getAct) == "function" and confirmKey ~= combo then
@@ -4026,6 +4041,18 @@ local function KeybindRow(page, binding, label, tip, hint, visible)
         end
         StopCapture(true)
         ApplyBinding(combo)
+    end
+    b:SetScript("OnClick", function(_, button)
+        if capturing then StopCapture(); return end
+        if CombatLocked() then ns.Print(L.IN_COMBAT); return end
+        if button == "RightButton" then
+            ApplyBinding(nil)
+            return
+        end
+        if not WK.BeginKeyCapture(b, CaptureKey) then return end
+        capturing, confirmKey = true, nil
+        kbState.stop = StopCapture
+        b:Refresh()
     end)
     b:SetScript("OnHide", function() StopCapture(false) end)
     b:Refresh()
@@ -4060,7 +4087,6 @@ function WK.DropInputBar(page, opts, kitOverride)
 
     local idEdit = UI.EditBox(bar)
     idEdit:SetSize(opts.inputWidth or 88, WIN.BTN_H)
-    idEdit:SetAutoFocus(false)
     if idEdit.SetNumeric then idEdit:SetNumeric(true) end
     if idEdit.SetMaxLetters then idEdit:SetMaxLetters(7) end
     WK.Font(WK.Track(idEdit, "META"), "META")
@@ -5134,7 +5160,7 @@ function WK.QueryField(parent, width, hint, media)
     local keyFill = Fill(clearBtn, "BACKGROUND", COLOR.menuRaised)
     keyFill:SetPoint("TOPLEFT", 2, -2)
     keyFill:SetPoint("BOTTOMRIGHT", -2, 2)
-    clearBtn.label = Text(clearBtn, "META", COLOR.navText, media and "×" or "Esc")
+    clearBtn.label = Text(clearBtn, "META", COLOR.navText, "×")
     clearBtn.label:SetPoint("CENTER")
     clearBtn:SetScript("OnEnter", function(self)
         Paint(keyFill, COLOR.selected)
@@ -5151,7 +5177,6 @@ function WK.QueryField(parent, width, hint, media)
     local box = UI.EditBox(wrap)
     wrap:EnableMouse(true)
     wrap:SetScript("OnMouseDown", function() box:SetFocus() end)
-    if box.SetAutoFocus then box:SetAutoFocus(false) end
     box:SetJustifyH("LEFT")
     if box.SetMaxLetters then box:SetMaxLetters(48) end
     if box.SetTextInsets then box:SetTextInsets(2, 2, 0, 0) end
@@ -5168,9 +5193,11 @@ function WK.QueryField(parent, width, hint, media)
     local api = { wrap = wrap, box = box, clear = clearBtn, placeholder = ph }
     box:SetScript("OnEditFocusGained", function()
         StopKeybindCapture()
+        if not media then clearBtn.label:SetText("Esc") end
         api.focus = true; PaintBorder(wrap.border, COLOR.menuMark); UI.ControlTint(wrap, COLOR.text)
     end)
     box:SetScript("OnEditFocusLost", function()
+        if not media then clearBtn.label:SetText("×") end
         api.focus = false; PaintBorder(wrap.border, COLOR.line); UI.ControlTint(wrap, COLOR.dim)
     end)
     function api.Fit()
@@ -5302,6 +5329,8 @@ local function BuildSearch(f, header, rightAnchor)
     local resume = WK.Ghost(header, L.SEARCH_RETURN, 128, function()
         if not saved then return end
         local last = saved
+        StopKeybindCapture()
+        UI.ReleaseFocus()
         writing = true
         box:SetText(last.query)
         writing = false
@@ -5313,8 +5342,6 @@ local function BuildSearch(f, header, rightAnchor)
                 break
             end
         end
-        box:SetFocus()
-        box:HighlightText()
     end, L.SEARCH_RETURN)
     WK.buttons[resume] = nil
     resume:SetPoint("RIGHT", wrap, "LEFT", -8, 0)
@@ -5531,7 +5558,7 @@ local function BuildSearch(f, header, rightAnchor)
         if panel:IsShown() then api.Search(api.query, true) end
     end
 
-    clearBtn:SetScript("OnClick", function() api.Clear(true) end)
+    clearBtn:SetScript("OnClick", function() api.Clear(box:HasFocus()) end)
     box:SetScript("OnTextChanged", function(self)
         if not writing then api.Search(self:GetText() or "") end
     end)
@@ -5626,14 +5653,11 @@ function WK.EnsurePage(index, searching)
 end
 
 OpenPage = function(index, focusRow)
-    WK.EndExample()
-    if winCtx.disarmReset then winCtx.disarmReset() end
+    ns.EndMenuInput()
     local f = winCtx.window
     local srch = f and rawget(f, "search")
     if srch and srch.Clear then srch.Clear(false) end
     if winCtx.nav then winCtx.nav:CloseGuide() end
-    CloseList()
-    StopKeybindCapture()
     local previous = winCtx.pages[winCtx.shownPage]
     if previous and winCtx.shownPage ~= index then previous:SetShown(false) end
     local curPage = WK.EnsurePage(index)
@@ -5656,15 +5680,12 @@ end
 
 local function OnWindowHide(self, prevHide, ...)
     listed = {}
-    WK.EndExample()
-    if winCtx.disarmReset then winCtx.disarmReset() end
+    ns.EndMenuInput()
     if prevHide then prevHide(self, ...) end
     if ns.Intro and ns.Intro.OnWindowClosed then ns.Intro.OnWindowClosed() end
     if ns.db and ns.db.layoutNotice and ns.Intro and ns.Intro.LayoutNotice then ns.After(0, ns.Intro.LayoutNotice) end
     local srch = rawget(self, "search")
     if srch and srch.Clear then srch.Clear(false) end
-    CloseList()
-    StopKeybindCapture()
     if not self:IsShown() then winCtx.nav:CloseGuide() end
     self.history:Reset()
 end

@@ -2,7 +2,7 @@
 --
 -- Features:
 --   * Two-slot dock for inventory slots 13 and 14 (horizontal or vertical) on SecureActionButtonTemplate
---     (useOnKeyDown = false, type1 = "item", item1 = "13"/"14"), with Quick Bind (/hc kb, /hc tkb) and
+--     (useOnKeyDown = false, *type1 = "item", *item1 = "13"/"14"), with Quick Bind (/hc kb, /hc tkb) and
 --     /hc unlock (anchor "trinkets", free or magnetic docking).
 --   * Five states on each slot:
 --       - Ready (on-use): plain icon; a small green light at its foot as an option (never on passive trinkets)
@@ -424,11 +424,13 @@ local EMPTY_TBL = {}
 local function PeekCharProfile()
     local root = _G.HIVECombatDB
     local tp = type(root) == "table" and type(root.trinketProfiles) == "table" and root.trinketProfiles
-    return tp and type(tp[CharKey()]) == "table" and tp[CharKey()] or nil
+    local cp = tp and tp[CharKey()]
+    return type(cp) == "table" and cp or nil
 end
 
 -- The spec by the talents, as the consumable bar reads it (Consumables.lua). While they cannot be read (login, a /reload
 -- in combat) the last known one stays. True where the spec changed.
+local CopyProfile
 local function SyncSpec()
     local key, sure, why
     local detect = ns.Consumables and ns.Consumables.DetectSpec
@@ -440,12 +442,18 @@ local function SyncSpec()
         return false
     end
     if not sure then
-        if st.spec then return false end
-        key = cp and Str(cp.lastSpec) and cp.lastSpec or key or "default"
+        key = st.spec or (cp and Str(cp.lastSpec) and cp.lastSpec) or key or "default"
     end
     local before = st.spec
     st.spec, st.specSure = key, sure == true
-    if sure and cp then cp.lastSpec = key end
+    if sure and cp and ns.Consumables.RememberSpec(cp, key) then
+        -- Merely opening the old menu created empty queues for other
+        -- specs. Apply the same protection as the menu's Copy From.
+        local target = cp.bySpec[key]
+        if target == nil or (type(target) == "table" and target.queue and not TRK.SpecInUse(key)) then
+            cp.bySpec[key] = CopyProfile(cp.bySpec.mageFire, cp)
+        end
+    end
     if before == nil or before == key then return false end
     st.specAt = Now()
     return true
@@ -491,7 +499,7 @@ local function CopyMarks(from)
 end
 
 -- A profile of its own from another one (or none): nothing is shared between the two.
-local function CopyProfile(from, cp)
+CopyProfile = function(from, cp)
     from = type(from) == "table" and from or EMPTY_TBL
     local out = { presets = {}, queue = {}, hidden = CopyMarks(from.hidden or cp.hidden),
         favorites = CopyMarks(from.favorites or cp.favorites) }
@@ -1028,9 +1036,10 @@ end
 
 function ux.CancelQueue(invSlot)
     if invSlot then
-        st.queue[invSlot] = nil
+        st.queue[invSlot], st.queueAuto[invSlot] = nil, nil
     else
         st.queue[13], st.queue[14] = nil, nil
+        st.queueAuto[13], st.queueAuto[14] = nil, nil
     end
     ux.UpdateSlots()
 end
@@ -1055,6 +1064,12 @@ function ux.RequestSwap(invSlot, itemID, source)
     if own then
         -- The player's own pick: asked for anew, with its quick tries.
         st.asked[itemID], st.refused, st.retryCount = nil, false, 0
+        -- Moving a pending choice to the other slot replaces it. Otherwise
+        -- the second swap would undo the first and displace another item.
+        local other = invSlot == 13 and 14 or 13
+        if st.queue[other] == itemID then
+            st.queue[other], st.queueAuto[other], st.ownPick[other] = nil, nil, nil
+        end
     elseif st.asked[itemID] then
         return false, "asked"
     end
@@ -1205,6 +1220,7 @@ function ux.FlushQueue(now)
         Waits(nil)
     end
     ux.UpdateSlots()
+    return true
 end
 TRK.FlushQueue = ux.FlushQueue
 
@@ -1374,7 +1390,7 @@ local function ReadSlotState(invSlot, now)
             local late = cast and cast.seen and cast.itemID == itemID and cdS >= cast.start - 0.5
                 and cdS < cast.start + (meta and meta.c or 0)
             local useStart = late and cast.start or cdS
-            if late then
+            if late or (cast and cast.itemID == itemID and cast.start == cdS) then
                 cast.dur = cdD
             else
                 st.castAt[invSlot] = { start = cdS, itemID = itemID, cat = meta and meta.g or 0, dur = cdD }
@@ -1623,10 +1639,25 @@ local function ClearSkipped(skipped)
     for id in pairs(skipped) do skipped[id] = nil end
 end
 
+-- Reuse the profile for a list-only pass. A queued or mount swap can
+-- change the inventory first, so that path reads the profile afterwards.
+function aq.HasWork()
+    if S.inCombat then return false end
+    if st.mountHeld or st.queue[13] or st.queue[14] then return true end
+    if not st.specSure or st.mountRestore then return false end
+    local sp, cp = PeekSpecProfile()
+    if not sp or type(sp.queue) ~= "table" then return false end
+    for _, slot in ipairs(C.SLOTS) do
+        local cfg = sp.queue[slot]
+        if cfg and cfg.enabled and not st.aqPaused[slot] and #cfg.items > 0 then return true, sp, cp end
+    end
+    return false
+end
+
 function aq.Evaluate()
     if not Enabled() then return end
-    local can = CanSwapNow()
-    if not can then return end
+    local work, sp, cp = aq.HasWork()
+    if not work or not CanSwapNow() then return end
     -- A swap still queued with no quick try to come (they are used up, or it was queued at a loot window that never said
     -- it closed) goes on being tried here: no event may come to do it. One the client gave back is asked for singly and
     -- seldom.
@@ -1645,7 +1676,7 @@ function aq.Evaluate()
     if st.worldAt and now - st.worldAt < C.WORLD_SETTLE then return end
     -- Another spec's list must not put anything on: every swap costs 30 seconds.
     if not st.specSure or st.specAt and now - st.specAt < C.SPEC_SETTLE then return end
-    local sp, cp = EnsureSpecProfile()
+    if not sp then sp, cp = EnsureSpecProfile() end
     local threshold = (Db().trinketPreSwap30 ~= false) and 30 or 0
     -- Both slots use the same readiness threshold. A swap can trigger a
     -- nested evaluation, so lend each pass its own empty set.
@@ -1667,12 +1698,14 @@ function aq.Evaluate()
                 end
             end
             if not hold then
-                local otherID = EquippedID(slot == 13 and 14 or 13)
+                local other = slot == 13 and 14 or 13
+                local otherID, reserved = EquippedID(other), st.queue[other]
                 local limit = (cfg.stopAt > 0 and cfg.stopAt < #cfg.items) and cfg.stopAt or #cfg.items
                 local best
                 for i = 1, limit do
                     local id = cfg.items[i]
-                    if id and id ~= otherID and not skipped[id] and (id == curID or not (st.asked[id] or aq.TooHigh(id))) then
+                    if id and id ~= otherID and id ~= reserved and not skipped[id]
+                        and (id == curID or not (st.asked[id] or aq.TooHigh(id))) then
                         local entry
                         if id ~= curID then
                             -- Both lists share one inventory pass. Missing items
@@ -1693,9 +1726,9 @@ function aq.Evaluate()
                                 local s0, d0 = ItemCooldown(id, entry.bag, entry.slot)
                                 rem = aq.Rem(id, s0, d0, now)
                             end
-                            local meta = LookupTrinketMeta(id)
-                            local isPassive = not IsItemOnUse(id) and not meta
-                            if isPassive or rem <= threshold then
+                            -- Ready items always qualify. A passive trinket
+                            -- can also be worn while its shared timer runs.
+                            if rem <= threshold or not (LookupTrinketMeta(id) or IsItemOnUse(id)) then
                                 best = id
                                 break
                             end
@@ -1743,7 +1776,7 @@ function TRK.ApplyPreset(index)
         -- An own pick like one from the menu: asked for anew, with its quick tries.
         st.ownPick[13], st.ownPick[14] = want13, want14
         st.asked[want13], st.asked[want14], st.refused, st.retryCount = nil, nil, false, 0
-        ux.FlushQueue(true)
+        if not ux.FlushQueue(true) then ux.UpdateSlots() end
         return true
     end
     if want13 then ux.RequestSwap(13, want13, "preset") end
@@ -2027,11 +2060,7 @@ local function BuildDockSlot(parent, invSlot)
     local btn = CreateFrame("Button", "HIVECombatTrinketSlot" .. invSlot, parent, "SecureActionButtonTemplate")
     btn:SetSize(C.DEFAULT_SIZE, C.DEFAULT_SIZE)
     if btn.RegisterForClicks then btn:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
-    if btn.SetAttribute then
-        btn:SetAttribute("useOnKeyDown", false)
-        btn:SetAttribute("type1", "item")
-        btn:SetAttribute("item1", tostring(invSlot))
-    end
+    if btn.SetAttribute then btn:SetAttribute("useOnKeyDown", false) end
     btn.invSlot = invSlot
     btn.UpdateTooltip = function(self) ShowSlotTooltip(self, invSlot) end
 
@@ -2846,16 +2875,17 @@ local function SyncSlotAttributes()
     if not ui.slots then return end
     if S.Locked() then st.pendingBind = true; return end
     st.pendingBind = false
-    local enableClick = st.active and not st.quickBind
+    -- If combat interrupts Quick Bind the overlays close, but secure
+    -- attributes cannot change until the fight ends. Arm the combat action
+    -- before capture starts, keeping the slots silent while editing.
+    local action = st.active and (st.quickBind and "macro" or "item") or nil
     for _, slot in ipairs(C.SLOTS) do
         local btn = ui.slots[slot]
         if btn and btn.SetAttribute then
-            if enableClick then
-                btn:SetAttribute("type1", "item")
-                btn:SetAttribute("item1", tostring(slot))
-            else
-                btn:SetAttribute("type1", nil)
-            end
+            btn:SetAttribute("type1", action)
+            btn:SetAttribute("*type1", action)
+            btn:SetAttribute("*item1", action == "item" and tostring(slot) or nil)
+            btn:SetAttribute("*macrotext1", action == "macro" and "/use [combat] " .. slot or nil)
         end
     end
 end
@@ -2887,22 +2917,10 @@ function ux.ApplyBindings()
     end
 end
 
-local INVALID_KEYS = {
-    LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true,
-    UNKNOWN = true, LeftButton = true, RightButton = true, LEFTBUTTON = true, RIGHTBUTTON = true,
-}
-
 function ux.SetBinding(invSlot, rawKey)
     if S.Locked() then return false end
-    if not Str(rawKey) or INVALID_KEYS[rawKey] then
-        if ns.Print then ns.Print(L.TRK_KB_INVALID) end
-        return false
-    end
-    local mod = ""
-    if _G.IsAltKeyDown and _G.IsAltKeyDown() == true then mod = mod .. "ALT-" end
-    if _G.IsControlKeyDown and _G.IsControlKeyDown() == true then mod = mod .. "CTRL-" end
-    if _G.IsShiftKeyDown and _G.IsShiftKeyDown() == true then mod = mod .. "SHIFT-" end
-    local full = mod .. rawKey:upper()
+    local full = ns.UI.KeyCombo(rawKey)
+    if not full then return false end
 
     if HasNativeBindApi() then
         local cmd = invSlot == 13 and TRK.BIND_13 or TRK.BIND_14
@@ -2971,8 +2989,6 @@ function ux.UpdateKbHighlight()
     end
 end
 
-local MOUSE_BIND_MAP = { MiddleButton = "BUTTON3", Button4 = "BUTTON4", Button5 = "BUTTON5" }
-
 local function EnsureKbSlot(invSlot)
     ui.kbSlots = ui.kbSlots or {}
     if ui.kbSlots[invSlot] then return ui.kbSlots[invSlot] end
@@ -3007,8 +3023,8 @@ local function EnsureKbSlot(invSlot)
         if not st.quickBind or S.Locked() then return end
         if button == "RightButton" then
             ux.ClearBinding(invSlot)
-        elseif MOUSE_BIND_MAP[button] then
-            ux.SetBinding(invSlot, MOUSE_BIND_MAP[button])
+        elseif button ~= "LeftButton" then
+            ux.SetBinding(invSlot, button)
         end
         -- LeftButton is intentionally swallowed so hovering/clicking a slot in Quick Bind never fires the trinket.
     end)
@@ -3030,6 +3046,7 @@ function ux.SetQuickBind(on, silent)
         if not silent and ns.Print then ns.Print(L.TRK_KB_OFF_ERR) end
         return false
     end
+    if on and ns.PrepareQuickBind then ns.PrepareQuickBind() end
     local wasOn = st.quickBind
     st.quickBind = on == true
     ui.kbHoverSlot = nil
@@ -3054,10 +3071,7 @@ function ux.SetQuickBind(on, silent)
                 local k = type(key) == "string" and key:upper() or ""
                 if k == "ESCAPE" then
                     if self.SetPropagateKeyboardInput then pcall(self.SetPropagateKeyboardInput, self, false) end
-                    ux.SetQuickBind(false, false)
-                    if ns.Consumables and ns.Consumables.IsQuickBind and ns.Consumables.IsQuickBind() then
-                        ns.Consumables.SetQuickBind(false, true)
-                    end
+                    ns.EndQuickBind(true)
                     return
                 end
                 if ui.kbHoverSlot then ux.SetBinding(ui.kbHoverSlot, k) end
@@ -3080,12 +3094,9 @@ function ux.SetQuickBind(on, silent)
         ux.ApplyBindings()
         ux.UpdateKbHighlight()
     else
-        if ui.kbOverlay then
-            if not S.Locked() and ui.kbOverlay.SetPropagateKeyboardInput then
-                pcall(ui.kbOverlay.SetPropagateKeyboardInput, ui.kbOverlay, true)
-            end
-            ui.kbOverlay:Hide()
-        end
+        -- Keep Escape consumed for this key event. The next session
+        -- restores propagation before showing the overlay again.
+        if ui.kbOverlay then ui.kbOverlay:Hide() end
         if ui.kbSlots then
             for _, slot in ipairs(C.SLOTS) do
                 if ui.kbSlots[slot] then ui.kbSlots[slot]:Hide() end
@@ -3102,7 +3113,7 @@ function TRK.IsQuickBind() return st.quickBind == true end
 
 function TRK.ToggleQuickBind()
     if st.quickBind then
-        ux.SetQuickBind(false, false)
+        ns.EndQuickBind()
         if ns.Print then ns.Print(L.TRK_KB_OFF) end
         return true
     end
@@ -3141,8 +3152,7 @@ function ux.LayoutDock()
     local w, h, sz, pad, vert = DockMetrics()
     local f = ui.dock
     local showBg = Db().trinketBg == true
-    f:SetSize(w, h)
-    anchor.w, anchor.h = w, h
+    S.SetAnchorSize(anchor, w, h)
     f.bg:SetShown(showBg)
     for _, e in ipairs(f.rim) do e:SetShown(showBg) end
 
@@ -3345,19 +3355,8 @@ local function PaintSlot(btn, invSlot, info)
     if idle then cc.idle, cc.idleKey = true, key end
 end
 
-local function NeedsOocWatch()
-    if S.inCombat then return false end
-    if st.learnWatch ~= nil or st.mountHeld or st.queue[13] or st.queue[14] then return true end
-    local sp = PeekSpecProfile()
-    if sp and type(sp.queue) == "table" then
-        for _, slot in ipairs(C.SLOTS) do
-            local cfg = sp.queue[slot]
-            if cfg and cfg.enabled and not st.aqPaused[slot] and #cfg.items > 0 then
-                return true
-            end
-        end
-    end
-    return false
+local function NeedsOocWatch(live)
+    return not S.inCombat and (live or st.learnWatch ~= nil or aq.HasWork())
 end
 
 local function HasLiveTimer()
@@ -3412,17 +3411,16 @@ local function EnsureDriver()
                 end
             end
         end
-        local oocWatch = NeedsOocWatch()
-        local oocBuffCheck = (not S.inCombat) and anyLive
-        if oocWatch or oocBuffCheck then
+        -- Smooth buff bars run every frame. Recheck the list only at
+        -- the half-second refresh while a live timer keeps us awake.
+        local oocWatch = NeedsOocWatch(anyLive)
+        if oocWatch then
             st.aqWatchAcc = st.aqWatchAcc + elapsedStep
             if st.aqWatchAcc >= 0.5 then
                 st.aqWatchAcc = 0
-                if oocBuffCheck then needsSync = true end
-                if oocWatch then
-                    if st.learnWatch then CheckLearnOOC() end
-                    if not needsSync then aq.Evaluate() end
-                end
+                if st.learnWatch then CheckLearnOOC() end
+                if anyLive then needsSync = true end
+                if not needsSync then aq.Evaluate() end
             end
         else
             st.aqWatchAcc = 0
@@ -3484,6 +3482,12 @@ local function Activate()
     end
     local wasActive = st.active
     if not wasActive then st.bagDirty = true end
+    -- The spec may have changed while the dock was disabled. Seed and
+    -- validate its lists before the first timer or cooldown reads them.
+    if st.specSure and not S.Locked() then
+        local _, cp = EnsureSpecProfile()
+        cp.lastSpec = st.spec
+    end
     st.worldAt = st.worldAt or Now()   -- on from the login: this runs before PLAYER_ENTERING_WORLD
     st.pendingActivate = false
     ux.EnsureDock()
@@ -3584,10 +3588,8 @@ function m.OnProfile()
     if changed then
         aq.Reset()
         ns.After(C.SPEC_SETTLE + 0.1, aq.Evaluate)
-    end
-    if Enabled() and st.specSure then
-        local _, cp = EnsureSpecProfile()
-        cp.lastSpec = st.spec
+    elseif not st.specSure then
+        aq.Reset(true)
     end
     st.wasMounted = IsMountedPlain()
     if not Enabled() and not st.active and not ui.dock then return end
@@ -3602,7 +3604,6 @@ function m.OnOption(_, key)
     end
     if not key or key == "warningsOnly" or key == "globalScale" or key:sub(1, 7) == "trinket" then
         TRK.Refresh()
-        if not S.Locked() and S.RegisterWanted then S.RegisterWanted() end
         NotifyList()
     end
 end
@@ -3633,12 +3634,13 @@ end
 
 function m.OnEvent(_, ev, arg1, _, arg3)
     if ev == "ITEM_UNLOCKED" and st.trying then st.bagDirty = true; return end
-    if ev == "PLAYER_REGEN_DISABLED" then
-        m.OnCombat(nil, true)
-        return
-    elseif ev == "PLAYER_REGEN_ENABLED" then
-        m.OnCombat(nil, false)
-        return
+    local castStop = ev == "UNIT_SPELLCAST_STOP" or ev == "UNIT_SPELLCAST_CHANNEL_STOP" or ev == "UNIT_SPELLCAST_INTERRUPTED"
+    if castStop then
+        if arg1 ~= "player" or S.inCombat then return end
+        if not (st.queue[13] or st.queue[14]) then
+            if st.active then aq.Evaluate() end
+            return
+        end
     end
     if not st.active then
         -- If Trinket Menu was disabled while mounted (or mid-restore), keep finishing the pending mount restore.
@@ -3661,8 +3663,7 @@ function m.OnEvent(_, ev, arg1, _, arg3)
                 ux.FlushQueue()
             elseif ev == "ITEM_UNLOCKED" or ev == "BAG_UPDATE_DELAYED" or ev == "PLAYER_ALIVE"
                 or ev == "PLAYER_UNGHOST" or ev == "PLAYER_CONTROL_GAINED"
-                or ((ev == "UNIT_SPELLCAST_STOP" or ev == "UNIT_SPELLCAST_CHANNEL_STOP" or ev == "UNIT_SPELLCAST_INTERRUPTED")
-                    and arg1 == "player") then
+                or castStop then
                 st.bagDirty = true
                 ux.FlushQueue()
             end
@@ -3699,10 +3700,7 @@ function m.OnEvent(_, ev, arg1, _, arg3)
             ux.UpdateSlots()
             NotifyList()
         end
-    elseif ev == "BAG_UPDATE_COOLDOWN" then
-        ux.UpdateSlots()
-        if not S.inCombat then aq.Evaluate() end
-    elseif ev == "SPELL_UPDATE_COOLDOWN" then
+    elseif ev == "BAG_UPDATE_COOLDOWN" or ev == "SPELL_UPDATE_COOLDOWN" then
         -- Keep shared cooldowns (e.g. Will of the Forsaken -> Insignia, shared 20s trinket CDs) in sync.
         ux.UpdateSlots()
         if not S.inCombat then aq.Evaluate() end
@@ -3723,11 +3721,8 @@ function m.OnEvent(_, ev, arg1, _, arg3)
             end
         end
         if matched or st.learnWatch then ux.UpdateSlots() end
-    elseif ev == "UNIT_SPELLCAST_STOP" or ev == "UNIT_SPELLCAST_CHANNEL_STOP"
-        or ev == "UNIT_SPELLCAST_INTERRUPTED" or ev == "ITEM_UNLOCKED"
+    elseif castStop or ev == "ITEM_UNLOCKED"
         or ev == "PLAYER_ALIVE" or ev == "PLAYER_UNGHOST" or ev == "PLAYER_CONTROL_GAINED" then
-        if (ev == "UNIT_SPELLCAST_STOP" or ev == "UNIT_SPELLCAST_CHANNEL_STOP" or ev == "UNIT_SPELLCAST_INTERRUPTED")
-            and arg1 ~= "player" then return end
         if ev == "ITEM_UNLOCKED" then st.bagDirty = true end
         ux.FlushQueue()
         aq.Evaluate()

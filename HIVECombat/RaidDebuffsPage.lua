@@ -608,6 +608,7 @@ local function BuildDebuffManager(page, kit, debuffsHead)
             end
         end
 
+        state.indexedOrder, state.indexedSplit = ns.db.rdOrder, ns.db.rdSplit
         if not noRelayout and kit.Relayout and page.viewport and type(rawget(page.viewport, "view")) == "number" then
             kit.Relayout(page)
         end
@@ -626,7 +627,12 @@ local function BuildDebuffManager(page, kit, debuffsHead)
     end
 
     RD.OnListChange(function()
-        RefreshAll(not (page.IsShown and page:IsShown()))
+        -- Only reordering or splitting groups changes the hidden search
+        -- rows. OnShow reads the current selection and all button states.
+        local visible = page:IsVisible()
+        if visible or state.indexedOrder ~= ns.db.rdOrder or state.indexedSplit ~= ns.db.rdSplit then
+            RefreshAll(not visible)
+        end
     end)
     Hook(page, "OnShow", function()
         RefreshAll()

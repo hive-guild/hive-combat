@@ -44,6 +44,7 @@ S.Watch("evocation", 480)
 S.Watch("innervate", 360)
 S.Watch("manaTideTotem", 300)
 
+local MANA_CLASSES = { MAGE = true, DRUID = true, SHAMAN = true }
 local EVENTS = {
     PLAYER_ENTERING_WORLD = true,
     UNIT_POWER_FREQUENT = true,
@@ -61,18 +62,14 @@ local m = S.Module({
     },
     events = EVENTS,
     WantsEvent = function(_, event, class)
-        if not ns.ClassDisplaysOn() then return false end
+        -- Both display filters can be lifted during a fight, when the
+        -- mana and bag events can no longer be registered.
         if event == "BAG_UPDATE_DELAYED" then return class == "MAGE" end
-        if event == "UNIT_POWER_FREQUENT" or event == "SPELL_UPDATE_COOLDOWN" or event == "UNIT_SPELLCAST_SUCCEEDED" then
-            return class == "MAGE" or class == "DRUID" or class == "SHAMAN"
-        end
-        return true
+        return MANA_CLASSES[class] == true
     end,
 })
 R.module = m
 S.Want(EVENTS)
-
-local MANA_CLASSES = { MAGE = true, DRUID = true, SHAMAN = true }
 
 local function Db() return ns.db or {} end
 local function Class() return S.class or (ns.PlayerClass and ns.PlayerClass()) or nil end
@@ -470,7 +467,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 function m.OnEvent(_, event, a1, a2, a3, a4)
     if event == "UNIT_POWER_FREQUENT" then
-        if not (S.inCombat or mana.unlocked) then return end
+        if not (S.inCombat or mana.unlocked) or st.cachedCue == false then return end
         if Plain(a2) and type(a2) == "string" and a2 ~= "MANA" then return end
         if Plain(a1) and a1 == "player" and ManaClassSupported() then UpdateMana(true) end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
@@ -489,7 +486,10 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         elseif class == "DRUID" and S.Is("innervate", a3) then S.Cast("innervate"); UpdateMana(); SyncDriver()
         elseif class == "SHAMAN" and S.Is("manaTideTotem", a3) then S.Cast("manaTideTotem"); UpdateMana(); SyncDriver() end
     elseif event == "BAG_UPDATE_DELAYED" then
-        if Class() == "MAGE" and (S.inCombat or mana.unlocked) then UpdateMana(); SyncDriver() end
+        if Class() == "MAGE" and (S.inCombat or mana.unlocked) and Db().raidMana ~= false and ns.ClassDisplaysOn() then
+            UpdateMana()
+            SyncDriver()
+        end
     elseif event == "PLAYER_ENTERING_WORLD" then
         if not S.Locked() and ManaProfile() and ns.UI and ns.UI.Notice then EnsureManaFrame() end
         PlaceManaGate()

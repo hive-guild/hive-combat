@@ -720,6 +720,14 @@ function S.InGroupInstance()
     return false, "none"
 end
 
+-- Duels and PvP flags can change without PLAYER_TARGET_CHANGED. Cache
+-- the instance and target kind, but check a world player's hostility live.
+local function PlayerHostility(attack)
+    local ok, hostile = pcall(attack, "player", "target")
+    if ok and Plain(hostile) and hostile == true then return true, "target" end
+    return false, "none"
+end
+
 -- Whether the player is in PvP: battleground ("pvp") or arena ("arena") instance, or targeting a hostile player
 -- outside PvE dungeons/raids. Fail-closed on secret/missing APIs; never triggers inside party/raid instances.
 function S.InPvP()
@@ -727,6 +735,7 @@ function S.InPvP()
     local pc = S._pvp
     if pc.valid and pc.fn == fn and pc.uE == uE and pc.uP == uP and pc.uA == uA
         and S.registered.PLAYER_TARGET_CHANGED then
+        if pc.worldPlayer then return PlayerHostility(uA) end
         return pc.val, pc.kind
     end
     local val, kind = false, "none"
@@ -738,17 +747,16 @@ function S.InPvP()
             elseif k == "party" or k == "raid" then val, kind, decided = false, k, true end
         end
     end
+    pc.worldPlayer = false
     if not decided then
         local okE, exists = pcall(uE, "target")
         if okE and Plain(exists) and exists == true then
             local okP, isPlayer = pcall(uP, "target")
-            local okA, attack = pcall(uA, "player", "target")
-            if okP and Plain(isPlayer) and isPlayer == true and okA and Plain(attack) and attack == true then
-                val, kind = true, "target"
-            end
+            pc.worldPlayer = okP and Plain(isPlayer) and isPlayer == true
         end
     end
     pc.valid, pc.val, pc.kind, pc.fn, pc.uE, pc.uP, pc.uA = true, val, kind, fn, uE, uP, uA
+    if pc.worldPlayer then return PlayerHostility(uA) end
     return val, kind
 end
 
@@ -1086,7 +1094,7 @@ end
 -- A setting changed in the window (Options.lua, Bind and Reset): the anchors take the size and places at once,
 -- and every feature of the player's class reads its settings anew (builds what a switch now wants), out of
 -- combat; in a fight as it ends (no switch or size waits for a reload).
-function S.OnOption()
+function S.OnOption(key)
     S.profileGen = S.profileGen + 1
     S._evDirty = true
     -- The addon's parent frames alone may change alpha during lockdown. Keep each module's intended
@@ -1106,7 +1114,7 @@ function S.OnOption()
         for i = 1, #S.modules do
             local m = S.modules[i]
             if m.OnOptionCombat and ActiveFor(m, class) then
-                local ok, err = pcall(m.OnOptionCombat, m)
+                local ok, err = pcall(m.OnOptionCombat, m, key)
                 if not ok then Fail(m, err) end
             end
         end
@@ -1118,8 +1126,11 @@ function S.OnOption()
     if class then S.class = class end
     for i = 1, #S.modules do
         local m = S.modules[i]
-        if m.OnProfile and ActiveFor(m, class) then
-            local ok, err = pcall(m.OnProfile, m)
+        -- A single edit can be cheaper than a full profile read. Resets
+        -- and changes that affect several settings still take the full path.
+        local apply = key and m.OnOption or m.OnProfile
+        if apply and ActiveFor(m, class) then
+            local ok, err = pcall(apply, m, key)
             if not ok then Fail(m, err) end
         end
     end
@@ -1269,26 +1280,43 @@ local function InvalidateActiveEvents()
     byEventActiveClass = nil
     S._evDirty = true
 end
-local function RebuildActiveEvents(class)
-    if not class then byEventActiveClass = nil; S._evDirty = true; return end
-    if not S._evDirty and byEventActiveClass == class then return end
-    for event, list in pairs(byEvent) do
-        local active = byEventActive[event]
-        if not active then active = {}; byEventActive[event] = active end
-        local n = 0
-        for i = 1, #list do
-            local m = list[i]
-            if m.OnEvent and (not m.classes or m.classes[class] == true) then
+
+-- Registration is shared. Each class listener may use an event that
+-- another module requested. Only the registration pass asks who needs it.
+local function CollectListeners(event, list, class, registering)
+    local active = class and byEventActive[event]
+    if class and not active then active = {}; byEventActive[event] = active end
+    local n, needed = 0, false
+    for i = 1, #list do
+        local m = list[i]
+        if ActiveFor(m, class) then
+            if active and m.OnEvent then
                 n = n + 1
                 active[n] = m
             end
+            -- A paused module may resume before registration is possible again.
+            if registering and (not m.WantsEvent or m.WantsEvent(m, event, class)
+                or (m.resumeEvents and m.resumeEvents[event])) then
+                needed = true
+            end
         end
+    end
+    if active then
         for i = n + 1, #active do active[i] = nil end
+    end
+    return needed
+end
+
+function S.RebuildActiveEvents(class)
+    if not class then InvalidateActiveEvents(); return end
+    if not S._evDirty and byEventActiveClass == class then return end
+    for event, list in pairs(byEvent) do
+        CollectListeners(event, list, class)
     end
     byEventActiveClass = class
     S._evDirty = false
 end
-S.RebuildActiveEvents = RebuildActiveEvents
+
 local lineModules, lineModulesDirty, lineModulesClass = {}, true, nil
 local function RebuildLineModules(class)
     local n = 0
@@ -1374,114 +1402,85 @@ end
 -- ---------------------------------------------------------------------------------------------
 local frame = CreateFrame("Frame", "HIVECombatSpecs")
 local wanted = {}
-local UNIT_EVENTS = { UNIT_SPELLCAST_SUCCEEDED = "player", UNIT_SPELLCAST_START = "player", UNIT_SPELLCAST_SENT = "player",
-    UNIT_SPELLCAST_STOP = "player", UNIT_SPELLCAST_INTERRUPTED = "player", UNIT_SPELLCAST_FAILED = "player",
-    UNIT_SPELLCAST_CHANNEL_START = "player", UNIT_SPELLCAST_CHANNEL_STOP = "player",
-    UNIT_SPELLCAST_CHANNEL_UPDATE = "player", UNIT_HEALTH = "player",
-    UNIT_COMBAT = "player", UNIT_AURA = "player", UNIT_PET = "player", UNIT_POWER_FREQUENT = "player",
-    UNIT_INVENTORY_CHANGED = "player" }
+local BOOT = { "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
 S.registered = {}
 
-local function IsRegistered(event)
-    local ok, v = pcall(frame.IsEventRegistered, frame, event)
-    return ok and Plain(v) and v == true
-end
+do
+    local UNIT_EVENTS = { UNIT_SPELLCAST_SUCCEEDED = "player", UNIT_SPELLCAST_START = "player", UNIT_SPELLCAST_SENT = "player",
+        UNIT_SPELLCAST_STOP = "player", UNIT_SPELLCAST_INTERRUPTED = "player", UNIT_SPELLCAST_FAILED = "player",
+        UNIT_SPELLCAST_CHANNEL_START = "player", UNIT_SPELLCAST_CHANNEL_STOP = "player",
+        UNIT_SPELLCAST_CHANNEL_UPDATE = "player", UNIT_HEALTH = "player",
+        UNIT_COMBAT = "player", UNIT_AURA = "player", UNIT_PET = "player", UNIT_POWER_FREQUENT = "player",
+        UNIT_INVENTORY_CHANGED = "player" }
 
-local BOOT_SET = { PLAYER_ENTERING_WORLD = true, PLAYER_REGEN_DISABLED = true, PLAYER_REGEN_ENABLED = true }
-local tries = {}
-local REGISTER_TRIES = 8
-local function RegisterWanted()
-    if Locked() then S.registerPending = true; return false end
-    S.registerPending = false
-    local class = ns.PlayerClass() or false
-    S._evDirty = true
-    local prevPassClass = ns._passClass
-    ns._passClass = class or nil
-    local all = true
-    for event in pairs(wanted) do
-      -- Only what a feature of the player's class listens to (else a mage hears the tanks' threat events); an event
-      -- no feature claims (the talents' and gear's) is everyone's.
-      local list = byEvent[event]
-      local claimed = list ~= nil and #list > 0
-      local mine = false
-      if claimed then
-          local active = class and byEventActive[event]
-          if class and not active then active = {}; byEventActive[event] = active end
-          local n = 0
-          for i = 1, #list do
-              local m = list[i]
-              -- Some low-frequency events cannot be reconstructed if a module is enabled
-              -- after combat begins. Reserve those listeners before lockdown. The module
-              -- still ignores their payloads while disabled.
-              if ActiveFor(m, class) then
-                  if active and m.OnEvent then n = n + 1; active[n] = m end
-                  if not m.WantsEvent or m.WantsEvent(m, event, class)
-                      or (m.resumeEvents and m.resumeEvents[event]) then
-                      mine = true
-                  end
-              end
-          end
-          if active then
-              for i = n + 1, #active do active[i] = nil end
-          end
-      end
-      if mine or not claimed then
-        if S.registered[event] ~= true then
-            if not IsRegistered(event) then
-                tries[event] = (tries[event] or 0) + 1
-                if tries[event] <= REGISTER_TRIES then
-                    local unit = UNIT_EVENTS[event]
-                    if unit then pcall(frame.RegisterUnitEvent, frame, event, unit)
-                    else pcall(frame.RegisterEvent, frame, event) end
-                end
-            end
-            S.registered[event] = IsRegistered(event)
-            if not S.registered[event] then all = false end
-        end
-      elseif not BOOT_SET[event] and (S.registered[event] ~= nil or IsRegistered(event)) then
-        pcall(frame.UnregisterEvent, frame, event)
-        S.registered[event] = nil
-        tries[event] = nil
-      end
+    local function IsRegistered(event)
+        local ok, v = pcall(frame.IsEventRegistered, frame, event)
+        return ok and Plain(v) and v == true
     end
-    ns._passClass = prevPassClass
-    if class then
-        for event, list in pairs(byEvent) do
-            if not wanted[event] then
-                local active = byEventActive[event]
-                if not active then active = {}; byEventActive[event] = active end
-                local n = 0
-                for i = 1, #list do
-                    local m = list[i]
-                    if m.OnEvent and ActiveFor(m, class) then
-                        n = n + 1; active[n] = m
+
+    local BOOT_SET = {}
+    for _, event in ipairs(BOOT) do BOOT_SET[event] = true end
+    local tries = {}
+    local REGISTER_TRIES = 8
+
+    local function EnsureRegistered(event)
+        if IsRegistered(event) then return true end
+        local count = tries[event] or 0
+        if count >= REGISTER_TRIES then return false end
+        tries[event] = count + 1
+        local unit = UNIT_EVENTS[event]
+        if unit then pcall(frame.RegisterUnitEvent, frame, event, unit)
+        else pcall(frame.RegisterEvent, frame, event) end
+        return IsRegistered(event)
+    end
+
+    function S.RegisterWanted()
+        if Locked() then S.registerPending = true; return false end
+        S.registerPending = false
+        local class = ns.PlayerClass() or false
+        S._evDirty = true
+        local prevPassClass = ns._passClass
+        ns._passClass = class or nil
+        local all, retry = true, false
+        for event in pairs(wanted) do
+            -- Talent and gear events with no module listeners are shared by all classes.
+            local list = byEvent[event]
+            if not list or CollectListeners(event, list, class, true) or #list == 0 then
+                if not S.registered[event] then
+                    S.registered[event] = EnsureRegistered(event)
+                    if not S.registered[event] then
+                        all = false
+                        if tries[event] < REGISTER_TRIES then retry = true end
                     end
                 end
-                for i = n + 1, #active do active[i] = nil end
+            elseif not BOOT_SET[event] and (S.registered[event] ~= nil or IsRegistered(event)) then
+                pcall(frame.UnregisterEvent, frame, event)
+                S.registered[event] = nil
+                tries[event] = nil
             end
         end
-        byEventActiveClass = class
-        S._evDirty = false
-    else
-        byEventActiveClass = nil
-    end
-    if not all then
-        local retry = false
-        for event in pairs(wanted) do
-            if S.registered[event] == false and (tries[event] or 0) < REGISTER_TRIES then retry = true end
+        ns._passClass = prevPassClass
+        if class then
+            for event, list in pairs(byEvent) do
+                if not wanted[event] then CollectListeners(event, list, class) end
+            end
+            byEventActiveClass = class
+            S._evDirty = false
+        else
+            byEventActiveClass = nil
         end
         if retry and not S.retryTimer then
             S.retryTimer = true
-            ns.After(1, function() S.retryTimer = false; RegisterWanted() end)
+            ns.After(1, function() S.retryTimer = false; S.RegisterWanted() end)
         end
+        return all
     end
-    return all
 end
-S.RegisterWanted = RegisterWanted
+
 function S.SyncClassEvents(class)
     if byEventActiveClass == nil or Locked() then return end
     class = class or ns.PlayerClass() or false
-    if class ~= byEventActiveClass then RegisterWanted() end
+    if class ~= byEventActiveClass then S.RegisterWanted() end
 end
 
 -- Whether every event a module needs is heard; else the missing one, for its silence and /hc check.
@@ -1510,26 +1509,13 @@ local function Dispatch(event, ...)
     local outer = dispatching
     serial = serial + 1
     dispatching = serial
-    if useActive then
-        for i = 1, n do
-            local m = iter[i]
-            if m.OnEvent then
-                local ok, err = pcall(m.OnEvent, m, event, ...)
-                if not ok then
-                    ns.lastError = ns.ErrorText and ns.ErrorText(err) or (Plain(err) and tostring(err) or "?")
-                    Fail(m, err)
-                end
-            end
-        end
-    else
-        for i = 1, n do
-            local m = iter[i]
-            if m.events and m.events[event] and m.OnEvent and ActiveFor(m, class) then
-                local ok, err = pcall(m.OnEvent, m, event, ...)
-                if not ok then
-                    ns.lastError = ns.ErrorText and ns.ErrorText(err) or (Plain(err) and tostring(err) or "?")
-                    Fail(m, err)
-                end
+    for i = 1, n do
+        local m = iter[i]
+        if m.OnEvent and (useActive or (m.events and m.events[event] and ActiveFor(m, class))) then
+            local ok, err = pcall(m.OnEvent, m, event, ...)
+            if not ok then
+                ns.lastError = ns.ErrorText and ns.ErrorText(err) or (Plain(err) and tostring(err) or "?")
+                Fail(m, err)
             end
         end
     end
@@ -1618,7 +1604,7 @@ local function CombatChange(entering, world)
         end
     end
     if not entering then
-        if S.registerPending then RegisterWanted() end
+        if S.registerPending then S.RegisterWanted() end
         local deferred = S.profileDeferred
         S.profileDeferred = nil
         if S.refreshPending or deferred == "switch" or (deferred and not Locked() and ProfileChanged()) then
@@ -1670,7 +1656,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
                 if not ok then Fail(m, err) end
             end
         end
-        RegisterWanted()
+        S.RegisterWanted()
         S.Refresh()
         for _, a in pairs(S.anchors) do S.PlaceAnchor(a) end
         Dispatch(event, ...)
@@ -1712,7 +1698,6 @@ end)
 
 -- The frame's start, as every module's (Core.lua, ns.Start): the lifecycle events must go in; every
 -- other event is optional and its absence named where it matters.
-local BOOT = { "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
 ns.Start({
     register = function() return ns.Listen(frame, BOOT) end,
     world = function()
@@ -1730,7 +1715,7 @@ function S.Want(list)
     -- in at the world's entry (PLAYER_ENTERING_WORLD above), or at once where the settings stand already and no
     -- fight runs, else as the fight ends.
     if not ns.db then return end
-    if Locked() then S.registerPending = true else RegisterWanted() end
+    if Locked() then S.registerPending = true else S.RegisterWanted() end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -2533,14 +2518,28 @@ function S.PinDockTarget(key)
     end
 end
 
+-- Measure after the module has resized its frame. The pull roster can
+-- change the right edge even when the light itself stays the same size.
+-- Keep measuring between a layout reset and the next magnetic link.
+local function DockSizeChanged(a)
+    local extra = a.captionExtra and a.captionExtra()
+    if a._dockWidth == a.w and a._dockHeight == a.h and a._dockExtra == extra then return false end
+    a._dockWidth, a._dockHeight, a._dockExtra = a.w, a.h, extra
+    return ns.LayoutDocked(a.key)
+end
+
 -- Every main and kept tile of a class placed anew (its main place moved, a tile of it switched on or off).
 local placingMains = {}
 function S.PlaceMains(class)
     if not class or placingMains[class] then return end
     placingMains[class] = true
+    local reflow = false
     local ok, err = pcall(function()
         for _, a in pairs(S.anchors) do
-            if (MainClassOf(a) == class or a.relClass == class) and a.frame then S.PlaceAnchor(a) end
+            if (MainClassOf(a) == class or a.relClass == class) and a.frame then
+                S.PlaceAnchor(a)
+                reflow = DockSizeChanged(a) or reflow
+            end
         end
         local chips = S.chipAnchors and S.chipAnchors[class]
         if chips then
@@ -2570,6 +2569,8 @@ function S.PlaceMains(class)
     end)
     placingMains[class] = nil
     if not ok then Fail({ key = "anchor" }, err) end
+    -- A class tile may itself be the child and need placing again.
+    if reflow then ns.UI.Unlock.ReflowDocks() end
 end
 
 local viewportAnchors = { combatTimer = true, realLoot = true, pullLight = true, pullOpener = true,
@@ -2643,6 +2644,12 @@ function S.AnchorFrame(a)
     end
     S.PlaceAnchor(a)
     return f
+end
+
+function S.SetAnchorSize(a, w, h)
+    a.w, a.h = w, h
+    if a.frame then a.frame:SetSize(w, h) end
+    if DockSizeChanged(a) then ns.UI.Unlock.ReflowDocks() end
 end
 
 -- The automatic centre column shares height between three independently

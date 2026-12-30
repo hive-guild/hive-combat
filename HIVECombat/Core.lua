@@ -10,7 +10,7 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.11.1"
+ns.VERSION = "1.11.2"
 -- The class tiles as a row: known before their files run, since the client loads the settings first (the TOC's
 -- LoadSavedVariablesFirst). Another choice stands after a reload.
 ns.tileRow = type(_G.HIVECombatDB) == "table" and _G.HIVECombatDB.tileLayout == "row"
@@ -195,7 +195,7 @@ ns.DEFAULTS = {
     -- The tile's look (Twist.STYLES): the card ("panel"), the only one since 1.5.2.
     twistStyle = "panel",
     tileSideDock = "balanced", -- "balanced" | "left" | "right" | "free" (class tile auxiliary placement, Specs.lua)
-    v = 22,              -- the settings' own version: what InitDB has already carried over
+    v = 23,              -- the settings' own version: what InitDB has already carried over
     sealChip = true,     -- the seal that is up, with its time, at the tile; a warning in a fight without one
     hammer = true,       -- Hammer of Wrath beside the tile while the target is low enough (Hammer.lua)
     exorcism = true,
@@ -618,6 +618,20 @@ local function Upgrade(db)
             db[key] = new
         end
         if next(backup) ~= nil then db.barBackup = backup end
+    end
+    -- 23: Arcane Fire used the Fire lists. Each character's first confirmed
+    -- talents decide whether it needs a separate Arcane copy.
+    if had and had < 23 then
+        for _, name in ipairs({ "consumableSlots", "trinketProfiles" }) do
+            if type(db[name]) == "table" then
+                for _, rec in pairs(db[name]) do
+                    local lists = type(rec) == "table" and rec.bySpec
+                    if type(lists) == "table" and rec.lastSpec == "mageFire" and type(lists.mageFire) == "table" then
+                        rec.pendingArcane = true
+                    end
+                end
+            end
+        end
     end
     -- 0.82.0: offer the interactive onboarding tour once to existing profiles
     -- from before 0.82.0 while keeping every saved setting intact; once seen or skipped, never again.

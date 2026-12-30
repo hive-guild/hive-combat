@@ -718,14 +718,13 @@ end
 
 local function ConfigSig()
     local db = Db()
+    if not Armed() then return "off" end
     return table.concat({
-        tostring(Armed()),
+        ClassNow() or "",
         ShowMode(), TargetMode(), MissingMode(),
         tostring(db.rdHighlightCombat ~= false),
         tostring(PerRow()), GrowH(), GrowV(),
         tostring(IconSize()), tostring(GapX()), tostring(GapY()),
-        "false",
-        "true", "true", "true",
         DurationSig(),
         tostring(db.rdClassMark ~= false),
         tostring(db.rdBarScale or 1),
@@ -1166,20 +1165,20 @@ local function UpdateVisibility()
 end
 RD.UpdateVisibility = UpdateVisibility
 
+local function TargetEvent(_, event, unit)
+    if unit ~= nil and unit ~= "target" then return end
+    if event == "UNIT_HEALTH" and st.lastTargetDead ~= nil and type(_G.UnitIsDead) == "function"
+        and PlainBool(_G.UnitIsDead, "target") == st.lastTargetDead then return end
+    UpdateVisibility()
+end
+
 local function SyncTargetEventsOOC()
     if Locked() then st.pending = true; return end
     local want = Armed()
     if want then
         if not ui.tgtEv then
-            local ev = CreateFrame("Frame")
-            ev:SetScript("OnEvent", function(_, event, unit)
-                if unit ~= nil and unit ~= "target" then return end
-                if event == "UNIT_HEALTH" and st.lastTargetDead ~= nil and type(_G.UnitIsDead) == "function" then
-                    if PlainBool(_G.UnitIsDead, "target") == st.lastTargetDead then return end
-                end
-                UpdateVisibility()
-            end)
-            ui.tgtEv = ev
+            ui.tgtEv = CreateFrame("Frame")
+            ui.tgtEv:SetScript("OnEvent", TargetEvent)
         end
         if not st.tgtEvRegistered then
             local allOk = true
@@ -1526,8 +1525,7 @@ function RD.Apply()
     end
 
     local totalW, totalH, _, _, sz, gx, gy = RD.GridMeasure(#st.activeSlots)
-    anchor.w, anchor.h = totalW, totalH
-    f:SetSize(totalW, totalH)
+    S.SetAnchorSize(anchor, totalW, totalH)
     S.PlaceAnchor(anchor)
 
     local okSync
@@ -1780,8 +1778,7 @@ anchor.OnUnlock = function(on)
             end
             ui.unlockSample.Refresh()
             local w, h = RD.GridMeasure()
-            anchor.w, anchor.h = w, h
-            f:SetSize(w, h)
+            S.SetAnchorSize(anchor, w, h)
             S.PlaceAnchor(anchor)
         end
     end
@@ -1818,6 +1815,15 @@ function m.OnCombat(_, entering)
 end
 
 function m.OnProfile()
+    -- Options for other modules also trigger a profile pass. Keep the
+    -- native groups intact unless their configuration changed or work
+    -- is still pending. World and target changes have their own events.
+    if not st.pending and not st.failed and st.appliedSig == ConfigSig()
+        and (not Armed() or (st.activeContainer and st.tgtEvRegistered)) then
+        if st.filtered ~= ns.WarningsOnly() or st.targetDirty then UpdateVisibility() end
+        NotifyListChange()
+        return
+    end
     local hadPending = st.pending
     RD.Apply()
     if not (hadPending and not st.pending) then NotifyListChange() end
@@ -1893,16 +1899,8 @@ function m.OnEvent(_, event, arg1)
         UpdateVisibility()
         return
     end
-    if event == "UNIT_HEALTH" then
-        if arg1 ~= nil and arg1 ~= "target" then return end
-        if st.lastTargetDead ~= nil and type(_G.UnitIsDead) == "function" then
-            if PlainBool(_G.UnitIsDead, "target") == st.lastTargetDead then return end
-        end
-        UpdateVisibility()
-        return
-    end
-    if event == "UNIT_FACTION" or event == "UNIT_FLAGS" then
-        if arg1 == nil or arg1 == "target" then UpdateVisibility() end
+    if event == "UNIT_HEALTH" or event == "UNIT_FACTION" or event == "UNIT_FLAGS" then
+        TargetEvent(nil, event, arg1)
     end
 end
 

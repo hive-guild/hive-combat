@@ -1013,8 +1013,17 @@ do
         if not R.watchCasts then return end
         if not (Plain(unit) and type(unit) == "string") then return end
         local slot = R.castWatch[unit]
-        if not slot then return end
+        if not slot and not PL._stale then return end
         if not (Plain(spellID) and type(spellID) == "number") then return end
+        if PL._stale then
+            -- A healer can move to a previously unwatched position. Count
+            -- the group token only, never a second event for target or focus.
+            if not unit:find(Raid() and "^raid%d+$" or "^party%d+$") then return end
+            local key = KeyOf(unit)
+            if not key then local _, full = FullName(unit); key = full end
+            slot = PL.activeKeysBuf[key]
+            if not slot then return end
+        end
         local existing = Entry(slot.key, false)
         if S.inCombat and existing and existing.talentRole and not PL.needRoles then return end
         local now = ns.Now()
@@ -1075,10 +1084,7 @@ do
 
     function R.Reset()
         for k in pairs(R.cache) do R.cache[k] = nil end
-        for i = #R.inspectQueue, 1, -1 do R.inspectQueue[i] = nil end
-        for k in pairs(R.castWatch) do R.castWatch[k] = nil end
-        for i = #R.auraWatch, 1, -1 do R.auraWatch[i] = nil end
-        R.watchCasts = false
+        R.PreparePass()
         R.pending = nil
         R.asking = false
         R.foreignAt = -math.huge
@@ -1091,6 +1097,7 @@ do
     function R.PreparePass()
         for i = #R.inspectQueue, 1, -1 do R.inspectQueue[i] = nil end
         for k in pairs(R.castWatch) do R.castWatch[k] = nil end
+        for k in pairs(PL.activeKeysBuf) do PL.activeKeysBuf[k] = nil end
         for i = #R.auraWatch, 1, -1 do R.auraWatch[i] = nil end
         R.watchCasts = false
     end
@@ -1135,7 +1142,6 @@ local function ReadMembers()
     local candidates, inferredDps, activeKeys = PL.candBuf, PL.inferredBuf, PL.activeKeysBuf
     for i = #candidates, 1, -1 do candidates[i] = nil end
     for i = #inferredDps, 1, -1 do inferredDps[i] = nil end
-    for k in pairs(activeKeys) do activeKeys[k] = nil end
     local tank = Tanking()
     local poolN = 0
     for _, unit in ipairs(Units()) do
@@ -1150,7 +1156,7 @@ local function ReadMembers()
             if not e then e = {}; PL.memberPool[poolN] = e end
             e.unit = isSelf and "player" or unit
             e.name, e.full, e.class, e.self = name or "?", full, class, isSelf
-            e.role, e.set, e.source, e.unknown, e.guessed, e.inferredDps, e._roleKey, e.why = nil, nil, nil, nil, nil, nil, nil, nil
+            e.role, e.set, e.source, e.unknown, e.guessed, e.inferredDps, e.key, e.why = nil, nil, nil, nil, nil, nil, nil, nil
             local pick = full and saved[full]
             if class and NO_MANA[class] then
                 e.role = nil
@@ -1180,16 +1186,18 @@ local function ReadMembers()
                     end
                 else
                     local key = R.KeyOf(unit, full)
-                    if key then activeKeys[key] = true end
                     local cached = R.Entry(key, false)
-                    -- Watch casts for all unassigned healing classes (catches spec casts, dual-spec swaps & leveling heals).
+                    -- All three lists are cleared before the next roster pass.
+                    -- Share the member record until then. Pending inspections
+                    -- keep their own identity because they may finish later.
+                    e.key = key
                     if key then
-                        R.castWatch[unit] = { key = key, class = class }
+                        R.castWatch[unit], activeKeys[key] = e, e
                         R.watchCasts = true
                     end
                     local freshInsp = cached and cached.inspAt and (now - cached.inspAt < 300)
                     if key and not freshInsp then
-                        R.inspectQueue[#R.inspectQueue + 1] = { unit = unit, key = key, class = class }
+                        R.inspectQueue[#R.inspectQueue + 1] = e
                     end
                     -- Instant OOC spec-exclusive aura check while no inspected talent result exists.
                     if not (cached and cached.talentRole) then
@@ -1204,7 +1212,7 @@ local function ReadMembers()
                                 end
                             end
                         end
-                        if key then R.auraWatch[#R.auraWatch + 1] = { unit = unit, key = key, class = class } end
+                        if key then R.auraWatch[#R.auraWatch + 1] = e end
                     end
                     local inferred, src
                     if cached and cached.talentRole then
@@ -1214,7 +1222,6 @@ local function ReadMembers()
                     elseif cached and cached.auraRole then
                         inferred, src = cached.auraRole, "aura"
                     end
-                    e._roleKey = key
                     if inferred == "healer" then
                         e.role, e.source = "healer", src
                     elseif inferred == "dps" then
@@ -1242,7 +1249,7 @@ local function ReadMembers()
     if healers == 0 then
         for _, list in ipairs({ candidates, inferredDps }) do
             for _, e in ipairs(list) do
-                local cached = e._roleKey and R.Entry(e._roleKey, false)
+                local cached = e.key and R.Entry(e.key, false)
                 if R.HealCastActive(cached, now) then
                     e.role, e.unknown, e.inferredDps, e.source = "healer", nil, nil, "castHeal"
                     healers = healers + 1
@@ -1273,7 +1280,7 @@ function PL.ResolvedRole(unit)
     if not PL._stale and Db().pullLight ~= "off" and InstanceKind() then
         local e = membersByUnit[unit]
         if e then
-            local same = (key and e._roleKey and key == e._roleKey) or (full and e.full and full == e.full)
+            local same = (key and e.key and key == e.key) or (full and e.full and full == e.full)
             if same then
                 if e.unknown then return nil end
                 return e.role
@@ -1281,7 +1288,7 @@ function PL.ResolvedRole(unit)
         end
         for _, mEntry in ipairs(members) do
             if mEntry ~= e and (mEntry.unit == unit or Read(_G.UnitIsUnit, mEntry.unit, unit) == true) then
-                local same = (key and mEntry._roleKey and key == mEntry._roleKey) or (full and mEntry.full and full == mEntry.full)
+                local same = (key and mEntry.key and key == mEntry.key) or (full and mEntry.full and full == mEntry.full)
                 if same then
                     if mEntry.unknown then return nil end
                     return mEntry.role
@@ -1496,7 +1503,7 @@ local function RangeWarn(parent, anchorTo, style)
 end
 PL.RangeWarn = RangeWarn
 
-local light = { copies = { yellow = {}, red = {} }, used = {}, style = nil }
+local light = { copies = { yellow = {}, red = {} }, shapes = {} }
 PL.light = light
 local root, list, reason, driver
 
@@ -1614,19 +1621,6 @@ local function TakeCopy(state, depth, taken)
     table.insert(light.copies[state], c)
     taken[c] = true
     return c
-end
-
-local function ClearCopies()
-    if light.demoBlink then light.demoBlink:Hide(); light.demoBlink = nil end
-    for _, state in ipairs(PL.STATES_YR) do
-        for _, c in ipairs(light.copies[state]) do
-            c.face:Hide()
-            if c.warn then c.warn:Hide() end
-            for _, g in ipairs(c.gates) do g:SetAlpha(0) end
-        end
-        light.copies[state] = {}
-    end
-    light.used = {}
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1903,6 +1897,30 @@ end
 -- "list" and "light" share one shape: switching between them makes no frame.
 local function Shape() return Style() == "dot" and "dot" or "tall" end
 
+-- WoW retains frames for the session. Keep one parent and its gates per
+-- shape and rebind the current roster when that shape returns.
+local function SelectShape(shape)
+    if light.frame then light.frame:Hide() end
+    local style = shape == "dot" and "dot" or "list"
+    local lamp = light.shapes[shape]
+    if not lamp then
+        local frame = CreateFrame("Frame", nil, root)
+        frame:SetSize(FaceSize(style))
+        frame:SetPoint("TOPLEFT", root, "TOPLEFT", 0, 0)
+        local base = Face(frame, "green", style)
+        base:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+        base.Lift(frame:GetFrameLevel() + RANK.green)
+        local demoBlink = RedCover(frame, style)
+        demoBlink:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+        demoBlink:SetFrameLevel(frame:GetFrameLevel() + RANK.red + 8)
+        lamp = { frame = frame, base = base, demoBlink = demoBlink, copies = { yellow = {}, red = {} } }
+        light.shapes[shape] = lamp
+    end
+    light.shape, light.style = shape, style
+    light.frame, light.base, light.demoBlink, light.copies = lamp.frame, lamp.base, lamp.demoBlink, lamp.copies
+    light.frame:Show()
+end
+
 local function Build()
     if root and light.shape == Shape() then return true end
     if Locked() then return false end
@@ -1971,27 +1989,7 @@ local function Build()
         PL.reasonTopBtn = MakeRoleBtn(reason, false)
         PL.reasonBtn = MakeRoleBtn(nil, true)
     end
-    -- A new shape: the faces anew; the old ones go out of sight and out of the pool.
-    if light.frame then
-        ClearCopies()
-        light.base:Hide()
-        light.frame:Hide()
-    end
-    light.shape = Shape()
-    light.style = light.shape == "dot" and "dot" or "list"
-    local w, h = FaceSize(light.style)
-    light.frame = CreateFrame("Frame", nil, root)
-    light.frame:SetSize(w, h)
-    light.frame:SetPoint("TOPLEFT", root, "TOPLEFT", 0, 0)
-    light.base = Face(light.frame, "green", light.style)
-    light.base:SetPoint("TOPLEFT", light.frame, "TOPLEFT", 0, 0)
-    light.base.Lift(light.frame:GetFrameLevel() + RANK.green)
-    -- The fight's dim: each face's own shade over its housing and unlit lenses (PL.Shade); light.dimOn says it.
-    light.dimOn = nil
-    -- The preview's blink: a cover with no gates (the preview has no pull's answers to hold).
-    light.demoBlink = RedCover(light.frame, light.style)
-    light.demoBlink:SetPoint("TOPLEFT", light.frame, "TOPLEFT", 0, 0)
-    light.demoBlink:SetFrameLevel(light.frame:GetFrameLevel() + RANK.red + 8)
+    SelectShape(Shape())
     reason:ClearAllPoints()
     if light.shape == "dot" then
         reason:SetPoint("TOPLEFT", light.frame, "BOTTOMLEFT", 3, -3)
@@ -2043,11 +2041,14 @@ local function Layout()
     local scale = S.AnchorScale(anchor)
     local units = scale / math.max(0.05, anchor._appliedScale or scale)
     root:SetScale(units)
-    local w, h = FaceSize(light.style)
+    -- A hidden light may keep the old shape until the next instance.
+    -- Reserve the new footprint immediately for bars docked to it.
+    local locked = Locked()
+    local w, h = FaceSize(locked and light.style or Style())
     root:SetSize(w, h)
     local holder = S.AnchorFrame(anchor)
-    if not Locked() then
-        holder:SetSize(w * units, h * units)
+    if not locked then
+        S.SetAnchorSize(anchor, w * units, h * units)
         if anchor.mover then anchor.mover:SetAllPoints(holder) end
         list.room = nil
         if Style() == "list" and ns.LayoutAuto("pullLightX", "pullLightY", anchor.key) then
@@ -2063,6 +2064,13 @@ local function Layout()
             if c.warn then PlaceWarn(c.warn, light.frame, light.style, light.warnW) end
         end
     end
+end
+
+local blinkUntil, blinkOn, blinkNext, blinkDemo = 0, false, 0, false
+local function SetBlink(on)
+    blinkOn = on
+    for _, c in ipairs(light.copies.red) do if c.blink then c.blink.cover:SetShown(on) end end
+    if light.demoBlink then light.demoBlink:SetShown(on and blinkDemo) end
 end
 
 -- Everything anew from the group: members, conditions, copies, the list. Out of a fight; asked for in one, it
@@ -2112,6 +2120,7 @@ local function Rebuild()
     end
     Layout()
     light.dimOn = nil
+    SetBlink(blinkOn)
     if PL.TicketCopies and (Db().pullRoast or Db().pullFlash) then PL.TicketCopies() end
     return true
 end
@@ -2120,18 +2129,11 @@ PL.Rebuild = Rebuild
 -- ---------------------------------------------------------------------------------------------
 -- The tick: every condition from the game anew; the fight's look.
 -- ---------------------------------------------------------------------------------------------
-local blinkUntil, blinkOn, blinkNext, blinkDemo = 0, false, 0, false
 -- The red lamp blinks from now on for so long (the card and its preview, PullLightCard.lua); demo: the preview's
 -- cover with no gates.
 function PL.Blink(now, length, demo)
     blinkUntil, blinkNext, blinkDemo = now + length, now, demo
     if driver then driver:Show() end
-end
-local function SetBlink(on)
-    if blinkOn == on then return end
-    blinkOn = on
-    for _, c in ipairs(light.copies.red) do if c.blink then c.blink.cover:SetShown(on) end end
-    if light.demoBlink then light.demoBlink:SetShown(on and blinkDemo) end
 end
 
 -- "Dim in a fight": every face's and every blink cover's shade over its housing and unlit lenses; the
@@ -2431,6 +2433,7 @@ function m.OnProfile()
     pending, PL._stale = true, true
     since = TICK_HIDDEN
     PL.uiState.rText, PL.uiState.rCol = nil, nil
+    if not root and ns.LayoutDocked(anchor.key) then S.SetAnchorSize(anchor, FaceSize(Style())) end
     if Db().pullLight == "off" then StopLight(); return end
     if driver then
         if PL.ShouldWake() then

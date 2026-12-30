@@ -544,9 +544,12 @@ local function DetectByPrimaryTalents(cls)
         if S.Has("summonHawk") then return "hunterBM" end
         if S.Has("sniperShot") then return "hunterMM" end
     elseif cls == "MAGE" then
+        -- Arcane Fire uses the Arcane tile. Missile Barrage alone also
+        -- appears in Deep Fire and does not take priority over Heating Up.
+        if S.Has("arcanePower") then return "mageArcane" end
         if S.Has("heatingUp") then return "mageFire" end
         if S.Has("fingersOfFrost") or S.Has("iceBarrier") then return "mageFrost" end
-        if S.Has("arcanePower") or S.Has("missileBarrage") then return "mageArcane" end
+        if S.Has("missileBarrage") then return "mageArcane" end
     elseif cls == "WARLOCK" then
         if S.Has("conflagrate") or S.Has("baneOfHavoc") then return "wlDestro" end
         if S.Has("demonicBrand") or S.Has("demonicPact") then return "wlDemo" end
@@ -814,28 +817,10 @@ local function CleanKey(v)
     return k
 end
 
-local MOD_ONLY = {
-    LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true,
-    LALT = true, RALT = true, UNKNOWN = true, PRINTSCREEN = true,
-    LEFTBUTTON = true, RIGHTBUTTON = true, ESCAPE = true,
-}
-function ux.BuildKeyCombo(rawKey)
-    if type(rawKey) ~= "string" or rawKey == "" then return nil end
-    local k = rawKey:upper()
-    if MOD_ONLY[k] then return nil end
-    local pre = ""
-    if type(_G.IsAltKeyDown) == "function" then
-        local ok, v = pcall(_G.IsAltKeyDown); if ok and v then pre = pre .. "ALT-" end
-    end
-    if type(_G.IsControlKeyDown) == "function" then
-        local ok, v = pcall(_G.IsControlKeyDown); if ok and v then pre = pre .. "CTRL-" end
-    end
-    if type(_G.IsShiftKeyDown) == "function" then
-        local ok, v = pcall(_G.IsShiftKeyDown); if ok and v then pre = pre .. "SHIFT-" end
-    end
-    return CleanKey(pre .. k)
+function CS.BuildKeyCombo(rawKey)
+    if rawKey == "PRINTSCREEN" then return nil end
+    return CleanKey(ns.UI.KeyCombo(rawKey))
 end
-CS.BuildKeyCombo = ux.BuildKeyCombo
 
 -- Keep a divider before the actual button even on a narrow key row.
 local function CompactKey(text)
@@ -915,16 +900,21 @@ local function EffectiveSlotRow(slots, idx, layout)
 end
 CS.EffectiveSlotRow = EffectiveSlotRow
 
-local function MigrateCharRecord(ck, targetSpec)
-    local db = ns.db
-    if not (db and type(db.consumableSlots) == "table") then return false end
-    local raw = db.consumableSlots[ck]
-    if not IsLegacyCharRecord(raw) then return false end
+local function CopySlots(raw)
     local cleaned = {}
     for i = 1, math.min(#raw, C.MAX_SLOTS) do
         local c = CleanSlot(raw[i])
         if c then cleaned[#cleaned + 1] = c end
     end
+    return cleaned
+end
+
+local function MigrateCharRecord(ck, targetSpec)
+    local db = ns.db
+    if not (db and type(db.consumableSlots) == "table") then return false end
+    local raw = db.consumableSlots[ck]
+    if not IsLegacyCharRecord(raw) then return false end
+    local cleaned = CopySlots(raw)
     if #cleaned > 0 then
         db.consumableSlots[ck] = {
             bySpec = { [targetSpec] = cleaned },
@@ -935,6 +925,16 @@ local function MigrateCharRecord(ck, targetSpec)
         if next(db.consumableSlots) == nil then db.consumableSlots = nil end
     end
     return true
+end
+
+-- Each bar checks its own destination before inheriting the Fire list.
+-- Only the first confirmed spec of an upgraded character is eligible.
+function CS.RememberSpec(rec, key)
+    rec.lastSpec = key
+    if not rec.pendingArcane then return false end
+    rec.pendingArcane = nil
+    return key == "mageArcane" and S.Has("arcanePower") and S.Has("heatingUp")
+        and type(rec.bySpec.mageFire) == "table"
 end
 
 local function SyncSpec(allowRebuild)
@@ -955,7 +955,10 @@ local function SyncSpec(allowRebuild)
     if confident and ns.db and type(ns.db.consumableSlots) == "table" then
         local rec = ns.db.consumableSlots[ck]
         if type(rec) == "table" and type(rec.bySpec) == "table" then
-            rec.lastSpec = specKey
+            if CS.RememberSpec(rec, specKey) and rec.bySpec[specKey] == nil then
+                rec.bySpec[specKey] = CopySlots(rec.bySpec.mageFire)
+                migrated = true
+            end
         end
     end
     local changed = (prevSpec ~= nil and prevSpec ~= specKey)
@@ -1208,12 +1211,7 @@ function CS.GetSlots(specKey)
     if target == active and st.slotsCache and st.slotsCacheChar == ck and st.slotsCacheSpec == target then
         return st.slotsCache
     end
-    local raw = ReadRawSlotList(target)
-    local out = {}
-    for i = 1, math.min(#raw, C.MAX_SLOTS) do
-        local c = CleanSlot(raw[i])
-        if c then out[#out + 1] = c end
-    end
+    local out = CopySlots(ReadRawSlotList(target))
     if target == active then
         st.slotsCache = out
         st.slotsCacheChar = ck
@@ -3864,20 +3862,12 @@ function ux.EnsureQuickBindUI()
                 if not S.Locked() and self.SetPropagateKeyboardInput then
                     pcall(self.SetPropagateKeyboardInput, self, false)
                 end
-                ux.SetQuickBind(false, true)
-                if ns.Trinkets and ns.Trinkets.IsQuickBind and ns.Trinkets.IsQuickBind() then
-                    ns.Trinkets.SetQuickBind(false, true)
-                end
+                ns.EndQuickBind(true)
                 return
             end
             if not st.kbHoverIdx then return end
-            if MOD_ONLY[k] then return end
-            local combo = ux.BuildKeyCombo(k)
-            if combo then
-                ux.BindHoveredSlot(st.kbHoverIdx, combo)
-            else
-                ux.SetKbBannerStatus(L.CONS_KB_INVALID, ns.UI.SIGNAL.amber.text)
-            end
+            local combo = CS.BuildKeyCombo(k)
+            if combo then ux.BindHoveredSlot(st.kbHoverIdx, combo) end
         end)
         ui.kbCatcher = c
     end
@@ -3910,7 +3900,7 @@ function ux.EnsureQuickBindUI()
         done.lbl:SetPoint("CENTER", done, "CENTER", 0, 0)
         done:SetScript("OnEnter", function(self) Paint(self.bg, SIG.now.line, 0.28) end)
         done:SetScript("OnLeave", function(self) Paint(self.bg, SIG.now.line, 0.16) end)
-        done:SetScript("OnClick", function() ux.SetQuickBind(false, false) end)
+        done:SetScript("OnClick", function() ns.EndQuickBind() end)
         b.done = done
         b:Hide()
         ui.kbBanner = b
@@ -3956,15 +3946,14 @@ function ux.EnsureKbSlot(idx)
         if button == "RightButton" then
             ux.BindHoveredSlot(self._slotIdx, nil)
         elseif button == "MiddleButton" or button == "Button4" or button == "Button5" then
-            local map = { MiddleButton = "BUTTON3", Button4 = "BUTTON4", Button5 = "BUTTON5" }
-            local combo = ux.BuildKeyCombo(map[button])
+            local combo = CS.BuildKeyCombo(button)
             if combo then ux.BindHoveredSlot(self._slotIdx, combo) end
         end
     end)
     kb:SetScript("OnMouseWheel", function(self, delta)
         if not st.quickBind or S.Locked() or not self._slotIdx then return end
         local raw = (tonumber(delta) or 0) > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"
-        local combo = ux.BuildKeyCombo(raw)
+        local combo = CS.BuildKeyCombo(raw)
         if combo then ux.BindHoveredSlot(self._slotIdx, combo) end
     end)
     kb:Hide()
@@ -4034,7 +4023,7 @@ function ux.SetQuickBind(on, fromKey, initialIdx)
         local slots = CS.GetSlots()
         if #slots == 0 then return false, "empty" end
         ux.CancelDrag()
-        if ns.StopKeybindCapture then pcall(ns.StopKeybindCapture) end
+        if ns.PrepareQuickBind then ns.PrepareQuickBind() end
         if ns.unlocked and ns.SetUnlocked then ns.SetUnlocked(false) end
         st.quickBind = true
         st.kbHoverIdx = (initialIdx and slots[initialIdx]) and initialIdx or nil
@@ -4109,7 +4098,7 @@ CS.SetQuickBind = ux.SetQuickBind
 function CS.IsQuickBind() return st.quickBind == true end
 function CS.ToggleQuickBind()
     if st.quickBind then
-        ux.SetQuickBind(false, false)
+        ns.EndQuickBind()
         if ns.Print then ns.Print(L.CONS_KB_OFF) end
         return true
     end
@@ -5501,16 +5490,28 @@ local function SyncOption(inCombat)
 end
 
 function m.OnProfile()
-    if not Enabled() and not st.wasEnabled and not ui.bar then return end
+    if not Enabled() and not st.wasEnabled and not ui.bar then
+        -- The menu can edit a disabled bar. Keep its saved sets on the
+        -- current spec without creating or updating any dock buttons.
+        if (st.activeSpec or Db().consumableSlots) and SyncSpec(false) and CS.listOpen then NotifyList() end
+        return
+    end
     SyncSpec(false)
     SyncOption(S.Locked())
 end
 
 function m.OnOption(_, key)
+    if not S.Locked() then
+        -- Other bars can change how much space is available. Keep the
+        -- layout pass unless the edit only affects sounds or an independent list.
+        if key and (key:sub(1, 3) == "snd" or key:sub(1, 2) == "rd" or key:sub(1, 7) == "trinket"
+            or key == "keybind" or key == "soundChannel") then return end
+        return m.OnProfile()
+    end
     if not key or key == "warningsOnly" or key:sub(1, 10) == "consumable" or key == "globalScale" or key == "combatWarnings"
         or key == "warningScale" or key:sub(1, 2) == "cg" or key == "combatGuard" or key == "protNoRF"
-        or key == "raidMana" or key == "protOffTank" or key == "hunterAspectWarn" then
-        SyncOption(S.Locked())
+        or key == "raidMana" or key == "protOffTank" or key == "hunterAspectWarn" or key == "hunterPetLow" then
+        SyncOption(true)
     end
 end
 m.OnOptionCombat = m.OnOption

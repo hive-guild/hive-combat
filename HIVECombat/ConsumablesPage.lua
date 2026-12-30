@@ -222,7 +222,10 @@ function CS.SpecStrip(page, onPick, tipActive, tipOther, host)
         tb.lbl:SetJustifyH("LEFT")
         if tb.lbl.SetWordWrap then tb.lbl:SetWordWrap(false) end
         tb:SetScript("OnClick", function(self)
-            if self._specKey then onPick(self._specKey) end
+            if self._specKey then
+                ns.EndQuickBind()
+                onPick(self._specKey)
+            end
         end)
         tb:SetScript("OnEnter", function(self)
             if self._specKey then
@@ -332,14 +335,8 @@ local function BuildSlotManager(page, kit, head)
         local b = pendingRestoreBtn
         if not b or S.Locked() then return end
         pendingRestoreBtn = nil
-        if b.EnableKeyboard then pcall(b.EnableKeyboard, b, false) end
-        if b.SetPropagateKeyboardInput then pcall(b.SetPropagateKeyboardInput, b, true) end
+        WK.EndKeyCapture(b)
         if b.SetPrimary then b:SetPrimary(false) end
-    end
-
-    local function BuildKeyCombo(rawKey)
-        if CS.BuildKeyCombo then return CS.BuildKeyCombo(rawKey) end
-        return nil
     end
 
     StopKeyCapture = function(fromKey, refreshing)
@@ -352,16 +349,7 @@ local function BuildSlotManager(page, kit, head)
             b:Hide()
             return
         end
-        if b.EnableKeyboard then pcall(b.EnableKeyboard, b, false) end
-        if b.SetPropagateKeyboardInput then
-            if fromKey == true and ns.After then
-                ns.After(0, function()
-                    if captureBtn ~= b and not S.Locked() then pcall(b.SetPropagateKeyboardInput, b, true) end
-                end)
-            else
-                pcall(b.SetPropagateKeyboardInput, b, true)
-            end
-        end
+        WK.EndKeyCapture(b, fromKey)
         if b.SetPrimary then b:SetPrimary(false) end
         if not refreshing then RefreshList() end
     end
@@ -392,7 +380,6 @@ local function BuildSlotManager(page, kit, head)
     end
 
     local specWrap, specBar, specTabs, PaintSpecs = CS.SpecStrip(page, function(key)
-        if CS.IsQuickBind() and key ~= CS.ActiveSpec() then CS.SetQuickBind(false) end
         StopKeyCapture(false)
         ResetEdit()
         editSpec = key
@@ -580,16 +567,27 @@ local function BuildSlotManager(page, kit, head)
         if keyBtn.RegisterForClicks then keyBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp", "Button4Up", "Button5Up") end
         r.count:SetPoint("RIGHT", r.edit, "LEFT", -12, 0)
         keyBtn:SetPoint("RIGHT", r.count, "LEFT", -16, 0)
+        local function CaptureKey(self, key)
+            if captureBtn ~= self then return end
+            if type(key) == "string" and key:upper() == "ESCAPE" then
+                StopKeyCapture(true)
+                return
+            end
+            local combo = CS.BuildKeyCombo(key)
+            if not combo then return end
+            local idx = captureSlotIdx or RealIdx()
+            StopKeyCapture(true)
+            CS.SetSlotField(idx, "key", combo, editSpec)
+        end
         keyBtn:SetScript("OnClick", function(self, button)
             if S.Locked() then return end
             HideCopyMenu()
-            if CS.IsQuickBind() then CS.SetQuickBind(false) end
+            ns.EndQuickBind()
             if pending then pending = nil; RefreshList() end
             local idx = RealIdx()
             if captureBtn == self then
                 if button == "MiddleButton" or button == "Button4" or button == "Button5" then
-                    local map = { MiddleButton = "BUTTON3", Button4 = "BUTTON4", Button5 = "BUTTON5" }
-                    local combo = BuildKeyCombo(map[button])
+                    local combo = CS.BuildKeyCombo(button)
                     StopKeyCapture(false)
                     if combo then CS.SetSlotField(idx, "key", combo, editSpec) end
                     return
@@ -603,24 +601,10 @@ local function BuildSlotManager(page, kit, head)
                 return
             end
             if button ~= "LeftButton" or S.Locked() then return end
-            StopKeyCapture(false)
+            if not WK.BeginKeyCapture(self, CaptureKey) then return end
             captureBtn, captureSlotIdx, captureItem = self, idx, r.itemID
             if self.SetPrimary then self:SetPrimary(true) end
             if self.label then self.label:SetText(L.CONS_KEY_WAIT) end
-            if self.EnableKeyboard then pcall(self.EnableKeyboard, self, true) end
-            if self.SetPropagateKeyboardInput then pcall(self.SetPropagateKeyboardInput, self, false) end
-        end)
-        keyBtn:SetScript("OnKeyDown", function(self, key)
-            if captureBtn ~= self then return end
-            if type(key) == "string" and key:upper() == "ESCAPE" then
-                StopKeyCapture(true)
-                return
-            end
-            local combo = BuildKeyCombo(key)
-            if not combo then return end
-            local idx = captureSlotIdx or RealIdx()
-            StopKeyCapture(true)
-            CS.SetSlotField(idx, "key", combo, editSpec)
         end)
 
         local handBtn = SmallBtn(detail, "MH", 76, function()
@@ -1002,11 +986,7 @@ local function BuildSlotManager(page, kit, head)
 
     page.FitContents = function() RefreshList(true) end
     CS.OnListChange(function()
-        if not (captureBtn or pendingRestoreBtn) then
-            local win = _G.HIVECombatWindow
-            if win and win.IsShown and not win:IsShown() and page:GetParent() ~= _G.UIParent then return end
-        end
-        RefreshList()
+        if captureBtn or pendingRestoreBtn or page:IsVisible() then RefreshList() end
     end)
     if CS.OnCombatStart then CS.OnCombatStart(function() StopKeyCapture(false) end) end
     page:HookScript("OnShow", function()

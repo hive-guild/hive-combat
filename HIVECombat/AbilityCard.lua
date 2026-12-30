@@ -317,7 +317,8 @@ local function DefaultPick(class)
         end
         return { main = { "flameShock", "fireNova" }, side = { "earthShock", "chainLightning" } }
     elseif class == "MAGE" then
-        if S.Has("fingersOfFrost") or S.Has("iceBarrier") then
+        -- Frostfire spends Fingers of Frost on Frostfire Bolt, not Ice Lance.
+        if S.Has("iceBarrier") or (S.Has("fingersOfFrost") and not S.Has("heatingUp")) then
             local side = {}
             if S.Has("iceBarrier") then side[#side + 1] = "iceBarrier" end
             if S.Has("coldSnap") then side[#side + 1] = "coldSnap" end
@@ -410,32 +411,41 @@ local function SanitizePick(class, raw)
     return { main = main, side = side }
 end
 
+-- Profile reads and option changes advance profileGen. A menu edit
+-- replaces the saved table, so a pick can be shared until either changes.
 local pickCache = {}
 local function InvalidatePickCache()
-    pickCache.class, pickCache.saved, pickCache.pick, pickCache.custom = nil, nil, nil, nil
+    pickCache.generation = nil
 end
 
 function AC.GetPick(class)
     class = class or MyClass()
     local saved = ns.db and type(ns.db.abilityCardPick) == "table" and ns.db.abilityCardPick[class] or nil
-    if S.inCombat and pickCache.class == class and pickCache.saved == saved and pickCache.pick then
+    if pickCache.generation == S.profileGen and pickCache.class == class and pickCache.saved == saved then
         return pickCache.pick, pickCache.custom
     end
-    local pick, custom
-    if type(saved) == "table" then
-        pick, custom = SanitizePick(class, saved), true
-    else
-        pick, custom = SanitizePick(class, DefaultPick(class)), false
-    end
+    local custom = type(saved) == "table"
+    local pick = SanitizePick(class, custom and saved or DefaultPick(class))
+    pickCache.generation = S.profileGen
     pickCache.class, pickCache.saved, pickCache.pick, pickCache.custom = class, saved, pick, custom
     return pick, custom
 end
 
-function AC.RoleOf(class, key)
-    local pick = AC.GetPick(class)
+local function RoleOfPick(pick, key)
     for i = 1, #pick.main do if pick.main[i] == key then return "main" end end
     for i = 1, #pick.side do if pick.side[i] == key then return "side" end end
     return "off"
+end
+
+function AC.RoleOf(class, key)
+    return RoleOfPick(AC.GetPick(class), key)
+end
+
+local function SelectionChanged()
+    InvalidatePickCache()
+    -- OnOption also places the player's main tiles, or defers until combat ends.
+    if S.OnOption then pcall(S.OnOption) end
+    if ns.OptionsChanged then ns.OptionsChanged() end
 end
 
 function AC.SetAbilityRole(class, key, role)
@@ -445,12 +455,7 @@ function AC.SetAbilityRole(class, key, role)
     if role == "main" and def.sideOnly then return false, "sideOnly" end
     if role ~= "off" and role ~= "side" and role ~= "main" then return false, "invalid" end
     local pick = AC.GetPick(class)
-    local cur = "off"
-    for i = 1, #pick.main do if pick.main[i] == key then cur = "main"; break end end
-    if cur == "off" then
-        for i = 1, #pick.side do if pick.side[i] == key then cur = "side"; break end end
-    end
-    if cur == role then return true end
+    if RoleOfPick(pick, key) == role then return true end
     if role == "main" and #pick.main >= MAX_MAIN then return false, "maxMain" end
     if role == "side" and #pick.side >= MAX_SIDE then return false, "maxSide" end
 
@@ -462,10 +467,7 @@ function AC.SetAbilityRole(class, key, role)
 
     if type(ns.db.abilityCardPick) ~= "table" then ns.db.abilityCardPick = {} end
     ns.db.abilityCardPick[class] = { main = newMain, side = newSide }
-    InvalidatePickCache()
-    if S.OnOption then pcall(S.OnOption) end
-    if S.PlaceMains then pcall(S.PlaceMains, class) end
-    if ns.OptionsChanged then ns.OptionsChanged() end
+    SelectionChanged()
     return true
 end
 
@@ -475,16 +477,13 @@ function AC.ResetPick(class)
         ns.db.abilityCardPick[class] = nil
         if not next(ns.db.abilityCardPick) then ns.db.abilityCardPick = nil end
     end
-    InvalidatePickCache()
-    if S.OnOption then pcall(S.OnOption) end
-    if S.PlaceMains then pcall(S.PlaceMains, class) end
-    if ns.OptionsChanged then ns.OptionsChanged() end
+    SelectionChanged()
 end
 
 local tile, liveBlock, unlocked = nil, nil, false
 local laid, laySig, layGlow, pageRefresh = false, nil, nil, nil
 local lastActive, lastShamanW = false, 0
-local activeInCombat = false
+local combatPick, combatCustom
 local lmUntil = nil
 local execPhase = false
 local unlockSeals = nil
@@ -522,10 +521,7 @@ function AC.SetEnabled(class, on)
     ns.db.abilityCardByClass[class] = (on == true) or nil
     if not next(ns.db.abilityCardByClass) then ns.db.abilityCardByClass = nil end
     ns.db.abilityCard = false
-    InvalidatePickCache()
-    if S.OnOption then pcall(S.OnOption) end
-    if S.PlaceMains then pcall(S.PlaceMains, class) end
-    if ns.OptionsChanged then ns.OptionsChanged() end
+    SelectionChanged()
 end
 
 function AC.Active(class)
@@ -536,20 +532,26 @@ function AC.Active(class)
     return (#pick.main + #pick.side) > 0
 end
 
+local function InUse()
+    return (combatPick ~= nil and S.Locked()) or AC.Active()
+end
+
 -- True when the unified card is both active and ready to stand (not waiting for combat end to build or relayout).
 function AC.ReadyToStand(class)
     class = class or MyClass()
     if MyClass() ~= class then return false end
-    if S.Locked() and activeInCombat then return true end
+    if combatPick and S.Locked() then return true end
     if not AC.Active(class) then return false end
     if S.Locked() and not LayoutFresh() then return false end
     return true
 end
 
--- True when the active Unified Card includes this ability key for class (so Tanks/Fury/Prot keep tracking charges).
+-- Track the icons that are actually on screen. Menu edits during
+-- lockdown belong to the next layout and must not interrupt charge counts.
 function AC.Tracks(class, key)
-    if not (class and key and MyClass() == class and (AC.Active(class) or (S.Locked() and activeInCombat))) then return false end
-    return AC.RoleOf(class, key) ~= "off"
+    if not key or MyClass() ~= class then return false end
+    if combatPick and S.Locked() then return RoleOfPick(combatPick, key) ~= "off" end
+    return AC.Active(class) and AC.RoleOf(class, key) ~= "off"
 end
 
 -- Replaces stacked main spec tiles of the player's current class once the unified card is ready to stand.
@@ -557,11 +559,8 @@ end
 -- Paladin's Unsealed Wrath twist tile stays independent so seal twisting never breaks.
 function AC.OwnsAnchor(anchorKey)
     if not anchorKey or anchorKey == "@twist" or anchorKey == "abilityCardTile" then return false end
-    if not (S.Locked() and activeInCombat) then
-        if not AC.Active() then return false end
-        if S.Locked() and not LayoutFresh() then return false end
-    end
     local class = MyClass()
+    if not AC.ReadyToStand(class) then return false end
     if class == "PALADIN" and anchorKey == "protTaunt" then return true end
     local list = S.MAIN_TILES and S.MAIN_TILES[class]
     if not list then return false end
@@ -1465,15 +1464,6 @@ local function Lay()
     local pick = AC.GetPick(class)
     auraPending = false
     local w, h = LayBlock(liveBlock, class, pick, true)
-    -- Pre-build native LOW HP danger overlay out of combat if Shadow Word: Death is in the Priest picklist.
-    if not S.Locked() and class == "PRIEST" then
-        for i = 1, liveBlock.nMain or 0 do
-            if liveBlock.mains[i]._key == "shadowWordDeath" then EnsureDeathDanger(liveBlock.mains[i], true) end
-        end
-        for i = 1, liveBlock.nSide or 0 do
-            if liveBlock.sides[i]._key == "shadowWordDeath" then EnsureDeathDanger(liveBlock.sides[i], false) end
-        end
-    end
     anchor.w, anchor.h = w, h
     laid = true
     layGlow = S.GlowKind()
@@ -1499,18 +1489,17 @@ driver:SetScript("OnUpdate", function(_, dt)
         or (ns.Tanks and ns.Tanks.warrior and ns.Tanks.warrior.block and (ns.Tanks.warrior.block.charges or 0) > 0)
     if elapsed < (fast and 0.1 or 0.2) then return end
     elapsed = 0
-    if not (tile and (AC.Active() or (S.Locked() and activeInCombat)) and (S.inCombat or unlocked)) then driver:Hide(); return end
+    if not (tile and InUse() and (S.inCombat or unlocked)) then driver:Hide(); return end
     pcall(AC.Refresh)
 end)
 
 local function Drive()
-    if tile and (AC.Active() or (S.Locked() and activeInCombat)) and (unlocked or S.inCombat) then driver:Show() else driver:Hide() end
+    if tile and InUse() and (unlocked or S.inCombat) then driver:Show() else driver:Hide() end
 end
 
 function AC.Refresh(now)
     now = now or ns.Now()
-    local active = AC.Active() or (S.Locked() and activeInCombat)
-    if not active then
+    if not InUse() then
         if tile then S.Visible(tile, false) end
         if liveBlock and not S.Locked() then
             for i = 1, MAX_SIDE do SyncSlotAuras(liveBlock.sides[i], nil, nil) end
@@ -1523,10 +1512,10 @@ function AC.Refresh(now)
     EnsureWatches(class)
     local show = S.inCombat or unlocked
     -- First enable or stale relayout during combat lockdown: defer takeover until combat ends.
-    if S.Locked() and not activeInCombat and not LayoutFresh() then return end
+    local locked = S.Locked()
+    if locked and not combatPick and not LayoutFresh() then return end
     if not tile then Build() end
-    local pick = AC.GetPick(class)
-    if not S.Locked() and laySig ~= PickSig(class, pick) then
+    if not locked and not LayoutFresh() then
         Lay()
         if S.PlaceAnchor then S.PlaceAnchor(anchor) end
     end
@@ -1548,7 +1537,7 @@ anchor.OnUnlock = function(on)
 end
 
 function m.WantsEvent(_, event)
-    if not (AC.Active() or (S.Locked() and activeInCombat)) then return false end
+    if not InUse() then return false end
     if event == "PLAYER_SWING" then return MyClass() == "WARRIOR" end
     if event == "UNIT_COMBAT" then return MyClass() == "WARRIOR" or MyClass() == "PALADIN" end
     if event == "UNIT_HEALTH" then return AC.Tracks("PRIEST", "shadowWordDeath") end
@@ -1556,14 +1545,13 @@ function m.WantsEvent(_, event)
 end
 
 function m.OnEvent(_, event, a1, a2, a3, a4)
-    if not (AC.Active() or (S.Locked() and activeInCombat)) then return end
+    -- Other modules can subscribe to swings or health on the same frame.
+    if not m.WantsEvent(m, event) then return end
     if event == "UNIT_HEALTH" then
         if Plain(a1) and a1 == "player" and S.inCombat then AC.Refresh() end
         return
     elseif event == "PLAYER_DEAD" then
-        lmUntil = nil
-        AC.Refresh()
-        return
+        lmUntil, execPhase = nil, false
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if a1 == "player" and Plain(a3) and type(a3) == "number" then
             local cls = MyClass()
@@ -1611,8 +1599,6 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
                 end
             end
         end
-    elseif event == "PLAYER_DEAD" then
-        execPhase = false
     end
     AC.Refresh()
 end
@@ -1621,14 +1607,15 @@ function m.OnCombat(_, entering)
     InvalidatePickCache()
     cdRev = cdRev + 1
     if entering then
-        if AC.Active() then
+        local active = AC.Active()
+        if active and not S.Locked() then
             Build()
             if not LayoutFresh() then Lay() end
         end
-        activeInCombat = AC.Active() and LayoutFresh()
+        if not combatPick and active and LayoutFresh() then combatPick, combatCustom = AC.GetPick() end
     else
-        local wasInCombat = activeInCombat
-        activeInCombat = false
+        local wasInCombat = combatPick ~= nil
+        combatPick, combatCustom = nil, nil
         execPhase = false
         local nowOn = AC.Active()
         local wasDeferred = nowOn and not LayoutFresh()
@@ -1645,6 +1632,7 @@ function m.OnCombat(_, entering)
 end
 
 function m.OnProfile()
+    if not S.inCombat then combatPick, combatCustom = nil, nil end
     InvalidatePickCache()
     cdRev = cdRev + 1
     local on = AC.Active()
@@ -1678,12 +1666,16 @@ end
 
 function m.Check(_, add)
     local class = MyClass()
-    local on = AC.Active(class)
-    if not on then
-        add("active=no why=" .. (AC.IsEnabled(class) and "empty" or "option"))
+    if not AC.ReadyToStand(class) then
+        local reason = AC.Active(class) and "pending" or (AC.IsEnabled(class) and "empty" or "option")
+        add("active=no why=" .. reason)
         return
     end
     local pick, custom = AC.GetPick(class)
+    if combatPick and S.Locked() then
+        pick, custom = combatPick, combatCustom
+        if not AC.Active(class) or not LayoutFresh() then add("pending=yes") end
+    end
     add("active=yes custom=" .. (custom and "T" or "F") .. " main=" .. (#pick.main > 0 and table.concat(pick.main, ",") or "-"))
     local sideText = #pick.side > 0 and table.concat(pick.side, ",") or "-"
     if #sideText <= 55 then
@@ -1727,7 +1719,9 @@ local function BuildPicklistPage(page, kit)
     onRow.wide = true
 
     local sec = kit.Heading(page, L2.AC_SEC, 132355)
+    local noteMsg
     local resetBtn = WK.Ghost(sec, L2.AC_RESET, 136, function()
+        noteMsg = nil
         AC.ResetPick(MyClass())
     end)
     UI.Action(resetBtn, "restore")
@@ -1748,7 +1742,6 @@ local function BuildPicklistPage(page, kit)
     notice:SetJustifyH("RIGHT")
     notice:Hide()
 
-    local noteMsg = nil
     local rows = {}
     local RefreshList
 
@@ -1860,7 +1853,7 @@ local function BuildPicklistPage(page, kit)
                 r:SetHeight(34)
             end
 
-            local role = AC.RoleOf(class, def.key)
+            local role = RoleOfPick(pick, def.key)
             local nBtns = def.sideOnly and 2 or 3
             local bw = 58
             local btnH = win.BTN_H or 28
@@ -1941,7 +1934,8 @@ S.Page({
 
 -- Exposed for tests to inspect live painted state and verify mid-combat first-enable.
 function AC._ResetTileForTest()
-    tile, liveBlock, laid, laySig, auraPending, activeInCombat, lmUntil, unlockSeals = nil, nil, false, nil, false, false, nil, nil
+    tile, liveBlock, laid, laySig, auraPending, lmUntil, unlockSeals = nil, nil, false, nil, false, nil, nil
+    combatPick, combatCustom = nil, nil
     anchor.frame = nil
     InvalidatePickCache()
 end

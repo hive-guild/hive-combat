@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.11.2
+
+- You can move while browsing `/hc`, even with a dropdown open.
+- **Quick Bind** ends for both bars when you click **Done**, switch pages or close the menu.
+- Trinket keys work with Shift, Ctrl or Alt, even if combat starts while you're binding keys.
+- If you queue the same trinket for both slots, your last choice wins.
+- Automatic trinket swaps pause while your talents are unavailable.
+- Arcane Fire now uses your **Arcane** trinket and consumable lists. If a **Fire** list was active, HIVE copies it to **Arcane** on update unless you already have a list there.
+- Frostfire's default **Ability Card** now shows Fire Blast in place of Ice Lance.
+- If you edit your **Ability Card** mid-fight, the current icons keep counting charges until the new selection takes over after combat.
+- Mana reminders update again when you turn class displays back on during a fight.
+- The Pull Light follows the right healer when raid members change places.
+- Switching between the dot and the traffic light uses less memory.
+- Docked bars keep their spacing when you change the width of a tile or the number of icons per row.
+- The PvP setting for hiding target debuffs now works when a duel starts with the same player targeted.
+
+---
+
+- Du kannst mit offenem `/hc` laufen, auch bei aufgeklappter Auswahlliste.
+- **Tasten belegen** endet für beide Leisten, wenn du auf **Fertig** klickst, die Seite wechselst oder das Menü schließt.
+- Trinket-Tasten funktionieren mit Umschalt, Strg oder Alt, auch wenn beim Belegen der Kampf beginnt.
+- Merkst du dasselbe Trinket für beide Plätze vor, zählt deine letzte Wahl.
+- Automatische Trinket-Wechsel warten, bis das Addon deine Talente wieder lesen kann.
+- Arkan-Feuer nutzt jetzt die Trinket- und Verbrauchsgüterlisten von **Arkan**. War zuletzt eine **Feuer**-Liste aktiv, kopiert HIVE sie beim Update nach **Arkan**, sofern du dort noch keine hast.
+- Bei Frostfeuer zeigt die **Eigene Kachel** standardmäßig Feuerschlag statt Eislanze.
+- Änderst du die **Eigene Kachel** im Kampf, zählen die sichtbaren Symbole ihre Ladungen weiter. Nach dem Kampf wechselt die Auswahl.
+- Schaltest du die Klassenanzeigen im Kampf wieder ein, reagieren die Manahinweise sofort auf deinen Manastand.
+- Die Pull-Ampel erkennt den richtigen Heiler auch nach einem Platztausch im Raid.
+- Der Wechsel zwischen Punkt und Ampel braucht weniger Speicher.
+- Angedockte Leisten behalten ihren Abstand, wenn du eine Kachel verbreiterst oder die Zahl der Symbole pro Zeile änderst.
+- Die PvP-Option blendet Ziel-Debuffs jetzt auch aus, wenn du deinen Duellgegner schon vor dem Start im Ziel hattest.
+
 ## 1.11.1
 
 - With **MH+OH** selected, the second click or keypress now applies your sharpening stone to the other weapon. In combat, pick the weapon yourself.

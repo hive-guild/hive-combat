@@ -879,12 +879,23 @@ function UI.MakeDraggable(handle, target, opts)
     return CancelDrag
 end
 
+-- Use the same names, modifier order and ignored keys as the game's
+-- binding menu. A modifier on its own is only the start of a chord.
+function UI.KeyCombo(input)
+    if type(input) ~= "string" or input == "" then return end
+    local key = _G.GetConvertedKeyOrButton(input):upper()
+    if key == "ESCAPE" or _G.IsKeyPressIgnoredForBinding(key) then return end
+    return _G.CreateKeyChordStringUsingMetaKeyState(key)
+end
+
 -- Only our own edit boxes may give the keyboard back when combat starts. A
 -- player typing in chat or another addon's window keeps their text and focus.
 do
     local edits = {}
     function UI.EditBox(parent)
         local box = CreateFrame("EditBox", nil, parent)
+        box:SetAutoFocus(false)
+        if box:HasFocus() then box:ClearFocus() end
         edits[#edits + 1] = box
         return box
     end

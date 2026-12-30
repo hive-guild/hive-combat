@@ -2120,7 +2120,9 @@ function H.StyleCoverHeader(frame, rows, compact)
     local headIcon = type(frame) == "table" and rawget(frame, "headIcon") or nil
     if title then title:SetShown(not isCompact) end
     if headIcon then headIcon:SetShown(not isCompact) end
-    frame:SetHeight(H.CoverHeight(rows, isCompact))
+    local height = H.CoverHeight(rows, isCompact)
+    frame:SetHeight(height)
+    return height
 end
 
 function H.StyleCoverSample(frame)
@@ -2130,7 +2132,7 @@ function H.StyleCoverSample(frame)
     local y0 = compact and CFG.CCOVER_Y0 or CFG.COVER_Y0
     local stride = compact and CFG.CCOVER_STRIDE or CFG.COVER_STRIDE
     if frame.title then frame.title:SetText(H.Text("COVERAGE_TITLE")) end
-    H.StyleCoverHeader(frame)
+    local height = H.StyleCoverHeader(frame)
     for i, dot in ipairs(frame.dots or {}) do
         dot:SetSize(dotSize, dotSize)
         dot:ClearAllPoints()
@@ -2140,7 +2142,9 @@ function H.StyleCoverSample(frame)
             dot.name:SetShown(not compact)
         end
     end
-    frame:SetWidth(H.CoverWidth(frame, #(frame.dots or {})))
+    local width = H.CoverWidth(frame, #(frame.dots or {}))
+    frame:SetWidth(width)
+    return width, height
 end
 
 -- The real coverage holds the game's aura containers: it is moved only while auras may be touched
@@ -2251,6 +2255,17 @@ function H.BuildCoverFrame()
     cover:Hide()
 end
 
+-- The editor has three placeholders. Once locked, use the actual roster
+-- dimensions without asking the game's aura containers for their geometry.
+function H.SizeCoverDock(w, h)
+    if ui.dockW == w and ui.dockH == h then return end
+    ui.dockW, ui.dockH = w, h
+    if ns.LayoutDocked("wfCoverage") then
+        H.BuildCoverSample()
+        ns.UI.Unlock.ReflowDocks()
+    end
+end
+
 -- Unlocked, the coverage to place: a frame of the addon's own alone, with three sample places (YOU/1, 2, 3)
 -- where the real one stands, in its look and size. Nothing of the game's is in it, so it shows and moves
 -- whether auras are secret or not (everything has to unlock and drag; the real coverage, a parent of the game's
@@ -2258,11 +2273,12 @@ end
 -- follows once it may be moved.
 function H.CoverSamplePlace()
     local s = ui.coverSample
-    H.StyleCoverSample(s)
+    local w, h = H.StyleCoverSample(s)
     local x, y = H.CoverAt()
     s:SetScale(H.RemScale())
     s:ClearAllPoints()
     s:SetPoint("CENTER", UIParent, "CENTER", x, y)
+    if st.unlocked then H.SizeCoverDock(w, h) end
 end
 
 function H.PlaceCoverFollow()
@@ -2340,6 +2356,13 @@ function H.BuildCoverSample()
             frame = s, mover = s,
             scaleKey = "warningScale",
             getScale = H.RemScale,
+            getRect = function()
+                if not ui.dockW then return end
+                local x, y = H.CoverAt()
+                local sc = H.RemScale()
+                local w, h = ui.dockW / 2, ui.dockH / 2
+                return (x - w) * sc, (y - h) * sc, (x + w) * sc, (y + h) * sc, sc
+            end,
             getScreenPos = function()
                 local cx, cy = H.CoverAt()
                 local sc = H.RemScale()
@@ -2699,13 +2722,15 @@ function H.LayoutCover()
     local rows = math.max(1, math.ceil(math.max(ui.coverCount, 1) / cols))
     local usedCols = ui.coverCount > 0 and math.min(ui.coverCount, cols) or 3
     ui.coverRows = rows
-    H.StyleCoverHeader(cover, rows, compact)
-    cover:SetWidth(H.CoverWidth(cover, usedCols, compact))
+    local height = H.StyleCoverHeader(cover, rows, compact)
+    local width = H.CoverWidth(cover, usedCols, compact)
+    cover:SetWidth(width)
     H.CoverPlace()
     -- Prepare visibility regardless of the setting. In combat only the addon's parent alpha may
     -- change; Show/Hide would also change the native children's event registrations (AuraContainer.lua:73-80).
     cover:SetShown(ui.coverCount > 0)
     H.LayoutGroupRange(alarmUnits)
+    if not st.unlocked then H.SizeCoverDock(width, height) end
 end
 
 -- Seen only in a fight, while the player's own Windfury Totem stands (solo when totemCoverSelf is on, else in group).
