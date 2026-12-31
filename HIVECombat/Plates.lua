@@ -92,24 +92,23 @@ local C = {
     HOT_ON = 97,            -- % at which threat signet escalates to filled pulsing amber
     HOT_OFF = 95,           -- % below which hot threat signet cools back down on same target
     SOUND_CD = 6,           -- minimum seconds between optional early-aggro sounds
-    NO_UI = "no UI.lua (restart)",   -- why no tags were built: UI.lua missing until the game restarts (Setup)
 }
 
--- Colours from the design tokens only (§3, UI.COLOR / UI.SIGNAL). Filled are only LOOSE (alarm: ember) and the
+-- Colours from the design tokens only (UI.COLOR / UI.SIGNAL). Filled are only LOOSE (alarm: ember) and the
 -- hot threat (97 % and up, and the chevron: amber), as the kit's filled plaques: from the tone's light text colour at
--- the top to its line at the foot (§1, "gefüllt heißt jetzt"); TAUNT, OP, calm % and EXEC are hollow.
-local UIT = ns.UI or {}
-local TOK, SIG = UIT.COLOR or {}, UIT.SIGNAL or {}
+-- the top to its line at the foot (filled means now); TAUNT, OP, calm % and EXEC are hollow.
+local UIT = ns.UI
+local TOK, SIG = UIT.COLOR, UIT.SIGNAL
 local PAL = {
-    black = TOK.key or { 0, 0, 0 },
-    ink   = S.INK,   -- UI.COLOR.ink (its fallback in Specs.lua)
-    text  = TOK.text or { 0.933, 0.941, 0.953 },
-    alarmTop = TOK.cardEmber or { 1.000, 0.420, 0.478 },   -- LOOSE's fill, top
-    alarmFoot = SIG.miss and SIG.miss.line or { 0.941, 0.176, 0.294 },
-    amberTop = SIG.amber and SIG.amber.text or { 1.000, 0.780, 0.302 },   -- hot %/chevron fill, top
-    amberFoot = SIG.amber and SIG.amber.line or { 0.961, 0.620, 0.141 },
-    amberText = SIG.amber and SIG.amber.text or { 1.000, 0.780, 0.302 },
-    nowText = SIG.now and SIG.now.text or { 1.000, 0.859, 0.451 },
+    black = TOK.key,
+    ink   = S.INK,
+    text  = TOK.text,
+    alarmTop = TOK.cardEmber,   -- LOOSE's fill, top
+    alarmFoot = SIG.miss.line,
+    amberTop = SIG.amber.text,   -- hot %/chevron fill, top
+    amberFoot = SIG.amber.line,
+    amberText = SIG.amber.text,
+    nowText = SIG.now.text,
 }
 -- EXEC's line and word: the light text colour, on purpose no signal (an execute often marks several plates at once).
 local EXEC_TONE = { line = PAL.text, text = PAL.text }
@@ -167,7 +166,7 @@ local targetGen = 0
 P.slots, P.stats, P.tanks, P.dps, P.healers, P.warnState, P.targetThreat =
     slots, stats, tanks, dps, healers, warnState, targetThreat
 
-local function Db() return ns.db or {} end
+local Db = S.Db
 local function Class() return S.class or ns.PlayerClass() end
 local function Tanks() return ns.Tanks end
 
@@ -272,7 +271,7 @@ local function SignetSize()
     if not n then n = C.SIGNET_S end
     n = math.floor(n + 0.5)
     if n < C.SIGNET_MIN then n = C.SIGNET_MIN elseif n > C.SIGNET_MAX then n = C.SIGNET_MAX end
-    local g = ns.GlobalScale and ns.GlobalScale() or 1
+    local g = ns.GlobalScale()
     if g ~= 1 then
         n = math.floor(n * g + 0.5)
         if n < 16 then n = 16 elseif n > 52 then n = 52 end
@@ -294,8 +293,8 @@ end
 -- A signet's word or figure: 14 (UI.TYPE.WORD) from a signet of 24 up, 12 under it and for a
 -- threat of 100 % and more (three figures in 36). Nothing under 12.
 local function WordSize(s, wide)
-    if wide or (s or C.SIGNET_S) < 24 then return (ns.UI and ns.UI.TYPE.MICRO) or 12 end
-    return (ns.UI and ns.UI.TYPE.WORD) or 14
+    if wide or (s or C.SIGNET_S) < 24 then return ns.UI.TYPE.MICRO end
+    return ns.UI.TYPE.WORD
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -303,12 +302,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 local function Unsnap(t)
     if not t then return t end
-    if ns.UI and ns.UI.Unsnap then
-        ns.UI.Unsnap(t)
-    else
-        if t.SetSnapToPixelGrid then pcall(t.SetSnapToPixelGrid, t, false) end
-        if t.SetTexelSnappingBias then pcall(t.SetTexelSnappingBias, t, 0) end
-    end
+    ns.UI.Unsnap(t)
     return t
 end
 
@@ -345,7 +339,7 @@ end
 
 -- Places the figure in the middle (the figures' drop of its size) in a size and colour; ink without outline on a fill.
 local function SetWord(s, size, filled, color)
-    local drop = ns.UI and ns.UI.FigureDrop(size) or 0
+    local drop = ns.UI.FigureDrop(size)
     ns.SetFont(s.word, size, filled and "" or "OUTLINE")
     s.word:ClearAllPoints()
     s.word:SetPoint("CENTER", s, "CENTER", 0, drop)
@@ -442,7 +436,7 @@ end
 local function ThreatWarnOn()
     return ThreatWarnProfile() and TankingStance()
 end
-P.ThreatWarnOn = ThreatWarnOn
+P.ThreatWarnProfile, P.ThreatWarnOn = ThreatWarnProfile, ThreatWarnOn
 
 local lastFury = false
 local function TauntReady()
@@ -1471,7 +1465,7 @@ local function UnitClassColor(unit)
     if unitColorAt[unit] == pass then return unitColorVal[unit] or nil end
     local okC, _, rawClass = Call(_G.UnitClass, unit)
     if not (okC and Plain(rawClass) and type(rawClass) == "string") then return nil end
-    local col = (ns.UI and ns.UI.ClassColor) and ns.UI.ClassColor(rawClass) or CLASS_COLORS[rawClass]
+    local col = ns.UI.ClassColor(rawClass) or CLASS_COLORS[rawClass]
     unitColorAt[unit], unitColorVal[unit] = pass, col or false
     return col
 end
@@ -1804,7 +1798,7 @@ end
 
 function P._EnsureTag(slot)
     if slot.tag then return true end
-    if not (P.tagsBuilt and ns.UI and ns.UI.Signet) then return false end
+    if not (P.tagsBuilt and ns.UI.Signet) then return false end
     local ok, err = pcall(BuildTag, slot)
     if not ok then
         P.tagsFailed = tostring(err):sub(1, 30)
@@ -2044,6 +2038,7 @@ local function SamplePlate(parent, isTarget, name)
     local signet = execute and P.BuildExecSignet(f) or BuildThreatSignet(f)
     function f.Refresh()
         local size, gap = SignetSize(), GapFor(isTarget)
+        plate:Fit()
         if execute then
             P.PaintExecSignet(signet, E.Word(), E.Icon(), size)
         else
@@ -2322,12 +2317,6 @@ local function Setup()
     E.RefreshHammer()
     local wantTags = LooseProfile() or ThreatWarnProfile() or E.Profile() or OP.Profile()
     if not wantTags then return true end
-    -- The signets are the kit's (UI.Signet). UI.lua can be missing after an update without a restart of the game: no
-    -- tags until then, the module's other parts (Overpower's dodge, its options) unchanged.
-    if not (ns.UI and ns.UI.Signet) then
-        if P.tagsFailed ~= C.NO_UI then P.tagsFailed = C.NO_UI; S.Note(m, "tags: " .. C.NO_UI) end
-        return true
-    end
     if not P.tagsBuilt then
         for i = 1, C.MAX do
             slots[i] = slots[i] or { unit = "nameplate" .. i }
@@ -2393,7 +2382,7 @@ local ticking = false
 local function Fault(where, err)
     local text = "plates " .. where .. ": " .. tostring(err)
     P.error = text:sub(1, 60)
-    if ns.NoteError then ns.NoteError("plates " .. where, err) else S.lastError = text end
+    ns.NoteError("plates " .. where, err)
 end
 local function Tick()
     if not (S.inCombat and S.Active(m) and (LooseOn() or ThreatWarnOn() or E.On() or OP.On())) then
@@ -2542,7 +2531,7 @@ function m.OnEvent(_, event, ...)
         -- tile module is muted (warningsOnly), off, or not active (e.g. leveling Warrior / non-Holy-Shield Paladin).
         -- Specs.CooldownEvent deduplicates per event dispatch so earlier readers cause zero duplicate work.
         local cls = Class()
-        if (looseOn or warnOn or OP.on) and not (S.CooldownHandled and S.CooldownHandled()) then S.CooldownEvent(...) end
+        if (looseOn or warnOn or OP.on) and not S.CooldownHandled() then S.CooldownEvent(...) end
         local sid, base = ...
         -- TAUNT's / Overpower's readiness: one pass soon, not one per cooldown event (they come with every global cooldown).
         if looseOn or warnOn then
@@ -2638,11 +2627,10 @@ end
 
 P.Fault = Fault
 
-local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
--- The tags' state for the check: built, not built yet, off until the game restarts (no UI.lua), or the build's fault.
+local TF = S.TF
+-- The tags' state for the check: built, not built yet, or the build's fault.
 local function TagsWord()
     if P.tagsBuilt then return "built" end
-    if P.tagsFailed == C.NO_UI then return "off:" .. C.NO_UI end
     return P.tagsFailed and ("failed:" .. P.tagsFailed) or "notBuilt"
 end
 -- Called for an inactive module too (another class: Specs.lua, S.CheckLines): no frame needed.

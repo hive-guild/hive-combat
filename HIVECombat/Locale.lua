@@ -8,7 +8,7 @@ local L = {
     LEGACY_CLICK = "Paused because of HIVEProcs. Click for help.",
     NOT_READY = "Starts once this fight is over.",
     TEST = "Test",
-    DUMMY = "Training Dummy",
+    DUMMY = "Training Dummy", FOE_DEVILSAUR = "Devilsaur",
     ENABLED_TIP = "Damage cards next to your target. Missed interrupts and taunts have their own switch.",
     SEALS = "Seal Procs",
     SEALS_TIP = "One card when your stored copies go off, with damage and hits like 2/3.",
@@ -180,11 +180,9 @@ local L = {
     SEC_SEALS = "Seals", SEC_TWIST = "Twist",
     SEC_TILE_LAYOUT = "Order",
     TILE_SIDE_DOCK = "Side Tiles",
-    TILE_SIDE_DOCK_TIP = "Which side of your class tile they sit on. Anything you moved in /hc unlock stays where "
-        .. "you put it.",
-    TILE_DOCK_BALANCED = "Balanced",
+    TILE_SIDE_DOCK_TIP = "Free: move them on their own in /hc unlock.",
+    TILE_DOCK_BALANCED = "Docked",
     TILE_DOCK_FREE = "Free",
-    TILE_DOCK_HINT = "Choose Free to move each group separately.",
     TILE_ORDER_RESET = "Reset",
     TILE_ORDER_TIP = "Use the arrows to swap two neighbours. Changes made in combat take effect afterwards.",
     TILE_ORDER_HOLY = "Holy Spells",
@@ -280,9 +278,31 @@ local L = {
     LOG_STATUS_OK = "Active on \"My actions\".",
     LOG_STATUS_PET = "No numbers right now. This filter includes your pet. Dismiss it or go back to the HIVE filter.",
     LOG_RELOAD = "Reload to Apply",
-    LOG_REPAIR_ROW = "Repair \"My actions\"",
-    LOG_REPAIR_TIP = "Puts the filter back to your own actions in HIVE's colors and reloads.",
-    PAGE_LOG = "Combat Log",
+    PAGE_LOG = "Everything OK?",
+    STATUS_TILE = "%s. Visible as soon as a fight starts.",
+    STATUS_TILE_DUE = "%s. Visible in a fight when something is due.",
+    STATUS_TILE_LOOSE = "%s. Visible when your target breaks loose.",
+    STATUS_TILE_FORM = "%s. Visible in a fight while you're in %s.",
+    FORM_BEAR = "Bear Form",
+    FORM_CAT = "Cat Form",
+    FORM_DEFENSIVE = "Defensive Stance",
+    STATUS_TILE_OFF = "Switched off.",
+    STATUS_TILE_NONE = "Your talents don't call for a tile yet.",
+    STATUS_LOG_OFF = "Not needed while your proc cards are off.",
+    STATUS_LOG_PENDING = "A /reload brings in your last change.",
+    STATUS_LOG_GAPS = "Active, but this filter leaves out misses or extra attacks, so their cards stay silent. "
+        .. "Check them again in the combat log settings.",
+    STATUS_LAST_CARD = "Last card %s ago.",
+    STATUS_UNREAD = "HIVE can't tell right now.",
+    STATUS_PLATES = "Enemy Nameplates",
+    STATUS_PLATES_ON = "On. Your cards appear next to your target.",
+    STATUS_PLATES_OFF = "Off, so your cards stay at a fixed spot on the screen instead of next to your target.",
+    STATUS_PLATES_KEY = "%s turns them on.",
+    STATUS_SOUND_ON = "%d on. Channel: %s.",
+    STATUS_SOUND_GONE = "Missing: %s. The addon it comes from is off. Pick another sound.",
+    STATUS_SOUND_NONE = "None picked.",
+    STATUS_SOUND_RESTS = "%d picked, but silent while the display is off.",
+    STATUS_SOUND_MUTED = "%d picked. WoW has this channel muted. Turn it up in WoW's audio settings.",
     LOGCOLORS_RELOAD = "Reload Now",
     LOGCOLORS_LATER = "Later",
     SIDE = "Side",
@@ -312,6 +332,8 @@ local L = {
     MOVE_OFF = "Locked.",
     UNLOCK_COMBAT = "Not in combat. Try again after the fight.",
     RESTART_AFTER_UPDATE = "HIVE Combat was updated. Restart WoW once to load the new files.",
+    WORDS_HOLD = "Hold the scene",
+    WORDS_PLAY = "Play the scene",
     -- Media.lua, after HOUSE_WAIT without the addon's own fonts.
     FONT_RESTART = "HIVE Combat was updated. Restart WoW once for the new font, a /reload isn't enough.",
     TRACE_ON = "Recording on.",
@@ -409,6 +431,7 @@ local L = {
     TAB_SCALE = "Sizes",
     TAB_POSITION = "Position",
     TAB_STYLE = "Tile Look",
+    TAB_SHARE = "Share",
     TAB_CARDS = "General",
     TAB_EXTRA = "Extra Attacks",
     TAB_LOG = "Combat Log",
@@ -548,7 +571,7 @@ if GetLocale() == "deDE" then
     L.MISS_AVOIDED = "Abgewehrt"
     L.CARD_SEALS = "SIEGEL"
     L.TEST = "Testen"
-    L.DUMMY = "Trainingsattrappe"
+    L.DUMMY, L.FOE_DEVILSAUR = "Trainingsattrappe", "Teufelssaurier"
     L.ENABLED_TIP = "Schadenskarten neben deinem Ziel. Verfehlte Unterbrecher und Spotts haben einen eigenen "
         .. "Schalter."
     L.SEALS = "Siegel-Procs"
@@ -689,11 +712,9 @@ if GetLocale() == "deDE" then
     L.SEC_SEALS, L.SEC_TWIST = "Siegel", "Twist"
     L.SEC_TILE_LAYOUT = "Reihenfolge"
     L.TILE_SIDE_DOCK = "Seiten-Kacheln"
-    L.TILE_SIDE_DOCK_TIP = "Auf welcher Seite deiner Klassenkachel sie sitzen. Was du in /hc unlock verschoben "
-        .. "hast, bleibt dort."
-    L.TILE_DOCK_BALANCED = "Ausgewogen"
+    L.TILE_SIDE_DOCK_TIP = "Frei: In /hc unlock einzeln verschieben."
+    L.TILE_DOCK_BALANCED = "An der Kachel"
     L.TILE_DOCK_FREE = "Frei"
-    L.TILE_DOCK_HINT = "Mit „Frei“ verschiebst du die Gruppen einzeln."
     L.TILE_ORDER_RESET = "Zurücksetzen"
     L.TILE_ORDER_TIP = "Mit den Pfeilen tauschst du zwei Plätze. Änderungen im Kampf gelten ab Kampfende."
     L.TILE_ORDER_HOLY = "Heilig-Zauber"
@@ -706,18 +727,17 @@ if GetLocale() == "deDE" then
     L.SEC_HIGHLIGHT, L.SEC_ACTIVE_SEAL = "Hervorhebung", "Aktives Siegel"
     L.SHOW_PROCS = "Proc-Karten"
     L.SHOW_WINDFURY = "Windfury"
-    L.MELEE_RANGE = "Außer Nahkampf"
+    L.MELEE_RANGE = "Out of Melee"
     L.MELEE_RANGE_HINT = ""
     L.MELEE_RANGE_TIP = "Auto warnt Krieger und Schurken den ganzen Kampf, alle anderen ab dem ersten "
         .. "Nahkampftreffer. An gilt ab dem Pull."
     L.SEC_PVP = "PvP"
     L.PVP_HIDE_TARGET_CHIPS = "Keine Debuff-Warnungen im PvP"
     L.PVP_HIDE_TARGET_CHIPS_TIP = "Schlachtfelder, Arenen, Duelle und feindliche Spieler."
-    L.MELEE_RANGE_PVP_OFF = "Kein „Außer Nahkampf“ im PvP"
+    L.MELEE_RANGE_PVP_OFF = "Kein „Out of Melee“ im PvP"
     L.MELEE_RANGE_PVP_OFF_TIP = "Schlachtfelder, Arenen, Duelle und feindliche Spieler."
     L.CLEARCAST_OOC = "Freizaubern außerhalb des Kampfs"
     L.CLEARCAST_OOC_TIP = "Proc und Restzeit bleiben nach dem Kampf stehen. Gilt für alle Specs, die ihn haben."
-    L.OUT_OF_MELEE = "AUSSER NAHKAMPF"
     L.MINIMAP = "Minimap-Knopf"
     L.SEC_MINIMAP = "Minimap"
     L.MINIMAP_HINT = ""
@@ -783,9 +803,31 @@ if GetLocale() == "deDE" then
     L.LOG_STATUS_PET = "Gerade keine Zahlen. Dieser Filter zählt deinen Begleiter mit. Schick ihn weg oder nimm "
         .. "wieder den HIVE-Filter."
     L.LOG_RELOAD = "Zum Anwenden neu laden"
-    L.LOG_REPAIR_ROW = "„Meine Aktionen“ reparieren"
-    L.LOG_REPAIR_TIP = "Stellt den Filter wieder auf deine eigenen Aktionen in HIVE-Farben und lädt neu."
-    L.PAGE_LOG = "Kampflog"
+    L.PAGE_LOG = "Läuft alles?"
+    L.STATUS_TILE = "%s. Zu sehen, sobald ein Kampf beginnt."
+    L.STATUS_TILE_DUE = "%s. Im Kampf zu sehen, sobald etwas ansteht."
+    L.STATUS_TILE_LOOSE = "%s. Zu sehen, wenn dein Ziel ausbricht."
+    L.STATUS_TILE_FORM = "%s. Im Kampf zu sehen, solange du in %s bist."
+    L.FORM_BEAR = "Bärengestalt"
+    L.FORM_CAT = "Katzengestalt"
+    L.FORM_DEFENSIVE = "Verteidigungshaltung"
+    L.STATUS_TILE_OFF = "Ausgeschaltet."
+    L.STATUS_TILE_NONE = "Für deine Talente gibt es noch keine Kachel."
+    L.STATUS_LOG_OFF = "Wird nicht gebraucht, solange deine Proc-Karten aus sind."
+    L.STATUS_LOG_PENDING = "Ein /reload übernimmt deine letzte Änderung."
+    L.STATUS_LOG_GAPS = "Aktiv, aber dieser Filter lässt Fehlschläge oder Extra-Angriffe weg, deshalb bleiben ihre Karten "
+        .. "stumm. Hak sie in den Kampflog-Optionen wieder an."
+    L.STATUS_LAST_CARD = "Letzte Karte vor %s."
+    L.STATUS_UNREAD = "Das kann HIVE gerade nicht erkennen."
+    L.STATUS_PLATES = "Gegnerische Namensplaketten"
+    L.STATUS_PLATES_ON = "An. Deine Karten stehen neben deinem Ziel."
+    L.STATUS_PLATES_OFF = "Aus. Deine Karten stehen deshalb fest auf dem Bildschirm statt neben deinem Ziel."
+    L.STATUS_PLATES_KEY = "Mit %s schaltest du sie an."
+    L.STATUS_SOUND_ON = "%d an. Kanal: %s."
+    L.STATUS_SOUND_GONE = "Fehlt: %s. Das Addon dazu ist aus. Such dir einen anderen Ton aus."
+    L.STATUS_SOUND_NONE = "Keine ausgewählt."
+    L.STATUS_SOUND_RESTS = "%d ausgewählt, aber stumm, solange die Anzeige dazu aus ist."
+    L.STATUS_SOUND_MUTED = "%d ausgewählt. In WoW ist dieser Kanal stumm. Mach ihn in WoWs Audio-Einstellungen lauter."
     L.LOGCOLORS_RELOAD = "Jetzt neu laden"
     L.LOGCOLORS_LATER = "Später"
     L.SIDE = "Seite"
@@ -809,6 +851,8 @@ if GetLocale() == "deDE" then
     L.MOVE_OFF = "Gesperrt."
     L.UNLOCK_COMBAT = "Geht nicht im Kampf. Probier es danach noch mal."
     L.RESTART_AFTER_UPDATE = "HIVE Combat wurde aktualisiert. Starte WoW einmal neu, damit die neuen Dateien laden."
+    L.WORDS_HOLD = "Szene anhalten"
+    L.WORDS_PLAY = "Szene abspielen"
     L.FONT_RESTART = "HIVE Combat wurde aktualisiert. Starte WoW einmal neu für die neue Schrift, ein /reload "
         .. "reicht nicht."
     L.TRACE_ON = "Aufzeichnung an."
@@ -903,6 +947,7 @@ if GetLocale() == "deDE" then
     L.TAB_SCALE = "Größen"
     L.TAB_POSITION = "Position"
     L.TAB_STYLE = "Kachel-Optik"
+    L.TAB_SHARE = "Teilen"
     L.TAB_CARDS = "Allgemein"
     L.TAB_EXTRA = "Extra-Angriffe"
     L.TAB_LOG = "Kampflog"
@@ -915,7 +960,7 @@ if GetLocale() == "deDE" then
     L.TANK_CD_SCALE = "Tank-Cooldowns"
     L.TANK_CD_SCALE_TIP = ""
     L.WARNING_SCALE = "Warnungen"
-    L.WARNING_SCALE_TIP = "Auch Außer Nahkampf und die Mana-Warnung."
+    L.WARNING_SCALE_TIP = "Auch Out of Melee und die Mana-Warnung."
     L.BANNER_SCALE_TIP = ""
     L.COMBAT_TIMER_SCALE_TIP = ""
     L.SEC_UNLOCK_GRID = "Raster & Magnet"

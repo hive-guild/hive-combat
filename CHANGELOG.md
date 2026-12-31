@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.12.0
+
+- Class tiles have a bigger word, and every timer now sits inside its own field.
+- Words like **COMMAND** now stand exactly in the middle of the tile.
+- While you level, a spell you haven't learned yet leaves an empty field beside your tile instead of a gap.
+- While you level, your tile only names spells you know. An Arcane Mage no longer sees **BLAST** before learning Arcane Blast.
+- Your spec's page shows your tile in a fight and goes through its words, each with a line on what to do.
+- **Everything OK?** replaces the **Combat Log** page. It shows whether your tile, combat log, nameplates and sounds are working, with a button where one click fixes it.
+- **Layout → Share** turns your setup into one line of text. Paste somebody else's to use it, and one click brings yours back.
+- **NO FOOD**, **NO SUNFRUIT** and the reminder to swap your mount trinket stay quiet in a fight, where you can't do any of it.
+- **Layout → Tile Look** always shows your own spec's tile. A Shadow Priest saw the healer's there.
+- Unlocked frames and **Preview** only show what your character has learned and you haven't switched off.
+- **Ability Card** leaves out spells you haven't learned. They stay picked and are back once you respec. If none are left, your spec's own tile shows.
+- An **Ability Card** docked to another frame no longer moves the tile of another class.
+- Frames you moved to the edge stay fully on your screen when they get bigger, together with everything docked to them.
+- **Proc Glow** now shines from behind your tile and no longer pushes the fields beside it away.
+- **Side Tiles** under **Layout → Tile Look** now says which tiles **Free** lets you move on their own.
+- The examples in the menu draw the nameplate as wide as yours, so a card's distance looks the way it does in a fight.
+- Retribution: **Preview** now shows the seal you switched to once it says **SWING**.
+- Retribution: A frame docked to your tile no longer covers the active seal or Vengeance.
+- Arcane: **Mana Mode** is now called **Show CONSERVE** and offers **Auto**, **Never** and **Always**. Your choice stays.
+
+---
+
+- Klassenkacheln haben ein größeres Wort, und jede Zeit steht jetzt in ihrem eigenen Feld.
+- Wörter wie **COMMAND** stehen jetzt genau in der Mitte der Kachel.
+- Beim Leveln bleibt neben deiner Kachel für einen noch nicht gelernten Zauber ein leeres Feld statt einer Lücke.
+- Beim Leveln nennt deine Kachel nur noch Zauber, die du kannst. Arkan-Magier sehen **BLAST** erst mit Arkanschlag.
+- Auf der Seite deiner Spezialisierung siehst du deine Kachel im Kampf. Sie geht ihre Wörter durch, jedes mit einem Satz dazu.
+- **Läuft alles?** ersetzt die Seite **Kampflog**. Dort siehst du, ob Kachel, Kampflog, Namensplaketten und Töne funktionieren, mit einem Knopf, wo ein Klick hilft.
+- **Layout → Teilen** macht aus deinem Setup eine Zeile Text. Füg eine fremde ein, um sie zu übernehmen. Ein Klick holt deins zurück.
+- **NO FOOD**, **NO SUNFRUIT** und die Erinnerung an dein Reit-Trinket schweigen im Kampf, weil du dort nichts davon ändern kannst.
+- Auf deutschen Clients heißt die Reichweiten-Warnung jetzt **OUT OF MELEE**, passend zu den anderen Warnungen.
+- **Layout → Kachel-Optik** zeigt immer die Kachel deiner eigenen Spezialisierung. Schattenpriester sahen dort die der Heiler.
+- Entsperrte Rahmen und die **Vorschau** zeigen nur noch, was dein Charakter gelernt hat und was du nicht ausgeschaltet hast.
+- Die **Eigene Kachel** lässt Zauber weg, die du nicht gelernt hast. Sie bleiben ausgewählt und sind nach dem Umskillen wieder da. Bleibt keiner übrig, siehst du die Kachel deiner Spezialisierung.
+- Eine angedockte **Eigene Kachel** verschiebt nicht mehr die Kachel einer anderen Klasse.
+- Rahmen, die du an den Rand geschoben hast, bleiben ganz im Bild, wenn sie größer werden, samt allem, was an ihnen angedockt ist.
+- Der **Proc Glow** leuchtet jetzt hinter deiner Kachel hervor und schiebt die Felder daneben nicht mehr weg.
+- **Seiten-Kacheln** unter **Layout → Kachel-Optik** nennt jetzt die Kacheln, die du mit **Frei** einzeln verschiebst.
+- Die Beispiele im Menü zeigen die Namensplakette so breit wie deine. Der Abstand der Karten sieht dort jetzt aus wie im Kampf.
+- Vergelter: Die **Vorschau** zeigt bei **SWING** jetzt das Siegel, zu dem du gewechselt hast.
+- Vergelter: Ein Rahmen, den du an deiner Kachel andockst, verdeckt nicht mehr das aktive Siegel oder Rache.
+- Arkan: Der **Mana-Modus** heißt jetzt **CONSERVE zeigen** und bietet **Auto**, **Nie** und **Immer**. Deine Wahl bleibt.
+
 ## 1.11.5
 
 - If WoW can't load the lamp graphic, the **Pull Light** now uses a built-in circle so **SLOW** stays yellow and **STOP** stays red.

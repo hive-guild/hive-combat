@@ -30,14 +30,14 @@ local EMPTY    = { 0.16, 0.16, 0.16 }
 local EMERALD  = { 0.30, 0.86, 0.52 }
 local YELLOW   = { 1.00, 0.80, 0.30 }   -- time to twist: the plaque and, with the pips, the marks under it
 local BADGE_TEXT = { 0.055, 0.063, 0.055 }
--- The signals' colours (UI.SIGNAL; the old ones without UI.lua). What waits: slate's light (wait), the copies stored and
+-- The signals' colours (UI.SIGNAL). What waits: slate's light (wait), the copies stored and
 -- time to twist: gold (now), the seal up: emerald (run). The kit keeps its YELLOW/EMERALD/SILVER/EMPTY.
 local UIX = ns.UI
-local MARK_WAIT = UIX and UIX.SIGNAL and UIX.SIGNAL.wait.text or SILVER
-local MARK_NOW = UIX and UIX.SIGNAL and UIX.SIGNAL.now.line or YELLOW
-local MARK_RUN = UIX and UIX.SIGNAL and UIX.SIGNAL.run.line or EMERALD
-local MARK_TRACK = UIX and UIX.COLOR and UIX.COLOR.track or EMPTY
-local INK = UIX and UIX.COLOR and UIX.COLOR.ink or { 0.055, 0.067, 0.086 }   -- the obsidian of every part
+local MARK_WAIT = UIX.SIGNAL.wait.text
+local MARK_NOW = UIX.SIGNAL.now.line
+local MARK_RUN = UIX.SIGNAL.run.line
+local MARK_TRACK = UIX.COLOR.track
+local INK = UIX.COLOR.ink   -- the obsidian of every part
 
 -- The seals that leave an echo, by their first rank, and the echo each leaves.
 T.SEALS = {
@@ -68,14 +68,15 @@ warm:SetText("TWIST")
 
 local sealByKey = {}
 for i = 1, #T.SEALS do sealByKey[T.SEALS[i].key] = T.SEALS[i] end
+function T.SealByKey(key) return sealByKey[key] or T.SEALS[1] end
 
 local root, mover
 M.TIME_SIZE = 16     -- how long the stored copies keep, in the middle of the icon
 -- Words on a plaque, by the house font's own middle as figures are (UI.FigureDrop at the word's 14: HIVE Highway 0,
 -- Overpass -1, the -1 once measured in the client), so that a word and a figure stand alike.
-M.TEXT_DROP = (ns.UI and ns.UI.FigureDrop) and ns.UI.FigureDrop(M.BADGE_SIZE) or -1
--- The client rounds every letter's advance up to a whole unit, so that a word's own field ends one or two after its last
--- letter and a centred one stands that much too far left (measured in the client at 12 to 16).
+M.TEXT_DROP = ns.UI.FigureDrop(M.BADGE_SIZE)
+-- The client draws a text a little wider than its letters, all of it at the end: a word or a time that is centred stands a
+-- unit too far left, however long it is (measured in the client from TWIST to COMMAND). Every centred one is moved by it.
 M.TEXT_NUDGE = 1
 local moverTiles = {}   -- a tile and a standalone seal for the mover
 local rules = {}        -- the two halves of the pattern: { from, to, at, base = {...}, ready = {...} }
@@ -124,12 +125,7 @@ function T.SealList()
     return list
 end
 
-local function Solid(parent, layer, color, alpha)
-    if ns.UI and ns.UI.Fill then return ns.UI.Fill(parent, layer, color, alpha) end
-    local t = parent:CreateTexture(nil, layer)
-    t:SetColorTexture(color[1], color[2], color[3], alpha or 1)
-    return t
-end
+local Solid = UIX.Fill
 
 -- An icon cut to a shape of w by h, its edge zoomed away (zoom: how much of it, M.ZOOM unless given; mid: which height of
 -- the picture stands in the middle, from its top).
@@ -141,15 +137,12 @@ local function Crop(texture, w, h, zoom, mid)
     texture:SetTexCoord(0.5 - wide / 2, 0.5 + wide / 2, mid - tall / 2, mid + tall / 2)
 end
 
--- A piece running from one colour at its foot to another at its top (UI.Blend; without UI.lua one colour, the mean).
-local function Blend(texture, foot, top)
-    if ns.UI and ns.UI.Blend then return ns.UI.Blend(texture, foot, top) end
-    texture:SetColorTexture((foot[1] + top[1]) / 2, (foot[2] + top[2]) / 2, (foot[3] + top[3]) / 2, 1)
-end
+-- A piece running from one colour at its foot to another at its top.
+local Blend = UIX.Blend
 local function Piece(parent, layer, sub, x, y, w, h)
     local t = parent:CreateTexture(nil, layer, nil, sub)
     t:SetTexture("Interface\\Buttons\\WHITE8X8")
-    if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(t) end
+    ns.UI.Unsnap(t)
     t:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", x, y)
     t:SetSize(w, h)
     return t
@@ -224,7 +217,7 @@ local function Rim(frame, thick)
     for i, side in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
         local line = frame:CreateTexture(nil, "BORDER")
         line:SetTexture("Interface\\Buttons\\WHITE8X8")
-        if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(line) end
+        ns.UI.Unsnap(line)
         for _, point in ipairs(side) do
             line:SetPoint(point, frame, point, point:find("LEFT") and 1 or -1, point:find("TOP") and -1 or 1)
         end
@@ -233,6 +226,9 @@ local function Rim(frame, thick)
     end
     function rim.Paint(c)
         for i = 1, 4 do rim[i]:SetVertexColor(c[1], c[2], c[3]) end
+    end
+    function rim.Show(on)
+        for i = 1, 4 do rim[i]:SetShown(on) end
     end
     return rim
 end
@@ -268,7 +264,7 @@ local function Marks(parent, bar, box, c)
 end
 
 -- The highlight around the tile when it is time. Which one, and in which colour, is the player's:
---   corners  four brackets at the corners, breathing; nothing else in colour round the icon
+--   corners  brackets at the picture's corners, on the row alone (T.GlowKind)
 --   proc     the game's own proc glow from the action bars
 --   rim      a thin rim and nothing that moves
 --   none     nothing
@@ -277,7 +273,12 @@ end
 -- again, and only the chosen one is shown. Inside such a button addon code cannot run anything
 -- while the aura shows, so there the animations are handed to the button, which plays them itself;
 -- on a sample they simply play. Returns the frame on top and the function that picks one.
-T.GLOWS = { "corners", "proc", "rim", "none" }
+T.GLOWS = ns.tileRow and { "corners", "proc", "rim", "none" } or { "rim", "proc", "none" }
+-- The one chosen, as this shape draws it: on a card the brackets are its rim.
+function T.GlowKind()
+    local kind = ns.db and ns.db.twistGlow or "corners"
+    return kind == "corners" and not ns.tileRow and "rim" or kind
+end
 -- Green and red have a meaning of their own in the addon: no highlight can be set to them. "ember" is the addon's
 -- own warning, for the off-tank's TAUNTS alone (Prot.lua).
 T.GLOW_COLORS = {
@@ -298,14 +299,15 @@ end
 
 -- thick: the rim's line, 1 unless given.
 -- square: the field has no cut corners (the holy spells).
-local function Glow(parent, button, gw, gh, thick, square)
+-- behind: the level for the game's own glow where it shines out from behind a card.
+local function Glow(parent, button, gw, gh, thick, square, behind)
     gw, gh, thick = gw or M.W, gh or M.H, thick or 1
     local plain, art = {}, {}    -- what takes the colour: flat pieces, and the game's golden artwork
     local function Flat(owner, layer)
         local t = owner:CreateTexture(nil, layer or "OVERLAY")
         t:SetTexture(M.WHITE)
         -- On whole pixels as every flat piece of the HUD (UI.Unsnap).
-        if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(t) end
+        ns.UI.Unsnap(t)
         plain[#plain + 1] = t
         return t
     end
@@ -374,6 +376,7 @@ local function Glow(parent, button, gw, gh, thick, square)
         texture:SetSize(gw * 1.4, gh * 1.4)
         texture:SetAtlas(M.PROC_ATLAS)
         art[#art + 1] = texture
+        if behind then holder:SetFrameLevel(math.max(0, behind)) end
         Run(holder, FlipBook(texture, 6, 5, 30, 1, 0))
         kinds.proc = holder
     end
@@ -451,13 +454,11 @@ local function PlaqueFill(plate, palette)
         -- right; S.DecoratePlaque turns a chip's into an edge of two at the left).
         local UI = ns.UI
         plate.hpHollow, plate.hpTone = true, palette.tone
-        local ink = Solid(plate, "BORDER", UI and UI.COLOR.ink or { 0.055, 0.067, 0.086 }, M.PLAQUE_INK_ALPHA)
+        local ink = Solid(plate, "BORDER", UI.COLOR.ink, M.PLAQUE_INK_ALPHA)
         ink:SetPoint("TOPLEFT", 1, -1)
         ink:SetPoint("BOTTOMRIGHT", -1, 1)
         plate.hpInk = ink
-        if UI and UI.Lines then
-            plate.hpRim = UI.Lines(plate, palette.line, 1, "ARTWORK", 1, "tlrb", 1)
-        end
+        plate.hpRim = UI.Lines(plate, palette.line, 1, "ARTWORK", 1, "tlrb", 1)
         return
     end
     -- Lit as the twist tile's: the signal's colour, a little lighter at the top, and a fine light on its upper edge.
@@ -524,8 +525,7 @@ M.SHORT = {
 }
 -- The word's own width: a name held to its bar (SetWidth) would be measured no wider than that.
 local function Wide(text)
-    if UIX and UIX.TextWidth then return UIX.TextWidth(text) end
-    return text:GetStringWidth() or 0
+    return UIX.TextWidth(text)
 end
 local function FitPlaque(text)
     local room, size = text.hpRoom, text.hpSize
@@ -570,7 +570,7 @@ end
 
 -- How far a figure of that size is moved, so that it stands in the middle (UI.FigureDrop).
 local function Drop(size)
-    return UIX and UIX.FigureDrop and UIX.FigureDrop(size) or 0
+    return UIX.FigureDrop(size)
 end
 
 -- A plaque of its own size, its word in the middle; kept inside it.
@@ -587,13 +587,13 @@ local function Plate(parent, palette, word, width, height, size)
 end
 
 -- The look: the plaque as the tile's head, the seal under it, the marks at the foot.
-M.PANEL_W, M.PANEL_H, M.PANEL_FIELD = 66, 50, 34
+M.PANEL_W, M.PANEL_H, M.PANEL_FIELD = UIX.CARD.W, UIX.CARD.H, UIX.CARD.FIELD
 if ns.tileRow then M.PANEL_W, M.PANEL_H, M.PANEL_FIELD = 184, 32, 32 end   -- the row (Specs.lua, S.CARD)
 M.WAIT_SHADE = 0.56                     -- a field that waits: drained and darkened, opaque
-M.RAISED = UIX and UIX.COLOR and UIX.COLOR.raised or { 0.098, 0.118, 0.153 }
+M.RAISED = UIX.COLOR.raised
 
 -- A dark ground, a little lighter at the top, with a fine light on its upper edge.
-M.LIGHT = UIX and UIX.LIGHT or 0.09
+M.LIGHT = UIX.LIGHT
 local function Slate(parent, x, y, w, h, top, foot)
     Blend(Piece(parent, "ARTWORK", 0, x, y, w, h), foot, top)
     Piece(parent, "ARTWORK", 1, x, y + h - 1, w, 1):SetVertexColor(1, 1, 1, M.LIGHT)
@@ -602,18 +602,18 @@ end
 local function Picture(parent, x, y, w, h, zoom, mid)
     -- Empty until it has its picture: a seal the client knows no icon of leaves the dark ground.
     local icon = parent:CreateTexture(nil, "ARTWORK", nil, 1)
-    if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(icon) end
+    ns.UI.Unsnap(icon)
     icon:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", x, y)
     icon:SetSize(w, h)
     Crop(icon, w, h, zoom, mid)
-    if UIX and UIX.IconVignette then UIX.IconVignette(parent, icon, 2) end
+    UIX.IconVignette(parent, icon, 2)
     return icon
 end
--- A word's place in the middle of its plaque: nudged only where it has the room.
+-- A word's place in the middle of its plaque.
 local function Settle(text)
     local tile, x, y = unpack(text.hpMid)
-    local wide = Wide(text)   -- nothing before the font stands
-    text:SetPoint("CENTER", tile, "BOTTOMLEFT", x + (wide > 0 and wide <= text.hpRoom - 6 and M.TEXT_NUDGE or 0), y + Drop(text.hpSize))
+    -- Not before its font stands: until then it is not known to fit.
+    text:SetPoint("CENTER", tile, "BOTTOMLEFT", x + (Wide(text) > 0 and M.TEXT_NUDGE or 0), y + Drop(text.hpSize))
 end
 -- A word in the plaque's field.
 local function Word(parent, tile, box, size)
@@ -687,7 +687,20 @@ local function Brackets(frame)
         end
     end
     function rim.Paint(c) for i = 1, #parts do parts[i]:SetVertexColor(c[1], c[2], c[3]) end end
+    function rim.Show(on) for i = 1, #parts do parts[i]:SetShown(on) end end
     return rim
+end
+-- What stands inside the lit field, as chosen: the thin rim, on a row its brackets too. Lights(kind, colour) shows it. A card
+-- has its rim with the game's own glow as well, which shines out from behind it.
+local function Lights(frame, thick, row)
+    local rims = { rim = Rim(frame, thick), corners = row and Brackets(frame) or nil }
+    return function(kind, c)
+        if kind == "proc" and not row then kind = "rim" end
+        for key, rim in pairs(rims) do
+            if c then rim.Paint(c) end
+            rim.Show(key == kind)
+        end
+    end
 end
 
 -- What stands while copies are stored: the seal, its marks, how long they keep, its name.
@@ -766,8 +779,8 @@ local function DueFace(parent, kind, style, open)
     local frame = CreateFrame("Frame", nil, sign)
     frame:SetPoint("BOTTOMLEFT", face, "BOTTOMLEFT", hug[1], hug[2])
     frame:SetSize(hug[3], hug[4])
-    frame.rim = style.right and Brackets(frame) or Rim(frame, hug[5])
-    frame.rim.Paint(c)
+    frame.Light = Lights(frame, hug[5], style.right)
+    frame.Light(T.GlowKind(), c)
     -- The corners stay cut whatever the highlight is.
     local cut = CreateFrame("Frame", nil, sign)
     cut:SetAllPoints(face)
@@ -780,23 +793,21 @@ local function Dress(pieces, seal)
     for _, piece in pairs(pieces) do ns.Specs.Picture(piece, seal.seal, nil, true) end
 end
 
--- When it is time: the face in gold, and the highlight chosen.
-local function ReadyFace(parent, button, style, open)
+-- When it is time: the face in gold, and the highlight chosen. tile: what the face lies on, for the glow behind it.
+local function ReadyFace(parent, button, style, open, tile)
     local face, text, frame, sign = DueFace(parent, "twist", style, open)
     local hug = style.hug
     local spot = CreateFrame("Frame", nil, parent)
     spot:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", hug[1], hug[2])
     spot:SetSize(hug[3], hug[4])
     spot:SetFrameLevel(face:GetFrameLevel() + 1)
-    local top, pick = Glow(spot, button, hug[3], hug[4], M.RIM)
+    local top, pick = Glow(spot, button, hug[3], hug[4], M.RIM, nil, tile and not style.right and tile:GetFrameLevel() - 1 or nil)
     sign:SetFrameLevel(math.max(sign:GetFrameLevel(), top:GetFrameLevel() + 1))
     frame:SetFrameLevel(sign:GetFrameLevel() + 1)
-    -- On the row nothing reaches out of its field: the brackets become the frame.
+    -- Only the game's own glow reaches out of its field.
     local function Choose(kind, color)
-        kind = T.RowGlow(kind)
-        pick(kind == "rim" and "none" or kind, color)
-        frame.rim.Paint(T.GLOW_COLORS[color] or T.GLOW_COLORS.gold)
-        frame:SetShown(kind == "rim")
+        pick(kind == "proc" and kind or "none", color)
+        frame.Light(kind, T.GLOW_COLORS[color] or T.GLOW_COLORS.gold)
     end
     return { body = face, icon = rawget(face, "icon"), full = rawget(face, "full"), badge = text, glow = Choose, plate = sign, top = frame }
 end
@@ -814,8 +825,8 @@ end
 -- only look there is since 1.5.2 ("panel", as it was saved).
 T.STYLES = { "panel" }
 local STYLE = {
-    panel = { w = M.PANEL_W, h = M.PANEL_H, box = { 4, 3, 58, 3 }, plaque = { 1, 34, 64, 15 },
-        name = 12, due = 12, time = { 33, 20, 18 }, hug = { 0, 0, M.PANEL_W, M.PANEL_H, 1 },
+    panel = { w = M.PANEL_W, h = M.PANEL_H, box = { 4, 3, 58, 3 }, plaque = { 1, M.PANEL_FIELD, M.PANEL_W - 2, UIX.CARD.HEAD - 2 },
+        name = UIX.CARD.REST, due = UIX.CARD.SIZE, time = { 33, 20, 18 }, hug = { 0, 0, M.PANEL_W, M.PANEL_H, 1 },
         pic = { 1, 8, M.PANEL_W - 2, 25 }, slash = { 14, 10, M.PANEL_W - 14, 31 }, sides = { 1, M.PANEL_W - 2 } },
 }
 -- The row, as it stood until 1.5.1: the seal stored at the left with its time, the seal to switch to at the right, the plaque
@@ -827,18 +838,12 @@ if ns.tileRow then
 end
 local function Style() return STYLE.panel end
 
--- How far the chosen highlight reaches past the tile, left, right, top and bottom (Glow): the game's
--- proc artwork is drawn at 1.4 times what it lights, the brackets BRACKET_OUT outside it; the rim and none
--- stay within the tile. It lights the seal to switch to alone (hug). What stands beside the tile keeps clear of it
--- (else the highlight lay on Hammer of Wrath's tile).
+-- How far the chosen highlight reaches past what it lights (Glow): the game's proc artwork is drawn at 1.4 times its size.
+-- Every other one stays inside, and has the same air round it: across, then up and down.
 M.GLOW_OVER = 0.2
-local GLOW_REACH = { proc = "art", corners = M.BRACKET_OUT, rim = 0, none = 0 }
--- How far a highlight of the given kind, lighting gw x gh, reaches past it: across, then up and down.
 function T.GlowReachFor(kind, gw, gh)
-    local reach = GLOW_REACH[kind or ns.db.twistGlow]
-    if reach == nil then reach = M.BRACKET_OUT end   -- an unknown kind is drawn as the brackets (Pick)
-    if reach == "art" then return math.max(M.GLOW_OVER * gw, M.BRACKET_OUT), math.max(M.GLOW_OVER * gh, M.BRACKET_OUT) end
-    return reach, reach
+    if (kind or T.GlowKind()) ~= "proc" then return M.BRACKET_OUT, M.BRACKET_OUT end
+    return math.max(M.GLOW_OVER * gw, M.BRACKET_OUT), math.max(M.GLOW_OVER * gh, M.BRACKET_OUT)
 end
 -- The seal's display, the tile and Vengeance are one piece: flush, whichever of them are switched on, and as wide on either
 -- side of the tile. h: the fields' height; v: their width; y: how far under the tile's middle (it stands higher by its
@@ -852,12 +857,10 @@ function T.Whole()
     if ns.AbilityCard ~= nil and ns.AbilityCard.ReadyToStand ~= nil and ns.AbilityCard.ReadyToStand("PALADIN") == true then return true end
     return ns.TwistOn ~= nil and ns.TwistOn() == true
 end
-function T.RowGlow(kind)
-    return T.Whole() and kind ~= "proc" and kind ~= "none" and "rim" or kind
-end
+-- From the tile to what stands beside it, whatever the highlight is: the game's own glow shines out from behind the card.
 function T.RowGap()
     if ns.tileRow then return 4 end
-    return T.Whole() and T.RowGlow(ns.db.twistGlow) ~= "proc" and 0 or T.SideGap()
+    return T.Whole() and 0 or T.SideGap()
 end
 -- Whether what stands at the tile's right runs on into it, and whether the two are as high.
 function T.JoinsRight()
@@ -879,8 +882,9 @@ local function HugReach(style, x, y)
         math.max(0, y - (style.h - hug[2] - hug[4])), math.max(0, y - hug[2])
 end
 function T.GlowReach(kind)
+    kind = kind or T.GlowKind()
+    if kind ~= "proc" and T.Whole() then return 0, 0, 0, 0 end
     local style = Style()
-    if T.Whole() then kind = T.RowGlow(kind or ns.db.twistGlow) end
     return HugReach(style, T.GlowReachFor(kind, style.hug[3], style.hug[4]))
 end
 -- The room beside a lit field of gw x gh for the given highlight, as T.SideGap keeps it beside the tile: its
@@ -898,8 +902,9 @@ function T.SideGap()
     local l, r = T.GlowReach()
     return math.max(M.SIDE_MIN, math.ceil(math.max(l, r)) + 2)
 end
--- The room under the seal's caption over the tile: past the highlight.
+-- The room under the seal's caption over the tile: right at it, the game's glow behind both.
 local function CaptionGap()
+    if T.Whole() then return 1 end
     local _, _, t = T.GlowReach()
     return math.ceil(t) + 1
 end
@@ -1036,7 +1041,7 @@ local function BuildRule(index, style, look)
             -- The ready face is its child and shows with it.
             ready.gate = CreateFrame("StatusBar", nil, button)
             ready.gate:SetAllPoints(button)
-            local face = ReadyFace(ready.gate, button, style)
+            local face = ReadyFace(ready.gate, button, style, nil, root)
             ready.icon, ready.full, ready.badge, ready.light = face.icon, face.full, face.badge, face.glow
             -- A row keeps the copies' seconds on the seal they are of, at its left end.
             if not style.right then
@@ -1170,9 +1175,9 @@ local function ApplyRule(rule, from, to, at, enabled, toAt)
             rule.done.nameFor = from.key
         end)
     end
-    Step(rule, "glow", tostring(T.RowGlow(ns.db.twistGlow)) .. tostring(ns.db.twistGlowColor), function()
-        ready.light(ns.db.twistGlow, ns.db.twistGlowColor)
-        if ready.armedHug then ready.armedHug:SetShown(T.RowGlow(ns.db.twistGlow) == "rim") end
+    Step(rule, "glow", T.GlowKind() .. tostring(ns.db.twistGlowColor), function()
+        ready.light(T.GlowKind(), ns.db.twistGlowColor)
+        if ready.armedHug then ready.armedHug.Light(T.GlowKind()) end
     end)
     Step(rule, "at", at, function() ready.button:SetApplicationBar(ready.gate, { minApplications = at, maxApplications = at }) end)
     Step(rule, "baseAt", at, function() rule.base.button:SetApplicationBar(rule.base.bar, { maxApplications = at }) end)
@@ -1277,8 +1282,7 @@ local check = { recent = {}, next = 1 }
 -- UI.Notice with the Seal of Fury icon in the Combat Warnings column whenever Seal of Fury is active.
 local function TwistOn()
     if not ns.ClassDisplaysOn() then return false end
-    if ns.TwistOn then return ns.TwistOn() end
-    return ns.db ~= nil and ns.db.twist == true
+    return ns.TwistOn()
 end
 
 -- Pausing a built row must not disarm its native rules. A pull can start
@@ -1290,8 +1294,7 @@ end
 
 function check.SealChipOn()
     if not ns.ClassDisplaysOn() then return false end
-    if ns.SealChipOn then return ns.SealChipOn() end
-    return TwistOn() and ns.db ~= nil and ns.db.sealChip == true
+    return ns.SealChipOn()
 end
 
 function check.RetShockOn()
@@ -1374,7 +1377,7 @@ function check.PlaceTauntGuard(frame)
     end
     local hintA = S and S.HintAnchor and S.HintAnchor()
     local hintF = hintA and S.AnchorFrame and S.AnchorFrame(hintA)
-    local scale = (hintA and S.AnchorScale and S.AnchorScale(hintA)) or (ns.WarningScale and ns.WarningScale()) or 1
+    local scale = (hintA and S.AnchorScale and S.AnchorScale(hintA)) or ns.WarningScale()
     local gap = 4
     frame:SetScale(scale)
     frame:ClearAllPoints()
@@ -1392,7 +1395,7 @@ end
 function check.BuildTauntGuard()
     local S = ns.Specs
     if S and S.EnsureAuraContainer then S.EnsureAuraContainer() end
-    local h = (ns.UI and ns.UI.NOTICE and ns.UI.NOTICE.H) or 24
+    local h = ns.UI.NOTICE.H
     local step = (S and S.WARN_STEP) or (h + 4)
     local elemH = step + 1
     local ids = SealIDs(sealByKey.fury)
@@ -1433,23 +1436,16 @@ function check.BuildTauntGuard()
                 button:SetFrameLevel(container:GetFrameLevel() + 1)
                 button:SetSize(pillW, elemH)
                 button:EnableMouse(false)
-                if ns.UI and ns.UI.Notice then
-                    local notice = ns.UI.Notice(button, { urgent = true })
-                    local tex = Icon(sealByKey.fury) or (S and S.SpellTexture and S.SpellTexture("sealOfFury"))
-                    local w = notice:SetNotice("SEAL OF FURY", nil, "miss", tex)
-                    local nw = (type(w) == "number" and w > 0) and w or pillW
-                    notice:SetSize(nw, h)
-                    notice:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
-                    button:SetSize(nw, elemH)
-                    local pop = rawget(notice, "hpPop")
-                    if pop and button.AddAuraShownAnimation then pcall(button.AddAuraShownAnimation, button, pop) end
-                    guard.plate, guard.text, guard.notice, guard.pillW = notice, notice.text, notice, nw
-                else
-                    local plate, text = Plate(button, PLAQUES.warn, "SEAL OF FURY", M.GUARD_W, M.BADGE_H, M.BADGE_SIZE)
-                    plate:SetSize(M.GUARD_W, h)
-                    plate:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
-                    guard.plate, guard.text, guard.pillW = plate, text, M.GUARD_W
-                end
+                local notice = ns.UI.Notice(button, { urgent = true })
+                local tex = Icon(sealByKey.fury) or (S and S.SpellTexture and S.SpellTexture("sealOfFury"))
+                local w = notice:SetNotice("SEAL OF FURY", nil, "miss", tex)
+                local nw = (type(w) == "number" and w > 0) and w or pillW
+                notice:SetSize(nw, h)
+                notice:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
+                button:SetSize(nw, elemH)
+                local pop = rawget(notice, "hpPop")
+                if pop and button.AddAuraShownAnimation then pcall(button.AddAuraShownAnimation, button, pop) end
+                guard.plate, guard.text, guard.notice, guard.pillW = notice, notice.text, notice, nw
             end,
         })
         guard.stacked = true
@@ -1472,20 +1468,14 @@ function check.BuildTauntGuard()
                 button:SetFrameLevel(container:GetFrameLevel() + 1)
                 button:SetAllPoints(container)
                 button:EnableMouse(false)
-                if ns.UI and ns.UI.Notice then
-                    local notice = ns.UI.Notice(button, { urgent = true })
-                    notice:SetAllPoints(button)
-                    local tex = Icon(sealByKey.fury) or (S and S.SpellTexture and S.SpellTexture("sealOfFury"))
-                    local w = notice:SetNotice("SEAL OF FURY", nil, "miss", tex)
-                    if type(w) == "number" and w > 0 then holder:SetSize(w, h) end
-                    local pop = rawget(notice, "hpPop")
-                    if pop and button.AddAuraShownAnimation then pcall(button.AddAuraShownAnimation, button, pop) end
-                    guard.plate, guard.text, guard.notice = notice, notice.text, notice
-                else
-                    local plate, text = Plate(button, PLAQUES.warn, "SEAL OF FURY", M.GUARD_W, M.BADGE_H, M.BADGE_SIZE)
-                    plate:SetAllPoints(button)
-                    guard.plate, guard.text = plate, text
-                end
+                local notice = ns.UI.Notice(button, { urgent = true })
+                notice:SetAllPoints(button)
+                local tex = Icon(sealByKey.fury) or (S and S.SpellTexture and S.SpellTexture("sealOfFury"))
+                local w = notice:SetNotice("SEAL OF FURY", nil, "miss", tex)
+                if type(w) == "number" and w > 0 then holder:SetSize(w, h) end
+                local pop = rawget(notice, "hpPop")
+                if pop and button.AddAuraShownAnimation then pcall(button.AddAuraShownAnimation, button, pop) end
+                guard.plate, guard.text, guard.notice = notice, notice.text, notice
             end,
         })
     end
@@ -1657,7 +1647,7 @@ function T.Sample(parent, state, opts)
         local face = CreateFrame("Frame", nil, f)
         face:SetAllPoints(f)
         face:SetFrameLevel(f:GetFrameLevel() + 6)
-        ready = ReadyFace(face, nil, style)
+        ready = ReadyFace(face, nil, style, nil, f)
         f.parts.badge, f.parts.target = ready.badge, ready.icon
         local fresh = state == "swing" and (db.twistAtB or 3) > 1
         if style.right then
@@ -1685,9 +1675,9 @@ function T.Sample(parent, state, opts)
         end
         f.SetGlow = function(_, kind, color)
             ready.glow(kind, color)
-            if armed then armed:SetShown(T.RowGlow(kind) == "rim") end
+            if armed then armed.Light(kind) end
         end
-        f:SetGlow(db.twistGlow, db.twistGlowColor)
+        f:SetGlow(T.GlowKind(), db.twistGlowColor)
     end
     local withSeal, veng
     local seals = opts.reusable and {} or nil
@@ -1696,8 +1686,10 @@ function T.Sample(parent, state, opts)
         if seals then
             f.seal = T.UpdateSampleSeal(seals, f, f, withSeal)
         elseif withSeal then
-            f.seal = T.SealSample(f, f, nil, nil, nil, state == "swing" and b or nil)
+            f.seal = T.SealSample(f, f)
         end
+        -- After the switch the other seal is the active one.
+        if state == "swing" and withSeal then T.DressSeal(f.seal, b) end
         if opts.veng ~= false and ns.RetShock and ns.RetShock.TwistDocked() then
             veng = veng or ns.RetShock.VengeanceFace(f)
             f.veng = veng
@@ -1782,7 +1774,8 @@ function T.JudgeFace(parent, to)
     if style.right then
         dark:SetPoint("BOTTOMLEFT", soon, "BOTTOMLEFT", style.hug[1], style.hug[2])
         dark:SetSize(style.hug[3], style.hug[4])
-        Brackets(dark).Paint({ 0, 0, 0 })
+        soon.Light = Lights(dark, 1, true)
+        soon.Light("corners", { 0, 0, 0 })
     else
         dark:SetAllPoints(soon)
         Rim(dark, 1).Paint(MARK_TRACK)
@@ -1811,7 +1804,7 @@ function T.GapFace(ground, key)
     local face = CreateFrame("Frame", nil, ground)
     face:SetAllPoints(ground)
     face:SetFrameLevel(ground:GetFrameLevel() + 6)
-    local ready = ReadyFace(face, nil, Style())
+    local ready = ReadyFace(face, nil, Style(), nil, ground:GetParent())
     Dress({ ready.icon }, sealByKey[key])
     if ready.full then LayMarks(ready.full, key == ns.db.twistA and ns.db.twistAtB or ns.db.twistAtA or 3) end
     face:SetAlpha(0)
@@ -1821,10 +1814,12 @@ end
 function T.DressJudgeFace(f, to, swing)
     f:ClearAllPoints()
     f:SetPoint("CENTER", to, "CENTER", 0, 0)
-    -- A highlight that reaches out is the game's own tile's already.
-    local rim = T.RowGlow(ns.db.twistGlow) == "rim"
-    f.say.ready.glow(rim and "rim" or "none", ns.db.twistGlowColor)
-    for _, side in ipairs(f.no.sides) do side:SetShown(rim and swing == true) end
+    -- The glow that reaches out is the game's own tile's already.
+    local kind = T.GlowKind()
+    if kind == "proc" then kind = ns.tileRow and "none" or "rim" end
+    f.say.ready.glow(kind, ns.db.twistGlowColor)
+    if f.soon.Light then f.soon.Light(kind) end
+    for _, side in ipairs(f.no.sides) do side:SetShown(kind ~= "none" and swing == true) end
 end
 -- mode: "judge", "soon" (left: the seconds until it is ready), "no", a seal's key (that one is to be put up now), or nil.
 function T.PaintJudgeFace(f, mode, judgement, left)
@@ -1872,6 +1867,54 @@ function T.Size()
     return style.w, style.h
 end
 
+-- The tile as others hang on it and it hangs on others, whether or not it has been unlocked since the login (Specs.lua, S.DockItem).
+function T.DockItem()
+    local function Size() return mover and mover:GetWidth() or Style().w, mover and mover:GetHeight() or Style().h end
+    local function Sides()
+        local left, right, top = T.Beside("@twist")
+        local scale = ns.TwistScale()
+        return left * scale, right * scale, top * scale
+    end
+    return {
+        key = "@twist", label = L.TWIST_TILE, scaleKey = "twistScale", sides = Sides,
+        getScale = function() return ns.TwistScale() end,
+        getSize = function()
+            local w, h = Size()
+            local left, right, top = Sides()
+            return w * ns.TwistScale() + left + right, h * ns.TwistScale() + top
+        end,
+        getRect = function()
+            local scale, w, h = ns.TwistScale(), Size()
+            local cx, cy = T.MainPlace(scale)
+            local left, right, top = Sides()
+            return cx - (w / 2) * scale - left, cy - (h / 2) * scale, cx + (w / 2) * scale + right, cy + (h / 2) * scale + top, scale
+        end,
+        getScreenPos = function()
+            local x, y = T.MainPlace(ns.TwistScale())
+            return math.floor(x + 0.5), math.floor(y + 0.5)
+        end,
+        setScreenPos = function(sx, sy, skipPropagate)
+            local scale = ns.TwistScale()
+            if not (type(scale) == "number" and scale > 0) then scale = 1 end
+            ns.SetOption("tx", ns.TwistSaved(sx, scale))
+            ns.SetOption("ty", ns.TwistSaved(sy, scale))
+            ns.Specs.MoveMains("PALADIN")
+            if mover and mover:IsShown() then
+                mover:ClearAllPoints()
+                mover:SetPoint("CENTER", UIParent, "CENTER", T.MainPlace())
+            end
+            if not skipPropagate then pcall(ns.UI.Unlock.PropagateDocks, "@twist") end
+            pcall(ns.UI.LayMoverTabs)
+        end,
+        resetPos = function()
+            ns.SetOption("tx", ns.FreshOf("tx"))
+            ns.SetOption("ty", ns.FreshOf("ty"))
+            ns.SetOption("twistScale", ns.FreshOf("twistScale"))
+            ns.Specs.MoveMains("PALADIN")
+        end,
+    }
+end
+
 -- Unlocked, a sample tile stands where the real one sits and can be dragged to its place.
 -- A paladin's alone: no other class has the tile, and its place (tx, ty) may be another's mover's.
 function T.SetUnlocked(unlock)
@@ -1891,38 +1934,24 @@ function T.SetUnlocked(unlock)
         mover:SetMovable(true)
         mover:SetClampedToScreen(true)
         mover:RegisterForDrag("LeftButton")
-        local function SaveTwistScreen(sx, sy, skipPropagate)
-            local scale = ns.TwistScale()
-            if not (type(scale) == "number" and scale > 0) then scale = 1 end
-            ns.SetOption("tx", ns.TwistSaved(sx, scale))
-            ns.SetOption("ty", ns.TwistSaved(sy, scale))
-            T.Apply()
-            if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
-            if ns.Specs and ns.Specs.PlaceMains then pcall(ns.Specs.PlaceMains, "PALADIN") end
-            if mover and mover:IsShown() then
-                mover:ClearAllPoints()
-                mover:SetPoint("CENTER", UIParent, "CENTER", T.MainPlace())
-            end
-            if not skipPropagate and ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks then
-                pcall(ns.UI.Unlock.PropagateDocks, "@twist")
-            end
-            if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
-        end
+        local item = T.DockItem()
+        item.frame, item.mover = mover, mover
+        local SaveTwistScreen = item.setScreenPos
         mover:SetScript("OnMouseDown", function()
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.Select("@twist") end
+            ns.UI.Unlock.Select("@twist")
         end)
         mover:SetScript("OnDragStart", function(self)
-            local locked = ns.UI and ns.UI.CombatLocked and ns.UI.CombatLocked() or (InCombatLockdown and InCombatLockdown() == true)
+            local locked = ns.UI.CombatLocked() or (InCombatLockdown and InCombatLockdown() == true)
             if not ns.unlocked or locked then self.dragBlocked = true; return end
             self.dragBlocked = false
             self.dragging = true
             if self.StartMoving then self:StartMoving() end
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.BeginDrag("@twist") end
+            ns.UI.Unlock.BeginDrag("@twist")
         end)
         mover:SetScript("OnHide", function(self)
             if self.dragging then
                 self.dragBlocked = true
-                if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+                ns.UI.Unlock.EndDrag(true)
             end
             self.dragging = false
             if self.StopMovingOrSizing then self:StopMovingOrSizing() end
@@ -1930,17 +1959,17 @@ function T.SetUnlocked(unlock)
         mover:SetScript("OnDragStop", function(self)
             self.dragging = false
             if self.StopMovingOrSizing then self:StopMovingOrSizing() end
-            local locked = ns.UI and ns.UI.CombatLocked and ns.UI.CombatLocked() or (InCombatLockdown and InCombatLockdown() == true)
+            local locked = ns.UI.CombatLocked() or (InCombatLockdown and InCombatLockdown() == true)
             if self.dragBlocked or not ns.unlocked or locked then
                 self.dragBlocked = false
-                if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+                ns.UI.Unlock.EndDrag(true)
                 return
             end
             local sx, sy
-            if ns.UI and ns.UI.Unlock then sx, sy = ns.UI.Unlock.EndDrag(false) end
-            if type(sx) == "number" and type(sy) == "number" and (not ns.Plain or (ns.Plain(sx) and ns.Plain(sy))) then
+            sx, sy = ns.UI.Unlock.EndDrag(false)
+            if type(sx) == "number" and type(sy) == "number" and ns.Plain(sx) and ns.Plain(sy) then
                 SaveTwistScreen(sx, sy)
-                if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+                ns.UI.Unlock.RefreshToolbar()
                 return
             end
             local scale = self:GetScale() or 1
@@ -1951,7 +1980,7 @@ function T.SetUnlocked(unlock)
                 and type(scale) == "number" and scale > 0 and type(cx) == "number" and type(ux) == "number" then
                 SaveTwistScreen(cx * scale - ux, cy * scale - uy)
             end
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+            ns.UI.Unlock.RefreshToolbar()
         end)
         mover.saveTwistScreen = SaveTwistScreen
         -- The unlock look of every mover (UI.MoverChrome): gold 0.10, a gold and a black line, the name in
@@ -1970,61 +1999,11 @@ function T.SetUnlocked(unlock)
             local cx, cy = T.MainPlace(scale)
             return cx - (w / 2 + l) * scale, cy - (h / 2 + b) * scale, cx + (w / 2 + r) * scale, cy + (h / 2 + t) * scale, scale
         end
-        if ns.UI and ns.UI.MoverChrome then
-            -- Its tab at the foot: over the tile stands the holy row, which is no mover (Specs.lua, S.MOVER_TABS).
-            local chrome = ns.UI.MoverChrome(chromeFrame, { label = L.TWIST_TILE, color = ns.UI.MOVER_EDGE, handle = mover, px = 1, hover = false, rect = Rect,
-                tabSide = "below" })
-            mover.chrome, mover.bg, mover.edges, mover.label = chrome, chrome.bg, chrome.edges, chrome.label
-        else
-            -- UI.lua missing until the game restarts: a plain gold ground, its name at 12 over it.
-            mover.bg = chromeFrame:CreateTexture(nil, "BACKGROUND")
-            mover.bg:SetAllPoints(chromeFrame)
-            mover.bg:SetColorTexture(1.000, 0.812, 0.329, 0.10)
-            mover.edges = {}
-            for i = 1, 4 do
-                mover.edges[i] = chromeFrame:CreateTexture(nil, "OVERLAY")
-                mover.edges[i]:SetColorTexture(1.000, 0.812, 0.329, 0.85)
-            end
-            local e = mover.edges
-            e[1]:SetPoint("TOPLEFT"); e[1]:SetPoint("TOPRIGHT"); e[1]:SetHeight(1)
-            e[2]:SetPoint("BOTTOMLEFT"); e[2]:SetPoint("BOTTOMRIGHT"); e[2]:SetHeight(1)
-            e[3]:SetPoint("TOPLEFT"); e[3]:SetPoint("BOTTOMLEFT"); e[3]:SetWidth(1)
-            e[4]:SetPoint("TOPRIGHT"); e[4]:SetPoint("BOTTOMRIGHT"); e[4]:SetWidth(1)
-            local label = chromeFrame:CreateFontString(nil, "OVERLAY")
-            ns.SetFont(label, 12, "OUTLINE")
-            label:SetTextColor(0.933, 0.941, 0.953)
-            label:SetPoint("BOTTOMLEFT", chromeFrame, "TOPLEFT", 0, 2)
-            label:SetText(L.TWIST_TILE)
-            mover.label = label
-        end
-        if ns.UI and ns.UI.Unlock and ns.UI.Unlock.Register then
-            local function TileRect()
-                local scale = ns.TwistScale()
-                local w = (mover.GetWidth and mover:GetWidth()) or Style().w
-                local h = (mover.GetHeight and mover:GetHeight()) or Style().h
-                local cx, cy = T.MainPlace(scale)
-                return cx - (w / 2) * scale, cy - (h / 2) * scale, cx + (w / 2) * scale, cy + (h / 2) * scale, scale
-            end
-            ns.UI.Unlock.Register({
-                key = "@twist", label = L.TWIST_TILE, frame = mover, mover = mover,
-                scaleKey = "twistScale",
-                getScale = function() return ns.TwistScale() end,
-                getRect = TileRect,
-                getScreenPos = function()
-                    local x, y = T.MainPlace(ns.TwistScale())
-                    return math.floor(x + 0.5), math.floor(y + 0.5)
-                end,
-                setScreenPos = mover.saveTwistScreen,
-                resetPos = function()
-                    ns.SetOption("tx", ns.FreshOf("tx"))
-                    ns.SetOption("ty", ns.FreshOf("ty"))
-                    ns.SetOption("twistScale", ns.FreshOf("twistScale"))
-                    T.Apply()
-                    if ns.Specs and ns.Specs.PlaceMains then pcall(ns.Specs.PlaceMains, "PALADIN") end
-                    if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
-                end,
-            })
-        end
+        -- Its tab at the foot: over the tile stands the holy row, which is no mover (Specs.lua, S.MOVER_TABS).
+        local chrome = ns.UI.MoverChrome(chromeFrame, { label = L.TWIST_TILE, color = ns.UI.MOVER_EDGE, handle = mover, px = 1, hover = false, rect = Rect,
+            tabSide = "below" })
+        mover.chrome, mover.bg, mover.edges, mover.label = chrome, chrome.bg, chrome.edges, chrome.label
+        ns.UI.Unlock.Register(item)
         mover:SetScript("OnEnter", function(self)
             if self.chrome and self.chrome.SetHover then self.chrome.SetHover(true) end
         end)
@@ -2078,7 +2057,7 @@ function T.SetUnlocked(unlock)
                 tile:SetAllPoints()
                 moverTiles.tile = tile
             end
-            tile:SetGlow(db.twistGlow, db.twistGlowColor)
+            tile:SetGlow(T.GlowKind(), db.twistGlowColor)
             l, r, t, b = T.SampleExtent("ready", true)
         elseif soloSeal then
             local holder = moverTiles.holder
@@ -2103,7 +2082,7 @@ function T.SetUnlocked(unlock)
     mover:EnableMouse(show)
     mover:SetShown(show)
     -- The names' tabs anew (over their frames, or under where another stands there).
-    if show and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+    if show then pcall(ns.UI.LayMoverTabs) end
 end
 
 function T.MoverFrame()
@@ -2124,10 +2103,10 @@ end
 -- The seal's display and its warning on obsidian with the key line round it; the warning's edge and
 -- word in the miss signal (UI.SIGNAL.miss), its word light on dark (8.7 : 1).
 M.SEAL_INK = INK
-M.EMBER = UIX and UIX.SIGNAL and UIX.SIGNAL.miss.line or { 0.94, 0.18, 0.29 }
+M.EMBER = UIX.SIGNAL.miss.line
 -- A warning's word: light ember on the seal's dark ground, as the message cards (dark
 -- red on red, "NO SEAL" is hardly readable).
-M.WARN_TEXT = UIX and UIX.SIGNAL and UIX.SIGNAL.miss.text or { 1.00, 0.56, 0.60 }
+M.WARN_TEXT = UIX.SIGNAL.miss.text
 T.SEAL_STYLES = { "label", "caption" }
 M.CAPTION_H = 22
 -- The label: a field as every other beside a tile (34 square, its seconds in the middle of the picture), the same at the
@@ -2183,10 +2162,7 @@ end
 -- The warning: the shape on the seal's dark ground with an ember edge, its word in light ember.
 -- Returns the word.
 local function WarnSpellTex(spellID)
-    if ns.UI and ns.UI.SpellTexture then return ns.UI.SpellTexture(spellID) end
-    if type(spellID) ~= "number" or not (C_Spell and C_Spell.GetSpellTexture) then return nil end
-    local ok, tex = pcall(C_Spell.GetSpellTexture, spellID)
-    return (ok and tex ~= nil and (not ns.Plain or ns.Plain(tex))) and tex or nil
+    return ns.UI.SpellTexture(spellID)
 end
 
 local function SetWarnIcon(warn, spellID)
@@ -2263,7 +2239,7 @@ local function MissingSeal(warn, spellID)
     local shade = ns.Specs and ns.Specs.TILE and ns.Specs.TILE.WAIT_SHADE or 0.56
     icon:SetVertexColor(shade, shade, shade)
     check.cells[warn].open[1] = icon
-    if UIX and UIX.IconVignette then UIX.IconVignette(warn, icon, 1) end
+    UIX.IconVignette(warn, icon, 1)
     local ring = CreateFrame("Frame", nil, warn)
     ring:SetPoint("TOPLEFT", icon, "TOPLEFT", -1, 1)
     ring:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 1, -1)
@@ -2314,8 +2290,11 @@ function T.PlaceSeam(f, to)
         part.across:SetSize((i == 2 or fields.h == Style().h) and 3 or 2, 1)
     end
 end
+-- What stands at the tile's sides, over all the game draws on the tile: a highlight that reaches out covers neither the seal
+-- nor Vengeance. Given as they are made, so that what is in them goes by it.
+function T.BesideLevel(to) return to:GetFrameLevel() + 4 * M.BAND end
 -- Over the seal's display, whatever level that has (BuildSeal).
-function T.SeamLevel(to) return to:GetFrameLevel() + 4 * M.BAND + 8 end
+function T.SeamLevel(to) return T.BesideLevel(to) + 8 end
 
 -- place: size and place of the shape's holder against the tile (or a sample of it). The holder
 -- carries the size set for the seal as its scale, so k divides what must not grow with it: the
@@ -2341,9 +2320,9 @@ local SEAL_STYLE = {
             icon:SetPoint("BOTTOMRIGHT", -1, 1)
             Crop(icon, M.LABEL_W - 2, M.LABEL_H - 2)
             check.cells[parent].open[1] = icon
-            if UIX and UIX.IconVignette then UIX.IconVignette(parent, icon, 1) end
+            UIX.IconVignette(parent, icon, 1)
             local time = Figure(parent, nil, M.LABEL_TIME)
-            time:SetPoint("CENTER", parent, "CENTER", 0, Drop(M.LABEL_TIME))
+            time:SetPoint("CENTER", parent, "CENTER", M.TEXT_NUDGE, Drop(M.LABEL_TIME))
             time:SetJustifyH("CENTER")
             time.hpTimeMid = true
             return icon, time, nil
@@ -2371,7 +2350,7 @@ local SEAL_STYLE = {
             local icon = MiniIcon(parent, M.CAPTION_H - 2)
             local time = Figure(parent, bar, 16)
             -- Over the line, not on it.
-            local drop = 2 + (ns.UI and ns.UI.FigureDrop and ns.UI.FigureDrop(16) or 0)
+            local drop = 2 + UIX.FigureDrop(16)
             time:SetPoint("LEFT", icon, "RIGHT", 0, drop)
             time:SetPoint("RIGHT", parent, "RIGHT", -1, drop)
             time:SetJustifyH("CENTER")
@@ -2415,6 +2394,17 @@ function T.SealSizeLimit()
     if limit < 2.5 then return limit end
 end
 
+-- What stands beside a paladin's tile is no part of its frame: the active seal at its left or over it, Vengeance or the place kept
+-- for it at its right. How far each reaches, in the tile's units, for whatever keeps clear of it and for the edge of the screen.
+function T.Beside(key)
+    local at = check.TwistArmed() and "@twist" or check.AbilityCardOn() and "abilityCardTile" or check.RetShockOn() and "retShockTile" or nil
+    local left, right, top = 0, 0, 0
+    if key == at then left, top = T.SealLeftWidth(), check.SealChipOn() and T.SealTopHeight() or 0 end
+    if key == "@twist" and ns.RetShock and ns.RetShock.TwistDocked() then right = T.RowGap() + T.Fields().v
+    elseif key == "retShockTile" then right = T.RowGap() + ns.Specs.CARD.FIELD end
+    return left, right, top
+end
+
 -- Width occupied on the Twist / Holy Shock tile's left edge by the active seal indicator (in tile units),
 -- so Hammer.lua in tileSideDock="left" mode clears the seal cleanly without overlapping.
 function T.SealLeftWidth()
@@ -2456,7 +2446,7 @@ local function BuildSeal(style, anchorFrame)
 
     local container = CreateFrame("AuraContainer", nil, holder, "CustomAuraContainerTemplate")
     container:SetAllPoints(holder)
-    container:SetFrameLevel(sRoot:GetFrameLevel() + 4 * M.BAND)
+    container:SetFrameLevel(T.BesideLevel(sRoot))
     container:SetEnabled(false)
     container:SetAuraProcessingPolicy(CustomAuraContainerAuraProcessingPolicy.None)
     local formatter = SecondsFormatter()
@@ -2523,7 +2513,7 @@ function T.ApplySeal()
         if show and anchorFrame and seal.host ~= anchorFrame then
             local okP, errP = pcall(function()
                 seal.holder:SetParent(anchorFrame)
-                seal.container:SetFrameLevel(anchorFrame:GetFrameLevel() + 4 * M.BAND)
+                seal.container:SetFrameLevel(T.BesideLevel(anchorFrame))
             end)
             if okP then seal.host = anchorFrame else failed = failed or tostring(errP) end
         end
@@ -2579,7 +2569,7 @@ function check.ApplyTauntGuard(alphaOnly)
             if guard.notice then
                 local tex = Icon(sealByKey.fury) or (S and S.SpellTexture and S.SpellTexture("sealOfFury"))
                 local okW, w = pcall(guard.notice.SetNotice, guard.notice, "SEAL OF FURY", nil, "miss", tex)
-                local h = (ns.UI and ns.UI.NOTICE and ns.UI.NOTICE.H) or 24
+                local h = ns.UI.NOTICE.H
                 if okW and type(w) == "number" and w > 0 then
                     if guard.stacked then
                         guard.notice:SetSize(w, h)
@@ -2618,36 +2608,21 @@ T.ApplyTauntGuard = function() return check.ApplyTauntGuard() end
 -- It is the addon's own frame, apart from the game's buttons, and is there with the tile off too.
 -- NO SEAL takes priority in the warning column. NO BLESSING shares its line with NO AURA.
 M.HINT_TIME, M.HINT_GAP, M.HINT_SIZE = 6, 4, 14
-M.HINT_H = UIX and UIX.NOTICE and UIX.NOTICE.H or 24
+M.HINT_H = UIX.NOTICE.H
 M.HINT_ICON = { ["NO BLESSING"] = 19740, ["NO SEAL"] = 20375 }
 local hint
 local hintRun = 0
 
--- A notice: UI.Notice, or without UI.lua (an update without a restart) the warning's face with an icon.
+-- A notice (UI.Notice).
 local function NoticePlate(parent)
-    if UIX and UIX.Notice then
-        local n = UIX.Notice(parent)
-        n.hpNotice = true
-        return n
-    end
-    local plate = CreateFrame("Frame", nil, parent)
-    plate:SetHeight(M.HINT_H)
-    plate.text = WarnFace(plate, "", M.HINT_SIZE)
-    function plate:SetNotice(word, _, _, texture)
-        self.text:SetText(word or "")
-        local extra = texture and SetWarnIcon(self, texture) or 0
-        local ok, width = pcall(self.text.GetStringWidth, self.text)
-        width = ok and ns.Plain(width) and type(width) == "number" and width or 0
-        return math.max(M.W, math.ceil(width) + 14 + extra)
-    end
-    return plate
+    local n = UIX.Notice(parent)
+    n.hpNotice = true
+    return n
 end
 
 -- Paints a notice with its word and icon; returns its width.
 local function PaintNotice(plate, word)
-    local tex = WarnSpellTex(M.HINT_ICON[word] or 19740)
-    if plate.hpNotice then return plate:SetNotice(word, nil, "miss", tex, word == "NO SEAL") end
-    return plate:SetNotice(word, nil, "miss", M.HINT_ICON[word] or 19740)
+    return plate:SetNotice(word, nil, "miss", WarnSpellTex(M.HINT_ICON[word] or 19740), word == "NO SEAL")
 end
 
 -- Out-of-combat NO BLESSING reminder inside dungeons & raids (party/raid): stays live while alive,
@@ -2693,13 +2668,7 @@ function T.CombatHint(entering)
     local words = {}
     -- A healer or tank using Auto needs only the blessing reminder. Keep the seal reminder for
     -- Ret (Unsealed Wrath, 21/0/30 Holy Shock, or leveling Ret) whenever the persistent seal display is off.
-    local twistOn = TwistOn()
-    local sealUser
-    if ns.PaladinSealUser then
-        sealUser = ns.PaladinSealUser()
-    else
-        sealUser = twistOn or ns.TwistOn("auto")
-    end
+    local sealUser = ns.PaladinSealUser()
     if buffs.seal == false and sealUser and not check.SealChipOn() then
         words[#words + 1] = "NO SEAL"
     end
@@ -2725,7 +2694,7 @@ function T.CombatHint(entering)
         hint:SetSize(M.W, M.HINT_H)
         hint.plates = { NoticePlate(hint), NoticePlate(hint) }
     end
-    hint:SetScale(ns.WarningScale and ns.WarningScale() or ns.TwistScale())
+    hint:SetScale(ns.WarningScale())
     hint:ClearAllPoints()
     local hx, hy = ns.Hammer.HintPlace()
     hint:SetPoint("BOTTOMLEFT", UIParent, "CENTER", hx, hy)
@@ -2743,9 +2712,7 @@ function T.CombatHint(entering)
     end
     hint.hpWidth = widest
     hint:Show()
-    if UIX and UIX.Arrive then
-        for i, plate in ipairs(hint.plates) do if words[i] then UIX.Arrive(plate) end end
-    end
+    for i, plate in ipairs(hint.plates) do if words[i] then UIX.Arrive(plate) end end
     local run = hintRun
     ns.After(M.HINT_TIME, function()
         if run == hintRun then hint:Hide() end
@@ -2774,7 +2741,7 @@ function T.SampleExtent(state, seal, anySpec)
     if state == "ready" then
         local gw, gh = style.hug[3], style.hug[4]
         local gx, gy = math.max(0.2 * gw, M.BRACKET_OUT), math.max(0.2 * gh, M.BRACKET_OUT)
-        if T.Whole() and T.RowGlow(ns.db.twistGlow) ~= "proc" then gx, gy = 0, 0 end
+        if T.Whole() and T.GlowKind() ~= "proc" then gx, gy = 0, 0 end
         l, r, t, b = HugReach(style, gx, gy)
     end
     -- The holy spells stand in their own row over the main place (Hammer.lua, RowPlace), none beside the tile.
@@ -2792,34 +2759,40 @@ function T.SampleExtent(state, seal, anySpec)
     return l, r, t, b
 end
 
--- The seal's display as plain frames beside a sample tile (or standalone), for the settings: Command, 24 seconds.
--- up: the seal shown, the pattern's first unless given.
-local function SealSample(parent, tile, standalone, hostW, hostH, up, shapes)
+local function SealColor(seal)
+    for i = 1, #SEAL_FAMILIES do
+        if SEAL_FAMILIES[i][1] == seal.seal then return SEAL_FAMILIES[i].color end
+    end
+    return SEAL_FAMILIES[2].color
+end
+-- Which seal a sample shows: its picture, and the colour its time runs in.
+function T.DressSeal(f, seal)
+    local color = SealColor(seal)
+    if rawget(f, "sampleBar") then f.sampleBar:SetStatusBarColor(color[1], color[2], color[3]) end
+    if rawget(f, "sampleIcon") then f.sampleIcon:SetTexture(Icon(seal)) end
+end
+-- The seal's display as plain frames beside a sample tile (or standalone), for the settings: the pattern's first, 24 seconds.
+local function SealSample(parent, tile, standalone, hostW, hostH, shapes)
     local db = ns.db
     local want = standalone and (db and db.sealChip == true) or check.SealChipOn()
     if not want then return nil end
     local style, key = SealStyle()
     local f = shapes and shapes[key]
-    local main = up or sealByKey[db.twistA] or T.SEALS[1]
-    local color = SEAL_FAMILIES[2].color
-    for i = 1, #SEAL_FAMILIES do
-        if SEAL_FAMILIES[i][1] == main.seal then color = SEAL_FAMILIES[i].color end
-    end
+    local main = sealByKey[db.twistA] or T.SEALS[1]
     if not f then
         f = CreateFrame("Frame", nil, parent)
         PlaceSeal(f, style, tile, standalone == true, hostW, hostH)
-        f:SetFrameLevel(tile:GetFrameLevel() + 5)
+        f:SetFrameLevel(T.BesideLevel(tile))
         f.hpCardW, f.hpSeal = M.LABEL_W, true
-        local icon, time, bar = style.face(f, color, main.seal)
+        local icon, time, bar = style.face(f, SealColor(main), main.seal)
         f.sampleIcon, f.sampleBar = icon, bar
         if bar then bar:SetValue(0.8) end
         time:SetText("24")
         if shapes then shapes[key] = f end
     else
         PlaceSeal(f, style, tile, standalone == true, hostW, hostH)
-        if rawget(f, "sampleBar") then f.sampleBar:SetStatusBarColor(color[1], color[2], color[3]) end
     end
-    if rawget(f, "sampleIcon") then f.sampleIcon:SetTexture(Icon(main)) end
+    T.DressSeal(f, main)
     if key == "label" then
         local joined = check.Joined(standalone)
         Join(check.cells[f], joined)
@@ -2831,10 +2804,10 @@ local function SealSample(parent, tile, standalone, hostW, hostH, up, shapes)
     end
     return f
 end
-function T.SealSample(parent, tile, standalone, hostW, hostH, up, shapes)
+function T.SealSample(parent, tile, standalone, hostW, hostH, shapes)
     -- Beside another tile's sample (Holy Shock's) it is sized and placed by that one, whatever tile this player has.
     M.other = hostH and { hostW, hostH, T.Fields().h } or nil
-    local ok, seal = pcall(SealSample, parent, tile, standalone, hostW, hostH, up, shapes)
+    local ok, seal = pcall(SealSample, parent, tile, standalone, hostW, hostH, shapes)
     M.other = nil
     if not ok then error(seal, 0) end
     return seal
@@ -2843,7 +2816,7 @@ end
 -- One icon and one caption per host. Their contents and geometry are mutable.
 function T.UpdateSampleSeal(shapes, parent, tile, enabled, standalone, hostW, hostH)
     local active
-    if enabled then active = T.SealSample(parent, tile, standalone, hostW, hostH, nil, shapes) end
+    if enabled then active = T.SealSample(parent, tile, standalone, hostW, hostH, shapes) end
     for _, f in pairs(shapes) do f:SetShown(f == active) end
     return active
 end
@@ -3004,8 +2977,9 @@ local function PreviewStep(run, state)
     -- Only the faces that are time to twist have a highlight. Asked of the one of copies being stored,
     -- the call failed in the client, and the preview stood there ("stuck").
     local sample = parts[state]
-    if tile and type(sample.SetGlow) == "function" then sample:SetGlow(db.twistGlow, db.twistGlowColor) end
+    if tile and type(sample.SetGlow) == "function" then sample:SetGlow(T.GlowKind(), db.twistGlowColor) end
     if parts.seal then
+        T.DressSeal(parts.seal, sealByKey[TwistOn() and state == "swing" and db.twistB or db.twistA] or T.SEALS[1])
         parts.seal:SetShown((TwistOn() or (not check.RetShockOn() and not check.AbilityCardOn() and check.SealChipOn())) and not RealSeal())
     end
     local hammer = ns.HolyCuesOn(db) and (parts.hammer and parts.hammer.count or 0) > 0
@@ -3040,7 +3014,7 @@ local function PreviewGuard(run, state)
     if run ~= previewRun then return end
     local ok, err = pcall(PreviewStep, run, state)
     if not ok then
-        if ns.DEV and ns.Trace then ns.Trace("PRV", "step", state, tostring(err)) end
+        if ns.DEV then ns.Trace("PRV", "step", state, tostring(err)) end
         if run == previewRun then T.HidePreview() end
     end
 end
@@ -3134,7 +3108,7 @@ function check.TileWhy(db, a, b)
     if ns.sealClass == nil then return "class:unread" end
     if not ns.sealClass then return "class:notPaladin" end
     if not TwistOn() then
-        if ns.TwistMode and ns.TwistMode(db.twist) == "off" then return "option:off" end
+        if ns.TwistMode(db.twist) == "off" then return "option:off" end
         if ns.wrathKnown == false then return "talent:noUnsealedWrath" end
         return "auto:spec"
     end
@@ -3223,7 +3197,7 @@ function T.CheckLines()
     local hintW = (specHint and specHint:IsShown() == true and specHint.GetWidth and math.floor((specHint:GetWidth() or 0) + 0.5))
         or (hint and hint:IsShown() == true and (hint.hpWidth or 0)) or 0
     local guardW = (guard and guard.holder and guard.holder.GetWidth and math.floor((guard.holder:GetWidth() or M.GUARD_W) + 0.5)) or M.GUARD_W
-    local guardH = (ns.UI and ns.UI.NOTICE and ns.UI.NOTICE.H) or M.BADGE_H
+    local guardH = ns.UI.NOTICE.H
     -- The seal as it is drawn: the caption is as wide as its host and stops growing where that has no more room.
     local k = check.ShapeScale()
     local w, h = M.LABEL_W, LabelHeight(k)
@@ -3251,7 +3225,7 @@ end
 -- BLOCK), run (emerald, running: BLOCK while Shield Block holds) and now (gold, a tip that is no action: MARK). The old
 -- names stay; miss and guard are the same plaques under the signals' names.
 local function Hollow(name, tone)
-    local signal = ns.UI and ns.UI.SIGNAL and ns.UI.SIGNAL[tone]
+    local signal = ns.UI.SIGNAL[tone]
         or { line = { 0.290, 0.322, 0.384 }, text = { 0.765, 0.788, 0.831 } }
     return { name = name, hollow = true, tone = tone, line = signal.line, text = signal.text }
 end

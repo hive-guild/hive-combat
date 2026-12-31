@@ -30,7 +30,7 @@ local ST = {
     placing = false, browsing = false, deferred = false, dismissed = false,
 }
 
-local function Class() return ns.PlayerClass and ns.PlayerClass() or nil end
+local function Class() return ns.PlayerClass() end
 local function Db() return ns.db or {} end
 
 local H = {}
@@ -41,7 +41,7 @@ I.H = H
 -- no reload is needed.
 function I.ReloadDue()
     if not ns.db then return nil end
-    if ns.LogWanted and ns.LogWanted(ns.db) == false then return nil end
+    if ns.LogWanted(ns.db) == false then return nil end
     if ns.LogColorsPending then
         local ok, pending = pcall(ns.LogColorsPending)
         if ok and type(pending) == "boolean" then
@@ -163,7 +163,12 @@ local function ActiveSpecKey()
         if S.Has("demonicBrand") then return "wlDemo" end
         if S.Has("wrack") or S.Has("nightfall") then return "wlAff" end
     elseif cls == "HUNTER" then
-        if S.Has("striderKick") or S.Has("exposePrey") then return "hunter" end
+        -- With Expose Prey and no melee talent a learned hawk or Sniper Shot has the tile, unless that one is switched off
+        -- (Hunter.lua, H.TurretOn).
+        local shot = S.Has("summonHawk") or S.Has("sniperShot")
+        if S.Has("striderKick") or S.Has("exposePrey") and (S.Talent("laceratingStrikes") ~= false or not shot or ns.Hunter.TurretOn()) then
+            return "hunter"
+        end
         if S.Has("summonHawk") then return "hunterBM" end
         if S.Has("sniperShot") then return "hunterMM" end
     elseif cls == "ROGUE" and ns.Rogue then
@@ -182,7 +187,7 @@ local SPEC_TILE_MAP = {
     enh            = { opt = "enhTile",          page = "reminders",      nameKey = "PAGE_ENH" },
     elemental      = { opt = "eleTile",          page = "elemental",      nameKey = "ELE_PAGE" },
     healShaman     = { opt = "healShaman",       page = "healShaman",     nameKey = "HEAL_SHA_PAGE" },
-    warriorTanking = { opt = "warriorTauntTile", page = "warriorTanking", nameKey = "PAGE_WARRIOR_TANKING" },
+    warriorTanking = { opts = { "warriorTauntTile", "warriorBlock" }, page = "warriorTanking", nameKey = "PAGE_WARRIOR_TANKING" },
     arms           = { opt = "armsTile",         page = "arms",           nameKey = "ARMS_PAGE" },
     fury           = { opt = "furyTile",         page = "fury",           nameKey = "FURY_PAGE" },
     druidTanking   = { opt = "bearGrowlTile",    page = "druidTanking",   nameKey = "PAGE_DRUID_TANKING" },
@@ -205,24 +210,97 @@ local SPEC_TILE_MAP = {
     healPriest     = { opt = "healPriest",       page = "healPriest",     nameKey = "HEAL_PRI_PAGE" },
 }
 
+I.SpecKey = ActiveSpecKey
 -- The options page of the player's own spec, or nil (Options.lua: the search's choice among a class's pages).
 function I.SpecPage()
     local info = SPEC_TILE_MAP[ActiveSpecKey() or ""]
     return info and info.page or nil
 end
 
--- Whether a fight shows that tile with the settings as they are.
-local function TileOn(key)
-    local info, db = SPEC_TILE_MAP[key], Db()
-    local on = false
-    for _, opt in ipairs(info.opts or { info.opt }) do
-        if db[opt] ~= "off" and db[opt] ~= false then on = true end
+-- Whether the player has switched a spec's tile off, both of Protection's two.
+local function Off(spec, db)
+    local info = SPEC_TILE_MAP[spec or ""]
+    for _, opt in ipairs(info and (info.opts or { info.opt }) or {}) do
+        if db[opt] ~= "off" and db[opt] ~= false then return false end
     end
-    if not on or not ns.ClassDisplaysOn(db) or ns.WarningsOnly(db) then return false end
+    return info ~= nil
+end
+
+-- The spec of an example, by the example's name (Options.lua, the stage).
+local function SpecOf(key) return key == "seals" and "ret" or key == "enhancement" and "enh" or key end
+-- Whether the Ability Card stands in the place of that spec's tile: it leaves the twist tile alone, while that is on.
+local function CardInstead(spec) return (spec ~= "ret" or not ns.TwistOn()) and ns.AbilityCard.Chosen(Class()) end
+
+-- Whether its tile rests by the player's choice: switched off, paused with all of the class's displays, or with the Ability
+-- Card in its place. Protection's two are dimmed one by one (Prot.lua), and the Ability Card itself on its page (AbilityCard.lua).
+function I.Rests(key)
+    local spec, db = SpecOf(key), Db()
+    if not SPEC_TILE_MAP[spec] then return false end
+    return not ns.ClassDisplaysOn(db) or CardInstead(spec) or spec ~= "prot" and Off(spec, db)
+end
+-- The settings under which a tile that rests would stand: switched on, with nothing paused. Its example is made with them, so
+-- that it stays the player's own. Nil where the tile does not rest.
+function I.AsOn(key)
+    if not I.Rests(key) then return nil end
+    local spec, on = SpecOf(key), {}
+    for name, v in pairs(Db()) do on[name] = v end
+    on.classDisplays, on.warningsOnly = true, false
+    if Off(spec, on) then
+        local info = SPEC_TILE_MAP[spec]
+        for _, opt in ipairs(info.opts or { info.opt }) do on[opt] = ns.DEFAULTS[opt] end
+    end
+    return on
+end
+
+-- Asks an example with these settings in the place of the player's own (AsOn; nil: with those), which are back whatever happens.
+function I.Ask(on, fn, ...)
+    local db = ns.db
+    ns.db = on or db   -- nil or false: as they are
+    local ok, res = pcall(fn, ...)
+    ns.db = db
+    return ok, res
+end
+
+local WORDS_KEY = { ret = "seals", enh = "enhancement" }   -- S.WORDS, where they go by another name than the spec
+
+-- Whether the talents do not call for the tile of an example yet: it is the player's own page (S.PlayerPage), but no fight
+-- shows its tile, neither with these settings nor with the ones the addon comes with. A healer's that is switched on without
+-- anything it speaks of stays away as well.
+function I.TooEarly(key)
+    local spec, S = SpecOf(key), ns.Specs
+    local info = SPEC_TILE_MAP[spec]
+    if ns.Healers.Mute() == spec then return true end
+    if not info or info.page ~= S.PlayerPage() then return false end
+    for _, db in ipairs({ I.AsOn(key) or Db(), ns.DEFAULTS }) do
+        local ok, tile = I.Ask(db, S.PageTile, info.page)
+        if not ok or tile then return false end
+    end
+    return true
+end
+-- What stands in the place of an example's words where it has none, and whether the tile is there to look at only: too early,
+-- with every part of it switched off, or it comes with what the game shows on it alone (Fury's with Flurry).
+function I.NoWord(key)
+    local info = SPEC_TILE_MAP[SpecOf(key)]
+    if I.TooEarly(key) then return L.STATUS_TILE_NONE, true end
+    if not info then return "", false end
+    local _, tile = I.Ask(I.AsOn(key), ns.Specs.PageTile, info.page)
+    if not tile then return L.STATUS_TILE_OFF, true end
+    local a = ns.Specs.anchors[tile]
+    return a and a.waits and a.waits() and L.STATUS_TILE_DUE:format(a.label) or "", false
+end
+-- Whether the player's own tile would be there, but for the settings.
+function I.OwnOff()
+    local key = ActiveSpecKey()
+    return key ~= nil and not I.TooEarly(key)
+end
+
+-- Whether a fight shows that example's tile with the settings as they are. Retribution has two on one page.
+local function TileOn(key)
+    if not ns.ClassDisplaysOn(Db()) then return false end
+    if key == "abilityCard" then return true end
     if key == "ret" then return ns.TwistOn() end
     if key == "retShock" then return ns.RetShock.TileOn() end
-    if key == "fury" then return ns.Fury.RotationOn() or ns.Fury.RecklessOn() or ns.Fury.FlurryOn() end
-    return true
+    return ns.Specs.PageTile(SPEC_TILE_MAP[key].page) ~= nil
 end
 
 local CLASS_NAV_KEY = {
@@ -265,8 +343,8 @@ end
 
 local function FrameSize(f)
     local ok, w, h = pcall(f.GetSize, f)
-    local plainW = ok and type(w) == "number" and (not ns.Plain or ns.Plain(w)) and w or nil
-    local plainH = ok and type(h) == "number" and (not ns.Plain or ns.Plain(h)) and h or nil
+    local plainW = ok and type(w) == "number" and ns.Plain(w) and w or nil
+    local plainH = ok and type(h) == "number" and ns.Plain(h) and h or nil
     local rw, rh = rawget(f, "width"), rawget(f, "height")
     return plainW or (type(rw) == "number" and rw) or 120, plainH or (type(rh) == "number" and rh) or 40
 end
@@ -280,10 +358,8 @@ local function BuildSpecSample(parent, specKey)
         return ns.Prot.PageSample(parent)
     elseif specKey == "enh" and ns.Enhancement and ns.Enhancement.Sample then
         return ns.Enhancement.Sample(parent)
-    elseif (specKey == "warriorTanking" or specKey == "druidTanking") and ns.Tanks and ns.Tanks.SampleFull then
-        return ns.Tanks.SampleFull(parent, specKey == "druidTanking" and "DRUID" or "WARRIOR")
     end
-    local page = FindSpecPage(SPEC_TILE_MAP[specKey].page)
+    local page = FindSpecPage(specKey == "abilityCard" and specKey or SPEC_TILE_MAP[specKey].page)
     if page and type(page.sample) == "function" then
         local ok, built = pcall(page.sample, parent)
         if ok and built then return built end
@@ -337,7 +413,7 @@ local function SampleFor(stage, specKey)
         stage.samples[key] = sample
     end
     if type(sample.Refresh) == "function" then sample:Refresh() end
-    if specKey == "ret" and type(sample.SetGlow) == "function" then sample:SetGlow(db.twistGlow, db.twistGlowColor) end
+    if specKey == "ret" and type(sample.SetGlow) == "function" then sample:SetGlow(ns.Twist.GlowKind(), db.twistGlowColor) end
     return sample
 end
 
@@ -353,15 +429,95 @@ local function SizeButton(b, least, text, icon)
     if icon then ns.UI.Action(b, icon) end
 end
 
+-- The spec whose tile is the example, or the Ability Card in its place. One no fight shows yet is none.
+local function ExampleKey()
+    local key = ActiveSpecKey()
+    if CardInstead(key) then return "abilityCard" end
+    return key and not I.TooEarly(key) and key or nil
+end
+-- What the example's own sentence (INTRO_CUE_...) speaks of beside its word: talents, and what the settings show.
+local CUE_NEEDS = { enh = "maelstromWeapon", healShaman = "riptide", healDruid = "omenOfClarity", fury = "recklessSwings flurry", rogueAssa = "venom",
+    rogueCombat = "adrenalineRush bladeFlurry", rogueSub = "deathMark", mageFire = "heatingUp", healPriest = "powerInfusion" }
+local CUE_SETTINGS = {
+    prot = function(db) return db.protShield ~= "off" and db.protCharges ~= false end,
+    -- Gore Drinker takes Flurry's place beside the strike.
+    fury = function(db) return db.furyReckless ~= false and db.furyFlurry ~= false and not (db.furyGoreDrinker ~= false and ns.Specs.Has("goreDrinker")) end,
+    hunter = function(db) return not ns.Hunter.TurretOn() or db.hunterWeaveView ~= "compact" end,
+    mageFrost = function(db) return db.mageFrostFoF ~= "any" end,
+}
+-- The word a spec's example stands on for this player (S.OwnWord), asked as if its tile stood.
+local function OwnWord(key)
+    local on = I.AsOn(key)
+    return ns.Specs.OwnWord(WORDS_KEY[key] or key, function(d)
+        if not d.when then return true end
+        local ok, can = I.Ask(on, d.when)
+        return ok and can
+    end)
+end
+-- The same and whether that sentence goes with it. Where it does not, the word's own does.
+local function ExampleWord(key)
+    local d, cue = OwnWord(key)
+    for talent in (CUE_NEEDS[key] or ""):gmatch("%S+") do cue = cue and ns.Specs.Talent(talent) ~= false end
+    return d, cue and (not CUE_SETTINGS[key] or CUE_SETTINGS[key](I.AsOn(key) or Db()))
+end
+local function GuideKey(page)
+    if page == "seals" then return ActiveSpecKey() == "retShock" and "retShock" or "ret" end
+    return page == "reminders" and "enh" or page
+end
+-- Puts the class guide's tile on such a word where its options page is the player's own; another spec's is an example. Whether the
+-- talents do not call for that tile yet: then it is there to look at only, as on its page.
+function I.SayOwn(page, sample)
+    local key, d, usual = GuideKey(page), nil, nil
+    local own = page == ns.Specs.PlayerPage()
+    local early = own and I.TooEarly(key)
+    if own and not early then d, usual = OwnWord(key) end
+    if rawget(sample, "Say") then I.Ask(d and I.AsOn(key), sample.Say, not usual and d or nil) end
+    return early
+end
+-- What the guide writes beside that tile where its description speaks of more than the build has (ClassGuide.lua, needs): the
+-- words it says with what each means, three at most, the one in the picture among them. Without any, what its page says instead.
+function I.Legend(page)
+    local key, S, out = GuideKey(page), ns.Specs, {}
+    if not I.TooEarly(key) then
+        I.Ask(I.AsOn(key), function()
+            local own, room, said = OwnWord(key), 2, {}
+            if own then said[S.SaidWord(own)] = true end
+            for _, d in ipairs(S.WORDS[WORDS_KEY[key] or key] or {}) do
+                local word = S.SaidWord(d)
+                if d == own or room > 0 and not said[word] and (not d.when or d.when()) then
+                    if d ~= own then room = room - 1 end
+                    said[word], out[#out + 1] = true, word .. ": " .. d.text
+                end
+            end
+        end)
+    end
+    return #out > 0 and table.concat(out, " ") or (I.NoWord(key))
+end
+
+-- Whether that tile says all these words with the build and the settings as they are.
+function I.Says(page, words)
+    local key, S, can = GuideKey(page), ns.Specs, {}
+    I.Ask(I.AsOn(key), function()
+        for _, d in ipairs(S.WORDS[WORDS_KEY[key] or key] or {}) do if not d.when or d.when() then can[S.SaidWord(d)] = true end end
+    end)
+    for word in words:gmatch("%S+") do if not can[word] then return false end end
+    return true
+end
+
 local function BuildStage(f)
-    local stage = ns.UI.PreviewStage(f, CFG.PAD)
+    local stage = ns.UI.PreviewStage(f)
+    stage:Light(true)
     stage.samples, stage.sample, stage.tile = {}, false, false
     -- Returns the words that go with the example.
     function stage:Refresh()
         if self.sample then self.sample:Hide() end
-        local key = ActiveSpecKey()
-        local sample = key and SPEC_TILE_MAP[key] and SampleFor(self, key) or nil
+        local key, word, cue = ExampleKey(), nil, nil
+        local sample = key and SampleFor(self, key) or nil
         self.tile = sample or false
+        if sample then
+            word, cue = ExampleWord(key)
+            if rawget(sample, "Say") then I.Ask(I.AsOn(key), sample.Say, not cue and word or nil) end
+        end
         sample = sample or SampleFor(self)
         self.sample = sample
         local on
@@ -369,6 +525,7 @@ local function BuildStage(f)
         local w, h = FrameSize(sample)
         local room = CFG.W - 2 * CFG.PAD
         local height = 4 * math.ceil(math.max(CFG.STAGE_H, math.min(CFG.STAGE_MAX, h + 24)) / 4)
+        self:Place(self.tile and ns.Specs.PlayerPage() or "messages")
         self:FitScene(room, height)
         sample:SetScale(math.min(1, (room - 24) / math.max(w, 1), (height - 24) / math.max(h, 1)))
         sample:ClearAllPoints()
@@ -376,8 +533,9 @@ local function BuildStage(f)
         sample:SetAlpha(on and 1 or 0.4)
         sample:Show()
         if not self.tile then return on and L.INTRO_CARD or L.INTRO_CARD_OFF end
-        local cue = key == "hunter" and ns.Hunter and ns.Hunter.TurretOn() and "hunterRanged" or key
-        return on and (L.INTRO_TILE .. " " .. L["INTRO_CUE_" .. cue]) or L.INTRO_TILE_OFF
+        if not on then return L.INTRO_TILE_OFF end
+        if cue then return L.INTRO_TILE .. " " .. L["INTRO_CUE_" .. (key == "hunter" and ns.Hunter.TurretOn() and "hunterRanged" or key)] end
+        return L.INTRO_TILE .. (word and " " .. word.text or "")
     end
     return stage
 end
@@ -766,7 +924,7 @@ function I.CheckLines()
     local db = ns.db or {}
     local open = I.IsShown()
     local cur = open and ST.pages and ST.pages[ST.at] and tostring(ST.pages[ST.at]) or "-"
-    local key = ActiveSpecKey()
+    local key = ExampleKey()
     local on
     if key then on = TileOn(key) else on = ns.ProcCardsOn(db) end
     return {
@@ -825,13 +983,11 @@ function I.OnEvent(_, event)
     if event == "PLAYER_ENTERING_WORLD" then
         -- The teardown guard only applies until we enter the world again.
         ST.reloading = false
-        if ns.After then
-            if ns.db and ns.db.layoutNotice then ns.After(CFG.DELAY + 0.5, I.LayoutNotice) end
-            if ns.db and not ns.db.rowHint then ns.After(CFG.DELAY + 4, I.RowHint) end
-            local pendingResume = ns.db and (tonumber(ns.db.introPage) or 0) > 0
-            if not ns.db or not ns.db.introSeen or pendingResume then
-                ns.After(pendingResume and 1.5 or CFG.DELAY, Due)
-            end
+        if ns.db and ns.db.layoutNotice then ns.After(CFG.DELAY + 0.5, I.LayoutNotice) end
+        if ns.db and not ns.db.rowHint then ns.After(CFG.DELAY + 4, I.RowHint) end
+        local pendingResume = ns.db and (tonumber(ns.db.introPage) or 0) > 0
+        if not ns.db or not ns.db.introSeen or pendingResume then
+            ns.After(pendingResume and 1.5 or CFG.DELAY, Due)
         end
     elseif event == "PLAYER_LOGOUT" then
         -- Keep the tour's exact place across both Reload-button clicks and manual /reload while open:
@@ -865,9 +1021,9 @@ function I.OnEvent(_, event)
             ST.closingForFight = false
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
-        if ns.db and (ST.interrupted or not ns.db.introSeen) and ns.After then ns.After(CFG.AGAIN, Due) end
-        if ns.db and ns.db.layoutNotice and ns.After then ns.After(CFG.AGAIN + 0.5, I.LayoutNotice) end
-        if ns.db and not ns.db.rowHint and ns.After then ns.After(CFG.AGAIN + 0.5, I.RowHint) end
+        if ns.db and (ST.interrupted or not ns.db.introSeen) then ns.After(CFG.AGAIN, Due) end
+        if ns.db and ns.db.layoutNotice then ns.After(CFG.AGAIN + 0.5, I.LayoutNotice) end
+        if ns.db and not ns.db.rowHint then ns.After(CFG.AGAIN + 0.5, I.RowHint) end
     end
 end
 

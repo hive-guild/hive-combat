@@ -185,17 +185,16 @@ local ui = {
     flowRecs = {},  -- variantKey -> { groupKey, button, def, face, swipe, secs, gate, chip, veil, durSig, visSig, layoutSig, sizeApplied }
 }
 
-local function Db() return ns.db or {} end
+local Db = S.Db
 local function Locked() return S.Locked() end
 local function AurasClosed()
-    if S.AurasClosed then return S.AurasClosed() end
-    return Locked()
+    return S.AurasClosed()
 end
 local function Enabled() return Db().rdOn == true and not ns.WarningsOnly() end
 -- Warnings only may span the pull. Keep a prepared bar and its target
 -- listeners armed, but never build the bar just because the filter is on.
 local function Armed() return Db().rdOn == true and (st.activeContainer ~= nil or not ns.WarningsOnly()) end
-local function ClassNow() return ns.PlayerClass and ns.PlayerClass() or S.class end
+local function ClassNow() return ns.PlayerClass() or S.class end
 
 local function ShortErr(err)
     local raw = Plain(err) and tostring(err) or "err"
@@ -626,7 +625,7 @@ local function Wanted()
     if #st.activeSlots == 0 then return false, "empty" end
 
     local db = Db()
-    if db.pvpHideTargetChips == true and S.InPvP and S.InPvP() == true then
+    if db.pvpHideTargetChips == true and S.InPvP() == true then
         return false, "pvp"
     end
 
@@ -750,9 +749,9 @@ local function WarnColorCurve()
     local ok, curve = pcall(util.CreateColorCurve)
     if not (ok and curve) then st.curveCache[sig] = false; return nil, sig end
     local UI = ns.UI
-    local miss = (UI and UI.SIGNAL and UI.SIGNAL.miss and UI.SIGNAL.miss.text) or { 1.000, 0.620, 0.655 }
-    local amber = (UI and UI.SIGNAL and UI.SIGNAL.amber and UI.SIGNAL.amber.text) or { 1.000, 0.825, 0.400 }
-    local white = (UI and UI.COLOR and UI.COLOR.white) or { 1, 1, 1 }
+    local miss = UI.SIGNAL.miss.text
+    local amber = UI.SIGNAL.amber.text
+    local white = UI.COLOR.white
     local at = WarnAt()
     local blink = db.rdWarnBlink == true
 
@@ -844,13 +843,13 @@ local function SlotPos(index, total, perRow, sz, gx, gy, growH, growV, totalW, t
 end
 
 local function TimerFontSize(sz, stackable)
-    if stackable then return math.max(12, S.TILE.TIME_MINI or 13) end
+    if stackable then return math.max(12, S.TILE.TIME_MINI) end
     return sz >= 32 and 14 or 12
 end
 
 local function BuildClassPip(parent, level)
     local UI = ns.UI
-    local gold = (UI and UI.SIGNAL and UI.SIGNAL.now and UI.SIGNAL.now.line) or { 1.000, 0.812, 0.329 }
+    local gold = UI.SIGNAL.now.line
     local pip = CreateFrame("Frame", nil, parent)
     pip:SetSize(C.PIP + 2, C.PIP + 2)
     pip:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -1, -1)
@@ -862,7 +861,7 @@ local function BuildClassPip(parent, level)
     dot:SetColorTexture(gold[1], gold[2], gold[3], 1)
     dot:SetPoint("TOPLEFT", pip, "TOPLEFT", 1, -1)
     dot:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", -1, 1)
-    if UI and UI.Unsnap then UI.Unsnap(k); UI.Unsnap(dot) end
+    UI.Unsnap(k); UI.Unsnap(dot)
     pip:Hide()
     return pip
 end
@@ -905,14 +904,14 @@ local function NewCell(parent, def, iconTex)
     icon:SetPoint("BOTTOMRIGHT", cell, "BOTTOMRIGHT", -1, 1)
     icon:SetTexCoord(C.CROP, 1 - C.CROP, C.CROP, 1 - C.CROP)
     if iconTex then icon:SetTexture(iconTex) end
-    if UI and UI.Unsnap then UI.Unsnap(bg); UI.Unsnap(icon) end
+    UI.Unsnap(bg); UI.Unsnap(icon)
 
-    local rim = UI and UI.Lines and UI.Lines(cell, UI.COLOR.key, 0, "OVERLAY", 1, "tlrb", 1) or nil
-    local missCol = (UI and UI.SIGNAL and UI.SIGNAL.miss and UI.SIGNAL.miss.line) or { 0.941, 0.176, 0.294 }
+    local rim = UI.Lines(cell, UI.COLOR.key, 0, "OVERLAY", 1, "tlrb", 1)
+    local missCol = UI.SIGNAL.miss.line
     local hlInner = CreateFrame("Frame", nil, cell)
     hlInner:SetAllPoints(cell)
     hlInner:SetFrameLevel(cell:GetFrameLevel() + 2)
-    if UI and UI.Lines then UI.Lines(hlInner, missCol, 1, "OVERLAY", 2, "tlrb", 2) end
+    UI.Lines(hlInner, missCol, 1, "OVERLAY", 2, "tlrb", 2)
     hlInner:Hide()
 
     cell.bg, cell.icon, cell.rim, cell.hlInner = bg, icon, rim, hlInner
@@ -946,7 +945,7 @@ local function InitAuraButton(button, rec, cell, isSlot)
     local iconTex = Data.ResolveIcon(def, ClassNow())
     local swipe, secs, face, gate, chip, veil
 
-    if stackable and S.TimedStackFace and S.BindTimedStack then
+    if stackable then
         face = S.TimedStackFace(button, { fillParent = true, size = sz, tone = "run", bottom = true })
         if iconTex and face.icon then face.icon:SetTexture(iconTex) end
         veil = face.frame:CreateTexture(nil, "ARTWORK", nil, 1)
@@ -954,16 +953,7 @@ local function InitAuraButton(button, rec, cell, isSlot)
         veil:SetColorTexture(INK[1], INK[2], INK[3], C.PRESENT_VEIL)
         veil:Hide()
 
-        if UI and UI.Cooldown then
-            swipe = UI.Cooldown(face.frame, { hideNumbers = true, swipe = UI.SWIPE })
-        else
-            local okC, made = pcall(CreateFrame, "Cooldown", nil, face.frame, "CooldownFrameTemplate")
-            if okC and made then
-                made.noCooldownCount = true
-                if made.SetHideCountdownNumbers then made:SetHideCountdownNumbers(true) end
-                swipe = made
-            end
-        end
+        swipe = UI.Cooldown(face.frame, { hideNumbers = true, swipe = UI.SWIPE })
         if swipe then
             swipe:SetAllPoints(face.icon)
             swipe:SetFrameLevel(face.frame:GetFrameLevel() + 1)
@@ -991,16 +981,7 @@ local function InitAuraButton(button, rec, cell, isSlot)
         veil:SetColorTexture(INK[1], INK[2], INK[3], C.PRESENT_VEIL)
         veil:Hide()
 
-        if UI and UI.Cooldown then
-            swipe = UI.Cooldown(frame, { hideNumbers = true, swipe = UI.SWIPE })
-        else
-            local okC, made = pcall(CreateFrame, "Cooldown", nil, frame, "CooldownFrameTemplate")
-            if okC and made then
-                made.noCooldownCount = true
-                if made.SetHideCountdownNumbers then made:SetHideCountdownNumbers(true) end
-                swipe = made
-            end
-        end
+        swipe = UI.Cooldown(frame, { hideNumbers = true, swipe = UI.SWIPE })
         if swipe then
             swipe:SetAllPoints(icon)
             swipe:SetFrameLevel(frame:GetFrameLevel() + 1)
@@ -1017,7 +998,7 @@ local function InitAuraButton(button, rec, cell, isSlot)
         bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
         bar:SetHeight(C.RUN_H)
         bar:SetStatusBarTexture(C.WHITE)
-        local runCol = (UI and UI.SIGNAL and UI.SIGNAL.run and UI.SIGNAL.run.line) or { 0.227, 0.816, 0.471 }
+        local runCol = UI.SIGNAL.run.line
         bar:SetStatusBarColor(runCol[1], runCol[2], runCol[3])
         bar:SetMinMaxValues(0, 1)
         bar:SetValue(1)
@@ -1029,10 +1010,10 @@ local function InitAuraButton(button, rec, cell, isSlot)
         local fSize = TimerFontSize(sz, false)
         ns.SetFont(secs, fSize, "OUTLINE")
         secs:SetTextColor(1, 1, 1)
-        local drop = UI and UI.FigureDrop and UI.FigureDrop(fSize) or 0
+        local drop = UI.FigureDrop(fSize)
         secs:SetPoint("CENTER", over, "CENTER", 0, drop)
 
-        if UI and UI.Unsnap then UI.Unsnap(key); UI.Unsnap(icon); UI.Unsnap(barBack) end
+        UI.Unsnap(key); UI.Unsnap(icon); UI.Unsnap(barBack)
         if button.SetIcon then pcall(button.SetIcon, button, icon) end
         if swipe and button.SetDurationCooldown then pcall(button.SetDurationCooldown, button, swipe) end
         if button.SetDurationBar then
@@ -1217,10 +1198,8 @@ local function EnsureRoot()
     bgSpan:SetPoint("TOPLEFT", sw, "TOPLEFT", -2, 2)
     bgSpan:SetPoint("BOTTOMRIGHT", sw, "BOTTOMRIGHT", 2, -2)
     ui.bgSpan = bgSpan
-    if ns.UI and ns.UI.Band then
-        ui.bgBand = ns.UI.Band(sw)
-        ui.bgBand:Hide()
-    end
+    ui.bgBand = ns.UI.Band(sw)
+    ui.bgBand:Hide()
 
     local fw = CreateFrame("Frame", nil, f, "DisableUntrustedLayoutScriptsTemplate")
     fw:SetAllPoints(f)
@@ -1480,7 +1459,7 @@ function RD.Apply()
             local wasOn = st.lastEnabled
             st.lastEnabled = false
             SyncTargetEventsOOC()
-            if wasOn and S.RegisterWanted then S.RegisterWanted() end
+            if wasOn then S.RegisterWanted() end
             if ui.slotBox and ui.slotBox.SetEnabled then pcall(ui.slotBox.SetEnabled, ui.slotBox, false) end
             if ui.flowBox and ui.flowBox.SetEnabled then pcall(ui.flowBox.SetEnabled, ui.flowBox, false) end
             st.activeContainer, st.targetDirty = nil, nil
@@ -1512,7 +1491,7 @@ function RD.Apply()
     st.appliedSig = ConfigSig()
 
     SyncTargetEventsOOC()
-    if S.RegisterWanted and (not S.Hears or not S.Hears(m)) then S.RegisterWanted() end
+    if not S.Hears(m) then S.RegisterWanted() end
 
     local f = EnsureRoot()
     if not f then
@@ -1590,17 +1569,17 @@ local function BuildSampleCell(parent)
     barBack:SetHeight(C.RUN_H + 1)
 
     local bar = cell:CreateTexture(nil, "ARTWORK", nil, 4)
-    local runCol = (UI and UI.SIGNAL and UI.SIGNAL.run and UI.SIGNAL.run.line) or { 0.227, 0.816, 0.471 }
+    local runCol = UI.SIGNAL.run.line
     bar:SetColorTexture(runCol[1], runCol[2], runCol[3], 1)
     bar:SetPoint("BOTTOMLEFT", cell, "BOTTOMLEFT", 1, 1)
     bar:SetHeight(C.RUN_H)
 
-    local rim = UI and UI.Lines and UI.Lines(cell, UI.COLOR.key, 0, "OVERLAY", 1, "tlrb", 1) or nil
-    local missCol = (UI and UI.SIGNAL and UI.SIGNAL.miss and UI.SIGNAL.miss.line) or { 0.941, 0.176, 0.294 }
+    local rim = UI.Lines(cell, UI.COLOR.key, 0, "OVERLAY", 1, "tlrb", 1)
+    local missCol = UI.SIGNAL.miss.line
     local hlInner = CreateFrame("Frame", nil, cell)
     hlInner:SetAllPoints(cell)
     hlInner:SetFrameLevel(cell:GetFrameLevel() + 1)
-    if UI and UI.Lines then UI.Lines(hlInner, missCol, 1, "OVERLAY", 2, "tlrb", 2) end
+    UI.Lines(hlInner, missCol, 1, "OVERLAY", 2, "tlrb", 2)
     hlInner:Hide()
 
     local over = CreateFrame("Frame", nil, cell)
@@ -1611,11 +1590,11 @@ local function BuildSampleCell(parent)
     secs:SetTextColor(1, 1, 1)
     secs:SetPoint("CENTER", over, "CENTER", 0, 0)
 
-    local chip = UI and UI.CountChip and UI.CountChip(over, { field = cell, plain = true, up = C.RUN_H + 1 }) or nil
+    local chip = UI.CountChip(over, { field = cell, plain = true, up = C.RUN_H + 1 })
     if chip then chip:Hide() end
 
     local pip = BuildClassPip(cell, cell:GetFrameLevel() + 4)
-    if UI and UI.Unsnap then UI.Unsnap(key); UI.Unsnap(icon); UI.Unsnap(barBack); UI.Unsnap(bar) end
+    UI.Unsnap(key); UI.Unsnap(icon); UI.Unsnap(barBack); UI.Unsnap(bar)
 
     cell.icon, cell.veil, cell.swipeShade = icon, veil, swipeShade
     cell.barBack, cell.bar, cell.rim, cell.hlInner = barBack, bar, rim, hlInner
@@ -1633,7 +1612,7 @@ function RD.Sample(parent)
     local bgSpan = CreateFrame("Frame", nil, f)
     bgSpan:SetPoint("TOPLEFT", f, "TOPLEFT", -2, 2)
     bgSpan:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 2, -2)
-    local bgBand = UI and UI.Band and UI.Band(f) or nil
+    local bgBand = UI.Band(f)
     if bgBand then bgBand:Hide() end
 
     local pool = {}
@@ -1643,9 +1622,7 @@ function RD.Sample(parent)
     f.pool = pool
 
     function f.Scale()
-        if ns.RaidDebuffsScale then return ns.RaidDebuffsScale() end
-        if ns.ElementScale then return ns.ElementScale("rdBarScale") end
-        return 1
+        return ns.RaidDebuffsScale()
     end
 
     function f.Extent()
@@ -1662,6 +1639,7 @@ function RD.Sample(parent)
         local classMark, class = db.rdClassMark ~= false, ClassNow()
 
         local resolved = RD.ResolveSlots()
+        f:SetAlpha(#resolved == 0 and 0.35 or 1)   -- with nothing picked it is there to look at only
         if #resolved == 0 then
             for i = 1, 4 do
                 local def = Data.ENTRIES[i]
@@ -1683,8 +1661,8 @@ function RD.Sample(parent)
         local totalW, totalH = RD.GridMeasure(#shown)
         f:SetSize(totalW, totalH)
 
-        local missTxt = (UI and UI.SIGNAL and UI.SIGNAL.miss and UI.SIGNAL.miss.text) or { 1.000, 0.620, 0.655 }
-        local amberTxt = (UI and UI.SIGNAL and UI.SIGNAL.amber and UI.SIGNAL.amber.text) or { 1.000, 0.825, 0.400 }
+        local missTxt = UI.SIGNAL.miss.text
+        local amberTxt = UI.SIGNAL.amber.text
 
         for i = 1, C.MAX_SAMPLE do
             local cell = pool[i]
@@ -1725,7 +1703,7 @@ function RD.Sample(parent)
                         cell.secs:SetPoint("TOPLEFT", cell.over, "TOPLEFT", 3, -2)
                     else
                         if cell.secs.SetJustifyH then cell.secs:SetJustifyH("CENTER") end
-                        local drop = UI and UI.FigureDrop and UI.FigureDrop(fSize) or 0
+                        local drop = UI.FigureDrop(fSize)
                         cell.secs:SetPoint("CENTER", cell.over, "CENTER", 0, drop)
                     end
                     local secNum = isWarn and math.max(1, math.min(tonumber(preset.secs) or 4, warnAt - 1)) or tonumber(preset.secs) or 18
@@ -1743,9 +1721,9 @@ function RD.Sample(parent)
 
                 if cell.chip then
                     if hasStacks then
-                        cell.chip:SetCount(preset.stacks)
+                        cell.chip:SetCount(math.min(preset.stacks, slot.def.maxStacks or preset.stacks))
                     else
-                        cell.chip:Hide()
+                        cell.chip:SetCount(0)
                     end
                 end
                 cell.pip:SetShown(classMark and Data.CanClassApply(slot.def, class))
@@ -1792,7 +1770,7 @@ function m.OnCombat(_, entering)
         if st.appliedSig == nil then st.appliedSig = ConfigSig() end
         st.highlightHot = false
         if Armed() and MissingMode() == "highlight" and Db().rdHighlightCombat ~= false then
-            if type(ns.After) == "function" and C.PULL_GRACE > 0 then
+            if C.PULL_GRACE > 0 then
                 ns.After(C.PULL_GRACE, function()
                     if tok ~= st.combatTok or not S.inCombat then return end
                     st.highlightHot = true
@@ -1912,7 +1890,7 @@ local function RefreshRecFonts(recs, sz)
             for i = 1, #list do
                 local entry = list[i]
                 if entry.secs then pcall(ns.SetFont, entry.secs, fSize, "OUTLINE") end
-                if entry.chip and entry.chip.text and ns.UI and ns.UI.COUNT then
+                if entry.chip and entry.chip.text then
                     pcall(ns.SetFont, entry.chip.text, ns.UI.COUNT.SIZE, "")
                 end
             end

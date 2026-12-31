@@ -78,7 +78,7 @@ local SPELLS = {
 }
 CD.SPELLS = SPELLS
 
-local function Db() return ns.db or {} end
+local Db = S.Db
 local function Class() return S.class or ns.PlayerClass() end
 local function Now() return ns.Now() end
 
@@ -147,6 +147,17 @@ local function UnlockProfile()
     return false
 end
 CD.IsTank = UnlockProfile
+-- Whether the player has one of these, by its talent or its spell.
+local function Own(sp)
+    if S.TALENTS[sp.key] and S.Has(sp.key) then return true end
+    for _, id in ipairs(S.RANKS[sp.key]) do if ns.PlayerKnows(id) ~= false then return true end end
+    return false
+end
+-- One at all, and one that ends at a known time (atEnd): without it nothing is told of an end.
+function CD.Learned(atEnd)
+    for _, sp in ipairs(SPELLS[Class()] or {}) do if (sp.warn > 0 or not atEnd) and Own(sp) then return true end end
+    return false
+end
 
 local function DisplaySpellName(spec, spellID)
     return (spellID and S.SpellName(spellID)) or S.Name(spec.key) or spec.fallback
@@ -161,13 +172,13 @@ end
 -- middle (UI.TimeText: whole from 10 on, one decimal under it). It arrives with a pop and two pulses of its lines;
 -- ENDING pulses on until it goes. Soonest end first, side by side, no gap left. No word on it (the note is /hc
 -- check's).
-local SIG = S.TILE.SIGNET or 34   -- a signet's side, the Gear Procs'
+local SIG = S.TILE.SIGNET   -- a signet's side, the Gear Procs'
 local SIG_GAP = 4
 local MAX_ROWS = 3
 local BAR_W, BAR_H = MAX_ROWS * SIG + (MAX_ROWS - 1) * SIG_GAP, SIG
 -- The time's colour: white, light ember while it ends (UI.SIGNAL.miss.text).
 local WHITE = { 0.95, 0.96, 0.98 }
-local EMBER_LIT = (ns.UI and ns.UI.SIGNAL and ns.UI.SIGNAL.miss and ns.UI.SIGNAL.miss.text) or { 1.00, 0.56, 0.60 }
+local EMBER_LIT = ns.UI.SIGNAL.miss.text
 local TONE = { mass = "amber", big = "guard", ending = "miss" }
 CD.TONE = TONE
 
@@ -177,18 +188,12 @@ local anchor = S.Anchor("tankCDs", L.TANK_CD_ANCHOR, -200, -96, BAR_W, BAR_H)
 anchor.module = m
 anchor.scaleKey = "tankCdScale"
 anchor.free = true
-anchor.enabled = function() return UnlockProfile() and Db().tankCDTimers ~= false and ns.ClassDisplaysOn() end
+anchor.enabled = function() return UnlockProfile() and CD.Learned() and Db().tankCDTimers ~= false and ns.ClassDisplaysOn() end
 CD.anchor = anchor
-
-local function Solid(parent, layer, c, a)
-    local t = parent:CreateTexture(nil, layer)
-    t:SetColorTexture(c[1], c[2], c[3], a or 1)
-    return t
-end
 
 -- The pulse that goes on while it ends: the signet's lines, as many times as it takes (UI.MOTION's pulse, looping).
 local function EndingPulse(region)
-    local M = (ns.UI and ns.UI.MOTION) or { PULSE = 0.15, PULSE_LOW = 0.25 }
+    local M = ns.UI.MOTION
     local group = region:CreateAnimationGroup()
     group:SetLooping("REPEAT")
     local out = group:CreateAnimation("Alpha")
@@ -201,24 +206,8 @@ end
 local function BuildRow(parent, index, still)
     local UI = ns.UI
     local f
-    if UI and UI.Signet then
-        f = UI.Signet(parent, { size = SIG, tone = "guard", pop = not still })
-        f.timer, f.bar = f.time, f.foot
-    else
-        -- UI.lua missing until the game restarts: a black square, the icon and the seconds, nothing more.
-        f = CreateFrame("Frame", nil, parent)
-        f:SetSize(SIG, SIG)
-        Solid(f, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-        local icon = f:CreateTexture(nil, "ARTWORK")
-        icon:SetPoint("TOPLEFT", 2, -2)
-        icon:SetPoint("BOTTOMRIGHT", -2, 2)
-        icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-        f.icon = icon
-        local timer = f:CreateFontString(nil, "OVERLAY")
-        ns.SetFont(timer, S.TILE.TIME_SIGNET or 13, "OUTLINE")
-        timer:SetPoint("CENTER", f, "CENTER", 0, 0)
-        f.timer = timer
-    end
+    f = UI.Signet(parent, { size = SIG, tone = "guard", pop = not still })
+    f.timer, f.bar = f.time, f.foot
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", parent, "TOPLEFT", (index - 1) * (SIG + SIG_GAP), 0)
     f.timer:SetJustifyH("CENTER")
@@ -265,7 +254,7 @@ local function PaintRow(row, label, tagText, iconTex, left, total, kind, expirin
     if setFoot then setFoot(row, share) end
     if iconTex and row.iconTex ~= iconTex then row.icon:SetTexture(iconTex); row.iconTex = iconTex end
     -- The time as every field shows it: whole from 10 on, one decimal under it.
-    local text = (ns.UI and ns.UI.TimeText) and ns.UI.TimeText(math.max(0, left)) or tostring(math.max(0, math.ceil(left)))
+    local text = ns.UI.TimeText(math.max(0, left)) or tostring(math.max(0, math.ceil(left)))
     local shown = row:IsShown()
     if row.secs ~= text or not shown then row.timer:SetText(text); row.secs = text end
     local timeColor = expiring and EMBER_LIT or WHITE
@@ -279,7 +268,7 @@ local function PaintRow(row, label, tagText, iconTex, left, total, kind, expirin
     local arriving = not shown
     if arriving then row:Show() end
     -- Arriving: the pop and two pulses of its lines; ENDING then pulses on until it goes or is renewed.
-    if arriving and row.pulse and ns.UI and ns.UI.Arrive then ns.UI.Arrive(row) end
+    if arriving and row.pulse then ns.UI.Arrive(row) end
     if expiring and row.pulse then
         -- ENDING's steady pulse owns the lines: the arrival's two pulses on the same region stop first.
         local twice = row.rim and rawget(row.rim, "hpPulse")
@@ -317,10 +306,12 @@ function CD.ActiveLeft(key)
     return left, e.dur
 end
 
+-- Those the player has; the class's all where there is none (the menu's own example).
 local function Examples()
-    local class = Class()
-    local list = SPELLS[class] or SPELLS.WARRIOR
-    -- Every tone the class has, soonest end first as in a fight (ending, a mass taunt, a defensive).
+    local list = {}
+    for _, sp in ipairs(SPELLS[Class()] or {}) do if Own(sp) then list[#list + 1] = sp end end
+    if #list == 0 then list = SPELLS[Class()] or SPELLS.WARRIOR end
+    -- Every tone they have, soonest end first as in a fight (ending, a mass taunt, a defensive).
     local samples = {}
     for _, sp in ipairs(list) do
         if sp.kind == "mass" then samples[#samples + 1] = { sp = sp, left = 4.2, at = 2 }
@@ -423,7 +414,7 @@ end
 local function Fault(where, err)
     local text = "tankCDs " .. where .. ": " .. tostring(err)
     CD.error = text:sub(1, 60)
-    if ns.NoteError then ns.NoteError("tankCDs " .. where, err) else S.lastError = text end
+    ns.NoteError("tankCDs " .. where, err)
 end
 local function Safe(where, fn, ...)
     local ok, err = pcall(fn, ...)
@@ -645,7 +636,7 @@ end
 -- /hc check: active timers and last cast IDs (plain words & counts only).
 -- ---------------------------------------------------------------------------------------------
 -- Called for an inactive module too (another class: Specs.lua, S.CheckLines): no frame needed.
-local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
+local TF = S.TF
 function m.Check(_, add)
     if not S.Active(m) then add("active=no why=class"); return end
     local class = Class()

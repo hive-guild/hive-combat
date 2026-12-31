@@ -37,7 +37,7 @@ local function ItemNameSafe(itemID)
     local fn = (_G.C_Item and _G.C_Item.GetItemInfo) or _G.GetItemInfo
     if type(fn) == "function" then
         local ok, name = pcall(fn, itemID)
-        if ok and type(name) == "string" and (not ns.Plain or ns.Plain(name)) and name ~= "" then
+        if ok and type(name) == "string" and ns.Plain(name) and name ~= "" then
             return name
         end
     end
@@ -49,7 +49,7 @@ local function ItemIconSafe(itemID)
     local fn = (_G.C_Item and _G.C_Item.GetItemIconByID) or _G.GetItemIcon
     if type(fn) == "function" then
         local ok, tex = pcall(fn, itemID)
-        if ok and (not ns.Plain or ns.Plain(tex)) and tex then return tex end
+        if ok and ns.Plain(tex) and tex then return tex end
     end
     return TRK.CONST.ICON_FALLBACK
 end
@@ -172,18 +172,18 @@ local function FillAutoQueue(page, kit, head, strip, ctrlRow, wrap, actWrap, hid
         b.ico:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
         b.ico:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
         b.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        if UI.IconVignette then b.vig = UI.IconVignette(b, b.ico, 1) end
+        b.vig = UI.IconVignette(b, b.ico, 1)
         b.rim = UI.Border(b, COL.line, 1, "OVERLAY", 1)
         UI.ClickEntry(b, nil, Add)
         b:SetScript("OnEnter", function(self)
             UI.PaintBorder(self.rim, COL.menuMark, 1)
-            if rawget(self, "entry") and UI.ShowTip then
+            if rawget(self, "entry") then
                 UI.ShowTip(self, ItemNameSafe(self.entry), L.TRK_AQ_LIST_TIP)
             end
         end)
         b:SetScript("OnLeave", function(self)
             UI.PaintBorder(self.rim, COL.line, 1)
-            if UI.HideTip then UI.HideTip() end
+            UI.HideTip()
         end)
         b:Hide()
         pickBtns[idx] = b
@@ -204,7 +204,7 @@ local function FillAutoQueue(page, kit, head, strip, ctrlRow, wrap, actWrap, hid
         r.ico:SetSize(20, 20)
         r.ico:SetPoint("LEFT", r, "LEFT", 28, 0)
         r.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        if UI.IconVignette then r.icoVig = UI.IconVignette(r, r.ico, 1) end
+        r.icoVig = UI.IconVignette(r, r.ico, 1)
         r.name = WK.Text(r, "BODY", COL.text, "")
         r.name:SetPoint("LEFT", r, "LEFT", 56, 0)
         r.name:SetPoint("RIGHT", r, "RIGHT", -174, 0)
@@ -220,7 +220,7 @@ local function FillAutoQueue(page, kit, head, strip, ctrlRow, wrap, actWrap, hid
             b.tx = WK.Text(b, "META", COL.dim, label)
             b.tx:SetPoint("CENTER", b, "CENTER", 0, 0)
             b._glyph = glyph
-            if glyph and UI.Control then
+            if glyph then
                 local g = UI.Control(b, glyph, 16, nil, COL.dim)
                 if g then b.tx:SetAlpha(0) end
             end
@@ -229,14 +229,14 @@ local function FillAutoQueue(page, kit, head, strip, ctrlRow, wrap, actWrap, hid
                 if self._dimmed then return end
                 UI.Paint(self.bg, COL.hover, 0.96)
                 UI.PaintBorder(self.rim, self._active and COL.accent or COL.edge2, 1)
-                if self._glyph and UI.ControlTint then UI.ControlTint(self, COL.text) end
+                if self._glyph then UI.ControlTint(self, COL.text) end
                 if not self._glyph then UI.Tint(self.tx, self._active and COL.lit or COL.text) end
             end)
             b:SetScript("OnLeave", function(self)
                 UI.Paint(self.bg, COL.bg, 0.92)
                 UI.PaintBorder(self.rim, self._active and COL.accent or COL.line, 1)
                 local col = self._dimmed and COL.muted or (self._active and COL.lit or COL.dim)
-                if self._glyph and UI.ControlTint then UI.ControlTint(self, col) end
+                if self._glyph then UI.ControlTint(self, col) end
                 if not self._glyph then UI.Tint(self.tx, col) end
             end)
             return b
@@ -376,7 +376,7 @@ local function FillAutoQueue(page, kit, head, strip, ctrlRow, wrap, actWrap, hid
     copyBtn:SetPoint("LEFT", actions, "LEFT", 0, 0)
     UI.Action(copyBtn, "copy")
     copyBtn:HookScript("OnEnter", function(self)
-        if UI.ShowTip then UI.ShowTip(self, L.TRK_COPY_BTN, self._tip or L.TRK_COPY_TIP) end
+        UI.ShowTip(self, L.TRK_COPY_BTN, self._tip or L.TRK_COPY_TIP)
     end)
 
     local clearBtn = kit.Button(actions, L.TRK_CLEAR_BTN, 104, false, function()

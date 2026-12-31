@@ -43,7 +43,7 @@ local FIELD = S.CARD.FIELD
 -- waits for it). Reckless Swings' charges in the field's corner (the addon's own count, shown from 1), its 8 s as the running
 -- foot line; Flurry's stacks in the game's corner chip from 2 (S.NativeCount) over its own icon, dim while it is down.
 local TILE_H = S.CARD.H
-local COUNT_SIZE = S.TILE.COUNT_SIZE or 13
+local COUNT_SIZE = S.TILE.COUNT_SIZE
 local TILE_W = S.CARD.T
 
 S.Text({
@@ -98,7 +98,6 @@ S.Text({
         "Rend timer, or NO REND when missing. Both hide below 20% target health.",
         "Restzeit von Verwunden oder NO REND, wenn es fehlt. Unter 20 % Zielleben verschwindet beides.",
     },
-    FURY_TILE = { "Reckless Swings", "Reckless Swings" },
 })
 
 S.WatchKnown("bloodthirst", "whirlwind", "execute", "spearingStrike", "overpower")
@@ -132,7 +131,7 @@ S.Want(m.events)
 local st = { charges = 0, swings = 0, strikes = 0, wfOnly = 0, unsure = false, revision = 0 }
 F.state = st
 
-local function Db() return ns.db end
+local Db = S.Db
 local function TileMode(db)
     db = db or ns.db
     local v = db and db.furyTile
@@ -140,20 +139,22 @@ local function TileMode(db)
     if v == "on" then return "on" end
     return "auto"
 end
+-- A tile that is switched on by hand has no more than the character: only what cannot be read counts as learned then.
+local function Learned(mode, talent) return S.Has(talent) or mode == "on" and S.Talent(talent) ~= false end
 local function RecklessOn()
     local db = ns.db
     -- The tile follows its own switches, not the messages' one (as the twist tile).
     if not db then return false end
     local mode = TileMode(db)
     if mode == "off" then return false end
-    return db.furyReckless ~= false and (mode == "on" or S.Has("recklessSwings"))
+    return db.furyReckless ~= false and Learned(mode, "recklessSwings")
 end
 local function FlurryOn()
     local db = ns.db
     if not db then return false end
     local mode = TileMode(db)
     if mode == "off" then return false end
-    return db.furyFlurry ~= false and (mode == "on" or S.Has("flurry"))
+    return db.furyFlurry ~= false and Learned(mode, "flurry")
 end
 local function GoreDrinkerOn()
     local db = ns.db
@@ -165,12 +166,20 @@ local function GoreDrinkerOn()
 end
 -- The cue is Fury's: Bloodthirst learned. Arms at 60 takes Reckless Swings too (32/19; wowsims arms.apl.json casts
 -- 1329555) and has its own tile with Execute; it keeps only the charges here.
+-- The strike that stands for the rotation while none is due: the setting's first, or the next one that is learned; nil before any is.
+local STRIKES = { "bloodthirst", "whirlwind", "overpower", "execute" }
+local function FirstCue(rotation)
+    if not rotation then return "spearingStrike" end
+    local first = Db().furyPrio == "bt" and "bloodthirst" or "whirlwind"
+    if S.Knows(first) ~= false then return first end
+    for _, key in ipairs(STRIKES) do if S.Knows(key) ~= false then return key end end
+end
 local function RotationTalent()
     local db = ns.db
     if not db then return false end
     local mode = TileMode(db)
     if mode == "off" then return false end
-    return db.furyRotation ~= false and (mode == "on" or S.Has("bloodthirst"))
+    return db.furyRotation ~= false and (S.Has("bloodthirst") or mode == "on" and FirstCue(true) ~= nil)
 end
 local function RotationOn()
     if not RotationTalent() then return false end
@@ -190,7 +199,7 @@ local function SpearTalent()
     if not (db and db.furySpear ~= false) then return false end
     local mode = TileMode(db)
     if mode == "off" then return false end
-    if mode == "on" then return true end
+    if mode == "on" then return Learned(mode, "spearingStrike") end
     local hasFury = S.Has("bloodthirst") or S.Has("recklessSwings") or S.Has("flurry") or S.Has("goreDrinker")
     return S.Has("spearingStrike") and hasFury and not (ns.Arms and ns.Arms.TileOn and ns.Arms.TileOn())
 end
@@ -251,16 +260,8 @@ local function SpearReady(preEnemy)
     if not room then return false, why end
     return true, "weave"
 end
--- A decision noted for /hc check only when it changes (S.Note keeps the last eight, with the time since): no string
--- is made while nothing changes (the tick runs ten times a second in a fight).
-local saidA, saidB = {}, {}
--- Each fight notes its first decisions anew (OnCombat).
-local function Unsay() saidA, saidB = {}, {} end
-local function Say(slot, a, b)
-    if saidA[slot] == a and saidB[slot] == b then return end
-    saidA[slot], saidB[slot] = a, b
-    S.Note(m, slot .. " " .. tostring(a) .. (b ~= nil and (" " .. tostring(b)) or ""))
-end
+local journal = S.Journal(m)
+local Say, Unsay, Fail = journal.Say, journal.Unsay, journal.Fail
 
 -- Only the standard build uses the single-target Execute override.
 local OP_RAGE, OP_RAGE_2H = 0.35, 0.70
@@ -308,28 +309,14 @@ local function ApplyOverpower(t, on)
 end
 function F.OverpowerOn() return RotationTalent() and S.Knows("overpower") == true end
 
-local function AnySpecWanted()
-    local db = ns.db
-    if not db then return false end
-    local mode = TileMode(db)
-    if mode == "off" then return false end
-    if mode == "on" then
-        return db.furyReckless ~= false or db.furyFlurry ~= false or db.furyGoreDrinker ~= false
-            or db.furyRotation ~= false or db.furySpear ~= false
-    end
-    local hasRS = S.Has("recklessSwings")
-    if db.furyReckless ~= false and hasRS then return true end
-    local hasFL = S.Has("flurry")
-    if db.furyFlurry ~= false and hasFL then return true end
-    local hasGD = S.Has("goreDrinker")
-    if db.furyGoreDrinker ~= false and hasGD then return true end
-    local hasBT = S.Has("bloodthirst")
-    if db.furyRotation ~= false and hasBT then return true end
-    return db.furySpear ~= false and S.Has("spearingStrike") and (hasBT or hasRS or hasFL or hasGD)
-        and not (ns.Arms and ns.Arms.TileOn and ns.Arms.TileOn())
-end
+local function AnySpecWanted() return RecklessOn() or FlurryOn() or GoreDrinkerOn() or RotationTalent() or SpearTalent() end
 local function AnyWanted()
-    return ns.ClassDisplaysOn() and AnySpecWanted()
+    return S.Active(m) and ns.ClassDisplaysOn() and AnySpecWanted()
+end
+-- Whether the build has something of it, also with every part switched off: its page is this warrior's own then, no example.
+local function Own()
+    return AnyWanted() or S.Active(m) and ns.ClassDisplaysOn() and TileMode() ~= "off"
+        and (S.Has("recklessSwings") or S.Has("flurry") or S.Has("goreDrinker") or S.Has("bloodthirst"))
 end
 F.RecklessOn, F.FlurryOn, F.GoreDrinkerOn, F.RotationOn = RecklessOn, FlurryOn, GoreDrinkerOn, RotationOn
 F.SpearTalent, F.SpearOn, F.SpearReady = SpearTalent, SpearOn, SpearReady
@@ -358,15 +345,6 @@ local function PartWhy(option, talent)
     return "on"
 end
 
--- An error in the tick or a handler of its own: kept for /hc check (ns.NoteError where the frame has it).
-local errors = 0
-local function Fail(err)
-    errors = errors + 1
-    if not (type(ns.NoteError) == "function" and pcall(ns.NoteError, m.key, err)) then
-        S.lastError = m.key .. ": " .. tostring(err)
-    end
-end
-
 -- The card's spell, a short word, whether it is due, and why (constant words: /hc check). rot, spear: whether the strikes and
 -- Spearing Strike are wanted (asked here where not given); enemy: TargetEnemy's answer.
 -- wowsims/forever PR #1682: with Whirlwind first out of Defensive Stance, WW stays ahead of Execute
@@ -386,7 +364,7 @@ local function NextFuryCue(preDef, enemy, rot, spear)
     st.execFirst, st.spearSwap, st.wwFirst, st.spearWhy = false, false, false, nil
     if enemy == false then
         if wwKnown and S.Castable("whirlwind") then return "whirlwind", "WW", true, "ww:ready" end
-        return btKnown and "bloodthirst" or "spearingStrike", "WAIT", false, "noTarget"
+        return btKnown and "bloodthirst" or FirstCue(rot), "WAIT", false, "noTarget"
     end
     local usable, noPower = S.Usable("execute")
     if usable == true then st.execPhase = true
@@ -437,7 +415,7 @@ local function NextFuryCue(preDef, enemy, rot, spear)
     if not rot then return "spearingStrike", "SPEAR", false, "spear:wait" end
     if btKnown and (def or prio == "bt" or not wwKnown) then return "bloodthirst", "BT", false, "bt:wait" end
     if wwKnown then return "whirlwind", "WW", false, "ww:wait" end
-    return "bloodthirst", "BT", false, "bt:wait"
+    return FirstCue(true) or "bloodthirst", "WAIT", false, "wait"
 end
 F.NextFuryCue = NextFuryCue
 
@@ -461,7 +439,7 @@ end
 -- Flurry. In a fight; out of one only unlocked or in the preview.
 -- ---------------------------------------------------------------------------------------------
 -- Below the warrior's tank tile (Tanks.lua, -170): a Defiance and Reckless Swings hybrid has both.
-local anchor = S.Anchor("furyTile", L.FURY_TILE, 0, -245, TILE_W, TILE_H)
+local anchor = S.Anchor("furyTile", L.FURY_TILE_OPT, 0, -245, TILE_W, TILE_H)
 F.anchor = anchor
 local tile
 -- Flurry's container and how its building went: kept apart from the frame, whose fields are the game's.
@@ -474,8 +452,7 @@ local gore = { box = nil, why = "none", tries = 0, chip = nil, err = nil, enable
 F.gore = gore
 
 local function AurasClosed()
-    if S.AurasClosed then return S.AurasClosed() end
-    return S.Locked()
+    return S.AurasClosed()
 end
 
 local function ShortErr(err)
@@ -624,13 +601,13 @@ BuildFlurry = function(t)
                 icon:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
                 icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
                 icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-                if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(b, icon, 1) end
+                ns.UI.IconVignette(b, icon, 1)
                 if S.Kit() then flurry.dots = S.Kit().Corners(b) end
                 b:SetIcon(icon)
                 -- Its stacks in the corner chip from 2 (S.NativeCount: stacks as a field with a
                 -- number).
-                local chip, gate, took = S.NativeCount(b, b, { min = 2, max = 3 })
-                flurry.chip = took and "native" or (chip and "refused" or "fallback")
+                local _, gate, took = S.NativeCount(b, b, { min = 2, max = 3 })
+                flurry.chip = took and "native" or "refused"
                 if not took then
                     if gate then gate:Hide() end
                     local count = b:CreateFontString(nil, "OVERLAY")
@@ -706,31 +683,14 @@ BuildGoreDrinker = function(t)
                 b:SetFrameLevel(c:GetFrameLevel() + 1)
                 b:SetAllPoints(c)
                 b:EnableMouse(false)
-                if S.TimedStackFace and S.BindTimedStack then
-                    local obj = S.TimedStackFace(b, { size = FIELD, fillParent = true, foot = true, icon = GORE_DRINKER_BUFF, tone = "run" })
-                    if obj.icon and (not obj.icon.GetTexture or not obj.icon:GetTexture()) then
-                        obj.icon:SetTexture(GORE_DRINKER_ICON)
-                    end
-                    gore.cell = obj
-                    local chip, _, took, okTime, okBar = S.BindTimedStack(b, obj, { min = 1, max = 3 })
-                    gore.chip = took and "native" or (chip and "refused" or "fallback")
-                    gore.time, gore.bar = okTime, okBar
-                else
-                    local icon = b:CreateTexture(nil, "ARTWORK")
-                    icon:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
-                    icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
-                    icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-                    b:SetIcon(icon)
-                    local chip, gate, took = S.NativeCount(b, b, { min = 1, max = 3 })
-                    gore.chip = took and "native" or (chip and "refused" or "fallback")
-                    if not took then
-                        if gate then gate:Hide() end
-                        local count = b:CreateFontString(nil, "OVERLAY")
-                        ns.SetFont(count, COUNT_SIZE, "OUTLINE")
-                        count:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
-                        if not pcall(b.SetApplicationCount, b, count, {}) then b:SetApplicationCount(count) end
-                    end
+                local obj = S.TimedStackFace(b, { size = FIELD, fillParent = true, foot = true, icon = GORE_DRINKER_BUFF, tone = "run" })
+                if obj.icon and (not obj.icon.GetTexture or not obj.icon:GetTexture()) then
+                    obj.icon:SetTexture(GORE_DRINKER_ICON)
                 end
+                gore.cell = obj
+                local _, _, took, okTime, okBar = S.BindTimedStack(b, obj, { min = 1, max = 3 })
+                gore.chip = took and "native" or "refused"
+                gore.time, gore.bar = okTime, okBar
             end,
         })
         if button == false then error("slot refused", 0) end
@@ -936,13 +896,7 @@ function F.Refresh(now)
     end
     local left = Left(now)
     local def = DefensiveStance()
-    local db = ns.db
-    local mode = TileMode(db)
-    local active = db ~= nil and mode ~= "off"
-    local rsOn = active and db.furyReckless ~= false and (mode == "on" or S.Has("recklessSwings"))
-    local flOn = active and db.furyFlurry ~= false and (mode == "on" or S.Has("flurry"))
-    local gdOn = active and db.furyGoreDrinker ~= false and S.Has("goreDrinker")
-    local rotTal = active and db.furyRotation ~= false and (mode == "on" or S.Has("bloodthirst"))
+    local rsOn, flOn, gdOn, rotTal = RecklessOn(), FlurryOn(), GoreDrinkerOn(), RotationTalent()
     local rotOn = rotTal and (not def or S.Has("defiance") == true)
     local spTal = SpearTalent()
     local spOn = spTal and not def
@@ -1010,7 +964,7 @@ function F.Refresh(now)
         if t._cueShown ~= there then t._cueShown = there; t.cue:SetShown(there) end
         if t._cardShown ~= there then t._cardShown = there; t.card:SetShown(there) end
         if waits then
-            local key = not rotTal and "spearingStrike" or Prio() == "ww" and "whirlwind" or "bloodthirst"
+            local key = FirstCue(rotTal)
             S.CardSpell(t.cue, key, false)
             S.Lit(t.cue, false)
             SetHead(t, HEAD[key], "wait")
@@ -1027,11 +981,12 @@ function F.Refresh(now)
             op = ApplyOverpower(t, rotOn and not def and enemy ~= false)
             Say("cue", tag, why)
         else
-            spellKey, lit, why = not rotTal and "spearingStrike" or Prio() == "ww" and "whirlwind" or "bloodthirst", true, "unlocked"
+            spellKey, lit, why = FirstCue(rotTal), true, "unlocked"
         end
         st.cueWhy, st.cueKey = why, spellKey
         spear = spellKey == "spearingStrike" and lit
         S.CardSpell(t.cue, spellKey, live and spellKey ~= "execute")
+        if S.CARD.ROW then S.SideLearned(t, t.cue, S.Knows("bloodthirst") ~= false) end   -- its own end of the row
         S.Lit(t.cue, lit)
         SetHead(t, HEAD[spellKey], lit and "twist" or "wait")
         local gKind, gCol = S.GlowKind(), S.GlowColor()
@@ -1058,6 +1013,8 @@ end
 
 anchor.module = m
 anchor.enabled = function() return AnyWanted() and not WithArms() end
+-- Flurry and Gore Drinker alone stand there only while they run (the status page, Options.lua).
+anchor.waits = function() return not (RotationTalent() or SpearTalent() or RecklessOn()) end
 anchor.OnUnlock = function(on)
     unlocked = on == true
     -- Every anchor hears every unlock (Specs.lua, S.SetUnlocked): the tile is built only where it is wanted
@@ -1243,32 +1200,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- /hc check.
 -- ---------------------------------------------------------------------------------------------
-local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
-
--- A spell as the cue asks it: ready, cd, nopower, unusable, range, unknown, or "?" where the client did not say.
-local function SpellWord(key, noCooldown)
-    local known = S.Knows(key)
-    if known ~= true then return known == false and "unknown" or "known?" end
-    local ready = not noCooldown and S.Ready(key) or nil
-    if ready == "cooling" then return "cd" end
-    local usable, noPower = S.Usable(key)
-    if usable == false then return noPower and "nopower" or "unusable" end
-    if S.InRange(key) == false then return "range" end
-    if usable == nil then return "usable?" end
-    if noCooldown or ready == "ready" then return "ready" end
-    return "cd?"
-end
-
--- A frame of the addon's own whose alpha only S.Visible sets: none, hidden, a0 (shown, see-through) or shown.
-local function Seen(f)
-    if not f then return "none" end
-    if not f:IsShown() then return "hidden" end
-    local get = f.GetAlpha
-    local a = type(get) == "function" and get(f) or nil
-    if a == nil then return "shown" end
-    if not Plain(a) then return "native" end
-    return a > 0 and "shown" or "a0"
-end
+local TF, SpellWord, Seen = S.TF, S.CastWord, S.Seen
 
 -- /hc check: talents, each part on or off and why, Reckless Swings' phase and count, the cue and why, the frame.
 -- Runs without a tile (an Arms or Protection warrior, before its first build): it then says why there is none.
@@ -1352,7 +1284,7 @@ function m.Check(_, add)
     add(("anchor=%s(%s,%s) w=%s"):format(moved and "moved" or "default", tostring(x), tostring(y), tostring(anchor.w))
         .. (anchor.pending and " pending" or ""))
     -- S.CheckLines already appends all changed settings for this module.
-    if errors > 0 then add("errors=" .. errors) end
+    if journal.errors > 0 then add("errors=" .. journal.errors) end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1380,7 +1312,7 @@ S.Page({
         end
     end,
     -- The preview as a fight draws it: the strike due between two charges left with 6 s and Flurry at 3, or Gore Drinker where
-    -- it is learned and on. What is switched off is dimmed.
+    -- it is learned and on.
     sample = function(parent)
         local f = CreateFrame("Frame", nil, parent)
         local holder = CreateFrame("Frame", nil, f)
@@ -1399,46 +1331,63 @@ S.Page({
         local gd = S.Field(holder, FIELD)
         S.CardShape(gd)
         GoreDrinkerIcon(gd)
-        if S.TimedStackFace then
-            gd.face = S.TimedStackFace(gd, { foot = true,
-                size = FIELD, fillParent = true, icon = GORE_DRINKER_BUFF,
-                secs = 6, stacks = 3, barShare = 0.75, tone = "run",
-            })
-            if gd.face.icon and (not gd.face.icon.GetTexture or not gd.face.icon:GetTexture()) then
-                gd.face.icon:SetTexture(GORE_DRINKER_ICON)
-            end
-        else
-            S.SetCount(gd, 3)
+        gd.face = S.TimedStackFace(gd, { foot = true,
+            size = FIELD, fillParent = true, icon = GORE_DRINKER_BUFF,
+            secs = 6, stacks = 3, barShare = 0.75, tone = "run",
+        })
+        if gd.face.icon and (not gd.face.icon.GetTexture or not gd.face.icon:GetTexture()) then
+            gd.face.icon:SetTexture(GORE_DRINKER_ICON)
         end
         gd:Hide()
         local cue = S.Field(holder, FIELD)
         S.CardShape(cue, holder.card)
         S.CardLights(cue)
+        local twice = ns.Arms.GiantSample(cue)
+        local said
+        f.mine = Own
         local function Refresh()
+            -- The player's own fields where the tile is on, else those of a Fury warrior, as set.
             local db = Db()
-            local mode = TileMode()
-            local gdShow = db.furyGoreDrinker ~= false and S.Has("goreDrinker")
-            local left, right = rs, gdShow and gd or fl
+            local rsOn, flOn, rotation, spear = db.furyReckless ~= false, db.furyFlurry ~= false, db.furyRotation ~= false, db.furySpear ~= false
+            if AnyWanted() then rsOn, flOn, rotation, spear = RecklessOn(), FlurryOn(), RotationTalent(), SpearTalent()
+            elseif Own() then rsOn, flOn, rotation, spear = S.Has("recklessSwings"), S.Has("flurry"), S.Has("bloodthirst"), false end
+            local cueOn = rotation or spear
+            local core, left, right = Plan(cueOn, rsOn, flOn, db.furyGoreDrinker ~= false and S.Has("goreDrinker"))
             if S.TileOrder("fury", DEFAULT_ORDER)[1] == "flurry" then left, right = right, left end
-            gd:SetShown(gdShow)
-            fl:SetShown(not gdShow)
-            f.cueKey = Prio() == "ww" and "whirlwind" or "bloodthirst"
+            local by = { reckless = rs, flurry = fl, goreDrinker = gd, cue = cue }
+            for key, part in pairs(by) do part:SetShown(core == key or left == key or right == key) end
+            f.cueKey = said and cueOn and said.spell or not rotation and "spearingStrike" or Prio() == "ww" and "whirlwind" or "bloodthirst"
             S.CardSpell(cue, f.cueKey, false)
-            f:SetSize(LayCard(holder, cue, left, right), TILE_H)
-            JoinNative({ cell = gd.face }, S.CardRoom() < 0 and (left == gd and "right" or "left") or nil)
-            SetHead(holder, HEAD[f.cueKey], "twist")
-            cue.glow(S.GlowKind(), S.GlowColor())
-            local tileOn = mode ~= "off"
-            rs:SetAlpha((tileOn and db.furyReckless ~= false) and 1 or 0.3)
-            fl:SetAlpha((tileOn and db.furyFlurry ~= false) and 1 or 0.3)
-            gd:SetAlpha(tileOn and 1 or 0.3)
-            local at = (tileOn and db.furyRotation ~= false) and 1 or 0.3
-            cue:SetAlpha(at); holder.card:SetAlpha(at); holder.heads.twist.plate:SetAlpha(at)
+            if S.CARD.ROW then S.SideLearned(f, cue, S.Knows("bloodthirst") ~= false) end
+            twice:SetShown(f.cueKey == "spearingStrike")
+            f:SetSize(LayCard(holder, by[core], by[left], by[right]), TILE_H)
+            JoinNative({ cell = gd.face }, S.CardRoom() < 0 and (left == "goreDrinker" and "right" or "left") or nil)
+            if core then SetHead(holder, cueOn and HEAD[f.cueKey] or "RECKLESS", cueOn and "twist" or "run") end
+            cue.glow(cueOn and S.GlowKind() or "none", S.GlowColor())
         end
         Refresh()
-        f.rs, f.fl, f.gd, f.cue, f.Refresh = rs, fl, gd, cue, Refresh
+        f.rs, f.fl, f.gd, f.cue, f.twice, f.Refresh = rs, fl, gd, cue, twice, Refresh
+        function f.Say(d) said = d; Refresh() end
         return f
     end,
 })
+-- The rotation's own words, Spearing Strike's, and the charges as the card where the tile has neither.
+local Fury = S.WordsOf(Own)
+local function Rotation() return Db().furyRotation ~= false and (not Own() or RotationTalent()) end
+local function Spear() return Db().furySpear ~= false and (not Own() or SpearTalent()) end
+local function Charges() return Own() and RecklessOn() and not RotationTalent() and not SpearTalent() end
+S.Words("fury", {
+    { usual = function() return Prio() == "bt" end, state = "BLOODTHIRST", palette = "twist", spell = "bloodthirst", when = Fury("bloodthirst", Rotation),
+        "Bloodthirst is ready.", "Blutdurst ist bereit." },
+    { usual = function() return Prio() == "ww" end, state = "WHIRLWIND", palette = "twist", spell = "whirlwind", when = Rotation, "Whirlwind is ready.", "Wirbelwind ist bereit." },
+    { state = "OVERPOWER", palette = "twist", spell = "overpower", when = Rotation, "Your target dodged, your Rage is right and there's time to switch stance.",
+        "Dein Ziel ist ausgewichen, die Wut passt, und für den Haltungswechsel ist Zeit." },
+    { state = "SPEAR", palette = "twist", spell = "spearingStrike", when = Fury("spearingStrike", Spear),
+        "Spearing Strike is ready. x2 in the corner means it hits giants twice as hard.",
+        "Spearing Strike ist bereit. x2 in der Ecke heißt doppelter Schaden an Riesen." },
+    { state = "EXECUTE", palette = "twist", spell = "execute", when = Rotation, "Execute is up. Your target is almost dead.", "Hinrichten geht. Dein Ziel ist fast tot." },
+    { state = "RECKLESS", palette = "run", spell = "recklessSwings", when = Charges, "Reckless Swings is running. The number is how many swings are left.",
+        "Reckless Swings läuft. Die Zahl zeigt, wie viele Schläge noch bleiben." },
+}, Own)
 
 return F

@@ -31,7 +31,6 @@ local Plain, L = ns.Plain, ns.L
 local EL = {}
 ns.Elemental = EL
 
-local FIRE_TOTEM_SLOT = _G.FIRE_TOTEM_SLOT or 1
 
 local C = {
     TICK = 0.1,
@@ -46,8 +45,8 @@ local C = {
     H = S.CARD.H,
     ICON = S.CARD.W,
     PLATE_W = S.CARD.W,
-    TAG_H = S.TILE.TAG_H or 18,
-    TAG_SIZE = S.TILE.TAG_SIZE or 12,
+    TAG_H = S.TILE.TAG_H,
+    TAG_SIZE = S.TILE.TAG_SIZE,
     CHIP_GAP = 4,                    -- beside each other and between the two rows
     -- The chips' least widths, used while the client has no width of the word yet (Chip).
     FLAME_W = 78,
@@ -137,9 +136,7 @@ local m = S.Module({
 EL.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
+local Db, Num = S.Db, S.Num
 
 -- A chip (UI.Chip) in `holder` (a frame of the layout template Blizzard demands of what hangs on its
 -- container, Blizzard_CustomAuraContainer.lua:317, or a plain one): hollow, an edge in its tone (ember: missing;
@@ -147,31 +144,16 @@ local function Num(v) return Plain(v) and type(v) == "number" end
 -- the least width while the client has no width for it yet. Returns the chip (or plaque) and its width.
 local function ChipIn(holder, word, tone, decor, fallbackW)
     local UI = ns.UI
-    if UI and UI.Chip then
-        local chip = UI.Chip(holder, { tone = tone })
-        chip:SetAllPoints(holder)
-        local natural = chip:SetChip(word, tone, S.SpellTexture and S.SpellTexture(decor) or nil)
-        local w = natural > UI.CHIP.TEXT_X + UI.CHIP.PAD_R and 2 * math.ceil(natural / 2) or fallbackW
-        holder:SetSize(w, C.TAG_H)
-        holder.chip, holder.word, holder.hpTone = chip, chip.word, chip.hpTone
-        return holder, w
-    end
-    -- UI.lua missing until the game restarts: the kit's plaque, as before.
-    local K = S.Kit()
-    local key = tone == "now" and "swing" or "warn"
-    holder:SetSize(fallbackW, C.TAG_H)
-    K.PlaqueFill(holder, K.PLAQUES[key])
-    local text = K.PlaqueText(holder, word, K.PLAQUES[key], C.TAG_SIZE)
-    text:SetPoint("CENTER", K.TEXT_NUDGE, K.TEXT_DROP)
-    S.DecoratePlaque(holder, text, decor)
-    holder.word = text
-    return holder, fallbackW
+    local chip = UI.Chip(holder, { tone = tone })
+    chip:SetAllPoints(holder)
+    local natural = chip:SetChip(word, tone, S.SpellTexture and S.SpellTexture(decor) or nil)
+    local w = natural > UI.CHIP.TEXT_X + UI.CHIP.PAD_R and 2 * math.ceil(natural / 2) or fallbackW
+    holder:SetSize(w, C.TAG_H)
+    holder.chip, holder.word, holder.hpTone = chip, chip.word, chip.hpTone
+    return holder, w
 end
 EL.ChipIn = ChipIn
-local function TF(v)
-    if v == true then return "T" elseif v == false then return "F" end
-    return "?"
-end
+local TF = S.TF
 
 local function TileWhy()
     local v = Db().eleTile
@@ -189,7 +171,7 @@ local function TileWhy()
 end
 function EL.TileOn() return (TileWhy()) end
 EL.TileWhy = TileWhy
-local function TileOn() return ns.ClassDisplaysEnabled() and EL.TileOn() end
+local function TileOn() return S.Stands(m) and EL.TileOn() end
 
 local function ClMode()
     local v = Db().eleClMode
@@ -213,29 +195,11 @@ function m.State()
     return false, "noTalent:lightningMastery"
 end
 
-local said = {}
-local function Say(key, value)
-    if said[key] == value then return end
-    said[key] = value
-    S.Note(m, key .. "=" .. tostring(value))
-end
-EL.said = said
-
-local errors = 0
-local function Fail(err)
-    errors = errors + 1
-    if ns.NoteError then ns.NoteError("elemental", err) else S.lastError = "elemental: " .. tostring(err) end
-end
+local journal = S.Journal(m)
+local Say, Fail = journal.Say, journal.Fail
+EL.said = journal.said
 
 local TargetEnemy = S.TargetEnemy
-
--- ---------------------------------------------------------------------------------------------
--- Fire totem tracking (same Forever-safe pattern as Enhancement.lua).
--- ---------------------------------------------------------------------------------------------
-local hasTotemDuration = true
-local CALLS = { [66842] = 1, [66843] = 2, [66844] = 3 }
-local callFire = {}
-local MAX_TOTEMS = 4
 
 local st = {
     lmUntil = nil,
@@ -257,91 +221,9 @@ local st = {
     ccClWhy = "none",
 }
 EL.state = st
+local totem = S.FireTotem(st)
+EL.FireTotemUp = totem.Up
 
-local function FireTotemDuration(kind)
-    if kind == "searing" then return 55 end
-    if kind == "magma" then return S.Has("trialByFire") and 40 or 20 end
-    if kind == "long" then return 300 end
-    return nil
-end
-
-local function FireTotemKind(id)
-    if S.Is("searingTotem", id) then return "searing" end
-    if S.Is("magmaTotem", id) then return "magma" end
-    if S.Is("flametongueTotem", id) or S.Is("frostResistanceTotem", id) then return "long" end
-    return nil
-end
-
-local function ReadCallPages()
-    if S.Locked() then return end
-    local bar = _G.C_ActionBar
-    local okI, index = pcall(bar and bar.GetMultiCastBarIndex)
-    callFire = {}
-    if not (okI and Num(index) and index >= 1) then return end
-    local per = Num(_G.NUM_ACTIONBAR_BUTTONS) and _G.NUM_ACTIONBAR_BUTTONS or 12
-    local base = (index - 1) * per
-    for page = 1, 3 do
-        local ok, kind, id = pcall(_G.GetActionInfo, base + (page - 1) * MAX_TOTEMS + FIRE_TOTEM_SLOT)
-        if ok and Plain(kind) and Plain(id) then
-            if kind == nil then
-                callFire[page] = false
-            elseif kind == "spell" and Num(id) then
-                callFire[page] = FireTotemKind(id) or "other"
-            end
-        end
-    end
-end
-
-local function SyncFireTotemOOC(now)
-    if S.Locked() then return end
-    local get = _G.GetTotemInfo
-    if type(get) ~= "function" then return end
-    local ok, have, _, start, dur = pcall(get, FIRE_TOTEM_SLOT)
-    if not ok or not Plain(have) or type(have) ~= "boolean" then return end
-    if not have then st.fireTotemUntil = nil; return end
-    if Plain(start) and Plain(dur) and type(start) == "number" and type(dur) == "number" and dur > 0 and (start + dur) > now then
-        st.fireTotemUntil = start + dur
-        st.fireTotemRecalled = false
-    else
-        st.fireTotemUntil = nil
-    end
-end
-
-local function FireTotemUp()
-    local now = ns.Now()
-    local getDur = _G.GetTotemDuration
-    if hasTotemDuration and type(getDur) == "function" then
-        local ok, d = pcall(getDur, FIRE_TOTEM_SLOT)
-        local okZ, zero = false, nil
-        if ok and d ~= nil and Plain(d) and type(d) == "table" and type(d.IsZero) == "function" then
-            okZ, zero = pcall(d.IsZero, d)
-        end
-        if not ok or (d ~= nil and Plain(d) and type(d) == "table" and not okZ) then
-            hasTotemDuration = false
-        elseif d == nil then
-            return false
-        elseif okZ and not Plain(zero) then
-            if st.fireTotemRecalled then return false end
-            if st.fireTotemUntil and now > st.fireTotemUntil + 2 then return false end
-            return true
-        elseif okZ and type(zero) == "boolean" then
-            return not zero
-        end
-    end
-    local get = _G.GetTotemInfo
-    if type(get) == "function" then
-        local ok, have, _, start, dur = pcall(get, FIRE_TOTEM_SLOT)
-        if ok and Plain(have) and type(have) == "boolean" then
-            if not have then return false end
-            if Plain(start) and Plain(dur) and type(start) == "number" and type(dur) == "number" and dur > 0 then
-                return (start + dur) > now
-            end
-            return false
-        end
-    end
-    return not st.fireTotemRecalled and st.fireTotemUntil ~= nil and st.fireTotemUntil > now
-end
-EL.FireTotemUp = FireTotemUp
 
 -- ---------------------------------------------------------------------------------------------
 -- Native UnitPowerPercent step curves (zero secret reads):
@@ -423,7 +305,7 @@ local function SyncCcClGlow(t, glowKind, color)
     local key = glowKind .. color
     if t.ccClGlowKey == key then return end
     if AurasRestricted() then
-        if not S.Locked() and not ccGlowRetry and ns.After then
+        if not S.Locked() and not ccGlowRetry then
             ccGlowRetry = true
             ns.After(1, function()
                 ccGlowRetry = false
@@ -438,7 +320,7 @@ local function SyncCcClGlow(t, glowKind, color)
     end
     if allOk then
         t.ccClGlowKey = key
-    elseif not ccGlowRetry and ns.After then
+    elseif not ccGlowRetry then
         ccGlowRetry = true
         ns.After(1, function()
             ccGlowRetry = false
@@ -480,9 +362,9 @@ local function AttachOverlay(t, field)
     local o = OVERLAYS[field]
     local timed, whyField = o.timed, o.why
     if t[field .. "Built"] or t[field .. "Failed"] then return end
-    if S.Locked() or (timed and S.AurasClosed and S.AurasClosed()) then
+    if S.Locked() or (timed and S.AurasClosed()) then
         t[field .. "Pending"] = true
-        if timed and not S.Locked() and not boxRetry[field] and ns.After then
+        if timed and not S.Locked() and not boxRetry[field] then
             boxRetry[field] = true
             ns.After(1, function()
                 boxRetry[field] = nil
@@ -606,13 +488,7 @@ local function BuildTile(parent, isSample)
     t.run = S.FieldRun(t.main, "run")
     S.SetTime(t.main, nil)
 
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "twist", "swing" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
+    S.HeadPlates(t, parent, { "wait", "twist", "swing" })
 
     -- Native mana-gated CL overlay plaque (between base plaque +6 and Clearcasting +10 / LM +12).
     if not isSample then
@@ -820,41 +696,31 @@ local function ApplyManaGates(t, show, lmActive, clReady, held)
     end
 end
 
+-- The spell at the card's left: Lightning Mastery, or before it Fire Nova.
+local function LeftSpell()
+    return S.Has("lightningMastery") and "lightningMastery" or S.Knows("fireNova") == true and "fireNova" or "lightningBolt"
+end
 local function Paint(t, d)
-    local K = S.Kit()
-    local kind = d.palette or "wait"
-    if t.kind ~= kind then
-        for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind = kind
-        t.word = nil
-    end
-    if t.word ~= d.state then
-        local p = t.plates[kind]
-        p.text.hpFull = nil
-        p.text:SetText(d.state)
-        if K and K.FitPlaque then K.FitPlaque(p.text) end
-        t.word = d.state
-    end
+    t.card.hpCools = d.cools
+    S.HeadSay(t, d.state, d.palette)
     -- Keep the window timer clear of the cooldown in the compact row.
-    local left = d.left or "lightningMastery"
-    local live = S.inCombat and not t.isSample and d.left ~= nil
+    local example = t.isSample or not S.inCombat
+    local left = d.left or example and TileOn() and LeftSpell() or "lightningMastery"
+    local live = not example and d.left ~= nil
+    local chain = example and d.state == "CHAIN"   -- in a fight a head over the card, with a picture and a frame of its own
     S.CardSpell(t.main, S.CARD.ROW and not d.lmActive and left or d.spell, false)
+    -- That frame is at the row's other end.
+    if S.CARD.ROW and (example or rawget(t.main, "hpAway")) then t.main.hpAway, t.glowOn = chain, nil end
     local side = left ~= "lightningBolt"
     S.SideSpells(t, left, "chainLightning", live and side, live and not d.lmActive)
-    S.Lit(t.main, not S.CARD.ROW or d.lmActive or d.leftLit)
+    S.Lit(t.main, not S.CARD.ROW or d.lmActive or d.leftLit or chain)
     if t.flankL then
-        S.Visible(t.flankL, side and (not live or S.Knows(left) ~= false))
-        S.Lit(t.flankL, not live or d.leftLit)
-        S.Lit(t.flankR, not live or d.lmActive or d.clReady)
+        S.Visible(t.flankL, side)
+        S.Lit(t.flankL, d.leftLit)
+        S.Lit(t.flankR, d.lmActive or d.clReady)
     end
     Relay(t)
-    local glowKind, color = S.GlowKind(), S.GlowColor()
-    if t.glowPrev ~= d.lmActive or t.glowPrevK ~= glowKind or t.glowPrevC ~= color then
-        t.glow = d.lmActive and glowKind or "none"
-        t.main.glow(t.glow, color)
-        if t.clGlow then t.clGlow(glowKind, color) end
-        t.glowPrev, t.glowPrevK, t.glowPrevC = d.lmActive, glowKind, color
-    end
+    if S.GlowOn(t, d.lmActive or chain) and t.clGlow then t.clGlow(t.glowKind, t.glowColor) end
     if d.lmActive then
         S.SetTime(t.main, d.lmLeft)
         S.SetRun(t.main, d.lmLeft / C.LM_DUR, "run")
@@ -933,8 +799,8 @@ local function Decide(now)
     dec.clHeld = clReady and not lmActive and (TargetEnemy() == false and "noEnemy"
         or S.Far("chainLightning") and "range" or S.Moving("chainLightning") and "moving") or nil
     local nova = S.Knows("fireNova") == true
-    dec.totemUp = (nova or Db().eleFireTotem ~= false) and FireTotemUp() or false
-    dec.left = S.Has("lightningMastery") and "lightningMastery" or nova and "fireNova" or "lightningBolt"
+    dec.totemUp = (nova or Db().eleFireTotem ~= false) and totem.Up() or false
+    dec.left = LeftSpell()
     dec.leftLit = dec.left == "lightningBolt" or (dec.left == "fireNova" and dec.totemUp and S.Castable("fireNova"))
         or (dec.left == "lightningMastery" and not lmActive and S.Ready("lightningMastery") == "ready")
     dec.why = lmActive and "lm:window" or dec.clHeld or (clReady and "cl:ready" or "cl:cd")
@@ -998,6 +864,7 @@ Update = function(now)
         local show = on and S.inCombat
         local resume = show and not st.shown
         st.shown = show
+        S.TileSeconds(t)
         if show then
             local d = Decide(now)
             if d.state ~= st.state or d.why ~= st.why then
@@ -1024,7 +891,9 @@ Update = function(now)
             ApplyManaGates(t, false, false, false)
             if t.fireTotemChip then S.Visible(t.fireTotemChip.outer, false) end
             if unlocked and on then
-                Paint(t, SAMPLE)
+                local d = S.Example("elemental", SAMPLE)
+                Paint(t, d)
+                S.TileSeconds(t, d.secs)
                 S.Visible(t.frame, true)
             else
                 S.Visible(t.frame, false)
@@ -1088,29 +957,13 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     -- A Call may be cast in lockdown before displays are turned on. Cache its fire slot
     -- outside combat even when the tile is paused and the bar has not changed since login.
     if event == "PLAYER_ENTERING_WORLD" or event == "UPDATE_MULTI_CAST_ACTIONBAR" or event == "ACTIONBAR_SLOT_CHANGED" then
-        if EL.TileOn() then ReadCallPages() end
+        if EL.TileOn() then totem.ReadCalls() end
         if event ~= "PLAYER_ENTERING_WORLD" then return end
     end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not (Plain(a1) and a1 == "player" and Num(a3)) then return end
         local id = a3
-        local page = CALLS[id]
-        if page then
-            local slot = callFire[page]
-            if slot ~= false then
-                local dur = FireTotemDuration(slot)
-                st.fireTotemUntil = dur and (now + dur) or nil
-                st.fireTotemRecalled = false
-            end
-            return
-        end
-        local fireKind = FireTotemKind(id)
-        if fireKind then
-            st.fireTotemUntil = now + FireTotemDuration(fireKind)
-            st.fireTotemRecalled = false
-            return
-        end
-        if S.Is("totemicRecall", id) then st.fireTotemUntil = nil; st.fireTotemRecalled = true; return end
+        if totem.Cast(id, now) then return end
         if S.Is("lightningMastery", id) then
             st.lmUntil = now + C.LM_DUR
             S.Cast("lightningMastery")
@@ -1138,11 +991,11 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         if FlameOn() then flameChip.RefreshTarget() end
         if S.inCombat then Update(now) end
     elseif event == "PLAYER_TOTEM_UPDATE" then
-        if not S.inCombat then SyncFireTotemOOC(now) end
+        if not S.inCombat then totem.Sync(now) end
         if S.inCombat then Update(now) end
     elseif event == "PLAYER_ENTERING_WORLD" then
         Drive(S.inCombat)
-        SyncFireTotemOOC(now)
+        totem.Sync(now)
         Tile()
         Update(now)
     end
@@ -1156,8 +1009,8 @@ function m.OnCombat(_, entering)
         Update(now)
         return
     end
-    if EL.TileOn() then ReadCallPages() end
-    SyncFireTotemOOC(now)
+    if EL.TileOn() then totem.ReadCalls() end
+    totem.Sync(now)
     if tile then AttachPending(tile) end
     Update(now)
 end
@@ -1170,7 +1023,7 @@ end
 
 function m.OnProfile()
     if not S.Active(m) then return end
-    if st.disabled and TileOn() then ReadCallPages() end
+    if st.disabled and TileOn() then totem.ReadCalls() end
     local t = Tile()
     if t then
         AttachPending(t)
@@ -1181,23 +1034,7 @@ function m.OnProfile()
     if t and t.Lay and not S.Locked() then t.Lay() end
 end
 
-local function Vis(f)
-    if not f then return "-" end
-    local okS, shown = pcall(f.IsShown, f)
-    local okA, alpha = pcall(f.GetAlpha, f)
-    if not (okS and Plain(shown)) then return "?" end
-    if shown ~= true then return "F" end
-    if okA and Plain(alpha) and type(alpha) == "number" then return alpha > 0 and "T" or "F" end
-    return "T"
-end
-local function Box(t, key, why)
-    if not t then return "-" end
-    if t[key .. "Built"] then return "built" end
-    if t[key .. "Failed"] then return "failed:" .. tostring(why):sub(1, 24) end
-    if t[key .. "Pending"] then return "pending" end
-    return "none"
-end
-local function Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
+local Vis, Box, Coord = S.Vis, S.BuiltWord, S.Coord
 
 function m.Check(_, add)
     S.CheckSides(tile, add)
@@ -1236,30 +1073,32 @@ function m.Check(_, add)
             oocCc.Status(), tostring(oocCc.arm or "idle")))
         add(("chips flame=%s totem=%s low=%s tide=%s"):format(tostring(st.flameArm), tostring(st.totemArm),
             tostring(st.lowManaWhy), tostring(st.tideManaWhy)))
-        add(("fireTotem=%s cd=cl:%s/fs:%s"):format(TF(FireTotemUp()),
+        add(("fireTotem=%s cd=cl:%s/fs:%s"):format(TF(totem.Up()),
             tostring(S.Ready("chainLightning") or "?"):sub(1, 4), tostring(S.Ready("flameShock") or "?"):sub(1, 4)))
     end
-    if errors > 0 then add("errors=" .. errors) end
+    if journal.errors > 0 then add("errors=" .. journal.errors) end
 end
 
 local function Sample(parent)
-    local K = S.Kit()
-    if not K then return nil end
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("CENTER", f, "CENTER", 0, 0)
-    local t = BuildTile(holder, true)
-    if not t then return nil end
-    local function Refresh()
-        t.glowPrevK, t.layKind = nil, nil
-        Paint(t, SAMPLE)
-        f:SetSize(t.width, C.H)
-    end
-    Refresh()
-    f.tile, f.Refresh = t, Refresh
-    return f
+    return S.CardSample(parent, function(holder) return BuildTile(holder, true) end, function(t, d) Paint(t, d or SAMPLE) end, C.W, C.H, TileOn)
 end
+local Build = S.WordsOf(TileOn)
+-- On Clearcasting alone (the setting) or never: CHAIN is not said. FREE CAST stands over the spell that comes next, which is
+-- Lightning Bolt before Chain Lightning is learned too.
+local function NoChain() return ClMode() == "off" or TileOn() and S.Knows("chainLightning") == false end
+S.Words("elemental", {
+    { state = "BOLT", palette = "wait", spell = "lightningBolt", cools = "chainLightning", "Lightning Bolt while nothing better is ready.",
+        "Blitzschlag, solange nichts Besseres bereit ist." },
+    { state = "CHAIN", palette = "twist", spell = "chainLightning", clReady = true, when = Build(nil, function() return ClMode() == "mana" end),
+        "Chain Lightning is ready.", "Kettenblitz ist bereit." },
+    { usual = true, state = "MASTERY", palette = "swing", spell = "lightningBolt", lmActive = true, lmLeft = 11.4, when = Build("lightningMastery"),
+        "Lightning Mastery is running. The number shows how long.", "Blitzschlagbeherrschung läuft. Die Zahl zeigt, wie lange noch." },
+    { state = "FREE CAST", palette = "swing", spell = "chainLightning", clReady = true, secs = 12,
+        when = Build("elementalFocus", function() return not NoChain() end), "Clearcasting. Your next spell costs no mana.",
+        "Freizaubern. Dein nächster Zauber kostet kein Mana." },
+    { state = "FREE CAST", palette = "swing", spell = "lightningBolt", secs = 12, when = Build("elementalFocus", NoChain),
+        "Clearcasting. Your next spell costs no mana.", "Freizaubern. Dein nächster Zauber kostet kein Mana." },
+}, TileOn)
 EL.Sample = Sample
 
 S.Page({

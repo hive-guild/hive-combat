@@ -83,15 +83,14 @@ function H.Note(what)
     local notes = st.notes
     local slot = notes[notes.n]
     if not slot then slot = {}; notes[notes.n] = slot end
-    slot.at = ns.Now and ns.Now() or GetTime()
+    slot.at = ns.Now()
     slot.what = tostring(what):sub(1, 40)
     notes.n = notes.n % 6 + 1
 end
 function H.Fault(where, err)
     local text = "reminders " .. where .. ": " .. tostring(err)
     check.error = text:sub(1, 60)
-    if ns.NoteError then ns.NoteError("reminders " .. where, err)
-    elseif ns.Specs then ns.Specs.lastError = text end
+    ns.NoteError("reminders " .. where, err)
 end
 function H.CheckBegin()
     check.active = true
@@ -124,7 +123,7 @@ CFG.IDLE_TICK = 1     -- out of a fight: how often the imbue's time is looked at
 -- The plates are the notices of every class's warnings (UI.Notice; Specs.lua specHint): 24 high, the
 -- word 15, its addition 12, 4 apart.
 CFG.LABEL_H, CFG.SIZE, CFG.SUB_SIZE, CFG.PLATE_GAP = 24, 15, 12, 4
-CFG.TEXT_DROP = (ns.UI and ns.UI.FigureDrop) and ns.UI.FigureDrop(CFG.SIZE) or -1   -- as UI.Notice's word (house font's middle)
+CFG.TEXT_DROP = ns.UI.FigureDrop(CFG.SIZE)   -- as UI.Notice's word (house font's middle)
 -- A shaman's column over the main place (the same places in every spec, nothing over anything,
 -- the same widths): its three warnings one row each (totem, imbue, shield), then the Windfury coverage under them. Every
 -- plate and the coverage are as wide as a spec's tile (ColW, from Specs.lua S.TILE as the tiles take it), so that their
@@ -180,7 +179,7 @@ function H.On(key)
 end
 
 function H.Trace(...)
-    if ns.DEV and ns.Trace then ns.Trace(...) end
+    if ns.DEV then ns.Trace(...) end
 end
 
 function H.Call(f, ...)
@@ -192,7 +191,7 @@ end
 ---@param v any
 function H.Num(v) return Plain(v) and type(v) == "number" end
 
-function H.PlayerClass() return ns.PlayerClass and ns.PlayerClass() or nil end
+function H.PlayerClass() return ns.PlayerClass() end
 
 -- The column's width: that of two icons with a plaque between them and the highlight's room (Specs.lua S.TILE), a little
 -- wider than the card in every spec.
@@ -741,7 +740,7 @@ end
 
 function H.BuildBuffWatch()
     local id = H.LearnedBuff()
-    local now = ns.Now and ns.Now() or GetTime()
+    local now = ns.Now()
     if not id or now < ui.slideRetryAt or not H.AuraMutable() or not ui.rows then return end
     local sig = H.BuffSig()
     if ui.slideFor == id and ui.slideSig == sig then H.PlaceSlideHost(); return end
@@ -877,23 +876,16 @@ end
 -- steered by a secret and is never moved by what it shows.
 -- Notices keep a steady word, a short coloured line and an icon.
 -- Missing (NO WINDFURY TOTEM, NO WEAPON IMBUE, NO SHIELD): ember; a situation (the totem out of reach, the imbue
--- running out): amber (§7). Dark red on ember was hardly readable.
--- The tokens (UI.lua loads before this file; the literals only where it is missing until a restart, Specs.lua S.INK).
-do
-    local TOK_C, TOK_S = ns.UI and ns.UI.COLOR, ns.UI and ns.UI.SIGNAL
-    CFG.EMBER = TOK_S and TOK_S.miss.line or { 0.941, 0.176, 0.294 }
-    CFG.WARN_INK = TOK_C and TOK_C.ink or { 0.055, 0.067, 0.086 }
-    CFG.WARN_TEXT = TOK_S and TOK_S.miss.text or { 1.000, 0.561, 0.600 }
-    CFG.DIM = TOK_C and TOK_C.dim or { 0.580, 0.616, 0.675 }
-end
+-- running out): amber. Dark red on ember was hardly readable.
+CFG.EMBER = ns.UI.SIGNAL.miss.line
+CFG.WARN_INK = ns.UI.COLOR.ink
+CFG.WARN_TEXT = ns.UI.SIGNAL.miss.text
+CFG.DIM = ns.UI.COLOR.dim
 CFG.AMBER_WORDS = { WF_TOTEM_FAR = true, WF_TOTEM_REDROP = true, IMBUE_SOON = true }
 function H.WordTone(word) return CFG.AMBER_WORDS[word] and "amber" or "miss" end
 
 function H.Solid(parent, layer, color)
-    if ns.UI and ns.UI.Fill then return ns.UI.Fill(parent, layer, color, 1) end
-    local t = parent:CreateTexture(nil, layer)
-    t:SetColorTexture(color[1], color[2], color[3], 1)
-    return t
+    return ns.UI.Fill(parent, layer, color, 1)
 end
 
 -- A member Windfury does not reach: framed dark-recessed desaturated class icon with an ember
@@ -925,18 +917,15 @@ function H.MissDot(dot, class)
     if icon.SetDesaturated then pcall(icon.SetDesaturated, icon, true) end
     icon:SetVertexColor(CFG.DIM, CFG.DIM, CFG.DIM)
     icon:SetAlpha(1)
-    local path = class and ns.UI and ns.UI.ClassIconPath and ns.UI.ClassIconPath(class) or nil
+    local path = class and ns.UI.ClassIconPath(class)
     if path then icon:SetTexture(path) else icon:Hide() end
-    if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(key); ns.UI.Unsnap(ring); ns.UI.Unsnap(core); ns.UI.Unsnap(icon) end
+    ns.UI.Unsnap(key); ns.UI.Unsnap(ring); ns.UI.Unsnap(core); ns.UI.Unsnap(icon)
     dot.missIcon, dot.missRing, dot.missKey = icon, ring, key
     return ring, core
 end
 
 function H.ReminderSpellTex(spellID)
-    if ns.UI and ns.UI.SpellTexture then return ns.UI.SpellTexture(spellID) end
-    if type(spellID) ~= "number" or not (C_Spell and C_Spell.GetSpellTexture) then return nil end
-    local ok, tex = pcall(C_Spell.GetSpellTexture, spellID)
-    return (ok and tex ~= nil and Plain(tex)) and tex or nil
+    return ns.UI.SpellTexture(spellID)
 end
 
 -- A plate: a frame of the caller's template (DisableUntrustedLayoutScriptsTemplate where it hangs on the game's
@@ -947,39 +936,14 @@ function H.Plate(parent, row, word, template, anchor, spellID, opaque)
     plate:SetPoint("TOP", anchor or ui.holder, "TOP", 0, -(row - 1) * (CFG.LABEL_H + CFG.PLATE_GAP))
     local tex = H.ReminderSpellTex(spellID)
     local UI = ns.UI
-    if UI and UI.Notice then
-        local face = UI.Notice(plate, opaque and { pop = false, opaque = true } or nil)
-        face:SetAllPoints(plate)
-        face:SetNotice("", nil, H.WordTone(word), tex)
-        plate.face, plate.text, plate.sub = face, face.text, face.sub
-        if tex then plate.iconBox, plate.icon = face.iconBox, face.icon end
-        plate.word, plate.iconExtra, plate.hpTone = word, tex and (UI.NOTICE.PAD_ICON - UI.NOTICE.PAD) or 0, face.hpTone
-        -- The entrance follows soft motion. The colour and edge stay steady.
-        if not opaque then face:SetScript("OnShow", function(self) UI.Arrive(self) end) end
-        plate:Hide()
-        return plate
-    end
-    -- UI.lua missing until the game restarts: a plain look, steady.
-    local face = CreateFrame("Frame", nil, plate, template)
+    local face = UI.Notice(plate, opaque and { pop = false, opaque = true } or nil)
     face:SetAllPoints(plate)
-    H.Solid(face, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-    local inner = H.Solid(face, "BORDER", CFG.WARN_INK)
-    inner:SetPoint("TOPLEFT", 1, -1)
-    inner:SetPoint("BOTTOMRIGHT", -1, 1)
-    local edge = H.Solid(face, "ARTWORK", CFG.EMBER)
-    edge:SetPoint("TOPLEFT", 1, -1)
-    edge:SetPoint("BOTTOMLEFT", 1, 1)
-    edge:SetWidth(3)
-    local text = face:CreateFontString(nil, "OVERLAY")
-    if ns.SetFont then ns.SetFont(text, CFG.SIZE, "") else text:SetFontObject(GameFontNormalLarge) end
-    text:SetPoint("LEFT", face, "LEFT", 11, CFG.TEXT_DROP)
-    text:SetTextColor(CFG.WARN_TEXT[1], CFG.WARN_TEXT[2], CFG.WARN_TEXT[3])
-    local sub = face:CreateFontString(nil, "OVERLAY")
-    if ns.SetFont then ns.SetFont(sub, CFG.SUB_SIZE, "") else sub:SetFontObject(GameFontNormalLarge) end
-    sub:SetPoint("LEFT", text, "RIGHT", 7, 0)
-    sub:SetTextColor(CFG.DIM[1], CFG.DIM[2], CFG.DIM[3])
-    sub:SetText("")
-    plate.face, plate.text, plate.sub, plate.word, plate.iconExtra = face, text, sub, word, 0
+    face:SetNotice("", nil, H.WordTone(word), tex)
+    plate.face, plate.text, plate.sub = face, face.text, face.sub
+    if tex then plate.iconBox, plate.icon = face.iconBox, face.icon end
+    plate.word, plate.iconExtra, plate.hpTone = word, tex and (UI.NOTICE.PAD_ICON - UI.NOTICE.PAD) or 0, face.hpTone
+    -- The entrance follows soft motion. The colour and edge stay steady.
+    if not opaque then face:SetScript("OnShow", function(self) UI.Arrive(self) end) end
     plate:Hide()
     return plate
 end
@@ -1018,6 +982,15 @@ function H.RemRoom()
     return width, math.max(edge, reach * ns.TwistScale())
 end
 
+-- A place of the player's, in the frames' units: on the screen, with all that hangs on it (Specs.lua, S.KeepIn). w, h: its size.
+function H.Kept(name, x, y, w, h)
+    local S, k = ns.Specs, H.RemScale()
+    x, y = ns.TwistUnits(x), ns.TwistUnits(y)
+    if not (S and S.KeepIn) then return x, y end
+    local toX, toY = S.KeepIn(name, x * k, y * k, w * k / 2, w * k / 2, h * k / 2, h * k / 2)
+    return toX / k, toY / k
+end
+
 -- The column's three rows, in the frames' units: the saved place's middle of the first two, and the holder's middle.
 function H.RemAt()
     local db = ns.db or {}
@@ -1042,9 +1015,9 @@ function H.RemAt()
         if H.Num(screen) and screen >= 480 then
             x = math.max(x, math.ceil((4 - screen / 2) / scale + width / 2))
         end
-        x = math.min(x, math.floor(-width / 2 - edge / scale))
+        return ns.TwistUnits(math.min(x, math.floor(-width / 2 - edge / scale))), ns.TwistUnits(y)
     end
-    return ns.TwistUnits(x), ns.TwistUnits(y)
+    return H.Kept("shamanReminders", x, y, H.ColW(), CFG.PAIR_H)
 end
 
 function H.FitRemScale(scale, column, edge)
@@ -1062,7 +1035,7 @@ function H.FitRemScale(scale, column, edge)
 end
 
 function H.RemScale()
-    local scale = (ns.WarningScale and ns.WarningScale()) or (ns.TwistScale and ns.TwistScale()) or 1
+    local scale = ns.WarningScale()
     if not ns.LayoutAuto("remX", "remY", "shamanReminders") then return scale end
     return H.FitRemScale(scale, H.RemRoom())
 end
@@ -1104,6 +1077,15 @@ local function PlaceReminders()
     H.PlaceCoverFollow()
 end
 
+-- A mover's edges on the screen. At: where it stands, in the frames' units.
+local function RectOf(frame, At)
+    return function()
+        local k, x, y = H.RemScale(), At()
+        local w, h = frame:GetWidth() / 2, frame:GetHeight() / 2
+        return (x - w) * k, (y - h) * k, (x + w) * k, (y + h) * k, k
+    end
+end
+
 local function PinReminders(key)
     -- A magnet pins its own target. Pinning a follower must not unfit
     -- the entire column and change the spacing between its rows.
@@ -1142,52 +1124,51 @@ function H.Build()
             ns.SetOption("remY", ns.TwistSaved(sy, sc))
         end
         PlaceReminders()
-        if not skipPropagate and ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks then
+        if not skipPropagate then
             pcall(ns.UI.Unlock.PropagateDocks, "shamanReminders")
         end
-        if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+        pcall(ns.UI.LayMoverTabs)
     end
-    if ns.UI and ns.UI.Unlock and ns.UI.Unlock.Register then
-        ns.UI.Unlock.Register({
-            key = "shamanReminders",
-            pinTarget = PinReminders,
-            label = (ns.L and ns.L.REMINDERS_ANCHOR) or "Shaman Warnings",
-            frame = holder, mover = holder,
-            scaleKey = "warningScale",
-            getScale = H.RemScale,
-            getScreenPos = function()
-                local rx, ry = H.RemAt()
-                local sc = H.RemScale()
-                return math.floor(rx * sc + 0.5), math.floor(ry * sc + 0.5)
-            end,
-            setScreenPos = SaveRemScreen,
-            resetPos = function()
-                ns.SetOption("remX", ns.FreshOf("remX"))
-                ns.SetOption("remY", ns.FreshOf("remY"))
-                ns.SetOption("warningScale", ns.FreshOf("warningScale"))
-                if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
-            end,
-            -- Untouched followers track Shaman reminders automatically; never let dragging Shaman reminders
-            -- magnetically dock back onto its own still-default shield or coverage movers.
-            ignoreTarget = function(otherKey)
-                return (otherKey == "shamanShield" and H.IsDefaultPos("shieldX", "shieldY"))
-                    or (otherKey == "wfCoverage" and H.IsDefaultPos("coverX", "coverY"))
-            end,
-        })
-    end
+    ns.UI.Unlock.Register({
+        key = "shamanReminders",
+        pinTarget = PinReminders,
+        label = (ns.L and ns.L.REMINDERS_ANCHOR) or "Shaman Warnings",
+        frame = holder, mover = holder,
+        scaleKey = "warningScale",
+        getScale = H.RemScale,
+        getScreenPos = function()
+            local rx, ry = H.RemAt()
+            local sc = H.RemScale()
+            return math.floor(rx * sc + 0.5), math.floor(ry * sc + 0.5)
+        end,
+        getRect = RectOf(holder, H.RemAt),
+        setScreenPos = SaveRemScreen, place = PlaceReminders,
+        resetPos = function()
+            ns.SetOption("remX", ns.FreshOf("remX"))
+            ns.SetOption("remY", ns.FreshOf("remY"))
+            ns.SetOption("warningScale", ns.FreshOf("warningScale"))
+            if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
+        end,
+        -- Untouched followers track Shaman reminders automatically; never let dragging Shaman reminders
+        -- magnetically dock back onto its own still-default shield or coverage movers.
+        ignoreTarget = function(otherKey)
+            return (otherKey == "shamanShield" and H.IsDefaultPos("shieldX", "shieldY"))
+                or (otherKey == "wfCoverage" and H.IsDefaultPos("coverX", "coverY"))
+        end,
+    })
     holder:SetScript("OnMouseDown", function()
-        if st.unlocked and ns.UI and ns.UI.Unlock then ns.UI.Unlock.Select("shamanReminders") end
+        if st.unlocked then ns.UI.Unlock.Select("shamanReminders") end
     end)
     holder:SetScript("OnDragStart", function(self)
         if not (st.unlocked and not H.Fighting()) then return end
         draggingHolder = true
         if self.StartMoving then self:StartMoving() end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.BeginDrag("shamanReminders") end
+        ns.UI.Unlock.BeginDrag("shamanReminders")
     end)
     holder:SetScript("OnHide", function(self)
         local was = draggingHolder
         draggingHolder = false
-        if was and ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+        if was then ns.UI.Unlock.EndDrag(true) end
         if self.StopMovingOrSizing then self:StopMovingOrSizing() end
         if was and not H.Fighting() then
             H.Place()
@@ -1201,14 +1182,14 @@ function H.Build()
         draggingHolder = false
         if self.StopMovingOrSizing then self:StopMovingOrSizing() end
         if not was or not st.unlocked or H.Fighting() then
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+            ns.UI.Unlock.EndDrag(true)
             return
         end
         local sx, sy
-        if ns.UI and ns.UI.Unlock then sx, sy = ns.UI.Unlock.EndDrag(false) end
+        sx, sy = ns.UI.Unlock.EndDrag(false)
         if type(sx) == "number" and type(sy) == "number" and Plain(sx) and Plain(sy) then
             SaveRemScreen(sx, sy)
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+            ns.UI.Unlock.RefreshToolbar()
             return
         end
         local scale = self:GetScale() or 1
@@ -1220,7 +1201,7 @@ function H.Build()
         else
             PlaceReminders()
         end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+        ns.UI.Unlock.RefreshToolbar()
     end)
     holder:EnableMouse(false)
     local gate = CreateFrame("Frame", nil, holder)
@@ -1387,11 +1368,15 @@ function H.ChosenShield()
     return nil
 end
 
+function H.ShieldWidth()
+    local plate = shield.sample and shield.sample.plate or shield.plate
+    return math.min(plate and plate.fitW or H.ColW(), CFG.WIN_W)
+end
 -- Where the shield warning stands, in frame units: placed by the player (shieldX/shieldY), or row 3 under Shaman reminders.
 function H.ShieldAt()
     local db, d = ns.db or {}, ns.DEFAULTS or {}
     local x, y = db.shieldX, db.shieldY
-    if H.Num(x) and H.Num(y) and not (x == d.shieldX and y == d.shieldY) then return ns.TwistUnits(x), ns.TwistUnits(y) end
+    if H.Num(x) and H.Num(y) and not (x == d.shieldX and y == d.shieldY) then return H.Kept("shamanShield", x, y, H.ShieldWidth(), CFG.LABEL_H) end
     local rx, ry = H.RemAt()
     return rx, ry - CFG.SHIELD_DROP
 end
@@ -1419,7 +1404,7 @@ end
 
 function H.BuildShieldWatch()
     local kind = H.ChosenShield()
-    local now = ns.Now and ns.Now() or GetTime()
+    local now = ns.Now()
     if not kind or (shield.builtFor == kind and not shield.filterDirty) or now < shield.retryAt or not H.AuraMutable() then return end
     local ids = kind == "water" and shield.waterIDs or shield.lightningIDs
     local wordKey = kind == "water" and "NO_WATER_SHIELD" or "NO_SHIELD"
@@ -1716,7 +1701,7 @@ function H.Show(state, sameLayout)
         end
         any = any or on
     end
-    -- One column, one width (§7): every warning standing as wide as the widest (the window's never wider
+    -- One column, one width: every warning standing as wide as the widest (the window's never wider
     -- than the window). Stacked group range plates share the exact same width so they align pixel-for-pixel.
     if widest > 0 then
         local winW = math.min(widest, CFG.WIN_W)
@@ -1981,7 +1966,7 @@ function H.LayoutGroupRange(alarmUnits)
     end
     if not ui.rows then H.Build() end
     local sig = H.BuffSig()
-    local now = ns.Now and ns.Now() or GetTime()
+    local now = ns.Now()
     local activeCount = 0
     ui.groupRangeRetryAt = 0
     for i = 1, math.min(#alarmUnits, CFG.MAX_COVER) do
@@ -2108,7 +2093,9 @@ end
 function H.CoverAt(rows, compact)
     local db, d = ns.db or {}, ns.DEFAULTS or {}
     local x, y = db.coverX, db.coverY
-    if H.Num(x) and H.Num(y) and not (x == d.coverX and y == d.coverY) then return ns.TwistUnits(x), ns.TwistUnits(y) end
+    if H.Num(x) and H.Num(y) and not (x == d.coverX and y == d.coverY) then
+        return H.Kept("wfCoverage", x, y, ui.dockW or H.CoverWidth(nil, 3, compact), ui.dockH or H.CoverHeight(rows, compact))
+    end
     local rx, ry = H.RemAt()
     local drop = CFG.SPAN_H - CFG.PAIR_H / 2 + CFG.COVER_GAP + H.CoverHeight(rows, compact) / 2
     return rx, ry - drop
@@ -2180,20 +2167,12 @@ end
 -- The coverage's look without its members: crisp obsidian card, 1 px black frame, Windfury icon + title.
 function H.CoverFace(frame)
     local UI = ns.UI
-    if UI and UI.Slab then
-        UI.Slab(frame, { alpha = UI.INK_ALPHA.hud, rule = true })
-    else
-        H.Solid(frame, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-        local fill = H.Solid(frame, "BACKGROUND", CFG.WARN_INK)
-        fill:SetDrawLayer("BACKGROUND", 1)
-        fill:SetPoint("TOPLEFT", 1, -1)
-        fill:SetPoint("BOTTOMRIGHT", -1, 1)
-    end
+    UI.Slab(frame, { alpha = UI.INK_ALPHA.hud, rule = true })
     local tex = H.ReminderSpellTex(8512)
     local title = frame:CreateFontString(nil, "OVERLAY")
     if ns.SetFont then ns.SetFont(title, CFG.COVER_TITLE, "") else title:SetFontObject(GameFontNormalLarge) end
-    if UI and UI.Shadow then UI.Shadow(title, true) end
-    local drop = UI and UI.FigureDrop and UI.FigureDrop(CFG.COVER_TITLE) or CFG.TEXT_DROP
+    UI.Shadow(title, true)
+    local drop = UI.FigureDrop(CFG.COVER_TITLE) or CFG.TEXT_DROP
     if tex then
         local ib = CreateFrame("Frame", nil, frame)
         ib:SetSize(18, 18)
@@ -2218,7 +2197,7 @@ end
 function H.CoverName(frame, dot)
     local name = frame:CreateFontString(nil, "OVERLAY")
     if ns.SetFont then ns.SetFont(name, CFG.COVER_NAME, "") else name:SetFontObject(GameFontNormalLarge) end
-    if ns.UI and ns.UI.Shadow then ns.UI.Shadow(name, true) end
+    ns.UI.Shadow(name, true)
     name:SetPoint("TOP", dot, "BOTTOM", 0, -1)
     -- Until its member's class colours it: the design's dim text (UI.COLOR.dim, its fallback in Specs.lua S.DIM, which
     -- loads after this file but long before a coverage is drawn); without Specs.lua the game's colour stays.
@@ -2228,12 +2207,7 @@ function H.CoverName(frame, dot)
 end
 
 function H.ClassColour(class)
-    if ns.UI and ns.UI.ClassColorRGB then return ns.UI.ClassColorRGB(class) end
-    local okC, c = H.Call(_G.C_ClassColor and _G.C_ClassColor.GetClassColor, class)
-    if okC and type(c) == "table" and H.Num(c.r) then return c.r, c.g, c.b end
-    local t = _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[class]
-    if type(t) == "table" and H.Num(t.r) then return t.r, t.g, t.b end
-    return 0.8, 0.8, 0.8
+    return ns.UI.ClassColorRGB(class)
 end
 
 -- The frame and its four places, the addon's own; the game's containers come in later (BuildCoverEngine).
@@ -2292,11 +2266,11 @@ end
 function H.CoverSamplePlace()
     local s = ui.coverSample
     local w, h = H.StyleCoverSample(s)
+    if st.unlocked then H.SizeCoverDock(w, h) end
     local x, y = H.CoverAt()
     s:SetScale(H.RemScale())
     s:ClearAllPoints()
     s:SetPoint("CENTER", UIParent, "CENTER", x, y)
-    if st.unlocked then H.SizeCoverDock(w, h) end
 end
 
 function H.PlaceCoverFollow()
@@ -2322,7 +2296,7 @@ function H.FillCoverSampleDots(frame, members)
             okIc:SetPoint("TOPLEFT", 2, -2)
             okIc:SetPoint("BOTTOMRIGHT", -2, 2)
             okIc:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-            local path = ns.UI and ns.UI.ClassIconPath and ns.UI.ClassIconPath(cls) or nil
+            local path = ns.UI.ClassIconPath(cls)
             if path then okIc:SetTexture(path) else okIc:SetColorTexture(H.ClassColour(cls)) end
             local bar = dot:CreateTexture(nil, "OVERLAY", nil, 5)
             bar:SetPoint("BOTTOMLEFT", 2, 1); bar:SetPoint("BOTTOMRIGHT", -2, 1); bar:SetHeight(2)
@@ -2361,53 +2335,51 @@ function H.BuildCoverSample()
         if ui.cover then
             if ui.coverInRaid and H.AuraMutable() then H.LayoutCover() else H.CoverPlace() end
         end
-        if not skipPropagate and ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks then
+        if not skipPropagate then
             pcall(ns.UI.Unlock.PropagateDocks, "wfCoverage")
         end
-        if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+        pcall(ns.UI.LayMoverTabs)
     end
-    if ns.UI and ns.UI.Unlock and ns.UI.Unlock.Register then
-        ns.UI.Unlock.Register({
-            key = "wfCoverage",
-            pinTarget = PinReminders,
-            label = (ns.L and ns.L.COVERAGE_ANCHOR) or "WF coverage",
-            frame = s, mover = s,
-            scaleKey = "warningScale",
-            getScale = H.RemScale,
-            getRect = function()
-                if not ui.dockW then return end
-                local x, y = H.CoverAt()
-                local sc = H.RemScale()
-                local w, h = ui.dockW / 2, ui.dockH / 2
-                return (x - w) * sc, (y - h) * sc, (x + w) * sc, (y + h) * sc, sc
-            end,
-            getScreenPos = function()
-                local cx, cy = H.CoverAt()
-                local sc = H.RemScale()
-                return math.floor(cx * sc + 0.5), math.floor(cy * sc + 0.5)
-            end,
-            setScreenPos = SaveCoverScreen,
-            resetPos = function()
-                ns.SetOption("coverX", ns.FreshOf("coverX"))
-                ns.SetOption("coverY", ns.FreshOf("coverY"))
-                ns.SetOption("warningScale", ns.FreshOf("warningScale"))
-                if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
-            end,
-        })
-    end
+    ns.UI.Unlock.Register({
+        key = "wfCoverage",
+        pinTarget = PinReminders,
+        label = (ns.L and ns.L.COVERAGE_ANCHOR) or "WF coverage",
+        frame = s, mover = s,
+        scaleKey = "warningScale",
+        getScale = H.RemScale,
+        getRect = function()
+            if not ui.dockW then return end
+            local x, y = H.CoverAt()
+            local sc = H.RemScale()
+            local w, h = ui.dockW / 2, ui.dockH / 2
+            return (x - w) * sc, (y - h) * sc, (x + w) * sc, (y + h) * sc, sc
+        end,
+        getScreenPos = function()
+            local cx, cy = H.CoverAt()
+            local sc = H.RemScale()
+            return math.floor(cx * sc + 0.5), math.floor(cy * sc + 0.5)
+        end,
+        setScreenPos = SaveCoverScreen, place = function() H.CoverSamplePlace(); if ui.cover then H.CoverPlace() end end,
+        resetPos = function()
+            ns.SetOption("coverX", ns.FreshOf("coverX"))
+            ns.SetOption("coverY", ns.FreshOf("coverY"))
+            ns.SetOption("warningScale", ns.FreshOf("warningScale"))
+            if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
+        end,
+    })
     s:SetScript("OnMouseDown", function()
-        if st.unlocked and ns.UI and ns.UI.Unlock then ns.UI.Unlock.Select("wfCoverage") end
+        if st.unlocked then ns.UI.Unlock.Select("wfCoverage") end
     end)
     s:SetScript("OnDragStart", function(self)
         if not (st.unlocked and not H.Fighting()) then return end
         draggingCover = true
         if self.StartMoving then self:StartMoving() end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.BeginDrag("wfCoverage") end
+        ns.UI.Unlock.BeginDrag("wfCoverage")
     end)
     s:SetScript("OnHide", function(self)
         local hadDrag = draggingCover
         draggingCover = false
-        if hadDrag and ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+        if hadDrag then ns.UI.Unlock.EndDrag(true) end
         if self.StopMovingOrSizing then self:StopMovingOrSizing() end
         if hadDrag and not H.Fighting() then H.CoverSamplePlace() end
     end)
@@ -2416,14 +2388,14 @@ function H.BuildCoverSample()
         draggingCover = false
         if self.StopMovingOrSizing then self:StopMovingOrSizing() end
         if not hadDrag or not st.unlocked or H.Fighting() then
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+            ns.UI.Unlock.EndDrag(true)
             return
         end
         local sx, sy
-        if ns.UI and ns.UI.Unlock then sx, sy = ns.UI.Unlock.EndDrag(false) end
+        sx, sy = ns.UI.Unlock.EndDrag(false)
         if type(sx) == "number" and type(sy) == "number" and Plain(sx) and Plain(sy) then
             SaveCoverScreen(sx, sy)
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+            ns.UI.Unlock.RefreshToolbar()
             return
         end
         local scale = self:GetScale() or 1
@@ -2438,12 +2410,10 @@ function H.BuildCoverSample()
         if ui.cover then
             if ui.coverInRaid and H.AuraMutable() then H.LayoutCover() else H.CoverPlace() end
         end
-        if ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks then
-            pcall(ns.UI.Unlock.PropagateDocks, "wfCoverage")
-        end
+        pcall(ns.UI.Unlock.PropagateDocks, "wfCoverage")
         -- The names' tabs anew (UI.LayMoverTabs, out of combat): see the column's mover above.
-        if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+        pcall(ns.UI.LayMoverTabs)
+        ns.UI.Unlock.RefreshToolbar()
     end)
     s:EnableMouse(false)
     H.CoverFace(s)
@@ -2606,7 +2576,7 @@ function H.BuildCoverEngine(slotCount)
         end
     end
     if not needBind then return end
-    local now = ns.Now and ns.Now() or GetTime()
+    local now = ns.Now()
     local allReady = true
     ui.coverRetryAt = math.huge
     for i = 1, targetN do
@@ -2715,7 +2685,7 @@ function H.LayoutCover()
             end
             local r, g, b = H.ClassColour(item.class)
             slot.name:SetTextColor(r, g, b)
-            local iconPath = ns.UI and ns.UI.ClassIconPath and ns.UI.ClassIconPath(item.class) or nil
+            local iconPath = ns.UI.ClassIconPath(item.class)
             if slot.frame.missIcon then
                 if iconPath then
                     slot.frame.missIcon:SetTexture(iconPath)
@@ -2743,12 +2713,12 @@ function H.LayoutCover()
     local height = H.StyleCoverHeader(cover, rows, compact)
     local width = H.CoverWidth(cover, usedCols, compact)
     cover:SetWidth(width)
+    if not st.unlocked then H.SizeCoverDock(width, height) end   -- its place goes by its size
     H.CoverPlace()
     -- Prepare visibility regardless of the setting. In combat only the addon's parent alpha may
     -- change; Show/Hide would also change the native children's event registrations (AuraContainer.lua:73-80).
     cover:SetShown(ui.coverCount > 0)
     H.LayoutGroupRange(alarmUnits)
-    if not st.unlocked then H.SizeCoverDock(width, height) end
 end
 
 -- Seen only in a fight, while the player's own Windfury Totem stands (solo when totemCoverSelf is on, else in group).
@@ -2822,7 +2792,6 @@ function H.SetMoverChrome(frame, on, caption, place)
     local chrome = rawget(frame, "moverChrome")
     if not chrome then
         if not on then return end
-        if not (ns.UI and ns.UI.MoverChrome) then return end
         local function Rect()
             local scale = H.RemScale()
             local x, y = place()
@@ -2901,46 +2870,45 @@ function H.BuildShieldSample()
         end
         H.ShieldSamplePlace()
         H.PlaceShield()
-        if not skipPropagate and ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks then
+        if not skipPropagate then
             pcall(ns.UI.Unlock.PropagateDocks, "shamanShield")
         end
-        if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+        pcall(ns.UI.LayMoverTabs)
     end
-    if ns.UI and ns.UI.Unlock and ns.UI.Unlock.Register then
-        ns.UI.Unlock.Register({
-            key = "shamanShield",
-            pinTarget = PinReminders,
-            label = (ns.L and ns.L.SHIELD_ANCHOR) or "Shaman shield",
-            frame = s, mover = s,
-            scaleKey = "warningScale",
-            getScale = H.RemScale,
-            getScreenPos = function()
-                local sx, sy = H.ShieldAt()
-                local sc = H.RemScale()
-                return math.floor(sx * sc + 0.5), math.floor(sy * sc + 0.5)
-            end,
-            setScreenPos = SaveShieldScreen,
-            resetPos = function()
-                ns.SetOption("shieldX", ns.FreshOf("shieldX"))
-                ns.SetOption("shieldY", ns.FreshOf("shieldY"))
-                ns.SetOption("warningScale", ns.FreshOf("warningScale"))
-                if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
-            end,
-        })
-    end
+    ns.UI.Unlock.Register({
+        key = "shamanShield",
+        pinTarget = PinReminders,
+        label = (ns.L and ns.L.SHIELD_ANCHOR) or "Shaman shield",
+        frame = s, mover = s,
+        scaleKey = "warningScale",
+        getScale = H.RemScale,
+        getScreenPos = function()
+            local sx, sy = H.ShieldAt()
+            local sc = H.RemScale()
+            return math.floor(sx * sc + 0.5), math.floor(sy * sc + 0.5)
+        end,
+        getRect = RectOf(s, H.ShieldAt),
+        setScreenPos = SaveShieldScreen, place = function() H.ShieldSamplePlace(); H.PlaceShield() end,
+        resetPos = function()
+            ns.SetOption("shieldX", ns.FreshOf("shieldX"))
+            ns.SetOption("shieldY", ns.FreshOf("shieldY"))
+            ns.SetOption("warningScale", ns.FreshOf("warningScale"))
+            if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
+        end,
+    })
     s:SetScript("OnMouseDown", function()
-        if st.unlocked and ns.UI and ns.UI.Unlock then ns.UI.Unlock.Select("shamanShield") end
+        if st.unlocked then ns.UI.Unlock.Select("shamanShield") end
     end)
     s:SetScript("OnDragStart", function(self)
         if not (st.unlocked and not H.Fighting()) then return end
         draggingShield = true
         if self.StartMoving then self:StartMoving() end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.BeginDrag("shamanShield") end
+        ns.UI.Unlock.BeginDrag("shamanShield")
     end)
     s:SetScript("OnHide", function(self)
         local hadDrag = draggingShield
         draggingShield = false
-        if hadDrag and ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+        if hadDrag then ns.UI.Unlock.EndDrag(true) end
         if self.StopMovingOrSizing then self:StopMovingOrSizing() end
         if hadDrag and not H.Fighting() then H.ShieldSamplePlace() end
     end)
@@ -2949,14 +2917,14 @@ function H.BuildShieldSample()
         draggingShield = false
         if self.StopMovingOrSizing then self:StopMovingOrSizing() end
         if not hadDrag or not st.unlocked or H.Fighting() then
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+            ns.UI.Unlock.EndDrag(true)
             return
         end
         local sx, sy
-        if ns.UI and ns.UI.Unlock then sx, sy = ns.UI.Unlock.EndDrag(false) end
+        sx, sy = ns.UI.Unlock.EndDrag(false)
         if type(sx) == "number" and type(sy) == "number" and Plain(sx) and Plain(sy) then
             SaveShieldScreen(sx, sy)
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+            ns.UI.Unlock.RefreshToolbar()
             return
         end
         local scale = self:GetScale() or 1
@@ -2969,11 +2937,9 @@ function H.BuildShieldSample()
         end
         H.ShieldSamplePlace()
         H.PlaceShield()
-        if ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks then
-            pcall(ns.UI.Unlock.PropagateDocks, "shamanShield")
-        end
-        if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+        pcall(ns.UI.Unlock.PropagateDocks, "shamanShield")
+        pcall(ns.UI.LayMoverTabs)
+        ns.UI.Unlock.RefreshToolbar()
     end)
     s:EnableMouse(false)
     local plate = H.Plate(s, 1, "NO_SHIELD", nil, s, 324)
@@ -2981,6 +2947,12 @@ function H.BuildShieldSample()
     s.plate = plate
     s:Hide()
     shield.sample = s
+end
+
+ns.UI.Unlock.makers.shamanShield = function() H.BuildShieldSample(); H.ShieldSamplePlace() end
+ns.UI.Unlock.makers.wfCoverage = function()
+    H.BuildCoverSample()
+    if not ui.dockW then ui.dockW, ui.dockH = H.StyleCoverSample(ui.coverSample) end
 end
 
 function H.ShieldUnlock(on)
@@ -3039,7 +3011,7 @@ end
 function H.Update()
     local okD, dead = H.Call(_G.UnitIsDeadOrGhost, "player")
     local deadNow = okD and Plain(dead) and dead == true
-    local ok, state = pcall(H.State, ns.Now and ns.Now() or GetTime(), deadNow)
+    local ok, state = pcall(H.State, ns.Now(), deadNow)
     if not ok then
         H.Trace("RMT", "err", state)
         state = st.perfBuf.state
@@ -3048,7 +3020,7 @@ function H.Update()
     end
     -- A secret is handed on every time: the engine's answer may have changed.
     local code, hasSecret = H.KeyCode(state)
-    if ns.PlaySoundKey then H.Sounds(state) end
+    H.Sounds(state)
     ui.aliveSeq = (ui.aliveSeq or 0) + 1
     ui.alivePass = ui.aliveSeq
     H.CoverUpdate(state._slot)
@@ -3108,7 +3080,7 @@ end
 local function Tick(id)
     if id ~= st.run or not st.ready or not ns.db then return false end
     local buff = H.LearnedBuff()
-    local now = ns.Now and ns.Now() or GetTime()
+    local now = ns.Now()
     local chosenShield = H.ChosenShield()
     local sig = buff and H.BuffSig() or nil
     local retry = (not buff and (st.ident == "WF" or (st.canTotem == true and H.InGroup())))
@@ -3186,7 +3158,7 @@ function H.ScheduleTotemSettle()
     st.settleSeq = seq
     ns.After(1, function()
         if seq ~= st.settleSeq or st.fighting or st.loading then return end
-        local tNow = ns.Now and ns.Now() or GetTime()
+        local tNow = ns.Now()
         H.ReadTotems(tNow)
         H.LearnBuff()
         H.BuildBuffWatch()
@@ -3251,7 +3223,7 @@ function H.OnCast(id, now)
 end
 
 function H.OnEvent(_, event, a1, _, a3)
-    local now = ns.Now and ns.Now() or GetTime()
+    local now = ns.Now()
     if event == "PLAYER_REGEN_DISABLED" then
         H.OnCombat(true, now)
     elseif event == "PLAYER_REGEN_ENABLED" then
@@ -3312,10 +3284,13 @@ function H.OnEvent(_, event, a1, _, a3)
     end
 end
 
+-- Whether the missing totem's row has an example: not before its spell is learned.
+function H.TotemExample() return H.On("totemHint") and st.canTotem ~= false end
+
 -- The sample of the two reminder rows (totem & imbue), and a mouse area over both: a plate is as wide as its
 -- text and may be wider than the holder (a long word, a wide font). The shield row is its own mover (ShieldUnlock).
 function H.ShowUnlocked()
-    local missing = H.On("totemHint")
+    local missing = H.TotemExample()
     local imbue = H.On("imbueHint")
     local soon = not imbue and H.On("imbueSoon")
     local on = ns.db.combatWarnings ~= false and (missing or imbue or soon)
@@ -3347,7 +3322,7 @@ function R.SetUnlocked(on)
     if on then
         H.ShowUnlocked()
         -- Every name's tab over its frame, or under it where another mover stands (the column over the coverage).
-        if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+        pcall(ns.UI.LayMoverTabs)
     else
         ui.holder:EnableMouse(false)
         H.SetMoverChrome(ui.holder, false)
@@ -3381,7 +3356,7 @@ function R.Refresh(reason)
         H.ShowUnlocked()
         H.ShieldUnlock(true)
         H.CoverUnlock(true)
-        if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+        pcall(ns.UI.LayMoverTabs)
         return
     end
     st.shownCode, st.shownKey = nil, nil
@@ -3396,6 +3371,9 @@ end
 -- preview is left out.
 CFG.PREVIEW_STEP = 3
 CFG.PREVIEW_RESERVE = 1   -- the hard end: the whole run and this much more, whatever became of its steps
+
+-- Whether this shaman has Windfury Totem, nil where the game does not say.
+function R.HasTotem() return st.canTotem end
 
 -- A display-only sample shared by the introductory picker and the HUD preview.
 function R.CoverSample(parent, name)
@@ -3430,7 +3408,7 @@ function H.BuildPreview()
     preview.cover = sample
     local function Due(frame)
         frame:SetScript("OnUpdate", function()
-            local now = ns.Now and ns.Now() or GetTime()
+            local now = ns.Now()
             if not preview.hpUntil or now >= preview.hpUntil then R.HidePreview() end
         end)
     end
@@ -3445,7 +3423,7 @@ function H.PreviewStep(id, second)
     if H.Fighting() then preview:Hide(); preview.shieldHolder:Hide(); preview.cover:Hide(); return end
     local real = ui.holder and ui.holder:IsShown()
     local warnOn = not (ns.db and ns.db.combatWarnings == false)
-    local totem = warnOn and H.On("totemHint") and not real
+    local totem = warnOn and H.TotemExample() and not real
     if second then
         H.ApplyFarWord(preview.totem, "SELF")
     else
@@ -3485,7 +3463,7 @@ function H.PreviewGuard(id, second)
     if id ~= ui.previewRun then return end
     local ok, err = pcall(H.PreviewStep, id, second)
     if not ok then
-        if ns.DEV and ns.Trace then ns.Trace("PRV", "step", tostring(second), tostring(err)) end
+        if ns.DEV then ns.Trace("PRV", "step", tostring(second), tostring(err)) end
         if id == ui.previewRun then R.HidePreview() end
     end
 end
@@ -3510,7 +3488,7 @@ function R.Preview()
     preview.cover:ClearAllPoints()
     preview.cover:SetPoint("CENTER", UIParent, "CENTER", x, y)
     -- The hard end, kept by the frames themselves while they show (the coverage stands apart).
-    preview.hpUntil = (ns.Now and ns.Now() or GetTime()) + 2 * CFG.PREVIEW_STEP + CFG.PREVIEW_RESERVE
+    preview.hpUntil = ns.Now() + 2 * CFG.PREVIEW_STEP + CFG.PREVIEW_RESERVE
     preview:Show()
     H.PreviewGuard(id, false)
     ns.After(CFG.PREVIEW_STEP, function() H.PreviewGuard(id, true) end)
@@ -3584,14 +3562,14 @@ function R.CheckLines()
         out[#out + 1] = "Reminders active=no why=class"
         return out
     end
-    local now = ns.Now and ns.Now() or GetTime()
+    local now = ns.Now()
     out[#out + 1] = "Reminders active=" .. (st.active and "yes" or "no why=events") .. " ready=" .. TF(st.ready)
         .. " fight=" .. TF(st.fighting) .. " unlocked=" .. TF(st.unlocked) .. " loading=" .. TF(st.loading)
     AddTotemCheck(out, now)
     -- Settings not at their default, the sounds among them (names only).
     local db, changed = ns.db or {}, {}
     for _, k in ipairs({ "totemHint", "totemRedrop", "shamanShield", "imbueHint", "imbueSoon", "totemCoverage", "coverStyle", "totemCoverSelf", "sndTotem", "sndImbue" }) do
-        if db[k] ~= nil and ns.DEFAULTS and db[k] ~= ns.DEFAULTS[k] then changed[#changed + 1] = k .. "=" .. (ns.SafeSoundCheck and ns.SafeSoundCheck(db[k]) or tostring(db[k])) end
+        if db[k] ~= nil and ns.DEFAULTS and db[k] ~= ns.DEFAULTS[k] then changed[#changed + 1] = k .. "=" .. ns.SafeSoundCheck(db[k]) end
     end
     AddShieldCheck(out, db, changed)
     -- What stands: the shown key (missing, far, imbue, soon, gate: - none, + plain, S secret, L the buff's slide).

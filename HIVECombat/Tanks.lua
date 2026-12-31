@@ -134,7 +134,6 @@ for key, base in pairs(BASE) do S.Watch(key, base) end
 -- What a single-target taunt is, per class: these may be resisted, and a card says so. The shouts
 -- reach many enemies at once, one of them resisting is no failed taunt: no card for them.
 local TAUNTS = { WARRIOR = { "taunt", "mockingBlow" }, DRUID = { "growl" } }
-local EMBER = { 1.00, 0.36, 0.42 }
 -- Shield Block's aura: two charges for 7 s, its cooldown 5 s (wowsims/forever spells_auto_gen.go 2565: DurationMs
 -- 7000, CooldownMs 5000: the cooldown is not the aura's time).
 local BLOCK_CHARGES, BLOCK_SECONDS = 2, 7
@@ -401,7 +400,10 @@ local function LayFace(parent, face, show)
     local blockOn, tauntOn = b ~= nil and show.block == true, show.taunt == true
     local lacOn = lac ~= nil and tauntOn and show.lacerate == true
     local revOn = rev ~= nil and tauntOn and not blockOn and show.revenge == true
-    if b then b.field:SetShown(blockOn) end
+    if b then
+        b.field:SetShown(blockOn)
+        if S.CARD.ROW then S.SideLearned(face, face.card.hpMate, show.revenge == true) end   -- Revenge's end of the row
+    end
     t.field:SetShown(tauntOn)
     if lac then lac.field:SetShown(lacOn) end
     if rev then rev.field:SetShown(revOn) end
@@ -442,7 +444,7 @@ end
 -- single = the taunt's spell, taunt = "ready"|"wait", reserves = { key = bool }, revenge = bool }. What it painted stands in
 -- face.drawn (/hc check).
 local DIM_TEXT = S.DIM
-local LIGHT_TEXT = (ns.UI and ns.UI.COLOR and ns.UI.COLOR.text) or { 0.933, 0.941, 0.953 }
+local LIGHT_TEXT = ns.UI.COLOR.text
 local TAUNT_WORD = { mockingBlow = "MOCKING" }
 local function PaintFace(face, state)
     local drawn = face.drawn or {}
@@ -539,7 +541,7 @@ local BEAR_EVENTS = {}
 for k in pairs(EVENTS) do BEAR_EVENTS[k] = true end
 BEAR_EVENTS.PLAYER_ROLES_ASSIGNED = true
 
-local function Db() return ns.db or {} end
+local Db = S.Db
 local function TileMode(v)
     if v == false or v == "off" then return "off" end
     if v == "on" then return "on" end
@@ -606,8 +608,8 @@ local function BearPlace()
     bear.wantedWas = wanted
     if first then return end
     S.Note(bear, "place: " .. (wanted and "stands" or "none") .. " (" .. tostring(select(2, TK.BearWanted())) .. ")")
-    if S.PlaceMains then pcall(S.PlaceMains, "DRUID") end
-    if ns.unlocked and S.SetUnlocked then pcall(S.SetUnlocked, true) end
+    pcall(S.PlaceMains, "DRUID")
+    if ns.unlocked then pcall(S.SetUnlocked, true) end
 end
 TK.BearPlace = BearPlace
 
@@ -888,7 +890,8 @@ local function Refresh(m, fromCooldown)
             lac.targetPending = nil
             pcall(lac.container.UpdateAllAuras, lac.container)
         end
-        state = State(m)
+        -- Unlocked it is an example, as its page's (below).
+        if m.unlocked and not S.inCombat then state = m.example() else state = State(m) end
         if m.preview then state = m.preview end
         PaintFace(m.face, state)
     end
@@ -969,7 +972,7 @@ local SPELL = { taunt = "TAUNT", mockingBlow = "MOCKING BLOW", growl = "GROWL" }
 -- MOCKING BLOW / Dodged, GROWL / Missed. One ember for every such card (UI.COLOR.cardEmber).
 local MISS_WORD = { SPELL_MISSED_RESIST = "MISS_RESISTED", SPELL_MISSED_MISS = "MISS_MISSED",
     SPELL_MISSED_DODGE = "MISS_DODGED", SPELL_MISSED_PARRY = "MISS_PARRIED", SPELL_MISSED_DEFLECT = "MISS_DEFLECTED" }
-local CARD_EMBER = (ns.UI and ns.UI.COLOR and ns.UI.COLOR.cardEmber) or EMBER
+local CARD_EMBER = ns.UI.COLOR.cardEmber
 
 local function Resisted(m, key, how, anchor, event)
     local id = S.Rank(key)
@@ -1250,12 +1253,12 @@ bear.anchor.OnUnlock = function(on) bear.unlocked = on; if on then Layout(bear) 
 
 -- /hc check: talents, stance or form as read, the tile's state, Shield Block's charges, why it is quiet.
 -- Called for an inactive module too (another class: Specs.lua, S.CheckLines): no frame needed.
-local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
+local TF = S.TF
 
 function TK.Fault(m, where, err)
-    local text = m.key .. " " .. where .. ": " .. (ns.ErrorText and ns.ErrorText(err) or tostring(err))
+    local text = m.key .. " " .. where .. ": " .. ns.ErrorText(err)
     m.error = text:sub(1, 60)
-    if ns.NoteError then ns.NoteError(m.key .. " " .. where, err) else S.lastError = text end
+    ns.NoteError(m.key .. " " .. where, err)
 end
 
 -- Options not at their default, each as key=value (settings only).
@@ -1363,7 +1366,7 @@ function bear.Check(m, add)
     -- Out of a fight: whether the tile has its place (unlocked, the preview, the druid's main place) and why, and how
     -- far under the main place it stands (a feral tile over it).
     add("place=" .. (wanted and "stands" or "none") .. "(" .. tostring(wantWhy) .. ") role=" .. tostring(OwnRole() or "?")
-        .. " drop=" .. string.format("%d", S.MainDrop and S.MainDrop("bearTankTile") or 0)
+        .. " drop=" .. string.format("%d", S.MainDrop("bearTankTile") or 0)
         .. (ns.unlocked and (" unlock=" .. (m.unlocked and "shown" or "hidden")) or ""))
     -- The resisted card starts from the HIVE log's spell miss line: without it, it stays quiet.
     if ns.LogEventOff and ns.LogEventOff("SPELL_MISSED") then add("card silent: spell miss line off") end
@@ -1391,23 +1394,26 @@ end
 local PROFILE_NEEDS = { "shieldSlam", "defiance" }
 
 -- show: what the preview shows, or a function that says it as it is laid out (an option the page holds). Fixed states
--- only: nothing here asks the player's talents or known spells (a class's preview may show another class's tile).
-local function Sample(def, state, show, alphaFn)
+-- only: a class's preview may show another class's tile. mine: whether this player's own tile can stand like that. What is
+-- not learned has no field there.
+local function Sample(def, state, show, mine)
     return function(parent)
         local f = CreateFrame("Frame", nil, parent)
         local row = CreateFrame("Frame", nil, f)
         row:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
         local face = BuildFace(row, def, true)
-        for _, r in ipairs(face.parts.taunt.reserves) do r.shown = true end
+        local said = state
+        function f.Say(d) said = d or state; f.Refresh() end
         -- A highlight chosen on the Tile look page lays the preview out anew, as it does the tile.
         function f.Refresh()
             local shows = type(show) == "function" and show() or show
+            local own = mine and mine()
+            for _, r in ipairs(face.parts.taunt.reserves) do r.shown = not own or S.Knows(r.key) ~= false end
             local w, h = LayFace(row, face, shows)
             row:SetSize(w, h)
             f:SetSize(w, h)
-            if alphaFn then f:SetAlpha(alphaFn()) end
-            state.revenge = shows.revenge == true
-            PaintFace(face, state)
+            if said == state then state.revenge = shows.revenge == true end
+            PaintFace(face, said)
         end
         f.Refresh()
         f.face, f.row = face, row
@@ -1419,14 +1425,17 @@ end
 -- on the target.
 local WARRIOR_SAMPLE = { block = "charged", charges = 1, blockShare = 0.55, taunt = "ready",
     reserves = { challengingShout = true } }
-local WARRIOR_SHOW_FULL = { block = true, taunt = true, revenge = true }
 local BEAR_SAMPLE = { taunt = "ready", reserves = { challengingRoar = true } }
-local BEAR_SHOW = { taunt = true, lacerate = true }
+local function OwnPage(key) return function() return S.PlayerPage() == key end end
+local IsWarrior, IsBear = OwnPage("warriorTanking"), OwnPage("druidTanking")
 local SAMPLE_FULL = {
-    WARRIOR = Sample(warrior.def, WARRIOR_SAMPLE, WARRIOR_SHOW_FULL),
-    DRUID = Sample(bear.def, BEAR_SAMPLE, BEAR_SHOW),
+    WARRIOR = Sample(warrior.def, WARRIOR_SAMPLE, function()
+        local own = IsWarrior()
+        return { taunt = true, block = not (own and S.Knows("shieldBlock") == false), revenge = not (own and S.Knows("revenge") == false) }
+    end, IsWarrior),
+    DRUID = Sample(bear.def, BEAR_SAMPLE, function() return { taunt = true, lacerate = not IsBear() or S.Has("lacerate") } end, IsBear),
 }
--- Every field of a class's tank tile, whatever the options and the player's own talents (a class preview):
+-- Every field of a class's tank tile, whatever the options; on the page of the spec that is played those that are learned:
 -- TK.SampleFull(parent[, class]) -> frame, class "WARRIOR" (default) or "DRUID"; nil for another class. The frame has
 -- :Refresh() as the options' previews do.
 function TK.SampleFull(parent, class)
@@ -1443,6 +1452,22 @@ local function ModeSet(key)
     end
 end
 local TANK_CHOICES = { { "auto", L.TANK_AUTO }, { "on", L.TANK_ON }, { "off", L.TANK_OFF } }
+
+-- What stands as the options say (the stage refreshes the preview as one changes), on the player's own page what is learned
+-- as well; all of it with the tile off.
+local function WarriorOwn() return Profile(warrior) end
+local WARRIOR_SHOWS, BEAR_SHOWS = {}, { taunt = true }
+local function WarriorShows()
+    local db, shows, own = Db(), WARRIOR_SHOWS, WarriorOwn()
+    local block = db.warriorBlock == true and not (own and S.Knows("shieldBlock") == false)
+    local taunt = TileMode(db.warriorTauntTile) ~= "off"
+    local none = not (block or taunt)
+    shows.block, shows.taunt = block or none, taunt or none
+    shows.revenge = db.warriorRevenge ~= false and not (own and S.Knows("revenge") == false)
+    return shows
+end
+-- Every druid's page is that of the own bear: a bear is one by its form alone.
+local function BearShows() BEAR_SHOWS.lacerate = S.Has("lacerate"); return BEAR_SHOWS end
 
 S.Page({
     key = "warriorTanking", group = "warrior", name = L.PAGE_WARRIOR_TANKING, module = warrior, order = 10, icon = S.SPEC_ICON.warriorTank,
@@ -1461,13 +1486,7 @@ S.Page({
         -- At the nameplates: the same section on all three tank pages (Plates.lua, P.BuildThreatOptions).
         if ns.Plates and ns.Plates.BuildThreatOptions then ns.Plates.BuildThreatOptions(page, kit, "WARRIOR", Need) end
     end,
-    -- What stands as the options say (the stage refreshes the preview as one changes); all of it, dimmed, with the tile off.
-    sample = Sample(warrior.def, WARRIOR_SAMPLE, function()
-        local db = Db()
-        local block, taunt = db.warriorBlock == true, TileMode(db.warriorTauntTile) ~= "off"
-        local none = not (block or taunt)
-        return { block = block or none, taunt = taunt or none, revenge = db.warriorRevenge ~= false }
-    end, function() return TileOn(warrior) and 1 or 0.3 end),
+    sample = Sample(warrior.def, WARRIOR_SAMPLE, WarriorShows, WarriorOwn),
 })
 
 S.Page({
@@ -1480,8 +1499,34 @@ S.Page({
         if ns.TankCDs and ns.TankCDs.BuildOptions then ns.TankCDs.BuildOptions(page, kit, "DRUID") end
         if ns.Plates and ns.Plates.BuildThreatOptions then ns.Plates.BuildThreatOptions(page, kit, "DRUID") end
     end,
-    sample = Sample(bear.def, BEAR_SAMPLE, BEAR_SHOW, function() return TileOn(bear) and 1 or 0.3 end),
+    sample = Sample(bear.def, BEAR_SAMPLE, BearShows, function() return true end),
 })
+
+local function WithBlock() return WarriorShows().block end
+local function WithRevenge() return WithBlock() and WARRIOR_SHOWS.revenge end
+local function WithMocking() return not WithBlock() and not (WarriorOwn() and S.Knows("mockingBlow") == false) end
+S.Words("warriorTanking", {
+    { state = "TAUNT", palette = "twist", taunt = "ready", reserves = { challengingShout = true }, when = function() return not WithBlock() end,
+        "Taunt is ready. On cooldown the card turns gray.", "Spott ist bereit. Solange er abklingt, wird die Kachel grau." },
+    { state = "MOCKING", palette = "twist", taunt = "ready", single = "mockingBlow", reserves = { challengingShout = true }, when = WithMocking,
+        "Taunt is on cooldown, but Mocking Blow is ready.", "Spott hat noch Abklingzeit, aber Spöttischer Schlag ist bereit." },
+    { state = "BLOCK", palette = "twist", block = "ready", taunt = "ready", reserves = { challengingShout = true }, when = WithBlock,
+        "Shield Block is due. While it's up, the word turns green and you see the blocks left.",
+        "Schildblock ist fällig. Solange er läuft, wird das Wort grün, und du siehst die übrigen Ladungen." },
+    { usual = true, state = "REVENGE", palette = "twist", block = "charged", charges = 1, blockShare = 0.55, revenge = true, taunt = "ready", when = WithRevenge,
+        reserves = { challengingShout = true }, "Revenge is ready. Your blocks sit beside it meanwhile.",
+        "Rache ist bereit. Deine Ladungen stehen solange daneben." },
+})
+S.Words("druidTanking", {
+    { usual = true, state = "TAUNT", palette = "twist", taunt = "ready", reserves = { challengingRoar = true }, "Growl is ready. On cooldown the card turns gray.",
+        "Knurren ist bereit. Solange es abklingt, wird die Kachel grau." },
+})
+
+function warrior.example()
+    WARRIOR_SAMPLE.revenge = WarriorShows().revenge == true
+    return S.Example("warriorTanking", WARRIOR_SAMPLE)
+end
+function bear.example() return S.Example("druidTanking", BEAR_SAMPLE) end
 
 S.SoundRow({ key = "sndTauntResisted", label = "TANK_SND_TAUNT", tip = "TANK_SND_TAUNT_TIP", group = "warrior", section = "SEC_TANKING_WARRIOR" })
 S.SoundRow({ key = "sndThreatWarn", label = "TANK_SND_THREAT", tip = "TANK_SND_THREAT_TIP", group = "warrior", section = "SEC_TANKING_WARRIOR" })

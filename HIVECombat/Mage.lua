@@ -77,7 +77,7 @@ local C = {
     PYRO_MAX = 15,         -- the same for a Pyroblast
     CHARGE_LAG = 0.15,     -- Fingers of Frost's charge goes a moment after the cast that used it
     TAG_W = 92,            -- missing-debuff chip under the tile (Warlock.lua NO IMMOLATE)
-    TAG_H = S.TILE.TAG_H or 18,
+    TAG_H = S.TILE.TAG_H,
     SCORCH_ICON = 22959,   -- Fire Vulnerability (22959, Improved Scorch debuff icon)
     SCORCH_FALLBACK = 135827,   -- its icon by file, where the client does not tell it yet
     SCORCH_WARN_AT = 5,    -- warn below 6 s (amber at 3-5 s, ember red below 3 s)
@@ -106,15 +106,14 @@ S.Text({
         "Your Arcane Blast stacks and their 18 seconds. TOO LATE when there's no time left for Arcane Wrath.",
         "Deine Arkanschlag-Stacks und ihre 18 Sekunden. TOO LATE, wenn die Zeit für Arkanen Zorn nicht mehr reicht.",
     },
-    MAGE_ARCANE_MODE = { "Mana Mode", "Mana-Modus" },
+    MAGE_ARCANE_MODE = { "Show CONSERVE", "CONSERVE zeigen" },
     MAGE_ARCANE_MODE_TIP = {
-        "CONSERVE asks for a cheap filler like Scorch. Auto does that on low mana, Burn never, Conserve always.",
-        "CONSERVE heißt: lieber ein günstiger Füller wie Versengen. Auto meldet das bei wenig Mana, Burn nie, "
-            .. "Sparen immer.",
+        "CONSERVE asks for a cheap filler like Scorch. Auto does that on low mana.",
+        "CONSERVE heißt: lieber ein günstiger Füller wie Versengen. Auto meldet das bei wenig Mana.",
     },
-    MAGE_MODE_BURN = { "Burn", "Burn" },
-    MAGE_MODE_CONSERVE = { "Conserve", "Sparen" },
-    MAGE_CONSERVE_AT = { "Conserve below", "Sparen unter" },
+    MAGE_MODE_BURN = { "Never", "Nie" },
+    MAGE_MODE_CONSERVE = { "Always", "Immer" },
+    MAGE_CONSERVE_AT = { "CONSERVE below", "CONSERVE unter" },
     MAGE_CONSERVE_TIP = { "Mana below which Auto shows CONSERVE.", "Unter diesem Mana zeigt Auto CONSERVE." },
     MAGE_WRATH_AT = { "Arcane Wrath from", "Arkaner Zorn ab" },
     MAGE_WRATH_AT_TIP = {
@@ -182,7 +181,7 @@ S.Watch("iceLance", C.LANCE_CD)
 S.Watch("coneOfCold", C.CONE_CD)
 S.Watch("coldSnap", C.SNAP_CD)
 -- Fire Blast and Ice Lance share category 19: an answer for one frees the other as the client tells it, Improved
--- Fire Blast's shorter cooldown included (Specs.lua S.Share, #15).
+-- Fire Blast's shorter cooldown included (Specs.lua S.Share).
 S.Share("fireLance", "fireBlast", "iceLance")
 
 local EVENTS = {
@@ -226,13 +225,7 @@ local m = S.Module({
 M.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
-local function TF(v)
-    if v == true then return "T" elseif v == false then return "F" end
-    return "?"
-end
+local Db, Num, TF = S.Db, S.Num, S.TF
 
 local TargetEnemy = S.TargetEnemy
 
@@ -279,27 +272,14 @@ local function FrostWhy()
     end
     return Want(v, FROST_KEYS)
 end
-local function ArcaneOn() return ns.ClassDisplaysEnabled() and (ArcaneWhy()) end
-local function FireOn() return ns.ClassDisplaysEnabled() and (FireWhy()) end
-local function FrostOn() return ns.ClassDisplaysEnabled() and (FrostWhy()) end
+local function ArcaneOn() return S.Stands(m) and (ArcaneWhy()) end
+local function FireOn() return S.Stands(m) and (FireWhy()) end
+local function FrostOn() return S.Stands(m) and (FrostWhy()) end
 M.ArcaneOn, M.FireOn, M.FrostOn = ArcaneOn, FireOn, FrostOn
 
--- ---------------------------------------------------------------------------------------------
--- /hc check: a note on each change only (not every tick), and the driver's errors where the report shows them.
--- ---------------------------------------------------------------------------------------------
-local said = {}
-local function Say(key, value)
-    if said[key] == value then return end
-    said[key] = value
-    S.Note(m, key .. "=" .. tostring(value))
-end
-M.said = said
-local errors = 0
-local function Fail(err)
-    errors = errors + 1
-    if ns.NoteError then ns.NoteError("mage", err) else S.lastError = "mage: " .. tostring(err) end
-end
-
+local journal = S.Journal(m)
+local Say, Fail = journal.Say, journal.Fail
+M.said = journal.said
 -- ---------------------------------------------------------------------------------------------
 -- State: plain timestamps and counts from the mage's own casts.
 -- ---------------------------------------------------------------------------------------------
@@ -380,6 +360,11 @@ local function ArcaneState(now, enemy)
     if Channeling(now) then
         d.state, d.palette, d.why, d.far = "HOLD", "swing", "missiles", false
         d.left = st.missilesTimed and st.missilesUntil - now or 0
+        return d
+    end
+    if S.Knows("arcaneBlast") == false then
+        -- Missile Barrage comes before Arcane Blast on the way to 60: the card waits for its proc.
+        d.state, d.why, d.far = "WAIT", "noSpell:arcaneBlast", false
         return d
     end
     if enemy == nil then enemy = TargetEnemy() end
@@ -478,39 +463,13 @@ local function BaseTile(parent, isSample, pair)
     if not K then return nil end
     local t = { parent = parent, isSample = isSample }
     S.CardOnly(t, pair)
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "twist", "swing", "warn" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
+    S.HeadPlates(t, parent, { "wait", "twist", "swing", "warn" })
     -- The tile holds the game's aura containers: laid out of a fight only (Relay).
     function t.Lay() return (S.CardLay(t)) end
     return t
 end
 
--- The highlight inside the game's gate, so that it comes and goes with the word (PYRO 1.5s); its kind picked anew out of
--- a fight only (SyncGateGlows).
-local function GateGlow(t, owner, b)
-    local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
-    host:SetAllPoints(t.main)
-    host:SetFrameLevel(owner:GetFrameLevel() + 1)
-    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, t.main)
-    local kind, color = S.GlowKind(), S.GlowColor()
-    pick(kind, color)
-    t.gateGlows = t.gateGlows or {}
-    t.gateGlows[#t.gateGlows + 1] = pick
-    t.gateGlowKind, t.gateGlowColor = kind, color
-end
 
-local function SyncGateGlows(t)
-    if not (t and t.gateGlows) or S.Locked() then return end
-    local kind, color = S.GlowKind(), S.GlowColor()
-    if t.gateGlowKind == kind and t.gateGlowColor == color then return end
-    for _, pick in ipairs(t.gateGlows) do pcall(pick, kind, color) end
-    t.gateGlowKind, t.gateGlowColor = kind, color
-end
 
 -- Laid anew only where the highlight's kind or the side of the Scorch timer changed, and out of a fight.
 local function Relay(t)
@@ -518,39 +477,20 @@ local function Relay(t)
         local w = t.Lay()
         if t.anchor then t.anchor.w = w end
     end
-    SyncGateGlows(t)
-end
-
-local function SetPlaque(t, word, palette)
-    local K = S.Kit()
-    if t.kind ~= palette then
-        for k, p in pairs(t.plates) do p.plate:SetShown(k == palette) end
-        t.kind, t.word = palette, nil
-    end
-    if t.word ~= word then
-        local text = t.plates[palette].text
-        text.hpFull = nil
-        text:SetText(S.HeadWord(word))
-        if K and K.FitPlaque then K.FitPlaque(text) end
-        t.word = word
-    end
+    S.SyncGateGlows(t)
 end
 
 -- The word, its spell's picture (lit or waiting; sweep false: without its cooldown) and whether it is highlighted.
 local function Paint(t, word, palette, spell, lit, glow, sweep)
-    SetPlaque(t, word, palette)
+    S.HeadSay(t, word, palette, spell)
     S.CardSpell(t.main, spell, sweep)
     S.Lit(t.main, lit)
     Relay(t)
-    local kind, color = S.GlowKind(), S.GlowColor()
+    local kind = S.GlowKind()
     -- A native PYRO can take over while Fire Blast is still ready. Only
     -- an inset highlight can be covered by the game's head in that case.
     if S.CARD.ROW and kind == "proc" and t.huWrap and spell == "fireBlast" then kind = "corners" end
-    if t.glowOn ~= glow or t.glowKind ~= kind or t.glowColor ~= color then
-        t.glow = glow and kind or "none"
-        t.main.glow(t.glow, color)
-        t.glowOn, t.glowKind, t.glowColor = glow, kind, color
-    end
+    S.GlowOn(t, glow, kind)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -699,7 +639,7 @@ local function AttachPyro(t)
         local wrap = Wrap(t, 14, true)
         t.huBox = Auras(wrap, "player", "HELPFUL|PLAYER", "HeatingUp3", "heatingUpBuff", function(b)
             local _, face = Gate(b, wrap, 1, 3, 3, "twist", "PYRO 1.5s", "pyroblast")
-            if face then GateGlow(t, face, b) end
+            if face then S.GateGlow(t, face, b, t.main, face:GetFrameLevel() + 1) end
         end)
         t.huWrap = wrap
     end)
@@ -731,10 +671,8 @@ local function AttachStacks(t)
             face.icon = icon
             S.CardCrop(icon, face)
             pcall(b.SetIcon, b, icon)
-            if ns.UI then
-                ns.UI.Unsnap(icon)
-                ns.UI.IconVignette(face, icon, 1)
-            end
+            ns.UI.Unsnap(icon)
+            ns.UI.IconVignette(face, icon, 1)
             local count, fmt = S.CountFigure(face), CountFormatter()
             if not (fmt and pcall(b.SetApplicationCount, b, count, { formatter = fmt })) then
                 pcall(b.SetApplicationCount, b, count, {})
@@ -874,7 +812,7 @@ end
 local function ScorchTimerConfigured() return Db().mageScorchTimer ~= false and ScorchKnown() end
 local function ScorchTimerOn()
     return ns.ClassDisplaysOn() and ScorchTimerConfigured()
-        and not (S.UnifiedCardOwns and S.UnifiedCardOwns("mageFire"))
+        and not S.UnifiedCardOwns("mageFire")
 end
 M.ScorchOn = ScorchOn
 M.ScorchTimerOn = ScorchTimerOn
@@ -918,9 +856,9 @@ local function ApplyScorchWarnColor(b, secs)
             local okC, curve = pcall(util.CreateColorCurve)
             if okC and curve then
                 local UI = ns.UI
-                local miss = (UI and UI.SIGNAL and UI.SIGNAL.miss and UI.SIGNAL.miss.text) or { 1.000, 0.620, 0.655 }
-                local amber = (UI and UI.SIGNAL and UI.SIGNAL.amber and UI.SIGNAL.amber.text) or { 1.000, 0.825, 0.400 }
-                local white = (UI and UI.COLOR and UI.COLOR.white) or { 1, 1, 1 }
+                local miss = UI.SIGNAL.miss.text
+                local amber = UI.SIGNAL.amber.text
+                local white = UI.COLOR.white
                 local okSet = pcall(function()
                     curve:SetType(types.Step)
                     curve:AddPoint(0, makeColor(miss[1], miss[2], miss[3], 1))
@@ -1078,7 +1016,7 @@ end
 local function PlaceTimerFrame(frame, face)
     if S.Locked() then return "none" end
     local side = ScorchSide()
-    if frame.SetScale then frame:SetScale(ns.TwistScale and ns.TwistScale() or 1) end
+    if frame.SetScale then frame:SetScale(ns.TwistScale()) end
     frame:ClearAllPoints()
     if side then
         local host = S.AnchorFrame(fireAnchor)
@@ -1113,7 +1051,7 @@ local function BuildScorchTimerSample(parent, withChrome)
     f:SetSize(S.CARD.FIELD, S.CARD.FIELD)
     f:SetFrameLevel((withChrome and S.AnchorFrame(fireAnchor) or parent):GetFrameLevel() + 6)
     f.face = ScorchFace(f, { secs = "24", stacks = 5, barShare = 0.8 })
-    if withChrome and ns.UI and ns.UI.MoverChrome then
+    if withChrome then
         local cf = CreateFrame("Frame", nil, f)
         cf:SetAllPoints(f)
         cf:SetFrameLevel(f:GetFrameLevel() + 4)
@@ -1142,7 +1080,7 @@ local function SyncUnlockScorchTimer(show)
         if u.SetFrameStrata then u:SetFrameStrata(strata) end
         SyncChrome(u, PlaceTimerFrame(u, u.face))
         u:Show()
-        if ns.unlocked == true and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+        if ns.unlocked == true then pcall(ns.UI.LayMoverTabs) end
     elseif scorchTimer.unlock then
         if scorchTimer.unlock.chromeFrame then scorchTimer.unlock.chromeFrame:Hide() end
         scorchTimer.unlock:Hide()
@@ -1214,7 +1152,7 @@ local function BuildFire(parent, isSample)
         t.timer:SetAllPoints(t.scorch)
         -- Another spec's page: as a Fire mage with Improved Scorch has it.
         t.Side = function()
-            if (FireWhy()) then return ScorchSide() end
+            if S.Active(m) and (FireWhy()) then return ScorchSide() end
             return Db().mageScorchTimer ~= false and "right" or nil
         end
     else
@@ -1275,6 +1213,7 @@ end
 local function EnsureTiles()
     if not S.Active(m) or S.Locked() then return end
     EnsureTile("arcane", ArcaneOn, arcaneAnchor, BuildArcane)
+    if tiles.arcane and tiles.arcane.marks then tiles.arcane.marks.On(S.Knows("arcaneBlast") ~= false) end
     EnsureTile("fire", FireOn, fireAnchor, BuildFire)
     EnsureTile("frost", FrostOn, frostAnchor, BuildFrost)
     if ScorchOn() then
@@ -1317,29 +1256,39 @@ end
 
 -- CONSERVE wants a cheap filler: Scorch.
 local ARCANE_SPELL = { WRATH = "arcaneWrath", ["TOO LATE"] = "arcaneWrath", CONSERVE = "scorch", ["FIRE BLAST"] = "fireBlast",
-    HOLD = "arcaneMissiles" }
+    HOLD = "arcaneMissiles", WAIT = "arcaneMissiles" }
+-- Deep Fire's Arcane Blast has no Arcane Wrath to build for.
+local function NoWrath() return S.Knows("arcaneWrath") == false and ArcaneOn() end
+-- Below 20 there is no Arcane Blast yet, and no charges of it to count.
+local function Blast() return S.Knows("arcaneBlast") ~= false or not ArcaneOn() end
 local function PaintArcane(t, d)
     -- The window's time stands in the picture, so none of a cooldown's.
-    Paint(t, d.state, d.palette, ARCANE_SPELL[d.state] or "arcaneBlast", d.state ~= "TOO LATE" and d.state ~= "AB UP" and not d.far and d.why ~= "moving",
-        d.glow == true, false)
+    Paint(t, d.state, d.palette, ARCANE_SPELL[d.state] or "arcaneBlast", d.state ~= "TOO LATE" and d.state ~= "AB UP" and d.state ~= "WAIT" and not d.far
+        and d.why ~= "moving", d.glow == true, false)
     -- In the hybrid the game's Heating Up stacks have the left field to themselves.
     local live = S.inCombat and not t.isSample
-    local hybrid = t.flankL and live and ArcaneFire()
+    local hybrid = t.flankL and ArcaneFire()
     S.SideSpells(t, hybrid and "heatingUpBuff" or "fireBlast", "arcaneWrath", live and not hybrid, live)
     if t.flankL then
-        S.Lit(t.flankL, not hybrid and (not live or S.Castable("fireBlast")))
-        S.Lit(t.flankR, not live or d.wrathReady)
+        local stacks = hybrid and not live and 2 or nil   -- an example's: in a fight the game counts
+        if stacks or rawget(t.flankL, "hpCount") then S.SetCount(t.flankL, stacks) end
+        S.Lit(t.flankL, live and not hybrid and S.Castable("fireBlast") or not live and (hybrid or d.state == "FIRE BLAST"))
+        S.Lit(t.flankR, d.wrathReady)
     end
     -- The charges in guard (a resource), in miss once it is too late.
-    if t.marks then t.marks:FillMarks(d.stacks, d.state == "TOO LATE" and "miss" or "guard") end
+    if t.marks then
+        t.marks.On(Blast())
+        t.marks:FillMarks(d.stacks, d.state == "TOO LATE" and "miss" or "guard")
+    end
     -- In a row the charges' window stands on Arcane Blast; the channel that is held for has its own picture there.
     local held = S.CARD.ROW and d.state == "HOLD" and t.card.hpMate or nil
     if S.CARD.ROW then S.SetTime(t.card.hpMate, held and d.left > 0 and d.left or nil) end
     S.SetTime(t.main, not held and d.left > 0 and d.left or nil)
 end
 
--- The preview's own count of Heating Up, where the game's stands in a fight (nil: none).
+-- The preview's own count of Heating Up, where the game's stands in a fight (nil: none). Without the talent there never is one.
 local function PreviewStacks(t, n)
+    if FireOn() and not S.Has("heatingUp") then n = nil end
     S.Lit(t.hu, n ~= nil)
     if n or rawget(t.hu, "hpCount") then S.SetCount(t.hu, n) end
     if not S.CARD.ROW then n = nil end
@@ -1356,6 +1305,10 @@ local function FireSides(t, live, ready)
     if t.flankR then S.Lit(t.flankR, ready) end
 end
 
+-- A Frostfire build's HOLD BLAST (the game's, two Fingers of Frost) would stand over a highlighted Fire Blast: there it stays
+-- dark (in doubt, silent).
+local function NoFrostfire() return not (FireOn() and S.Has("fingersOfFrost")) end
+
 local function PaintFire(t, fbReady, abDue, enemy)
     -- Fire Blast first, then the Arcane Blast stack, then Missile Barrage (deepFire.apl.json).
     local ab = abDue == true and not fbReady
@@ -1366,9 +1319,7 @@ local function PaintFire(t, fbReady, abDue, enemy)
         local far = S.Far("arcaneBlast")
         Paint(t, "ARCANE BLAST", far and "wait" or "twist", "arcaneBlast", not far, not far, false)
     elseif fbReady then
-        -- A Frostfire build's HOLD BLAST (the game's, two Fingers of Frost) would stand over a highlighted Fire Blast: there
-        -- it stays dark (in doubt, silent).
-        Paint(t, "FIRE BLAST", "twist", "fireBlast", true, not S.Has("fingersOfFrost"), false)
+        Paint(t, "FIRE BLAST", "twist", "fireBlast", true, NoFrostfire(), false)
     else
         Paint(t, "BUILD", "wait", "fireBlast", false, false, false)
     end
@@ -1384,7 +1335,7 @@ end
 
 -- As in a fight at two Heating Up stacks.
 local function PreviewFire(t)
-    Paint(t, "FIRE BLAST", "twist", "fireBlast", true, true, false)
+    Paint(t, "FIRE BLAST", "twist", "fireBlast", true, NoFrostfire(), false)
     FireSides(t, false, true)
     PreviewStacks(t, 2)
 end
@@ -1453,15 +1404,21 @@ local function PaintFrost(t, enemy)
 end
 
 -- SHATTER stands on the last Fingers of Frost stack: its 1 on the picture.
+-- Where Ice Barrier is off or not learned, Cone of Cold has its place.
+local function FrostRight()
+    return Db().mageBarrier ~= false and (S.Has("iceBarrier") or not FrostOn()) and "iceBarrier" or "coneOfCold"
+end
 local function PreviewFrost(t)
     local any = Db().mageFrostFoF == "any"
     Paint(t, any and "LANCE x4" or "SHATTER", "twist", any and "iceLance" or "frostbolt", true, true, false)
-    FrostSides(t, "iceBarrier", false, true, true)
+    FrostSides(t, FrostRight(), false, true, false)
     S.SetCount(t.main, 1)
     for _, key in ipairs({ "FingersOfFrostWrap", "barrierWrap", "frigidWrap", "coneWrap" }) do S.Visible(t[key], false) end
 end
 
-local ARCANE_SAMPLE = { stacks = 4, left = 9.4, state = "WRATH", palette = "twist", glow = true }
+local SayArcane, SayFire, SayFrost   -- a word on that card as its page's example has it, or the usual example (below)
+local ARCANE_SAMPLE = { stacks = 4, left = 9.4, state = "WRATH", palette = "twist", glow = true, wrathReady = true }
+local ARCANE_BARE = { stacks = 0, left = 0, state = "WAIT", palette = "wait" }   -- before Arcane Blast
 
 local function Sweeps()
     if not ns.ClassDisplaysOn() then return end
@@ -1606,7 +1563,7 @@ Update = function(now)
             Say("conserve", st.conserveHeld or st.manaWhy)
             S.Visible(tiles.arcane.frame, true)
         elseif unlocked.arcane and on then
-            PaintArcane(tiles.arcane, ARCANE_SAMPLE)
+            SayArcane(tiles.arcane, S.Example("mageArcane"))
             tiles.arcane.conserve:SetAlpha(0)
             S.Visible(tiles.arcane.frame, true)
         else
@@ -1617,7 +1574,8 @@ Update = function(now)
     local fireOn = FireOn()
     if tiles.fire then
         local show = fireOn and S.inCombat
-        if not show then S.Visible(tiles.fire.FireMissilesSide, false) end
+        if show then tiles.fire.card.hpCools = nil   -- an example's
+        else S.Visible(tiles.fire.FireMissilesSide, false) end
         if show and missiles then
             local f = tiles.fire
             st.fireState, st.fireWhy, st.fireAb = arcaneOn and "BUILD" or "HOLD", "missiles", "channel"
@@ -1662,7 +1620,7 @@ Update = function(now)
             PaintFire(tiles.fire, fb, abDue, cachedEnemy)
             S.Visible(tiles.fire.frame, true)
         elseif unlocked.fire and fireOn then
-            PreviewFire(tiles.fire)
+            SayFire(tiles.fire, S.Example("mageFire"))
             S.Visible(tiles.fire.frame, true)
         else
             S.Visible(tiles.fire.frame, false)
@@ -1689,7 +1647,7 @@ Update = function(now)
             PaintFrost(tiles.frost, cachedEnemy)
             S.Visible(tiles.frost.frame, true)
         elseif unlocked.frost and on then
-            PreviewFrost(tiles.frost)
+            SayFrost(tiles.frost, S.Example("mageFrost"))
             S.Visible(tiles.frost.frame, true)
         else
             S.Visible(tiles.frost.frame, false)
@@ -2007,39 +1965,9 @@ function m.OnProfile()
     Update(ns.Now())
 end
 
--- Shown and not faded (S.Visible: a fight changes only the alpha): T/F, "-" where the frame is not built.
-local function Vis(f)
-    if not f then return "-" end
-    local okS, shown = pcall(f.IsShown, f)
-    local okA, alpha = pcall(f.GetAlpha, f)
-    if not (okS and Plain(shown)) then return "?" end
-    if shown ~= true then return "F" end
-    if okA and Plain(alpha) and type(alpha) == "number" then return alpha > 0 and "T" or "F" end
-    return "T"
-end
--- A native container's state: built, pending (a fight), failed with its reason, or none.
-local function Box(t, key, why)
-    if not t then return "-" end
-    if t[key .. "Built"] then return "built" end
-    if t[key .. "Failed"] then return "failed:" .. tostring(why):sub(1, 24) end
-    if t[key .. "Pending"] then return "pending" end
-    return "none"
-end
-local function Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
+local Vis, Box, Coord = S.Vis, S.BuiltWord, S.Coord
 local OPTS = { "mageArcane", "mageArcaneMode", "mageConserveAt", "mageWrathAt", "mageFire", "mageFrost", "mageFrostFoF",
     "mageColdSnap", "mageBarrier", "mageBarrierMode", "mageScorch", "mageScorchTimer" }
-local function Opts(add)
-    local db, any = Db(), false
-    for _, key in ipairs(OPTS) do
-        local v, d = db[key], ns.DEFAULTS[key]
-        if v ~= nil and v ~= d then
-            any = true
-            add("opt:" .. key .. "=" .. (type(v) == "number" and ("%.2f"):format(v) or tostring(v):sub(1, 12)))
-        end
-    end
-    if not any then add("opts=default") end
-end
-
 -- One tile's part: wanted and why, built or why not, shown, its word, the picture's spell, highlight, anchor.
 local function TilePart(add, name, on, why, t, a)
     add(name .. "=" .. tostring(Db()[a.key]) .. "/" .. (on and "on" or "off") .. " why=" .. why)
@@ -2135,51 +2063,140 @@ function m.Check(_, add)
             tostring(S.Ready("iceLance") or "?"):sub(1, 4), tostring(S.Ready("coneOfCold") or "?"):sub(1, 4),
             tostring(S.Ready("coldSnap") or "?"):sub(1, 4)))
     end
-    Opts(add)
-    if errors > 0 then add("errors=" .. errors) end
+    S.OptsLine(add, OPTS)
+    if journal.errors > 0 then add("errors=" .. journal.errors) end
 end
 M.ArcaneWhy, M.FireWhy, M.FrostWhy = ArcaneWhy, FireWhy, FrostWhy
 
 -- ---------------------------------------------------------------------------------------------
 -- Spec option pages (Arcane, Fire, Frost) and stage previews.
 -- ---------------------------------------------------------------------------------------------
-local function Sample(build, paint)
-    return function(parent)
-        local f = CreateFrame("Frame", nil, parent)
-        local holder = CreateFrame("Frame", nil, f)
-        holder:SetSize(S.CARD.W, C.H)
-        holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-        local t = build(holder, true)
-        if not t then return nil end
-        local function Refresh()
-            t.glowKind, t.layKind = nil, nil
-            paint(t)
-            f:SetSize(t.width, C.H)
-        end
-        Refresh()
-        f.tile, f.Refresh = t, Refresh
-        return f
+-- sides: what stands beside the card under a word that is the game's own in a fight.
+local function Sayer(paint, sides)
+    return function(t, d)
+        t.card.hpCools = d and d.cools
+        if not d or d.own then paint(t, d); return end
+        paint(t)
+        local lit = d.lit
+        if lit == nil then lit = d.palette ~= "wait" end
+        Paint(t, d.state, d.palette, d.spell, lit, d.palette == "twist" and S.Framed(d) ~= false, false)
+        if t.main and rawget(t.main, "hpCount") then S.SetCount(t.main, d.count) end
+        if sides then sides(t, d) end
     end
 end
-local ArcaneSample = Sample(BuildArcane, function(t) PaintArcane(t, ARCANE_SAMPLE) end)
-local FireSample = Sample(BuildFire, PreviewFire)
-local FrostSample = Sample(BuildFrost, PreviewFrost)
-
--- The page of the spec the player plays, by the same choice as the sample (Intro.lua, Specs.lua S.TilePage).
-function M.SpecKey()
-    if ArcaneWhy() then return "mageArcane" end
-    if FireWhy() then return "mageFire" end
-    if FrostWhy() then return "mageFrost" end
-    if ScorchKnown() and (Db().mageScorch ~= false or Db().mageScorchTimer ~= false) then return "mageFire" end
-    return "mageArcane"
+local function Sample(build, mine, say)
+    return function(parent)
+        return S.CardSample(parent, function(holder) return build(holder, true) end, say, S.CARD.W, C.H, mine)
+    end
 end
-
-function M.Sample(parent)
-    local key = M.SpecKey()
-    if key == "mageFire" then return FireSample(parent) end
-    if key == "mageFrost" then return FrostSample(parent) end
-    return ArcaneSample(parent)
-end
+SayArcane = Sayer(function(t, d)
+    PaintArcane(t, d or Blast() and ARCANE_SAMPLE or ARCANE_BARE)
+end, function(t, d)
+    -- The word may have brought another picture to the other end of the row.
+    if S.CARD.ROW then S.SideSpells(t, "fireBlast", "arcaneWrath"); return end
+    -- On the card the head's own picture covers the stacks and their time.
+    if d.spell == "pyroblast" then S.SetCount(t.flankL, 3) end
+    S.Lit(t.flankR, false)
+    S.SetTime(t.main, nil)
+    if t.marks then t.marks.On(false) end
+end)
+local ArcaneSample = Sample(BuildArcane, ArcaneOn, SayArcane)
+SayFire = Sayer(PreviewFire, function(t, d)
+    PreviewStacks(t, d.stacks)
+    FireSides(t, false, d.spell == "fireBlast")
+end)
+local FireSample = Sample(BuildFire, FireOn, SayFire)
+SayFrost = Sayer(PreviewFrost, function(t, d)
+    local right, rests = FrostRight(), d.state == "FROST"
+    if S.CARD.ROW and rests then S.CardSpell(t.main, right, false); S.Lit(t.main, false) end
+    FrostSides(t, right, false, rests or d.state == "SHATTER" or d.spell == "iceLance", d.spell == right)
+end)
+local FrostSample = Sample(BuildFrost, FrostOn, SayFrost)
+-- What a build or a setting never shows has no word there; a page looked at by another spec's mage shows the usual ones.
+local function Wrath() return not NoWrath() end
+-- Whether Arcane Wrath waits for stacks, which can run out under it, or is cast as soon as it is ready (WrathNeed).
+local function Stacked() return Wrath() and (not ArcaneOn() or WrathNeed() > 0) end
+local function AtOnce() return Wrath() and not Stacked() end
+local Arcane, Fire, Frost = S.WordsOf(ArcaneOn), S.WordsOf(FireOn), S.WordsOf(FrostOn)
+local function Lance() return not FrostOn() or S.Knows("iceLance") ~= false end
+local function AnyLance() return Lance() and Db().mageFrostFoF == "any" end
+local function Shatter() return Lance() and Db().mageFrostFoF ~= "any" end
+-- CONSERVE: asked for by hand, or by the mana once it is low.
+local function Saving() return Wrath() and Db().mageArcaneMode == "conserve" end
+local function LowMana() return Wrath() and (Db().mageArcaneMode or "auto") == "auto" and (tonumber(Db().mageConserveAt) or 0.35) > 0 end
+-- A channel is told by the arcane card where that one stands as well.
+local function Alone() return not ArcaneOn() end
+local function OneStack() return NoWrath() and Blast() end
+-- own: painted by the spec's own paint (its charges and their time); the others are heads the game draws in a fight.
+S.Words("mageArcane", {
+    { own = true, state = "BLAST", palette = "twist", glow = false, stacks = 2, left = 5.6, cools = "arcaneWrath", when = function() return Wrath() and Blast() end,
+        "Cast Arcane Blast. The marks count your stacks.", "Wirke Arkanschlag. Die Striche zählen deine Stacks." },
+    { own = true, state = "BLAST", palette = "twist", glow = true, stacks = 0, left = 0, when = OneStack, "Your Arcane Blast stack is gone. Cast one again.",
+        "Dein Stack Arkanschlag ist weg. Wirke ihn wieder." },
+    { own = true, state = "AB UP", palette = "wait", stacks = 1, left = 5.6, when = OneStack, "Your one Arcane Blast stack is up. Cast something else.",
+        "Dein einer Stack Arkanschlag steht. Wirke etwas anderes." },
+    { own = true, state = "FIRE BLAST", palette = "twist", glow = true, stacks = 2, left = 5.6, when = function() return Blast() and not (ArcaneOn() and FireOn()) end,
+        "Fire Blast is ready. It goes before Arcane Blast.",
+        "Feuerschlag ist bereit. Er kommt vor Arkanschlag." },
+    { usual = true, own = true, state = "WRATH", palette = "twist", glow = true, stacks = 4, left = 9.4, wrathReady = true, when = Stacked,
+        "Cast Arcane Wrath now. It still lands before your stacks run out.", "Wirke jetzt Arkanen Zorn. Er kommt noch an, bevor deine Stacks auslaufen." },
+    { usual = true, own = true, state = "WRATH", palette = "twist", glow = true, stacks = 2, left = 5.6, wrathReady = true, when = AtOnce,
+        "Arcane Wrath is ready. Cast it now, whatever your stacks.", "Arkaner Zorn ist bereit. Wirke ihn jetzt, egal wie viele Stacks stehen." },
+    { own = true, state = "TOO LATE", palette = "warn", stacks = 4, left = 1.2, wrathReady = true, when = Stacked, "Arcane Wrath would come too late for these stacks.",
+        "Für diese Stacks käme Arkaner Zorn zu spät." },
+    { own = true, state = "HOLD", palette = "swing", stacks = 4, left = 1.8, "Finish your Arcane Missiles first.", "Lass deine Arkanen Geschosse erst durchlaufen." },
+    { state = "MISSILES", palette = "twist", spell = "arcaneMissiles", when = Arcane("missileBarrage"), "Missile Barrage procced. Cast Arcane Missiles.",
+        "Geschosssalve hat ausgelöst. Wirke Arkane Geschosse." },
+    { state = "PYRO 1.5s", palette = "twist", spell = "pyroblast", when = ArcaneFire, "3 Heating Up stacks. Pyroblast takes only 1.5 seconds.",
+        "3 Stacks Aufheizen. Pyroschlag dauert nur noch 1,5 Sekunden." },
+    { state = "CONSERVE", palette = "wait", spell = "scorch", lit = true, when = LowMana,
+        "Low on mana with full stacks, and Arcane Wrath isn't ready. Save mana with Scorch.",
+        "Wenig Mana, volle Stacks, und Arkaner Zorn ist nicht bereit. Spar Mana mit Versengen." },
+    { own = true, state = "CONSERVE", palette = "wait", stacks = 4, left = 5.6, when = Saving,
+        "Your stacks are full and Arcane Wrath isn't ready. Save mana with Scorch.", "Deine Stacks sind voll, und Arkaner Zorn ist nicht bereit. Spar Mana mit Versengen." },
+    { own = true, state = "WAIT", palette = "wait", spell = "arcaneMissiles", stacks = 0, left = 0, when = function() return not Blast() end,
+        "Nothing is due. Once Missile Barrage procs, the word turns gold.", "Gerade ist nichts fällig. Löst Geschosssalve aus, wird das Wort gold." },
+}, ArcaneOn)
+S.Words("mageFire", {
+    { usual = true, state = "FIRE BLAST", palette = "twist", spell = "fireBlast", glow = NoFrostfire, stacks = 2, when = Fire("heatingUp"),
+        "Fire Blast is ready and adds a Heating Up stack.", "Feuerschlag ist bereit und gibt dir einen Stack Aufheizen." },
+    { state = "FIRE BLAST", palette = "twist", spell = "fireBlast", glow = NoFrostfire, when = function() return FireOn() and not S.Has("heatingUp") end,
+        "Fire Blast is ready.", "Feuerschlag ist bereit." },
+    { state = "PYRO 1.5s", palette = "twist", spell = "pyroblast", stacks = 3, cools = "fireBlast", when = Fire("heatingUp"),
+        "3 Heating Up stacks. Pyroblast takes only 1.5 seconds.", "3 Stacks Aufheizen. Pyroschlag dauert nur noch 1,5 Sekunden." },
+    { state = "MISSILES", palette = "twist", spell = "arcaneMissiles", stacks = 1, cools = "fireBlast", when = Fire("missileBarrage", Alone),
+        "Missile Barrage procced. Cast Arcane Missiles.", "Geschosssalve hat ausgelöst. Wirke Arkane Geschosse." },
+    { state = "ARCANE BLAST", palette = "twist", spell = "arcaneBlast", stacks = 1, cools = "fireBlast",
+        when = function() return FireOn() and not ArcaneOn() and S.Knows("arcaneBlast") == true and S.Knows("arcaneWrath") == false end,
+        "Your Arcane Blast stack is gone. Cast one again.", "Dein Stack Arkanschlag ist weg. Wirke ihn wieder." },
+    { state = "HOLD BLAST", palette = "wait", spell = "fireBlast", stacks = 2, when = function() return FireOn() and S.Has("fingersOfFrost") end,
+        "Two Fingers of Frost charges are up. Keep Fire Blast for later.", "Zwei Ladungen Eisige Finger stehen. Heb dir Feuerschlag auf." },
+    { state = "HOLD", palette = "swing", spell = "arcaneMissiles", cools = "fireBlast", when = Alone, "Finish your Arcane Missiles first.",
+        "Lass deine Arkanen Geschosse erst durchlaufen." },
+}, FireOn)
+S.Words("mageFrost", {
+    { usual = true, state = "SHATTER", palette = "twist", spell = "frostbolt", count = 1, when = Frost("fingersOfFrost", Shatter),
+        "Last Fingers of Frost charge. Start Frostbolt, Ice Lance comes right after.",
+        "Letzte Ladung Eisige Finger. Beginne Frostblitz, direkt danach kommt Eislanze." },
+    { state = "LANCE", palette = "twist", spell = "iceLance", count = 1, when = Frost("fingersOfFrost", Shatter), "Your Frostbolt is on its way. Send Ice Lance after it.",
+        "Dein Frostblitz ist unterwegs. Schick Eislanze hinterher." },
+    { usual = true, state = "LANCE x4", palette = "twist", spell = "iceLance", count = 2, when = Frost("fingersOfFrost", AnyLance),
+        "Fingers of Frost is up. Ice Lance hits four times as hard.",
+        "Eisige Finger ist da. Eislanze trifft viermal so hart." },
+    { state = "CONE", palette = "run", spell = "coneOfCold", when = Frost("wintersChill"),
+        "5 stacks of Winter's Chill. Cone of Cold is due.", "5 Stacks Winterkälte. Jetzt Kältekegel." },
+    { state = "SNAP", palette = "twist", spell = "coldSnap", when = Frost("coldSnap", function() return Db().mageColdSnap ~= false end),
+        "Cone of Cold is on cooldown. Cold Snap resets it.", "Kältekegel hat noch Abklingzeit. Kälteeinbruch setzt sie zurück." },
+    { state = "BARRIER", palette = "twist", spell = "iceBarrier",
+        when = Frost("iceBarrier", function() return Db().mageBarrier ~= false and Db().mageBarrierMode ~= "frigid" end),
+        "Your Ice Barrier is gone and ready again.", "Deine Eisbarriere fehlt und ist wieder bereit." },
+    { state = "BARRIER", palette = "twist", spell = "iceBarrier",
+        when = Frost("iceBarrier", function() return Db().mageBarrier ~= false and Db().mageBarrierMode == "frigid" end),
+        "Frigid Power has run out, and Ice Barrier is ready to bring it back.", "Frigid Power ist ausgelaufen, und Eisbarriere ist bereit, um es zurückzuholen." },
+    { state = "HOLD", palette = "swing", spell = "arcaneMissiles", when = function() return Alone() and not FireOn() end,
+        "Finish your Arcane Missiles first.", "Lass deine Arkanen Geschosse erst durchlaufen." },
+    { state = "FROST", palette = "wait", spell = "frostbolt", "Cast Frostbolt until something better is ready.", "Wirke Frostblitz, bis etwas Besseres bereit ist." },
+}, FrostOn)
 
 S.Page({
     key = "mageArcane", group = "mage", name = L.MAGE_PAGE_ARCANE, module = m, order = 60, icon = S.SPEC_ICON.mageArcane,

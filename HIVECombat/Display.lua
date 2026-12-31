@@ -12,11 +12,11 @@ if ns.legacyPresent then return end -- Migration.lua owns the paused upgrade ses
 local Plain = ns.Plain
 local L = ns.L
 
-local function PlayerClass() return ns.PlayerClass and ns.PlayerClass() or nil end
+local function PlayerClass() return ns.PlayerClass() end
 
 local D_LAY
 do
-    local TOKENS = ns.UI and ns.UI.COLOR or {}
+    local TOKENS = ns.UI.COLOR
     D_LAY = {
         POOL = 6,
         COMPACT_POOL = 8,
@@ -57,18 +57,15 @@ do
         CARD_DOCK_PAD = 11,    -- 3 clear of a signet
         EDGE_W = 2,
         EDGE_INSET = 2,
-        CARD_INK = TOKENS.ink or { 0.055, 0.067, 0.086 },
-        CARD_ALPHA = ns.UI and ns.UI.INK_ALPHA and ns.UI.INK_ALPHA.card or 0.88,
+        CARD_INK = TOKENS.ink,
+        CARD_ALPHA = ns.UI.INK_ALPHA.card,
         CARD_RULE_ALPHA = 0.5,
         CARD_SHEEN_ALPHA = 0.32,
-        CARD_RULE = TOKENS.rule or { 0.153, 0.180, 0.224 },
-        MOVER_GOLD = TOKENS.gold or { 1.000, 0.812, 0.329 },
-        MOVER_TEXT = TOKENS.goldText or { 1.000, 0.860, 0.450 },
-        MOVER_HOVER = TOKENS.raised or { 0.098, 0.118, 0.153 },
+        CARD_RULE = TOKENS.rule,
         LINE_ALIGN = 10,
         SHADE = 2,
         PLUS_SIZE = 17,
-        PLUS_COLOR = TOKENS.neutral or { 0.70, 0.72, 0.76 },
+        PLUS_COLOR = TOKENS.neutral,
         SIDE_GAP = 40,
         TOP_GAP = 38,
         HOLD = 1.6,
@@ -95,7 +92,7 @@ do
         WRATH_SPELL = 1310735,
         ICON_WRATH_FALLBACK = "Interface\\Icons\\Spell_Holy_SealOfWrath",
         WINDFURY_COLOR = { 0.55, 0.86, 1.00 },
-        EXTRA_NEUTRAL = TOKENS.neutral or { 0.70, 0.72, 0.76 },
+        EXTRA_NEUTRAL = TOKENS.neutral,
         AMOUNT_COLOR = { 1.00, 0.95, 0.84 },
         SEAL_COLORS = {
             { 1.00, 0.84, 0.38 },
@@ -127,7 +124,7 @@ do
             PRIEST  = { title = "SILENCE",      spell = 15487, key = "silence" },
             WARLOCK = false,
         },
-        CASTER_PREVIEW_COLOR = TOKENS.cardEmber or { 1.000, 0.420, 0.478 },
+        CASTER_PREVIEW_COLOR = TOKENS.cardEmber,
     }
 end
 
@@ -182,6 +179,8 @@ local live = 0     -- messages on screen
 -- caption went on with the addon's own part alone (Command's count, ×n or nothing) and the amount was left out; Head
 -- then takes that plain text and headPlain stays as it is.
 local cardCheck = { dropped = {}, evicted = 0, cEvicted = 0, headPlain = 0, subPlain = 0 }
+-- Seconds since the last card of a fight, nil where there was none this session (the page "Everything OK?").
+function ns.LastCard() return cardCheck.at and ns.Now() - cardCheck.at or nil end
 local function Dropped(why) cardCheck.dropped[why] = (cardCheck.dropped[why] or 0) + 1 end
 
 local function SamePath(path)
@@ -232,7 +231,7 @@ end
 -- previews match.
 local function FigureFont(font)
     local chosen = ns.db and ns.db.font
-    if (chosen == nil or chosen == "own:House") and ns.BodyFont then
+    if (chosen == nil or chosen == "own:House") then
         local body = ns.BodyFont()
         if type(body) == "string" and body ~= "" then return body end
     end
@@ -275,7 +274,7 @@ function ns.HouseFontRefresh()
     if ns.OptionsChanged then pcall(ns.OptionsChanged) end
     -- The movers' name tabs are as wide as their names in this font: unlocked before it came, they are laid anew, as
     -- after a drag (UI.LayMoverTabs; out of a fight, as this whole refresh).
-    if ns.unlocked and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+    if ns.unlocked then pcall(ns.UI.LayMoverTabs) end
 end
 function ns.HouseFontCame()
     earlyDue = true
@@ -384,13 +383,27 @@ end
 
 -- A message's scale: global master scale × message Size setting.
 function ns.MessageScale()
-    if ns.ElementScale then return ns.ElementScale("scale") end
-    return ns.db and tonumber(ns.db.scale) or 1
+    return ns.ElementScale("scale")
 end
 
--- A common reference for the options sample and the automatic timer.
--- Real plates can move anywhere. Never read a live plate's coordinates.
+-- What the automatic timer keeps clear of. Real plates can move anywhere: never read a live plate's coordinates.
 ns.SAMPLE_PLATE_W = 148
+-- The player's own nameplate for the examples: how wide the frame is that a card hangs on, and how far in from its side the
+-- bar begins. A nameplate addon gives the game its bar's width, Blizzard's own has air at its sides.
+function ns.PlateSize()
+    local ok, w, inset = pcall(function()
+        local width, opts, const = (_G.C_NamePlate.GetNamePlateSize()), _G.NamePlateSetupOptions, _G.NamePlateConstants
+        if not Plain(width) then return nil end
+        local k = opts and opts.horizontalScale or 0
+        local own = const and (math.abs(width - const.NAME_PLATE_WIDTH * k) < 1 or math.abs(width - const.CLASSIC_NAME_PLATE_WIDTH * k) < 1)
+        local scale = tonumber((_G.GetCVar("nameplateSelectedScale"))) or 1   -- a card hangs on the target's
+        return width * scale, own and opts.insetWidth * scale or 0
+    end)
+    if not (ok and type(w) == "number" and w >= 60) then return ns.SAMPLE_PLATE_W, 0 end
+    -- As wide as the examples have room for beside their widest card, 240 of 712 at its usual size.
+    local fit = math.min(1, math.max(ns.SAMPLE_PLATE_W, 712 - 240 * ns.MessageScale()) / w)
+    return 2 * math.floor(w * fit / 2 + 0.5), math.floor(inset * fit + 0.5)
+end
 function ns.SideCardInset()
     return ns.SAMPLE_PLATE_W / 2 + (D_LAY.SIDE_GAP - D_LAY.CARD_LEAD) * ns.MessageScale()
 end
@@ -516,7 +529,7 @@ end
 ns.CRIT_STYLES = { "star", "line", "word", "size" }
 local HeadColor   -- set beside the caption's other parts
 local Crit = {
-    -- Of the size, as the client draws Overpass (measured on a recording of 26.12.2026): a figure's foot over that of its
+    -- Of the size, as the client draws Overpass (measured on a recording): a figure's foot over that of its
     -- box, its height, and how much higher than the middle it stands in a box hung by its middle.
     FOOT = 0.295, CAP = 0.715, MID = 0.075,
     WORD_W = 31, WORD_H = 14, WORD_IN = 3, STAR = 16, HEAD_FOOT = 0.21, HEAD_STAR = 11,
@@ -575,7 +588,7 @@ function Crit.Word(f, figures, i, style)
         f.critWords[i] = tag
     end
     local foot, high = Crit.Ink(fs)
-    local star = style == "star" and ns.UI and ns.UI.SHAPE and ns.UI.SHAPE.star
+    local star = style == "star" and ns.UI.SHAPE.star
     if tag.style ~= style then
         tag.style, tag.star = style, star and tag:SetTexture(star) ~= false or false
         if not tag.star then tag:SetColorTexture(1, 1, 1, 1) end
@@ -644,7 +657,6 @@ end
 function Crit.HeadStar(f, i)
     local style = Crit.Style()
     return (style == "star" or style == "word") and i % 2 == 1 and f.cap.crits[(i + 1) / 2] == true
-        and ns.UI and ns.UI.SHAPE and ns.UI.SHAPE.star ~= nil
 end
 -- lost: a critical amount under the caption ends nowhere the addon knows. Its spark stands behind the caption's last text.
 function Crit.PaintHead(f, lost)
@@ -652,7 +664,7 @@ function Crit.PaintHead(f, lost)
     if style == "size" then return end
     -- Beside its icon the amount is gray: the mark has the light of a plain seal hit.
     local color = cap.icon and D_LAY.AMOUNT_COLOR or HeadColor(cap.color or D_LAY.AMOUNT_COLOR)
-    local star = ns.UI and ns.UI.SHAPE and ns.UI.SHAPE.star
+    local star = ns.UI.SHAPE.star
     local function Spark(key, fs, gap, left)
         local px = rawget(fs, "captionPx") or D_LAY.HEAD_SIZE
         local piece = Crit.Piece(f, key, 1, star, color)
@@ -723,16 +735,12 @@ end
 -- The colour of the main card's amounts, the same as on the stage above the settings. A paladin's is Command's, also
 -- while the seal cards are off.
 function ns.MainCardColor()
-    local class = PlayerClass()
-    if class == "PALADIN" then
+    if not ns.Intro.H.SwingCards() then return ns.RaidAssist.ItemProcColor() end
+    if PlayerClass() == "PALADIN" then
         return D_LAY.COMMAND_COLORS[ns.SealPreviewKind(true) == "command" and 1 or 2]
     end
     local card = ns.ClassCardSample()
-    if card then return card.color end
-    if (class == "MAGE" or class == "PRIEST" or class == "WARLOCK") and ns.RaidAssist and ns.RaidAssist.ItemProcColor then
-        return ns.RaidAssist.ItemProcColor()
-    end
-    return D_LAY.WINDFURY_COLOR
+    return card and card.color or D_LAY.WINDFURY_COLOR
 end
 
 -- Compare styles side by side without changing the saved style or emitting
@@ -790,11 +798,9 @@ local function NewMessage(parent)
     f.flash:SetAlpha(0)
 
     local UI = ns.UI
-    local shape = UI and UI.SHAPE
-    if UI and UI.IconVignette then
-        local v = UI.IconVignette(f, f.icon)
-        if v then f.iconVignette = v end
-    end
+    local shape = UI.SHAPE
+    local v = UI.IconVignette(f, f.icon)
+    if v then f.iconVignette = v end
 
     -- All seal procs (AllSeals.lua): Unsealed Wrath's icon in the seal icon's corner marks a release.
     f.wrathEdge = f:CreateTexture(nil, "OVERLAY", nil, 1)
@@ -964,13 +970,22 @@ local function FreeSlot(anchorKey, compact)
     return oldestSlot, bucket
 end
 
+-- Where the messages' place is drawn and half its size: on the screen, with all that hangs on it (Specs.lua, S.KeepIn).
+local function StandInAt()
+    local db, ms = ns.db or {}, ns.MessageScale and ns.MessageScale() or 1
+    local x, y = tonumber(db.x) or 260, tonumber(db.y) or 40
+    local w, h = math.floor(D_LAY.FRAME_W * ms + 0.5) / 2, math.floor(26 * ms + 0.5) / 2
+    if ns.Specs and ns.Specs.KeepIn then x, y = ns.Specs.KeepIn("standIn", x, y, w, w, h, h) end
+    return x, y, w, h
+end
+
 local function StandIn()
     if standIn then return standIn end
     local f = CreateFrame("Frame", "HIVECombatAnchor", UIParent)
     f:SetFrameStrata("MEDIUM")
-    local ms = ns.MessageScale and ns.MessageScale() or 1
-    f:SetSize(math.floor(D_LAY.FRAME_W * ms + 0.5), math.floor(26 * ms + 0.5))
-    f:SetPoint("CENTER", UIParent, "CENTER", ns.db.x, ns.db.y)
+    local atX, atY, halfW, halfH = StandInAt()
+    f:SetSize(2 * halfW, 2 * halfH)
+    f:SetPoint("CENTER", UIParent, "CENTER", atX, atY)
     f:SetMovable(true)
     f:SetClampedToScreen(true)
     f:RegisterForDrag("LeftButton")
@@ -978,46 +993,48 @@ local function StandIn()
         ns.SetOption("x", math.floor(sx + 0.5))
         ns.SetOption("y", math.floor(sy + 0.5))
         ns.PlaceAnchor()
-        if not skipPropagate and ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks then
+        if not skipPropagate then
             pcall(ns.UI.Unlock.PropagateDocks, "standIn")
         end
-        if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+        pcall(ns.UI.LayMoverTabs)
     end
-    if ns.UI and ns.UI.Unlock and ns.UI.Unlock.Register then
-        ns.UI.Unlock.Register({
-            key = "standIn", label = ns.L and ns.L.ANCHOR or "Messages", frame = f, mover = f,
-            scaleKey = "scale",
-            getScale = function() return 1 end,
-            getScreenPos = function()
-                local db = ns.db or {}
-                return math.floor((tonumber(db.x) or 260) + 0.5), math.floor((tonumber(db.y) or 40) + 0.5)
-            end,
-            setScreenPos = SaveStandInScreen,
-            resetPos = function()
-                ns.SetOption("x", ns.FreshOf("x"))
-                ns.SetOption("y", ns.FreshOf("y"))
-                ns.SetOption("scale", ns.FreshOf("scale"))
-                ns.PlaceAnchor()
-            end,
-        })
-    end
+    ns.UI.Unlock.Register({
+        key = "standIn", label = ns.L and ns.L.ANCHOR or "Messages", frame = f, mover = f,
+        scaleKey = "scale",
+        getScale = function() return 1 end,
+        getScreenPos = function()
+            local x, y = StandInAt()
+            return math.floor(x + 0.5), math.floor(y + 0.5)
+        end,
+        getRect = function()
+            local x, y, w, h = StandInAt()
+            return x - w, y - h, x + w, y + h, 1
+        end,
+        setScreenPos = SaveStandInScreen, place = function() ns.PlaceAnchor() end,
+        resetPos = function()
+            ns.SetOption("x", ns.FreshOf("x"))
+            ns.SetOption("y", ns.FreshOf("y"))
+            ns.SetOption("scale", ns.FreshOf("scale"))
+            ns.PlaceAnchor()
+        end,
+    })
     f:SetScript("OnMouseDown", function(self)
-        if self.unlocked and ns.UI and ns.UI.Unlock then ns.UI.Unlock.Select("standIn") end
+        if self.unlocked then ns.UI.Unlock.Select("standIn") end
     end)
     f:SetScript("OnDragStart", function(self)
-        local locked = ns.UI and ns.UI.CombatLocked and ns.UI.CombatLocked() or (InCombatLockdown and InCombatLockdown() == true)
+        local locked = ns.UI.CombatLocked() or (InCombatLockdown and InCombatLockdown() == true)
         if not self.unlocked or locked then self.dragBlocked = true; return end
         self.dragBlocked = false
         self.dragging = true
         if self.StartMoving then self:StartMoving() end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.BeginDrag("standIn") end
+        ns.UI.Unlock.BeginDrag("standIn")
     end)
     f:SetScript("OnHide", function(self)
         local was = self.dragging
         self.dragging = false
         if was then
             self.dragBlocked = true
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+            ns.UI.Unlock.EndDrag(true)
         end
         if self.StopMovingOrSizing then self:StopMovingOrSizing() end
         if was then ns.PlaceAnchor() end
@@ -1025,17 +1042,17 @@ local function StandIn()
     f:SetScript("OnDragStop", function(self)
         self.dragging = false
         if self.StopMovingOrSizing then self:StopMovingOrSizing() end
-        local locked = ns.UI and ns.UI.CombatLocked and ns.UI.CombatLocked() or (InCombatLockdown and InCombatLockdown() == true)
+        local locked = ns.UI.CombatLocked() or (InCombatLockdown and InCombatLockdown() == true)
         if self.dragBlocked or not self.unlocked or locked then
             self.dragBlocked = false
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+            ns.UI.Unlock.EndDrag(true)
             return
         end
         local sx, sy
-        if ns.UI and ns.UI.Unlock then sx, sy = ns.UI.Unlock.EndDrag(false) end
-        if type(sx) == "number" and type(sy) == "number" and (not ns.Plain or (ns.Plain(sx) and ns.Plain(sy))) then
+        sx, sy = ns.UI.Unlock.EndDrag(false)
+        if type(sx) == "number" and type(sy) == "number" and ns.Plain(sx) and ns.Plain(sy) then
             SaveStandInScreen(sx, sy)
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+            ns.UI.Unlock.RefreshToolbar()
             return
         end
         local cx, cy = self:GetCenter()
@@ -1045,79 +1062,38 @@ local function StandIn()
             and type(cx) == "number" and type(cy) == "number" and type(ux) == "number" and type(uy) == "number" then
             SaveStandInScreen(cx - ux, cy - uy)
         end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+        ns.UI.Unlock.RefreshToolbar()
     end)
     -- Unlocked, it wears the movers' chrome (UI.MoverChrome: gold fill and line, a black inner line, its name
     -- as a tab over its top-left) on a child of its own that shows only while unlocked; the frame itself is the messages'
-    -- anchor and always stands. Without UI.lua (an update not yet restarted) the plain box of before.
+    -- anchor and always stands.
     local UI = ns.UI
-    if UI and UI.MoverChrome then
-        local host = CreateFrame("Frame", nil, f)
-        host:SetAllPoints(f)
-        host:Hide()
-        local chrome = UI.MoverChrome(host, { label = ns.L.ANCHOR, color = UI.MOVER_EDGE, handle = f, inline = true, hover = false })
-        f.chromeHost, f.chrome = host, chrome
-        f:SetScript("OnEnter", function(self)
-            if not self.unlocked then return end
-            if chrome.SetHover then chrome.SetHover(true) end
-        end)
-        f:SetScript("OnLeave", function()
-            if chrome.SetHover then chrome.SetHover(false) end
-        end)
-        f:EnableMouse(false)
-        standIn = f
-        return f
-    end
-    f.bg = f:CreateTexture(nil, "BACKGROUND")
-    f.bg:SetAllPoints()
-    f.bg:SetColorTexture(D_LAY.CARD_INK[1], D_LAY.CARD_INK[2], D_LAY.CARD_INK[3], 0.86)
-    f.edges = {}
-    for i = 1, 4 do
-        local e = f:CreateTexture(nil, "BORDER")
-        e:SetColorTexture(D_LAY.MOVER_GOLD[1], D_LAY.MOVER_GOLD[2], D_LAY.MOVER_GOLD[3], 0.85)
-        e:Hide()
-        f.edges[i] = e
-    end
-    f.edges[1]:SetPoint("TOPLEFT"); f.edges[1]:SetPoint("TOPRIGHT"); f.edges[1]:SetHeight(1)
-    f.edges[2]:SetPoint("BOTTOMLEFT"); f.edges[2]:SetPoint("BOTTOMRIGHT"); f.edges[2]:SetHeight(1)
-    f.edges[3]:SetPoint("TOPLEFT"); f.edges[3]:SetPoint("BOTTOMLEFT"); f.edges[3]:SetWidth(1)
-    f.edges[4]:SetPoint("TOPRIGHT"); f.edges[4]:SetPoint("BOTTOMRIGHT"); f.edges[4]:SetWidth(1)
-    f.label = f:CreateFontString(nil, "OVERLAY")
-    SetFont(f.label, 12)   -- the movers' names' size (UI.lua MoverChrome)
-    f.label:SetTextColor(D_LAY.MOVER_TEXT[1], D_LAY.MOVER_TEXT[2], D_LAY.MOVER_TEXT[3])
-    f.label:SetPoint("CENTER")
-    f.label:SetText(ns.L.ANCHOR)
+    local host = CreateFrame("Frame", nil, f)
+    host:SetAllPoints(f)
+    host:Hide()
+    local chrome = UI.MoverChrome(host, { label = ns.L.ANCHOR, color = UI.MOVER_EDGE, handle = f, inline = true, hover = false })
+    f.chromeHost, f.chrome = host, chrome
     f:SetScript("OnEnter", function(self)
         if not self.unlocked then return end
-        self.bg:SetColorTexture(D_LAY.MOVER_HOVER[1], D_LAY.MOVER_HOVER[2], D_LAY.MOVER_HOVER[3], 0.92)
-        for i = 1, 4 do self.edges[i]:SetColorTexture(D_LAY.MOVER_GOLD[1], D_LAY.MOVER_GOLD[2], D_LAY.MOVER_GOLD[3], 1) end
-        if GameTooltip and ns.L and ns.L.MOVER_DRAG_TIP then
-            GameTooltip:SetOwner(self, "ANCHOR_TOP", 0, 4)
-            -- Without UI.lua there is no tip set (UI.TIP): the client's own colours, none of the addon's own.
-            GameTooltip:SetText(ns.L.ANCHOR)
-            GameTooltip:AddLine(ns.L.MOVER_DRAG_TIP, nil, nil, nil, true)
-            GameTooltip:Show()
-        end
+        if chrome.SetHover then chrome.SetHover(true) end
     end)
-    f:SetScript("OnLeave", function(self)
-        self.bg:SetColorTexture(D_LAY.CARD_INK[1], D_LAY.CARD_INK[2], D_LAY.CARD_INK[3], 0.86)
-        for i = 1, 4 do self.edges[i]:SetColorTexture(D_LAY.MOVER_GOLD[1], D_LAY.MOVER_GOLD[2], D_LAY.MOVER_GOLD[3], 0.85) end
-        if GameTooltip then GameTooltip:Hide() end
+    f:SetScript("OnLeave", function()
+        if chrome.SetHover then chrome.SetHover(false) end
     end)
-    f.bg:Hide()
-    f.label:Hide()
     f:EnableMouse(false)
     standIn = f
     return f
 end
 
+ns.UI.Unlock.makers.standIn = StandIn
+
 -- Repositions the stand-in anchor from saved coordinates (used when settings are reset).
 function ns.PlaceAnchor()
     if not standIn then return end
-    local ms = ns.MessageScale and ns.MessageScale() or 1
-    standIn:SetSize(math.floor(D_LAY.FRAME_W * ms + 0.5), math.floor(26 * ms + 0.5))
+    local x, y, w, h = StandInAt()
+    standIn:SetSize(2 * w, 2 * h)
     standIn:ClearAllPoints()
-    standIn:SetPoint("CENTER", UIParent, "CENTER", ns.db.x, ns.db.y)
+    standIn:SetPoint("CENTER", UIParent, "CENTER", x, y)
 end
 
 -- The stand-in is where messages go while the target has no nameplate; unlocked, it shows and drags.
@@ -1139,7 +1115,7 @@ function ns.SetAnchorUnlocked(unlock)
     f:EnableMouse(unlock)
     if f.chromeHost then
         f.chromeHost:SetShown(unlock)
-        if unlock and ns.UI and ns.UI.LayMoverTabs then ns.UI.LayMoverTabs() end
+        if unlock then ns.UI.LayMoverTabs() end
         return
     end
     f.bg:SetShown(unlock)
@@ -1967,7 +1943,7 @@ local function ShortSealName(name)
     if de then return de end
     local short = name:gsub("^Seal of the ", ""):gsub("^Seal of ", "")
     if short == "" then return nil end
-    return (ns.Upper or string.upper)(short)
+    return ns.Upper(short)
 end
 
 -- The caption of a seal card: the seal's own name wherever the addon knows it (never
@@ -2100,7 +2076,7 @@ local function FillSpec(f, payload, font)
         Kind(f, nil)
         Sub(f, "")
     else
-        Kind(f, payload.title and (ns.Upper or string.upper)(payload.title) or nil, color)
+        Kind(f, payload.title and ns.Upper(payload.title) or nil, color)
         Sub(f, payload.sub and (D_LAY.REST_COLOR .. payload.sub .. "|r") or "")
     end
     local dmgSize = compact and D_LAY.COMPACT_DAMAGE or D_LAY.DAMAGE_SIZE
@@ -2141,7 +2117,7 @@ local function FillWindfury(f, payload, font)
     local plain = unnamed and ns.ExtraAttacks and ns.ExtraAttacks.UnnamedIcon and ns.ExtraAttacks.UnnamedIcon()
     f.icon:SetTexture(plain or origin == "weapon" and D_LAY.ICON_WF_WEAPON or D_LAY.ICON_WINDFURY)
     SetFont(f.main, D_LAY.WF_SIZE, nil, font)
-    Kind(f, (ns.Upper or string.upper)(label), own)
+    Kind(f, ns.Upper(label), own)
     local hits, lines, figures, note = payload.hits, 0, 0, false
     local fromLines = payload.lines and #payload.lines > 0
     if fromLines then
@@ -2260,7 +2236,7 @@ local function Fill(f, kind, payload)
     if iconVignette then iconVignette:SetShown(hasIcon) end
     f.icon:SetSize(hasIcon and iconSize or 0.001, iconSize)
     -- A window's still sample of a miss is known by the ember only a miss has.
-    local ember = ns.UI and ns.UI.COLOR and ns.UI.COLOR.cardEmber
+    local ember = ns.UI.COLOR.cardEmber
     f.cardEdge:SetShown(compact or payload.missCard == true or (payload.still == true and ember ~= nil and payload.color == ember))
     f.plusColor = color
     Head(f, font)
@@ -2377,8 +2353,8 @@ local function PreviewStandInPos(ms, slots)
         return previewSpot.cx, previewSpot.by, previewSpot.moved
     end
     local db = ns.db or {}
-    local cx = tonumber(db.x) or 260
-    local by = (tonumber(db.y) or 40) - math.floor(13 * ms + 0.5)
+    local cx, by = StandInAt()
+    by = by - math.floor(13 * ms + 0.5)
     local obs = ns.Specs and ns.Specs.PreviewObstacles and ns.Specs.PreviewObstacles() or {}
     local sw, sh = UIParent and UIParent.GetWidth and UIParent:GetWidth(), UIParent and UIParent.GetHeight and UIParent:GetHeight()
     local hw = (Plain(sw) and type(sw) == "number" and sw >= 480) and (sw / 2 - 8) or 632
@@ -2529,7 +2505,7 @@ function ns.Emit(kind, payload)
     if not show then Dropped("cardsOff") end
     local ok, err = pcall(show and Show or QueueSound, kind, payload)
     if not ok then
-        ns.lastError = ns.ErrorText and ns.ErrorText(err) or (Plain(err) and tostring(err) or "?")
+        ns.lastError = ns.ErrorText(err)
         ns.NoteError("display", err)
         ns.Trace("ERR", ns.lastError)
     end
@@ -2651,9 +2627,12 @@ function ns.Sample(kind, lineTest)
             hits = { { amount = 66 } },
         }
     end
+    -- The copies first, as mostly in game: two of three, or all where fewer get no card.
+    local hits, all = { { amount = 412 }, { amount = 398, crit = true }, { amount = 66 } }, (tonumber(ns.db.minProcs) or 1) > 2
+    if all then table.insert(hits, 2, { amount = 405 }) end
     return {
-        count = 3, command = 2, stacks = 3, crit = true, icon = ns.previewIcon, rest = ns.previewRest, preview = true, restN = 1,
-        hits = { { amount = 412 }, { amount = 398, crit = true }, { amount = 66 } },   -- the copies first, as mostly in game
+        count = #hits, command = all and 3 or 2, stacks = 3, crit = true, icon = ns.previewIcon, rest = ns.previewRest, preview = true, restN = 1,
+        hits = hits,
     }
 end
 
@@ -2716,7 +2695,7 @@ function ns.MissPreviewCard(class)
 end
 
 function ns.CasterPreviewCard(class)
-    class = class or (ns.PlayerClass and ns.PlayerClass())
+    class = class or ns.PlayerClass()
     if not class then return nil end
     local card = D_LAY.PURE_CASTER_PREVIEW[class]
     if card == false then return false end
@@ -2730,9 +2709,20 @@ function ns.CasterPreviewCard(class)
         title = card.title,
         text = L.MISS_RESISTED or "Resisted",
         color = D_LAY.CASTER_PREVIEW_COLOR,
-        icon = ns.UI and ns.UI.SpellTexture and ns.UI.SpellTexture(card.spell) or nil,
+        icon = ns.UI.SpellTexture(card.spell),
         still = true,
     }
+end
+
+-- The card a preview has in the place of Windfury's for a class or a spec whose swings bring none (Intro.lua): that of a missed
+-- interrupt, false where there is no such either; nil: Windfury's.
+local function PreviewCard(class)
+    local card
+    if class then card = ns.CasterPreviewCard(class) end
+    if card == nil and ns.Intro and not ns.Intro.H.SwingCards() then
+        card = class == "SHAMAN" and ns.MissPreviewCard(class) or false
+    end
+    return card
 end
 
 local function EmitCasterPreview(casterCard, silent)
@@ -2747,8 +2737,7 @@ local function EmitCasterPreview(casterCard, silent)
         silent = silent == true,
     }
     ns.Emit("spec", card)
-    if not silent and ns.db.sndInterrupt and ns.db.sndInterrupt ~= "none"
-        and ns.PlaySoundKey then
+    if not silent and ns.db.sndInterrupt and ns.db.sndInterrupt ~= "none" then
         ns.PlaySoundKey(ns.db.sndInterrupt)
     end
     return card.frame ~= nil
@@ -2766,9 +2755,9 @@ function ns.Preview(phase)
         return
     end
     local generation = previewGeneration
-    local class = ns.PlayerClass and ns.PlayerClass()
+    local class = ns.PlayerClass()
     local casterCard = nil
-    if not lineTest and class then casterCard = ns.CasterPreviewCard(class) end
+    if not lineTest then casterCard = PreviewCard(class) end
     local shown = false
     -- Show the class's own HUD previews first so stand-in preview cards can measure their
     -- real occupied boxes and avoid overlapping normal HUD elements when no nameplate is targeted.
@@ -2776,13 +2765,13 @@ function ns.Preview(phase)
         if module and module.Preview then
             local ok, result = pcall(module.Preview)
             if ok and result then shown = true end
-            if not ok and ns.DEV and ns.Trace then ns.Trace("PRV", "err", tostring(result)) end
+            if not ok and ns.DEV then ns.Trace("PRV", "err", tostring(result)) end
         end
     end
     if casterCard then
         shown = EmitCasterPreview(casterCard, false) == true or shown
     elseif casterCard ~= false then
-        -- Warlocks and healers without an interrupt (casterCard == false) show only their spec tiles/chips below.
+        -- Those without an interrupt (casterCard == false) show their tile and its chips alone.
         local sealKind = ns.SealPreviewKind()
         local sample = ns.Sample("windfury", lineTest)
         sample.previewSlots = sealKind and ns.db.windfury and 2 or 1
@@ -2814,9 +2803,7 @@ function ns.PreviewSoon()
     local generation = previewGeneration
     ns.After(0.4, function()
         if generation ~= previewGeneration or PreviewLocked() or not TargetPlate() then return end
-        local class = ns.PlayerClass and ns.PlayerClass()
-        local casterCard = nil
-        if class then casterCard = ns.CasterPreviewCard(class) end
+        local casterCard = PreviewCard(ns.PlayerClass())
         if casterCard then
             EmitCasterPreview(casterCard, true)
             return

@@ -49,9 +49,10 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Live preview stage (reuses every frame across Refresh calls)
 -- ---------------------------------------------------------------------------------------------
+-- low: this one is about to run out, two thirds into the player's own warning time.
 local SAMPLE_DEFS = {
     { icon = "Interface\\Icons\\INV_Potion_41", state = "run",   time = "48m",  count = 3,  foot = 0.80 },
-    { icon = "Interface\\Icons\\INV_Potion_32", state = "amber", time = "3:14", count = 11, foot = 0.16 },
+    { icon = "Interface\\Icons\\INV_Potion_32", state = "amber", low = true, time = "", count = 11, foot = 0.16 },
     { icon = "Interface\\Icons\\INV_Potion_105", state = "miss", time = "",     count = 4,  foot = 0 },
     { icon = "Interface\\Icons\\INV_Misc_Food_64", state = "run", time = "14m", count = 18, foot = 0.75 },
     { icon = "Interface\\Icons\\INV_Misc_Rune_04", state = "zero", time = "",   count = 0,  foot = 0 },
@@ -109,9 +110,12 @@ function CS.Sample(parent)
     p1:SetNotice("NO OIL", nil, "miss", "Interface\\Icons\\INV_Potion_105")
     local p2 = UI.Notice(f, { pop = false })
     p2:SetSize(148, 24)
-    p2:SetNotice("MONGOOSE", "3m", "amber", "Interface\\Icons\\INV_Potion_32")
 
     function f.Refresh()
+        local low = CS.FormatTime(math.floor(CS.WarnSecs() * 0.647))
+        -- With the warnings switched off for every place nothing turns amber and nothing is missing.
+        local calm = CS.GlobalScope() == "off" and { amber = "run", miss = "ready" } or {}
+        p2:SetNotice("MONGOOSE", low, "amber", "Interface\\Icons\\INV_Potion_32")
         local sz = CS.SlotSize()
         local style = CS.BarStyle()
         local layout = CS.BarLayout()
@@ -142,7 +146,7 @@ function CS.Sample(parent)
                 s:SetPoint("TOPLEFT", bar, "TOPLEFT", x0 + (c - 1) * (sz + gap), y)
                 local def = SAMPLE_DEFS[b[c]]
                 CS.LayoutFace(s, style, sz, sz, style == "bar" and ("F" .. b[c]) or nil, def.state ~= "zero")
-                CS.PaintFace(s, def.state, def.time, def.foot, def.count, style)
+                CS.PaintFace(s, calm[def.state] or def.state, def.low and low or def.time, def.foot, def.count, style)
             end
         end
         if band and band.Layout then
@@ -153,7 +157,7 @@ function CS.Sample(parent)
             band:Layout(bgRects, not CS.BarBg or CS.BarBg(), pad)
         end
 
-        local pillsOn = Db().consumableWarnPills ~= false and Db().combatWarnings ~= false
+        local pillsOn = Db().consumableWarnPills ~= false and Db().combatWarnings ~= false and not calm.miss
         p1:SetShown(pillsOn)
         p2:SetShown(pillsOn)
         local totalW, totalH = bw, math.max(bh, 52)
@@ -230,15 +234,13 @@ function CS.SpecStrip(page, onPick, tipActive, tipOther, host)
         tb:SetScript("OnEnter", function(self)
             if self._specKey then
                 if self._specKey ~= picked then UI.Paint(self.bg, COL.menuHover, WK.WIN.HOVER) end
-                if UI.ShowTip then
-                    local tip = self._isActive and tipActive or tipOther
-                    UI.ShowTip(self, CS.SpecLabel(self._specKey), tip)
-                end
+                local tip = self._isActive and tipActive or tipOther
+                UI.ShowTip(self, CS.SpecLabel(self._specKey), tip)
             end
         end)
         tb:SetScript("OnLeave", function(self)
             if self._specKey ~= picked then UI.Paint(self.bg, COL.menuHover, 0) end
-            if UI.HideTip then UI.HideTip() end
+            UI.HideTip()
         end)
         tb:Hide()
         specTabs[i] = tb
@@ -394,14 +396,12 @@ local function BuildSlotManager(page, kit, head)
         dropNotice = msg
         dropNoticeToken = dropNoticeToken + 1
         local tok = dropNoticeToken
-        if ns.After then
-            ns.After(3, function()
-                if dropNoticeToken == tok then
-                    dropNotice = nil
-                    RefreshList()
-                end
-            end)
-        end
+        ns.After(3, function()
+            if dropNoticeToken == tok then
+                dropNotice = nil
+                RefreshList()
+            end
+        end)
     end
 
     local mkDrop = kit.DropInputBar or WK.DropInputBar
@@ -744,7 +744,7 @@ local function BuildSlotManager(page, kit, head)
     copyBtn:SetPoint("LEFT", actions, "LEFT", 0, 0)
     UI.Action(copyBtn, "copy")
     copyBtn:HookScript("OnEnter", function(self)
-        if UI.ShowTip then UI.ShowTip(self, L.CONS_COPY_BTN, self._tip or L.CONS_COPY_TIP) end
+        UI.ShowTip(self, L.CONS_COPY_BTN, self._tip or L.CONS_COPY_TIP)
     end)
 
     local clearBtn = kit.Button(actions, L.CONS_CLEAR_BTN, 132, false, function()

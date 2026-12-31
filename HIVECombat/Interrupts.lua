@@ -19,7 +19,7 @@ local Plain, L = ns.Plain, ns.L
 local IN = {}
 ns.Interrupts = IN
 
-local EMBER = (ns.UI and ns.UI.COLOR and ns.UI.COLOR.cardEmber) or { 1.000, 0.420, 0.478 }   -- the one card ember
+local EMBER = ns.UI.COLOR.cardEmber   -- the one card ember
 local INTERRUPT_CLASSES = {
     ROGUE = true, WARRIOR = true, SHAMAN = true, MAGE = true, DRUID = true, PRIEST = true,
 }
@@ -95,14 +95,15 @@ local m = S.Module({
 IN.module = m
 S.Want(m.events)
 
-local function Db() return ns.db or {} end
-local function Class() return S.class or (ns.PlayerClass and ns.PlayerClass()) or nil end
+local Db = S.Db
+local function Class() return S.class or ns.PlayerClass() end
 
 local EMPTY = {}
 local function ClassKeys()
     return CLASS_SPELLS[Class() or ""] or EMPTY
 end
 
+-- Whether the player has one of the class's interrupts, nil where the game does not say.
 local function KnowsAny()
     local keys = ClassKeys()
     local anyFalse = false
@@ -111,8 +112,10 @@ local function KnowsAny()
         if k == true then return true end
         if k == false then anyFalse = true end
     end
-    return anyFalse and false or nil
+    if anyFalse then return false end
 end
+IN.Learned = KnowsAny
+function IN.First() return ClassKeys()[1] end
 
 function IN.Supported()
     return INTERRUPT_CLASSES[Class() or ""] == true
@@ -315,7 +318,7 @@ function m.OnCombat(_, entering)
     if not entering then st.frame_, st.lastDamageAt = nil, nil end
 end
 
-local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
+local TF = S.TF
 
 function m.State()
     if not S.Active(m) then return false, "class" end

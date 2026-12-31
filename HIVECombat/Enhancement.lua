@@ -33,7 +33,6 @@ local E = {}
 ns.Enhancement = E
 
 local MAIN_HAND = Enum and Enum.PlayerSwingType and Enum.PlayerSwingType.MainHand or 0
-local FIRE_TOTEM_SLOT = _G.FIRE_TOTEM_SLOT or 1
 local SHAMAN_COLOR = { 0.00, 0.56, 1.00 }
 
 local C = {
@@ -108,7 +107,7 @@ S.Watch("fireNova", C.NOVA_CD)
 S.Watch("flameShock", C.SHOCK_CD)
 S.Watch("earthShock", C.SHOCK_CD)
 -- The shocks share category 19: an answer for one frees the others as the client tells it, Reverberation's shorter
--- cooldown included (Specs.lua S.Share, #15).
+-- cooldown included (Specs.lua S.Share).
 S.Share("shock", "flameShock", "earthShock", "frostShock")
 S.SoundRow({ key = "sndMaelstrom", label = "ENH_SND_MW", tip = "ENH_SND_MW_TIP", group = "shaman", section = "ENH_SND_SEC" })
 
@@ -145,14 +144,7 @@ local m = S.Module({
 E.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
-
-local function TF(v)
-    if v == true then return "T" elseif v == false then return "F" end
-    return "?"
-end
+local Db, Num, TF = S.Db, S.Num, S.TF
 
 -- Whether the tile is wanted, and why (for /hc check): the setting, else what is learned.
 local function TileWhy()
@@ -165,35 +157,13 @@ local function TileWhy()
 end
 function E.TileOn() return (TileWhy()) end
 E.TileWhy = TileWhy
-local function TileOn() return ns.ClassDisplaysEnabled() and E.TileOn() end
+local function TileOn() return S.Stands(m) and E.TileOn() end
 
--- ---------------------------------------------------------------------------------------------
--- /hc check: a note on each change only (not every tick), and the driver's errors where the report shows them.
--- ---------------------------------------------------------------------------------------------
-local said = {}
-local function Say(key, value)
-    if said[key] == value then return end
-    said[key] = value
-    S.Note(m, key .. "=" .. tostring(value))
-end
-E.said = said
-local errors = 0
-local function Fail(err)
-    errors = errors + 1
-    if ns.NoteError then ns.NoteError("enhancement", err) else S.lastError = "enhancement: " .. tostring(err) end
-end
-
+local journal = S.Journal(m)
+local Say, Fail = journal.Say, journal.Fail
+E.said = journal.said
 local TargetEnemy = S.TargetEnemy
 
--- Fire totem presence (matching Reminders.lua's proven AirSlot pattern):
--- In combat GetTotemInfo(1) returns secret values, whereas GetTotemDuration(1) returns nil when empty or a
--- DurationObject when occupied (IsZero() plain boolean or secret boolean on an active slot). Out of combat,
--- GetTotemInfo(1) requires a strictly positive remaining duration (never treating dur == 0 as active).
-local hasTotemDuration = true
--- Multicast Call spells (Call of the Elements/Ancestors/Spirits; Reminders.lua:90, 316-335).
-local CALLS = { [66842] = 1, [66843] = 2, [66844] = 3 }
-local callFire = {} -- page (1..3) -> "searing" | "magma" | "long" | false (empty) | nil (unreadable)
-local MAX_TOTEMS = 4
 local st = {
     swingAt = nil,
     otherCastAt = nil,
@@ -216,94 +186,9 @@ local st = {
     cards = 0,
 }
 E.state = st
+local totem = S.FireTotem(st)
+E.FireTotemUp = totem.Up
 
-local function FireTotemDuration(kind)
-    if kind == "searing" then return 55 end
-    if kind == "magma" then return S.Has("trialByFire") and 40 or 20 end
-    if kind == "long" then return 300 end
-    return nil
-end
-
-local function FireTotemKind(id)
-    if S.Is("searingTotem", id) then return "searing" end
-    if S.Is("magmaTotem", id) then return "magma" end
-    if S.Is("flametongueTotem", id) or S.Is("frostResistanceTotem", id) then return "long" end
-    return nil
-end
-
-local function ReadCallPages()
-    if S.Locked() then return end
-    local bar = _G.C_ActionBar
-    local okI, index = pcall(bar and bar.GetMultiCastBarIndex)
-    callFire = {}
-    if not (okI and Num(index) and index >= 1) then return end
-    local per = Num(_G.NUM_ACTIONBAR_BUTTONS) and _G.NUM_ACTIONBAR_BUTTONS or 12
-    local base = (index - 1) * per
-    for page = 1, 3 do
-        local ok, kind, id = pcall(_G.GetActionInfo, base + (page - 1) * MAX_TOTEMS + FIRE_TOTEM_SLOT)
-        if ok and Plain(kind) and Plain(id) then
-            if kind == nil then
-                callFire[page] = false
-            elseif kind == "spell" and Num(id) then
-                callFire[page] = FireTotemKind(id) or "other"
-            end
-        end
-    end
-end
-
-local function SyncFireTotemOOC(now)
-    if S.Locked() then return end
-    local get = _G.GetTotemInfo
-    if type(get) ~= "function" then return end
-    local ok, have, _, start, dur = pcall(get, FIRE_TOTEM_SLOT)
-    if not ok or not Plain(have) or type(have) ~= "boolean" then return end
-    if not have then
-        st.fireTotemUntil = nil
-        return
-    end
-    if Plain(start) and Plain(dur) and type(start) == "number" and type(dur) == "number" and dur > 0 and (start + dur) > now then
-        st.fireTotemUntil = start + dur
-        st.fireTotemRecalled = false
-    else
-        st.fireTotemUntil = nil
-    end
-end
-
-local function FireTotemUp()
-    local now = ns.Now()
-    local getDur = _G.GetTotemDuration
-    if hasTotemDuration and type(getDur) == "function" then
-        local ok, d = pcall(getDur, FIRE_TOTEM_SLOT)
-        local okZ, zero = false, nil
-        if ok and d ~= nil and Plain(d) and type(d) == "table" and type(d.IsZero) == "function" then
-            okZ, zero = pcall(d.IsZero, d)
-        end
-        if not ok or (d ~= nil and Plain(d) and type(d) == "table" and not okZ) then
-            hasTotemDuration = false
-        elseif d == nil then
-            return false
-        elseif okZ and not Plain(zero) then
-            if st.fireTotemRecalled then return false end
-            if st.fireTotemUntil and now > st.fireTotemUntil + 2 then return false end
-            return true
-        elseif okZ and type(zero) == "boolean" then
-            return not zero
-        end
-    end
-    local get = _G.GetTotemInfo
-    if type(get) == "function" then
-        local ok, have, _, start, dur = pcall(get, FIRE_TOTEM_SLOT)
-        if ok and Plain(have) and type(have) == "boolean" then
-            if not have then return false end
-            if Plain(start) and Plain(dur) and type(start) == "number" and type(dur) == "number" and dur > 0 then
-                return (start + dur) > now
-            end
-            return false
-        end
-    end
-    return not st.fireTotemRecalled and st.fireTotemUntil ~= nil and st.fireTotemUntil > now
-end
-E.FireTotemUp = FireTotemUp
 
 -- Decide base-layer state (when Maelstrom 5-stack native overlay is not covering the tile).
 local dec = {}
@@ -315,7 +200,7 @@ local function Decide()
     local stormInRange = S.InRange("stormstrike") ~= false
     local novaKnown = S.Knows("fireNova") == true
     -- The totem is asked only where Fire Nova is learned (GetTotemDuration each tick otherwise).
-    local totemUp = novaKnown and FireTotemUp()
+    local totemUp = novaKnown and totem.Up()
     local novaReady = totemUp and S.Castable("fireNova")
     local earthOk = enemy and S.Knows("earthShock") == true and S.Castable("earthShock") and S.InRange("earthShock") ~= false
     local flameOk = enemy and not st.flameImmune and S.Knows("flameShock") == true and S.Castable("flameShock") and S.InRange("flameShock") ~= false
@@ -378,26 +263,7 @@ local function FlameShockIDs()
     return ids
 end
 
--- The game's own glow round the card while a head of the game's stands on it; every other highlight comes with the head.
--- at: the frame it stands round where the head moves (the SHOCK gate), the card's own unless given.
-local function GateGlow(t, face, b, at)
-    local host = CreateFrame("Frame", nil, face, "DisableUntrustedLayoutScriptsTemplate")
-    host:SetAllPoints(at or t.main)
-    host:SetFrameLevel(face:GetFrameLevel() + 1)
-    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, at and { hpCard = at } or t.main)
-    t.gateKind, t.gateColor = S.GlowKind(), S.GlowColor()
-    pick(t.gateKind, t.gateColor)
-    t.gateGlows = t.gateGlows or {}
-    t.gateGlows[#t.gateGlows + 1] = pick
-end
 
-local function SyncGateGlow(t)
-    if not t.gateGlows or S.Locked() then return end
-    local kind, color = S.GlowKind(), S.GlowColor()
-    if t.gateKind == kind and t.gateColor == color then return end
-    for _, pick in ipairs(t.gateGlows) do pcall(pick, kind, color) end
-    t.gateKind, t.gateColor = kind, color
-end
 
 local function Formatter(points)
     local su = _G.C_StringUtil
@@ -435,7 +301,7 @@ local function BuildMaelstromGate(t, groupName, wordText, ids)
                 face:SetAllPoints(gate)
                 S.HeadFill(face, K.PLAQUES.twist, wordText, "picture")
                 S.HeadPicture(face, "lightningBolt")
-                GateGlow(t, face, b)
+                S.GateGlow(t, face, b, t.main, face:GetFrameLevel() + 1)
                 b:SetApplicationBar(gate, { minApplications = 5, maxApplications = 5 })
             end
         end,
@@ -500,9 +366,9 @@ local oocCc = S.OocPlaque({
 E.oocCc = oocCc
 local function AttachClearcasting(t)
     if t.ccBuilt or t.ccFailed then return end
-    if S.Locked() or (S.AurasClosed and S.AurasClosed()) then
+    if S.Locked() or S.AurasClosed() then
         t.ccPending = true
-        if not S.Locked() and not ccRetry and ns.After then
+        if not S.Locked() and not ccRetry then
             ccRetry = true
             ns.After(1, function()
                 ccRetry = false
@@ -514,7 +380,6 @@ local function AttachClearcasting(t)
     t.ccPending = false
     local okA, whyA = S.EnsureAuraContainer()
     if not okA then t.ccFailed, st.ccWhy = true, whyA; return end
-    local K = S.Kit()
     local ids = {}
     for _, id in ipairs(S.RANKS.elementalFocusBuff) do ids[id] = true end
     local ok, err = pcall(function()
@@ -535,15 +400,8 @@ local function AttachClearcasting(t)
             initializeFrame = function(b)
                 b:SetSize(1, 1)
                 b:EnableMouse(false)
-                if S.BindTimedPlaque then
-                    local _, okTime, okBar = S.BindTimedPlaque(b, wrap, "FREE CAST", "swing")
-                    st.ccTime, st.ccBar = okTime, okBar
-                else
-                    local face = CreateFrame("Frame", nil, b, "DisableUntrustedLayoutScriptsTemplate")
-                    face:SetAllPoints(wrap)
-                    face:SetFrameLevel(wrap:GetFrameLevel() + 1)
-                    S.HeadFill(face, K.PLAQUES.swing, "FREE CAST", "beside")
-                end
+                local _, okTime, okBar = S.BindTimedPlaque(b, wrap, "FREE CAST", "swing")
+                st.ccTime, st.ccBar = okTime, okBar
             end,
         })
         if added == false then error("group refused") end
@@ -637,7 +495,7 @@ local function BuildFlameGate(t, ids)
     at:SetPoint("TOPLEFT", face, "TOPLEFT", 0, 0)
     at:SetSize(S.CARD.W, S.CARD.H)
     at.hpW, at.hpF = S.CARD.W, S.CARD.FIELD
-    GateGlow(t, face, nil, at)
+    S.GateGlow(t, face, nil, at, face:GetFrameLevel() + 1, { hpCard = at })   -- round the head, which moves
     t.flameWin, t.flameGate, t.flameHead = win, box, face
 end
 
@@ -687,13 +545,7 @@ local function BuildTile(parent, isSample)
     S.CardShape(t.right)
     S.Lit(t.right, false)
 
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "twist", "swing" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "WAIT")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
+    S.HeadPlates(t, parent, { "wait", "twist", "swing" })
 
     -- Laid out from the highlight's kind (S.CardRoom). The tile holds the game's aura containers: laid out of a fight only
     -- (Relay).
@@ -720,51 +572,34 @@ E.BuildTile = BuildTile
 
 -- Laid anew only where the highlight's kind changed, and out of a fight.
 local function Relay(t)
-    if t.Lay and t.layKind ~= S.GlowKind() and not S.Locked() then
-        local w = t.Lay()
-        if t.anchor then t.anchor.w = w end
-    end
-    SyncGateGlow(t)
+    S.CardRelay(t)
+    S.SyncGateGlows(t)
 end
 
--- The pictures beside the card.
+-- The pictures beside the card, a plain field for what this build has not. Returns whether it has each of them.
 local function SideIcons(t)
     S.Picture(t.left.icon, C.MAELSTROM_ICON, "lightningBolt")
     S.SetIcon(t.right, "flameShock")
+    return S.SideLearned(t, t.left, S.Has("maelstromWeapon")), S.SideLearned(t, t.right, S.Knows("flameShock") ~= false)
 end
 
 local function Paint(t, d)
-    local K = S.Kit()
-    local kind = d.palette or "wait"
-    if t.kind ~= kind then
-        for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind = kind
-        t.word = nil
-    end
-    if t.word ~= d.state or t.wordSpell ~= d.spell then
-        local p = t.plates[kind]
-        p.text.hpFull = nil
-        p.text:SetText(S.HeadWord(d.state, d.spell))
-        if K and K.FitPlaque then K.FitPlaque(p.text) end
-        t.word, t.wordSpell = d.state, d.spell
-    end
+    S.HeadSay(t, d.state, d.palette, d.spell)
     -- The word's own spell; its cooldown runs over it only while there is nothing to press.
     S.CardSpell(t.main, d.spell, not (t.isSample or d.sample))
     S.Lit(t.main, d.lit == true)
     Relay(t)
-    local gk, gc = S.GlowKind(), S.GlowColor()
-    if t.glowPrev ~= d.lit or t.glowPrevK ~= gk or t.glowPrevC ~= gc then
-        t.glow = d.lit and gk or "none"
-        t.main.glow(t.glow, gc)
-        t.glowPrev, t.glowPrevK, t.glowPrevC = d.lit, gk, gc
-    end
+    S.GlowOn(t, d.lit and not d.secs)   -- in a preview FREE, which covers the frame of what is under it
     -- Beside the card the game draws its figures itself; a sample has some of its own.
-    if t.sampled ~= d.sample then
-        t.sampled = d.sample
-        S.SetCount(t.left, d.sample and 4 or nil)
-        S.Lit(t.right, d.sample == true)
-        S.SetTime(t.right, d.sample and "9" or nil)
-        S.SetRun(t.right, d.sample and 0.75 or nil, "run")
+    local shown = d.sample and d or nil
+    if t.sampled ~= shown then
+        t.sampled = shown
+        local stacks, flame = SideIcons(t)
+        flame = flame and shown ~= nil and d.flame ~= false
+        S.SetCount(t.left, shown and stacks and (d.stacks or 4) or nil)
+        S.Lit(t.right, flame)
+        S.SetTime(t.right, flame and "9" or nil)
+        S.SetRun(t.right, flame and 0.75 or nil, "run")
     end
 end
 E.Paint = Paint
@@ -865,6 +700,7 @@ Update = function()
     if t then
         local show = on and S.inCombat
         st.shown = show
+        S.TileSeconds(t)
         if show then
             local d = Decide()
             if E.said.tile == nil or d.state ~= st.state or d.why ~= st.why then
@@ -895,7 +731,9 @@ Update = function()
             end
             UpdateFlame(t, nil)
             if unlocked and on then
-                Paint(t, SAMPLE)
+                local d = S.Example("enhancement", SAMPLE)
+                Paint(t, d)
+                S.TileSeconds(t, d.secs)
                 S.Visible(t.frame, true)
             else
                 S.Visible(t.frame, false)
@@ -951,7 +789,7 @@ local function UnnamedUnsafe(card, now)
     if st.swingAt and math.abs(now - st.swingAt) <= C.CONFLICT_LEAD then return true end
     if st.otherCastAt and math.abs(now - st.otherCastAt) <= C.CONFLICT_LEAD then return true end
     if st.hitMeAt and math.abs(now - st.hitMeAt) <= C.CONFLICT_LEAD then return true end
-    if ns.LogForeign and ns.LogForeign() and FireTotemUp() then return true end
+    if ns.LogForeign and ns.LogForeign() and totem.Up() then return true end
     return false
 end
 
@@ -1066,7 +904,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     -- A Call may be cast in lockdown before displays are turned on. Cache its fire slot
     -- outside combat even when the tile is paused and the bar has not changed since login.
     if event == "PLAYER_ENTERING_WORLD" or event == "UPDATE_MULTI_CAST_ACTIONBAR" or event == "ACTIONBAR_SLOT_CHANGED" then
-        if E.TileOn() or CardTracksNova() then ReadCallPages() end
+        if E.TileOn() or CardTracksNova() then totem.ReadCalls() end
         if event ~= "PLAYER_ENTERING_WORLD" then return end
     end
     if event == "UNIT_SPELLCAST_START" then
@@ -1090,23 +928,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         local id = a3
         -- Keep the clock separate from real swings used for Maelstrom attribution.
         if st.swingAt and S.RestartsSwing(a2, id) then st.restartAt = now end
-        local page = CALLS[id]
-        if page then
-            local slot = callFire[page]
-            if slot ~= false then
-                local dur = FireTotemDuration(slot)
-                st.fireTotemUntil = dur and (now + dur) or nil
-                st.fireTotemRecalled = false
-            end
-            return
-        end
-        local fireKind = FireTotemKind(id)
-        if fireKind then
-            st.fireTotemUntil = now + FireTotemDuration(fireKind)
-            st.fireTotemRecalled = false
-            return
-        end
-        if S.Is("totemicRecall", id) then st.fireTotemUntil = nil; st.fireTotemRecalled = true; return end
+        if totem.Cast(id, now) then return end
         if S.Is("stormstrike", id) then
             S.Cast("stormstrike"); st.otherCastAt = now
             if st.pendingCard then st.pendingCard.competing = true end
@@ -1193,11 +1015,11 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         if tile then RefreshTarget(tile) end
         if S.inCombat then Update(now) end
     elseif event == "PLAYER_TOTEM_UPDATE" then
-        if not S.inCombat then SyncFireTotemOOC(now) end
+        if not S.inCombat then totem.Sync(now) end
         if S.inCombat then Update(now) end
     elseif event == "PLAYER_ENTERING_WORLD" then
         Drive(S.inCombat)
-        SyncFireTotemOOC(now)
+        totem.Sync(now)
         if Tile() then SideIcons(tile) end
         Update(now)
     end
@@ -1217,8 +1039,8 @@ function m.OnCombat(_, entering)
     end
     st.casting = {}
     st.castingGuid = {}
-    if E.TileOn() or CardTracksNova() then ReadCallPages() end
-    SyncFireTotemOOC(now)
+    if E.TileOn() or CardTracksNova() then totem.ReadCalls() end
+    totem.Sync(now)
     if tile then
         if tile.mwPending then AttachMaelstrom(tile) end
         if tile.ccPending then AttachClearcasting(tile) end
@@ -1242,7 +1064,7 @@ end
 local lastShield, lastRedrop
 function m.OnProfile()
     if not S.Active(m) then return end
-    if st.disabled and TileOn() then ReadCallPages() end
+    if st.disabled and TileOn() then totem.ReadCalls() end
     local db = Db()
     if lastShield ~= nil and (db.shamanShield ~= lastShield or db.totemRedrop ~= lastRedrop) then
         if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
@@ -1263,39 +1085,9 @@ function m.OnProfile()
     Update(ns.Now())
 end
 
--- Shown and not faded (S.Visible: a fight changes only the alpha): T/F, "-" where the frame is not built.
-local function Vis(f)
-    if not f then return "-" end
-    local okS, shown = pcall(f.IsShown, f)
-    local okA, alpha = pcall(f.GetAlpha, f)
-    if not (okS and Plain(shown)) then return "?" end
-    if shown ~= true then return "F" end
-    if okA and Plain(alpha) and type(alpha) == "number" then return alpha > 0 and "T" or "F" end
-    return "T"
-end
--- A native container's state: built, pending (a fight), failed with its reason, or none.
-local function Box(t, key, why)
-    if not t then return "-" end
-    if t[key .. "Built"] then return "built" end
-    if t[key .. "Failed"] then return "failed:" .. tostring(why):sub(1, 24) end
-    if t[key .. "Pending"] then return "pending" end
-    return "none"
-end
-local function Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
+local Vis, Box, Coord = S.Vis, S.BuiltWord, S.Coord
 local OPTS = { "enhTile", "enhAoe", "enhFlameShock", "enhClearcast", "clearcastOoc", "enhCard",
     "sndMaelstrom", "shamanShield", "totemRedrop" }
-local function Opts(add)
-    local db, any = Db(), false
-    for _, key in ipairs(OPTS) do
-        local v, d = db[key], ns.DEFAULTS[key]
-        if v ~= nil and v ~= d then
-            any = true
-            add("opt:" .. key .. "=" .. (type(v) == "number" and ("%.2f"):format(v) or (ns.SafeSoundCheck and ns.SafeSoundCheck(v) or tostring(v)):sub(1, 12)))
-        end
-    end
-    if not any then add("opts=default") end
-end
-
 -- Why the card is on or off (m.lines' own terms).
 local function CardWhy()
     if Db().enhCard == false then return false, "option" end
@@ -1339,7 +1131,7 @@ function m.Check(_, add)
             TF(st.ccTime), TF(st.ccBar)))
         add(("oocCc=%s/%s count=%s"):format(oocCc.Status(), tostring(oocCc.arm or "idle"),
             tostring(st.mwCount or "-")))
-        add(("nova=%s fireTotem=%s"):format(tostring(st.novaWhy or "-"), TF(FireTotemUp())))
+        add(("nova=%s fireTotem=%s"):format(tostring(st.novaWhy or "-"), TF(totem.Up())))
         add(("flame=%s box=%s vis=%s"):format(tostring(st.flameArm), Box(t, "flame", st.flameWhy), Vis(t and t.flameWin)))
         add(("flameTime=%s(%s%s)"):format(Box(t, "flameT", st.flameTWhy), TF(st.flameTime), TF(st.flameBar)))
         add(("cd=ss:%s/fs:%s/es:%s/nv:%s"):format(
@@ -1348,8 +1140,8 @@ function m.Check(_, add)
     end
     local cardOn, cardWhy = CardWhy()
     add(("card=%s why=%s cards=%d held=%d"):format(cardOn and "on" or "off", cardWhy, st.cards, st.cardHeld or 0))
-    Opts(add)
-    if errors > 0 then add("errors=" .. errors) end
+    S.OptsLine(add, OPTS)
+    if journal.errors > 0 then add("errors=" .. journal.errors) end
 end
 E.CardWhy = CardWhy
 
@@ -1357,25 +1149,29 @@ E.CardWhy = CardWhy
 -- Options & Preview (integrated into Shaman -> Enhancement page in Options.lua).
 -- ---------------------------------------------------------------------------------------------
 function E.Sample(parent)
-    local K = S.Kit()
-    if not K then return nil end
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("CENTER", f, "CENTER", 0, 0)
-    local t = BuildTile(holder, true)
-    if not t then return nil end
-    SideIcons(t)
-    local function Refresh()
-        t.glowPrevK, t.layKind = nil, nil
-        Paint(t, SAMPLE)
-        f:SetSize(t.width, C.H)
-    end
-    Refresh()
-    f.tile = t
-    f.Refresh = Refresh
-    return f
+    return S.CardSample(parent, function(holder)
+        local t = BuildTile(holder, true)
+        if t then SideIcons(t) end
+        return t
+    end, function(t, d) Paint(t, d or SAMPLE) end, C.W, C.H, TileOn)
 end
+local Build = S.WordsOf(TileOn)
+S.Words("enhancement", {
+    { usual = true, state = "STORM", palette = "twist", spell = "stormstrike", lit = true, sample = true, when = Build("stormstrike"),
+        "Stormstrike is ready.", "Sturmschlag ist bereit." },
+    { state = "SHOCK", palette = "twist", spell = "flameShock", lit = true, sample = true, flame = false,
+        when = Build(nil, function() return Db().enhFlameShock == true end), "Your Flame Shock is missing on the target.",
+        "Dein Flammenschock fehlt auf dem Ziel." },
+    { state = "SHOCK", palette = "twist", spell = "earthShock", lit = true, sample = true, "Earth Shock is ready.", "Erdschock ist bereit." },
+    { state = "NOVA", palette = "twist", spell = "fireNova", lit = true, sample = true, "A Fire totem is up, so Fire Nova hits.",
+        "Ein Feuertotem steht, Feuernova trifft also." },
+    { state = "BOLT", palette = "twist", spell = "lightningBolt", lit = true, sample = true, stacks = 5, when = Build("maelstromWeapon"),
+        "5 Maelstrom stacks. Lightning Bolt is instant.",
+        "5 Mahlstrom-Stacks. Blitzschlag geht sofort." },
+    { state = "FREE CAST", palette = "swing", spell = "earthShock", lit = true, sample = true, secs = 12,
+        when = Build("elementalFocus", function() return Db().enhClearcast ~= false end), "Clearcasting. Your next spell costs no mana.",
+        "Freizaubern. Dein nächster Zauber kostet kein Mana." },
+}, TileOn)
 
 function E.BuildOptions(page, kit)
     local Lk = kit.L

@@ -22,7 +22,7 @@ local Plain = ns.Plain
 local L = ns.L
 
 local S = { modules = {}, talent = {}, known = {}, probes = {}, missing = {}, pages = {}, sounds = {}, anchors = {},
-    SPEC_ICON = ns.UI and ns.UI.SPEC_ICON or {}, profileGen = 1, _evDirty = true, _form = {}, _pvp = {} }
+    SPEC_ICON = ns.UI.SPEC_ICON, profileGen = 1, _evDirty = true, _form = {}, _pvp = {} }
 ns.Specs = S
 
 -- The last error of any feature, for /hc check ("SP error:"), and each one kept per module (ns.NoteError, Core.lua).
@@ -37,13 +37,13 @@ setmetatable(S, {
         local text = Plain(v) and tostring(v) or "?"
         local where, rest = text:match("^([%w_]+): (.*)$")
         lastError = text
-        if ns.NoteError then ns.NoteError(where or "specs", rest or text) end
+        ns.NoteError(where or "specs", rest or text)
     end,
 })
 -- A module's fault, from the frame's own pcalls (Dispatch, OnLine, OnCombat, OnProfile and the like).
 local function Fail(m, err)
     local key = type(m) == "table" and type(m.key) == "string" and m.key or "specs"
-    local text = ns.NoteError and ns.NoteError(key, err) or (Plain(err) and tostring(err) or "?")
+    local text = ns.NoteError(key, err) or (Plain(err) and tostring(err) or "?")
     lastError = key .. ": " .. text
     return text
 end
@@ -424,7 +424,7 @@ local function SpellName(id)
     if cached ~= nil then
         if type(cached) == "string" then return cached end
         if S.inCombat then return nil end
-        local now = ns.Now and ns.Now() or 0
+        local now = ns.Now()
         if now < -cached then return nil end
     end
     local ok, name = pcall(get, id)
@@ -432,7 +432,7 @@ local function SpellName(id)
         spellNameCache[id] = name
         return name
     end
-    local now = ns.Now and ns.Now() or 0
+    local now = ns.Now()
     spellNameCache[id] = -(now + (cached ~= nil and 15 or 1.5))
 end
 S.SpellName = SpellName
@@ -445,7 +445,7 @@ function S.Name(key)
     if name ~= nil then
         if type(name) == "string" then return name end
         if S.inCombat then return nil end
-        local now = ns.Now and ns.Now() or 0
+        local now = ns.Now()
         if now < -name then return nil end
     end
     local list = S.RANKS[key]
@@ -454,7 +454,7 @@ function S.Name(key)
         local found = SpellName(list[i])
         if found then names[key] = found; return found end
     end
-    local now = ns.Now and ns.Now() or 0
+    local now = ns.Now()
     names[key] = -(now + (name ~= nil and 15 or 1.5))
 end
 
@@ -983,7 +983,7 @@ end
 function S.Refresh()
     -- The spellbook may have changed: the ranks are looked up anew, in a fight too (a plain lookup, nothing registered).
     S.ForgetRanks()
-    if ns.ForgetKnown then ns.ForgetKnown() end
+    ns.ForgetKnown()
     S.profileGen = S.profileGen + 1
     S._evDirty = true
     S._form.valid = false
@@ -1007,22 +1007,20 @@ function S.Refresh()
             end
         end
     end
-    if type(ns.PlayerKnows) == "function" then
-        for key in pairs(KNOWN_KEYS) do
-            local owner = SPELL_CLASS[key]
-            if newClass and owner and owner ~= newClass then
-                S.known[key] = false
-            else
-                local answer, answered = nil, false
-                for _, id in ipairs(S.RANKS[key]) do
-                    local ok, known = pcall(ns.PlayerKnows, id)
-                    if ok and known == true then answer = true; break end
-                    if ok and known == false then answered = true end
-                end
-                if answer == nil and answered then answer = false end
-                S.known[key] = answer
-                if owner == newClass and answer == true then bookRead = true end
+    for key in pairs(KNOWN_KEYS) do
+        local owner = SPELL_CLASS[key]
+        if newClass and owner and owner ~= newClass then
+            S.known[key] = false
+        else
+            local answer, answered = nil, false
+            for _, id in ipairs(S.RANKS[key]) do
+                local ok, known = pcall(ns.PlayerKnows, id)
+                if ok and known == true then answer = true; break end
+                if ok and known == false then answered = true end
             end
+            if answer == nil and answered then answer = false end
+            S.known[key] = answer
+            if owner == newClass and answer == true then bookRead = true end
         end
     end
     if lastRefreshClass and newClass and lastRefreshClass ~= newClass then
@@ -1079,7 +1077,7 @@ function S.Refresh()
         if ns.Mage and ns.Mage.SetUnlocked then pcall(ns.Mage.SetUnlocked, true) end
         if ns.MeleeRange and ns.MeleeRange.SetUnlocked then pcall(ns.MeleeRange.SetUnlocked, true) end
         if ns.Hammer and ns.Hammer.SetUnlocked then pcall(ns.Hammer.SetUnlocked, true) end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.SyncSides() end
+        ns.UI.Unlock.SyncSides()
     end
     if ns.OptionsChanged then pcall(ns.OptionsChanged) end
     return true
@@ -1144,8 +1142,8 @@ function S.OnOption(key)
         if ns.RetShock and ns.RetShock.SetUnlocked then pcall(ns.RetShock.SetUnlocked, true) end
         if ns.Mage and ns.Mage.SetUnlocked then pcall(ns.Mage.SetUnlocked, true) end
         if ns.sealClass and ns.Hammer and ns.Hammer.SetUnlocked then pcall(ns.Hammer.SetUnlocked, true) end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.SyncSides() end
-        if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+        ns.UI.Unlock.SyncSides()
+        pcall(ns.UI.LayMoverTabs)
     end
     if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
     if S.RegisterWanted then S.RegisterWanted() end
@@ -1260,7 +1258,10 @@ end
 local german = (GetLocale and GetLocale() == "deDE") or false
 function S.Text(list)
     for key, pair in pairs(list) do
-        if L[key] == nil then L[key] = german and pair[2] or pair[1] end
+        if L[key] == nil then
+            local text = german and pair[2] or pair[1]
+            L[key] = S.ROW_WORDS and text:gsub("%f[%w]%u+%f[%W]", S.ROW_WORDS) or text
+        end
     end
 end
 
@@ -1369,6 +1370,9 @@ function S.Active(m)
     local class = (S.inCombat and S.class) and S.class or (ns.PlayerClass() or S.class)
     return class ~= nil and m.classes[class] == true
 end
+-- Whether a module's tile can be this character's at all. The settings are the account's: another class's can be on as well,
+-- and its card in the class guide stays the whole example then.
+function S.Stands(m) return ns.ClassDisplaysEnabled() and S.Active(m) end
 
 -- What happened, for /hc check: the last few decisions of a module, each with its reason. No amount,
 -- no name, no secret: words the module chose and the time since.
@@ -1383,6 +1387,243 @@ function S.Note(m, what)
         m.recent[m.next] = { at = ns.Now(), what = what:sub(1, 60) }
     end
     m.next = m.next % RECENT + 1
+end
+
+-- The fire totem as both shaman cards follow it. st: the module's own state (fireTotemUntil, fireTotemRecalled).
+-- In a fight GetTotemInfo(1) is secret, but GetTotemDuration(1) is nil for an empty place and else an object whose IsZero
+-- answers, plain or secret. Out of a fight GetTotemInfo(1) must have time left: a duration of 0 is no totem.
+function S.FireTotem(st)
+    local PLACE, PER_CALL = _G.FIRE_TOTEM_SLOT or 1, 4
+    local CALLS = { [66842] = 1, [66843] = 2, [66844] = 3 }   -- Call of the Elements, of the Ancestors, of the Spirits
+    local T, onCall, askDuration = {}, {}, true
+    local function Kind(id)
+        if S.Is("searingTotem", id) then return "searing" end
+        if S.Is("magmaTotem", id) then return "magma" end
+        if S.Is("flametongueTotem", id) or S.Is("frostResistanceTotem", id) then return "long" end
+    end
+    local function Lasts(kind)
+        if kind == "searing" then return 55 end
+        if kind == "magma" then return S.Has("trialByFire") and 40 or 20 end
+        if kind == "long" then return 300 end
+    end
+    local function Set(untilWhen, recalled) st.fireTotemUntil, st.fireTotemRecalled = untilWhen, recalled end
+    -- The fire totem each call sets, read out of a fight: its kind, false where there is none, nil where it could not be read.
+    function T.ReadCalls()
+        if S.Locked() then return end
+        local bar = _G.C_ActionBar
+        local okI, index = pcall(bar and bar.GetMultiCastBarIndex)
+        onCall = {}
+        if not (okI and S.Num(index) and index >= 1) then return end
+        local per = S.Num(_G.NUM_ACTIONBAR_BUTTONS) and _G.NUM_ACTIONBAR_BUTTONS or 12
+        for page = 1, 3 do
+            local ok, kind, id = pcall(_G.GetActionInfo, (index - 1) * per + (page - 1) * PER_CALL + PLACE)
+            if ok and Plain(kind) and Plain(id) then
+                if kind == nil then onCall[page] = false
+                elseif kind == "spell" and S.Num(id) then onCall[page] = Kind(id) or "other" end
+            end
+        end
+    end
+    function T.Sync(now)
+        local get = _G.GetTotemInfo
+        if S.Locked() or type(get) ~= "function" then return end
+        local ok, have, _, start, dur = pcall(get, PLACE)
+        if not ok or not Plain(have) or type(have) ~= "boolean" then return end
+        if have and S.Num(start) and S.Num(dur) and dur > 0 and start + dur > now then Set(start + dur, false)
+        else st.fireTotemUntil = nil end
+    end
+    function T.Up()
+        local now, get = ns.Now(), _G.GetTotemDuration
+        if askDuration and type(get) == "function" then
+            local ok, d = pcall(get, PLACE)
+            local object = ok and d ~= nil and Plain(d) and type(d) == "table"
+            local okZ, zero = false, nil
+            if object and type(d.IsZero) == "function" then okZ, zero = pcall(d.IsZero, d) end
+            if not ok or (object and not okZ) then askDuration = false
+            elseif d == nil then return false
+            elseif okZ and not Plain(zero) then
+                return not st.fireTotemRecalled and not (st.fireTotemUntil and now > st.fireTotemUntil + 2)
+            elseif okZ and type(zero) == "boolean" then return not zero end
+        end
+        get = _G.GetTotemInfo
+        if type(get) == "function" then
+            local ok, have, _, start, dur = pcall(get, PLACE)
+            if ok and Plain(have) and type(have) == "boolean" then
+                return have and S.Num(start) and S.Num(dur) and dur > 0 and start + dur > now
+            end
+        end
+        return not st.fireTotemRecalled and st.fireTotemUntil ~= nil and st.fireTotemUntil > now
+    end
+    -- One of the player's casts; true where it set a fire totem or took it back.
+    function T.Cast(id, now)
+        local page = CALLS[id]
+        local kind = page == nil and Kind(id) or page and onCall[page]
+        if page and kind == false then return true end
+        if page or kind then
+            local lasts = Lasts(kind)
+            Set(lasts and now + lasts or nil, false)
+            return true
+        end
+        if S.Is("totemicRecall", id) then Set(nil, true); return true end
+        return false
+    end
+    return T
+end
+
+-- What a class's card can say, in the order a fight brings it (key: its page's). An entry is what the module's own paint
+-- takes, with what it tells the player as [1] in English and [2] in German. The menu plays them on the page's example. on:
+-- whether the page's tile is the one this player sees in a fight; a spell not learned yet has no word there. usual: the word
+-- the module's own example stands on. cools: the spell at a row's other end that is on cooldown then.
+S.WORDS = {}
+function S.Words(key, list, on)
+    for _, d in ipairs(list) do
+        d.text = german and d[2] or d[1]
+        local spell, when = d.spell, d.when
+        if on and type(spell) == "string" then
+            d.when = function() return (not when or when()) and not (on() and S.Knows(spell) == false) end
+        end
+    end
+    S.WORDS[key] = list
+end
+-- Which of them a build has (d.when). on: as above; another spec's page is an example and says them all. The maker it returns
+-- takes the talents, any of them, and what else must hold.
+function S.WordsOf(on)
+    return function(talents, also)
+        return function()
+            if also and not also() then return false end
+            if not talents or not on() then return true end
+            for key in talents:gmatch("%S+") do if S.Has(key) then return true end end
+            return false
+        end
+    end
+end
+
+-- Whether a word is framed, nil where its palette says so. glow can be a question: not in every build is it.
+function S.Framed(d)
+    if type(d.glow) == "function" then return d.glow() end
+    return d.glow
+end
+-- The word that shows a card at its best: the first gold one with a frame, else another with a frame, else one that is no
+-- waiting, else the first there is. can: whether the build has a word (d.when).
+function S.BestWord(key, can)
+    local glows, lit, first
+    for _, d in ipairs(S.WORDS[key] or {}) do
+        if can(d) then
+            local framed = S.Framed(d)
+            if d.palette == "twist" and framed ~= false then return d end
+            glows, lit, first = glows or framed and d or nil, lit or d.palette ~= "wait" and d or nil, first or d
+        end
+    end
+    return glows or lit or first
+end
+-- The word an own tile stands on where nothing plays it, and whether that is the usual one: the build has it, and the module's
+-- example shows it with all that belongs to it (usual can be a question: a setting may say which). Else the best of the build's
+-- own; nil where it has none.
+function S.OwnWord(key, can)
+    can = can or function(d) return not d.when or d.when() end
+    for _, d in ipairs(S.WORDS[key] or {}) do
+        local usual = d.usual
+        if type(usual) == "function" then usual = usual() end
+        if usual and can(d) then return d, true end
+    end
+    return S.BestWord(key, can), false
+end
+-- What the card writes for one of them.
+function S.SaidWord(d)
+    local word = d.word or d.state
+    return type(word) == "function" and word() or S.HeadWord(word, d.spell)
+end
+-- The same for a module's paint, unlocked and in the preview of a fight. sample: its example.
+function S.Example(key, sample)
+    local d, usual = S.OwnWord(key)
+    return not usual and d or sample
+end
+
+-- A module's journal: Say(slot, a, b) notes each change once, not every tick; Unsay() lets a new fight say it all again;
+-- Fail(err) counts a fault of its driver.
+function S.Journal(m)
+    local j, also = { said = {}, errors = 0 }, {}
+    function j.Say(slot, a, b)
+        if j.said[slot] == a and also[slot] == b then return end
+        j.said[slot], also[slot] = a, b
+        S.Note(m, slot .. "=" .. tostring(a) .. (b ~= nil and " " .. tostring(b) or ""))
+    end
+    function j.Unsay()
+        for slot in pairs(j.said) do j.said[slot], also[slot] = nil, nil end
+    end
+    function j.Fail(err)
+        j.errors = j.errors + 1
+        ns.NoteError(m.key, err)
+    end
+    return j
+end
+
+-- The words the modules' lines in /hc check are made of.
+function S.Db() return ns.db or {} end
+---@secret-guard v accessible
+function S.Num(v) return Plain(v) and type(v) == "number" end
+function S.TF(v) return v == true and "T" or v == false and "F" or "?" end
+function S.Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
+-- A frame: "-" there is none, "F" hidden or clear, "T" to be seen, "?" the game does not say.
+function S.Vis(f)
+    if not f then return "-" end
+    local okS, shown = pcall(f.IsShown, f)
+    local okA, alpha = pcall(f.GetAlpha, f)
+    if not (okS and Plain(shown)) then return "?" end
+    if shown ~= true then return "F" end
+    if okA and S.Num(alpha) then return alpha > 0 and "T" or "F" end
+    return "T"
+end
+-- The same in full: whether a curve of the game's steers it ("native").
+function S.Seen(f)
+    if not f then return "none" end
+    if not f:IsShown() then return "hidden" end
+    local get = f.GetAlpha
+    local a = type(get) == "function" and get(f) or nil
+    if a == nil then return "shown" end
+    if not Plain(a) then return "native" end
+    return a > 0 and "shown" or "a0"
+end
+-- What a tile keeps of the game's own (t[key .. "Built"], "Failed", "Pending").
+function S.BuiltWord(t, key, why)
+    if not t then return "-" end
+    if t[key .. "Built"] then return "built" end
+    if t[key .. "Failed"] then return "failed:" .. tostring(why):sub(1, 24) end
+    return t[key .. "Pending"] and "pending" or "none"
+end
+-- Where an anchor stands (units from the screen's middle), and its width.
+function S.PlaceWord(a)
+    local db = S.Db()
+    local x, y = db[a.key .. "X"], db[a.key .. "Y"]
+    local moved = x ~= ns.DEFAULTS[a.key .. "X"] or y ~= ns.DEFAULTS[a.key .. "Y"]
+    return ("%s(%s,%s) w=%s%s"):format(moved and "moved" or "default", tostring(x), tostring(y),
+        tostring(a.w), a.pending and " pending" or "")
+end
+-- Whether a spell can be pressed, or what is in its way.
+function S.CastWord(key, noCooldown)
+    local known = S.Knows(key)
+    if known ~= true then return known == false and "unknown" or "known?" end
+    local ready = not noCooldown and S.Ready(key) or nil
+    if ready == "cooling" then return "cd" end
+    local usable, noPower = S.Usable(key)
+    if usable == false then return noPower and "nopower" or "unusable" end
+    if S.InRange(key) == false then return "range" end
+    if usable == nil then return "usable?" end
+    return (noCooldown or ready == "ready") and "ready" or "cd?"
+end
+-- The settings that are not as delivered: of a list of keys, or of a module's own defaults.
+function S.OptsLine(add, keys)
+    local list = {}
+    for k, v in pairs(keys) do list[#list + 1] = type(k) == "number" and v or k end
+    if #keys == 0 then table.sort(list) end
+    local any = false
+    for _, key in ipairs(list) do
+        local v = S.Db()[key]
+        if v ~= nil and v ~= ns.DEFAULTS[key] then
+            any = true
+            add("opt:" .. key .. "=" .. (type(v) == "number" and ("%.2f"):format(v) or ns.SafeSoundCheck(v):sub(1, 12)))
+        end
+    end
+    if not any then add("opts=default") end
 end
 
 -- A probe: what this client showed of a signal, as far as it can tell at
@@ -1514,7 +1755,7 @@ local function Dispatch(event, ...)
         if m.OnEvent and (useActive or (m.events and m.events[event] and ActiveFor(m, class))) then
             local ok, err = pcall(m.OnEvent, m, event, ...)
             if not ok then
-                ns.lastError = ns.ErrorText and ns.ErrorText(err) or (Plain(err) and tostring(err) or "?")
+                ns.lastError = ns.ErrorText(err)
                 Fail(m, err)
             end
         end
@@ -1542,7 +1783,7 @@ local function ProfileChanged()
                 if ok and (known == true or known == false) then return true end
             end
         end
-    elseif missing == "book" and ns.PlayerKnows then
+    elseif missing == "book" then
         for key in pairs(KNOWN_KEYS) do
             if SPELL_CLASS[key] == class then
                 for _, id in ipairs(S.RANKS[key]) do
@@ -1583,8 +1824,8 @@ local function CombatChange(entering, world)
     ns.inCombat = entering
     if entering then
         S.class = ns.PlayerClass() or S.class
-        if ns.ForgetClass then ns.ForgetClass() end
-        if ns.ForgetKnown then ns.ForgetKnown() end
+        ns.ForgetClass()
+        ns.ForgetKnown()
     end
     oocSyncTok = oocSyncTok + 1
     oocZonePending = false
@@ -1614,12 +1855,8 @@ local function CombatChange(entering, world)
             SettleProfile()
         end
         for _, a in pairs(S.anchors) do if a.pending then S.PlaceAnchor(a) end end
-        if ns.twistWas then pcall(S.FollowTwist) end
-        if ns.UI and ns.UI.Unlock and ns.UI.Unlock.docksPending then ns.UI.Unlock.ReflowDocks() end
-        if S._reflowViewport and ns.UI and ns.UI.WatchScale and ns.db
-            and (ns.db.layoutV3 or (type(ns.db.anchorDocks) == "table" and next(ns.db.anchorDocks) ~= nil)) then
-            ns.UI.WatchScale(S._reflowViewport)
-        end
+        if ns.UI.Unlock.docksPending then ns.UI.Unlock.ReflowDocks() end
+        if ns.db then ns.UI.WatchScale(S._reflowViewport) end
         if S.warnStack then
             if S.warnStack.pendingPlace and S.PlaceWarnStack then pcall(S.PlaceWarnStack) end
             if S.warnStack.pendingRelink and S.RelinkWarnStack then pcall(S.RelinkWarnStack) end
@@ -1663,11 +1900,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
         if S.inCombat then
             CombatChange(true, true)
         else
-            if ns.twistWas then pcall(S.FollowTwist) end
-            if S._reflowViewport and ns.UI and ns.UI.WatchScale
-                and (ns.db.layoutV3 or (type(ns.db.anchorDocks) == "table" and next(ns.db.anchorDocks) ~= nil)) then
-                ns.UI.WatchScale(S._reflowViewport)
-            end
+            -- After an update a tile may have another size, and another character may have moved what this one's hangs on.
+            ns.UI.Unlock.ReflowDocks()
+            ns.UI.WatchScale(S._reflowViewport)
             S.ScheduleOOCSync("world", 0.5)
             SettleProfile()
             if NeedsOOCWatch() then ScheduleOOCWatch() end
@@ -1821,7 +2056,7 @@ function S.Sound(key)
     if key == "sndPullOpener" and (not ns.db.pullOpener or ns.WarningsOnly()) then return end
     local db = ns.db
     local v = db and db[key]
-    if v and v ~= "none" and ns.PlaySoundKey then ns.PlaySoundKey(v) end
+    if v and v ~= "none" then ns.PlaySoundKey(v) end
 end
 
 -- Sounds of the features, on the Sounds page under the class's own section (Options.lua). group: the
@@ -1852,73 +2087,48 @@ local function SamplePage(key)
         if page.key == key and page.sample then return page end
     end
 end
+-- The page of the spec the talents say (Intro.lua), or of a tile that is of use before its main talent is learned. The menu, the
+-- guide and the search go by it: changing a display must never change which spec the menu says the player has. Only a ranged
+-- hunter with Expose Prey picks between two tiles that way (Intro.lua).
+function S.PlayerPage()
+    local own = ns.Intro and ns.Intro.SpecPage and ns.Intro.SpecPage()
+    if own then return own end
+    local class = ns.PlayerClass() or S.class
+    if class == "DRUID" and S.Has("moonkinForm") then return "balance" end
+    if class == "PALADIN" and (ns.PaladinRetDps() or S.Has("sealOfCommand")) then return "seals" end
+    if class == "MAGE" and S.Has("improvedScorch") then return "mageFire" end
+end
+-- The player's own tile, for the Tile look page: that of all abilities where it is on, else the played spec's, switched on or
+-- off, else the first of the class that a fight shows, else the first there is.
+local TILE_PAGE = { armsTile = "arms", furyTile = "fury", warriorTankTile = "warriorTanking", feralTile = "feral",
+    bearTankTile = "druidTanking", balanceTile = "balance", healDruidTile = "healDruid", ["@twist"] = "seals", retShockTile = "seals",
+    protShield = "prot", protTaunt = "prot", healPaladinTile = "healPaladin",
+    enhTile = "reminders", eleTile = "elemental", healShamanTile = "healShaman", priestShadowTile = "priestShadow", healPriestTile = "healPriest",
+    rogueAssaTile = "rogueAssa", rogueCombatTile = "rogueCombat", rogueSubTile = "rogueSub", hunterWeave = "hunter", hunterHawk = "hunterBM",
+    hunterSniper = "hunterMM", mageArcane = "mageArcane", mageFire = "mageFire", mageFrost = "mageFrost", wlAffTile = "wlAff",
+    wlDemoTile = "wlDemo", wlDestroTile = "wlDestro" }
 function S.TilePage()
     local class = ns.PlayerClass() or S.class
-    if ns.AbilityCard and ns.AbilityCard.Active and ns.AbilityCard.Active(class) then
+    if ns.AbilityCard and ns.AbilityCard.Chosen(class) then
         local page = SamplePage("abilityCard")
         if page then return page end
     end
+    local key = S.PlayerPage()
+    for _, tile in ipairs(not key and S.MAIN_TILES[class] or {}) do
+        if not key and S.MainStands(tile) then key = TILE_PAGE[tile] end
+    end
+    if class == "SHAMAN" and (not key or key == "reminders") then return { key = "enhancement", sample = ns.Enhancement.Sample } end
+    local own = SamplePage(key)
+    if own then return own end
     local group = type(class) == "string" and class:lower() or nil
-    -- A Fury warrior (Bloodthirst or Reckless Swings without Shield Slam or Defiance) previews the Fury tile on Tile
-    -- look; an Arms one the Arms tile (not the tank tile, the first warrior page with a sample).
-    -- Arms first for 32/19 Arms (Mortal Strike + Reckless Swings), while 17/34/0 Fury (Bloodthirst + Spearing Strike
-    -- without Mortal Strike/Bloodthrill) stays Fury and leveling Arms with Spearing Strike alone stays Arms.
-    if class == "WARRIOR" and not (S.Has("shieldSlam") or S.Has("defiance")) then
-        local isArms = S.Has("mortalStrike") or S.Has("bloodthrill")
-            or (S.Has("spearingStrike") and not S.Has("bloodthirst"))
-        local page = (isArms and SamplePage("arms"))
-            or ((S.Has("bloodthirst") or S.Has("recklessSwings") or S.Has("goreDrinker")) and SamplePage("fury"))
-        if page then return page end
-    end
-    if class == "SHAMAN" then
-        if ns.Elemental and ns.Elemental.TileOn and ns.Elemental.TileOn() and ns.Elemental.Sample then
-            return { key = "elemental", sample = ns.Elemental.Sample }
-        end
-        if ns.Healers and ns.Healers.SpecOn and ns.Healers.SpecOn("SHAMAN") then
-            local page = SamplePage("healShaman")
-            if page then return page end
-        end
-        if ns.Enhancement and ns.Enhancement.Sample then
-            return { key = "enhancement", sample = ns.Enhancement.Sample }
-        end
-    end
-    if class == "MAGE" and ns.Mage and ns.Mage.Sample then
-        return { key = "mage", sample = ns.Mage.Sample }
-    end
-    if class == "WARLOCK" and ns.Warlock and ns.Warlock.Sample then
-        return { key = "warlock", sample = ns.Warlock.Sample }
-    end
-    if class == "ROGUE" and ns.Rogue and ns.Rogue.SpecKey then
-        local page = SamplePage(ns.Rogue.SpecKey())
-        if page then return page end
-    end
-    if class == "DRUID" and (S.Has("eclipse") or S.Has("moonkinForm")
-        or (ns.Balance and ns.Balance.TileOn and ns.Balance.TileOn()))
-        and not S.Has("shiftingPower") and not S.Has("lacerate") and ns.Balance and ns.Balance.Sample then
-        return { key = "balance", sample = ns.Balance.Sample }
-    end
-    -- A cat (Shifting Power or Omen of Clarity, no Lacerate) previews the Feral tile, not the bear's.
-    if class == "DRUID" and not S.Has("lacerate") and (S.Has("shiftingPower") or S.Has("omenOfClarity")) then
-        local page = SamplePage("feral")
-        if page then return page end
-    end
-    if class == "DRUID" and not S.Has("lacerate") and ns.Healers and ns.Healers.SpecOn and ns.Healers.SpecOn("DRUID") then
-        local page = SamplePage("healDruid")
-        if page then return page end
-    end
-    if class == "PRIEST" and not S.Has("shadowform") and ns.Healers and ns.Healers.SpecOn and ns.Healers.SpecOn("PRIEST") then
-        local page = SamplePage("healPriest")
-        if page then return page end
-    end
-    if class == "HUNTER" and ns.Hunter and ns.Hunter.TileSample then
-        return { key = "hunter", sample = ns.Hunter.TileSample }
-    end
+    local first   -- in the menu's order
     for _, page in ipairs(S.pages) do
         if page.sample and page.module and page.module.tile and S.Active(page.module)
-            and (not group or not page.group or page.group == group) then
-            return page
+            and (not group or not page.group or page.group == group) and (not first or (page.order or 50) < (first.order or 50)) then
+            first = page
         end
     end
+    return first
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1971,6 +2181,15 @@ function S.MainKeys(class)
     if class == "PALADIN" then return "tx", "ty" end
     return "main" .. class .. "X", "main" .. class .. "Y"
 end
+-- Whether an anchor is the tile of a class (the twist tile and the ability card as well).
+function S.IsMainTile(key) return key == "abilityCardTile" or mainOf[key] ~= nil end
+-- What a frame hangs on (db.anchorDocks) is saved by its key. A class's tiles and its Ability Card stand at one place, which hangs
+-- on one thing, whichever of them is there: saved by the place's name, with the tile that was put there (tile).
+function S.DockName(key)
+    local class = mainOf[key] and mainOf[key].class or key == "abilityCardTile" and (S.class or ns.PlayerClass())
+    return class and "main" .. class or key
+end
+function S.DockClass(name) return S.DockName(name):match("^main(%u+)$") end
 
 function S.Anchor(key, label, x, y, w, h)
     ns.DEFAULTS[key .. "X"] = ns.DEFAULTS[key .. "X"] or x
@@ -1998,11 +2217,10 @@ function S.UnifiedCardOwns(key)
     return ns.AbilityCard ~= nil and ns.AbilityCard.OwnsAnchor ~= nil and ns.AbilityCard.OwnsAnchor(key) == true
 end
 
--- Whether a class's main tile stands now (shown in a fight or as the unlocked sample): its module of the player's
--- class and active, and the tile switched on. "@twist" is the paladin's twist tile (Core.lua ns.TwistOn).
-local function MainStands(key)
+-- Whether a class's main tile is on: its module of the player's class and active, and the tile switched on. "@twist" is the
+-- paladin's twist tile (Core.lua ns.TwistOn).
+local function MainOn(key)
     if not ns.ClassDisplaysOn() then return false end
-    if S.UnifiedCardOwns(key) then return false end
     if key == "@twist" then return ns.sealClass == true and ns.TwistOn ~= nil and ns.TwistOn() == true end
     local a = S.anchors[key]
     if not a then return false end
@@ -2012,7 +2230,36 @@ local function MainStands(key)
     local ok, on = pcall(a.enabled)
     return ok and on == true
 end
+-- Whether it stands now, shown in a fight or as the unlocked sample: the Ability Card may have its place.
+local function MainStands(key) return not S.UnifiedCardOwns(key) and MainOn(key) end
 S.MainStands = MainStands
+-- Saved under one name for all, but only these classes ever see it. The last four are no anchors (Hammer.lua, Reminders.lua).
+S.SEEN_BY = { pullOpener = "DRUID HUNTER MAGE PRIEST SHAMAN WARLOCK", raidMana = "DRUID MAGE SHAMAN",
+    meleeRange = "DRUID HUNTER PALADIN ROGUE SHAMAN WARRIOR", shamanReminders = "SHAMAN", wfCoverage = "SHAMAN", shamanShield = "SHAMAN" }
+function S.SeenBy(name, class)
+    local a, by = S.anchors[name], S.SEEN_BY[name]
+    if by then return by:find(class, 1, true) ~= nil end
+    local of = a and (a.relClass or a.module and a.module.classes)
+    if type(of) == "table" then return of[class] == true end
+    return of == nil or of == class
+end
+-- The frame there is for a dock's name or its target: of a class's place the tile asked for (tile, or the target itself) while it
+-- stands, else the one that does. None for what is another class's, and none for a card that is off: nothing hangs on that.
+function S.DockedFrame(name, tile)
+    local class = S.DockClass(name)
+    if not class then return S.SeenBy(name, ns.PlayerClass() or S.class or "-") and name or nil end
+    local card = ns.AbilityCard ~= nil and ns.AbilityCard.Chosen()
+    if class ~= S.class or name == "abilityCardTile" and not card then return nil end
+    local want = tile or name
+    if want == "abilityCardTile" and card or MainStands(want) then return want end
+    if card then return "abilityCardTile" end
+    for _, key in ipairs(S.MAIN_TILES[class]) do if MainStands(key) then return key end end
+    return mainOf[want] and want or S.MAIN_TILES[class][1]   -- paused, none of them does
+end
+-- The tile of that options page that is on, also with the Ability Card in its place; nil where none is.
+function S.PageTile(page)
+    for key, at in pairs(TILE_PAGE) do if at == page and MainOn(key) then return key end end
+end
 
 local function MainHeight(key)
     if key == "@twist" then
@@ -2075,7 +2322,7 @@ local function LayoutMainY(class)
         if MainStands(key) then
             local a, h = S.anchors[key], MainHeight(key)
             if previous then
-                y = y + (previous + h) / 2 + S.MAIN_GAP + (a and a.topExtra and a.topExtra() or 0)
+                y = y + (previous + h) / 2 + S.MAIN_GAP
             end
             if key == "@twist" then y = y + TwistDepth()
             elseif a and a.attachedDepth then y = y + a.attachedDepth() end
@@ -2100,35 +2347,98 @@ local function UntouchedPos(kx, ky, key)
     return ns.FRESH[kx] ~= nil and db[kx] == ns.FRESH[kx] and db[ky] == ns.FRESH[ky]
 end
 
+-- What was put somewhere by hand is drawn wholly on the screen, with all that hangs on it, wherever its numbers say: bigger than it
+-- was, from a wider screen's setup or with more fields. The numbers stay, so that it goes back as soon as there is room.
+-- name: a dock's (S.DockName); x, y: its middle; l, r, t, b: how far it reaches from there. All of it in screen units.
+-- fits: it makes itself small enough to be on the screen where it stands (S.FitsItself).
+S.moved = {}
+function S.KeepIn(name, x, y, l, r, t, b, fits)
+    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+    if not (Plain(w) and Plain(h) and type(w) == "number" and type(h) == "number" and w >= 480 and h >= 320) then return x, y end
+    l, r, t, b = ns.UI.Unlock.Reach(name, l, r, t, b, fits)
+    local toX, toY = math.max(l - w / 2, math.min(w / 2 - r, x)), math.max(b - h / 2, math.min(h / 2 - t, y))
+    if l + r > w then toX = (l - r) / 2 end
+    if t + b > h then toY = (b - t) / 2 end
+    S.moved[name] = toX ~= x or toY ~= y   -- for /hc check
+    return toX, toY
+end
+-- For /hc check: the frames that stand elsewhere than they were put.
+function S.MovedIn()
+    local out = {}
+    for name, on in pairs(S.moved) do if on then out[#out + 1] = name end end
+    table.sort(out)
+    return #out > 0 and table.concat(out, ",") or "none"
+end
+-- What stands at a class's place, one tile under the other and those at their side, or one tile there: its box from the place's
+-- middle, and its scale.
+function S.MainBox(class, tile)
+    local x0, y0, x1, y1, scale, was = 0, 0, 0, 0, ns.TwistScale(), S.keeping
+    local function Box(x, y, w, h)
+        if y0 == y1 then x0, y0, x1, y1 = x - w, y - h, x + w, y + h
+        else x0, y0, x1, y1 = math.min(x0, x - w), math.min(y0, y - h), math.max(x1, x + w), math.max(y1, y + h) end
+    end
+    local function Take(key)
+        local a, drop = S.anchors[key], 0
+        local w, h = ns.Twist.Size()   -- the twist tile's, which is no anchor
+        if a then w, h, scale, drop = a.w, a.h, S.AnchorScale(a), S.PlaceDrop(a) end
+        local left, right, top = 0, 0, 0
+        if class == "PALADIN" then left, right, top = ns.Twist.Beside(key) end
+        Box((right - left) / 2 * scale, (top / 2 - drop) * scale, (w + left + right) / 2 * scale, (h + top) / 2 * scale)
+    end
+    S.keeping = true   -- what a tile drops asks for the place itself
+    local ok, err = pcall(function()
+        if tile then return Take(tile) end
+        for _, key in ipairs(S.MAIN_TILES[class]) do if MainStands(key) then Take(key) end end
+        if MainStands("abilityCardTile") then Take("abilityCardTile") end
+        if y0 == y1 then for _, key in ipairs(S.MAIN_TILES[class]) do Take(key) end end   -- none for now
+        local atX, atY = S.MainPlace(class)
+        for key, rel in pairs(S.REL_TILES) do
+            local a = S.anchors[key]
+            -- One the player has moved is for itself.
+            if rel[1] == class and MainStands(key) and ns.LayoutAuto(key .. "DX", key .. "DY", key) then
+                local x, y = S.SavedPlace(a)
+                local size = S.AnchorScale(a)
+                Box(ns.TwistUnits(x) * size - ns.TwistUnits(atX) * scale, ns.TwistUnits(y) * size - ns.TwistUnits(atY) * scale, a.w / 2 * size, a.h / 2 * size)
+            end
+        end
+    end)
+    S.keeping = was
+    if not ok then Fail({ key = "anchor" }, err) end
+    return x0, y0, x1, y1, scale
+end
+-- In saved units.
+function S.KeepMain(class, x, y)
+    if S.keeping or ns.LayoutAuto(S.MainKeys(class)) and not ns.LayoutDocked(S.MAIN_TILES[class][1]) then return x, y end
+    local x0, y0, x1, y1, scale = S.MainBox(class)
+    local atX, atY = ns.TwistUnits(x) * scale, ns.TwistUnits(y) * scale
+    local toX, toY = S.KeepIn("main" .. class, atX, atY, -x0, x1, y1, -y0)
+    if toX ~= atX then x = toX / scale * ns.TWIST_BASE end
+    if toY ~= atY then y = toY / scale * ns.TWIST_BASE end
+    return x, y
+end
+
 -- The class's main place, in saved units. Whoever asks first after an update takes the player's own place over first
 -- (S.AdoptMain): the twist tile and the holy row as well as the anchors.
 -- readOnly: /hc check's look, which writes nothing.
 function S.MainPlace(class, readOnly)
-    if not readOnly and ns.db and class and ns.db["mainSet" .. class] ~= true then S.AdoptMain(class) end
+    if not (readOnly or S.keeping) and ns.db and class and ns.db["mainSet" .. class] ~= true then S.AdoptMain(class) end
     local db = ns.db or {}
     local kx, ky = S.MainKeys(class)
     local x, y = db[kx], db[ky]
     if type(x) ~= "number" then x = (class == "PALADIN") and (ns.DEFAULTS.tx or 0) or S.MAIN_X end
     if type(y) ~= "number" then y = (class == "PALADIN") and (ns.DEFAULTS.ty or -190) or (S.MAIN_Y_OF[class] or S.MAIN_Y) end
+    local first = (S.MAIN_TILES[class] or {})[1]
     if ns.LayoutAuto(kx, ky) then
-        local docked = false
-        for _, key in ipairs(S.MAIN_TILES[class] or {}) do
-            if ns.LayoutDocked(key) then docked = true; break end
-        end
+        local docked = ns.LayoutDocked(first)
         for key, rel in pairs(S.REL_TILES) do
             if rel[1] == class and ns.LayoutDocked(key) then docked = true; break end
         end
-        if not docked and class == S.class and ns.LayoutDocked("abilityCardTile") then docked = true end
         if not docked then y = LayoutMainY(class) end
     elseif class == "PALADIN" and S.class == "PALADIN" and MainStands("abilityCardTile")
         and UntouchedPos(kx, ky, "abilityCardTile") then
-        local docked = false
-        for _, key in ipairs(S.MAIN_TILES[class] or {}) do
-            if ns.LayoutDocked(key) then docked = true; break end
-        end
-        if not docked and ns.LayoutDocked("abilityCardTile") then docked = true end
-        if not docked then y = math.max(y, LayoutMainY(class)) end
+        y = math.max(y, LayoutMainY(class))
     end
+    if class == S.class then return S.KeepMain(class, x, y) end
     return x, y
 end
 
@@ -2164,14 +2474,7 @@ function S.MainDrop(key)
         end
     end
     if before == nil then return 0 end
-    -- And what this tile keeps free over itself (the Protection shield tile's spell block strip, Prot.lua).
-    local a = S.anchors[key]
-    local over = 0
-    if a and a.topExtra then
-        local ok, v = pcall(a.topExtra)
-        if ok and type(v) == "number" then over = v end
-    end
-    return drop + MainHeight(key) / 2 + over
+    return drop + MainHeight(key) / 2
 end
 
 -- A warning row can remain active when its main tile is muted.
@@ -2207,7 +2510,8 @@ function S.PlaceDrop(a)
 end
 
 -- Where an anchor's middle stands, in saved units (x, y) and the extra drop in the tiles' units.
-local function AnchorPlace(a)
+local AnchorPlace
+function S.SavedPlace(a)
     local db = ns.db or {}
     local mc = MainClassOf(a)
     if mc then
@@ -2286,8 +2590,7 @@ local function AnchorPlace(a)
                     or (row and row.gearReach and row.gearReach(row) * S.AnchorScale(row) > gearLeft))
                     and ns.LayoutAuto(kx, ky, key) and MainStands(key) then
                     local _, sy, drop = AnchorPlace(row)
-                    local extra = row.topExtra and row.topExtra() or 0
-                    local top = (sy - drop + row.h / 2 + extra) * S.AnchorScale(row)
+                    local top = (sy - drop + row.h / 2) * S.AnchorScale(row)
                     y = math.max(y, math.ceil((top + 8) / gearScale + a.h / 2))
                 end
             end
@@ -2416,7 +2719,7 @@ local function AnchorPlace(a)
             local hBot = (y - a.h / 2) * hScale
             if hBot < acTop + 4 and hTop > acBot - 4 then
                 local acLeft = -(acW / 2 + glowPad) * acScale
-                if ns.Twist and ns.Twist.SealLeftWidth and not (ns.TwistOn and ns.TwistOn()) then
+                if ns.Twist and ns.Twist.SealLeftWidth and not ns.TwistOn() then
                     acLeft = acLeft - (ns.Twist.SealLeftWidth() or 0) * acScale
                 end
                 local hRight = (x + a.w / 2) * hScale
@@ -2463,6 +2766,18 @@ local function AnchorPlace(a)
     end
     return x, y, drop
 end
+-- The same as it is drawn: on the screen (KeepIn). An automatic place has room by itself, a class's has been seen to (S.KeepMain).
+function AnchorPlace(a)
+    local x, y, drop = S.SavedPlace(a)
+    if MainClassOf(a) or not a.relClass and ns.LayoutAuto(a.key .. "X", a.key .. "Y", a.key) then return x, y, drop end
+    local scale = S.AnchorScale(a)
+    local w, h = a.w / 2 * scale, a.h / 2 * scale
+    local atX, atY = ns.TwistUnits(x) * scale, (ns.TwistUnits(y) - drop) * scale
+    local toX, toY = S.KeepIn(a.key, atX, atY, w, w + S.DockExtra(a), h, h + S.DockFoot(a), S.FitsItself(a.key))
+    if toX ~= atX then x = toX / scale * ns.TWIST_BASE end
+    if toY ~= atY then y = (toY / scale + drop) * ns.TWIST_BASE end
+    return x, y, drop
+end
 S.AnchorPlace = AnchorPlace
 
 -- Drop in screen units. A fitted automatic neighbour can return to its
@@ -2471,6 +2786,7 @@ S.AnchorPlace = AnchorPlace
 local centreFrames = { combatTimer = true, realLoot = true, pullLight = true, pullOpener = true }
 local function FreeScale(a, sx, sy)
     local scale = ns.ElementScale(a.scaleKey)
+    if not S.FitsItself(a.key) then return scale end   -- with another one beside it: they make room together (S.KeepIn)
     local w, h = UIParent:GetWidth(), UIParent:GetHeight()
     if not (Plain(w) and type(w) == "number" and w >= 480 and Plain(h) and type(h) == "number" and h >= 320) then return scale end
     local left, right, top, bottom = (a.maxWidth or a.w) / 2, (a.maxWidth or a.w) / 2, a.h / 2, a.h / 2
@@ -2485,6 +2801,10 @@ local function FreeScale(a, sx, sy)
     end
     return math.max(0.25, scale)
 end
+
+-- Whether a frame is drawn as small as it takes to be on the screen where it stands: the four of the middle while they stand alone,
+-- and the item bar with its rows, also beside another one.
+function S.FitsItself(key) return key == "consumables" or centreFrames[key] == true and not ns.LayoutDocked(key) end
 
 -- Moving an automatic warning out of the column restores its chosen size.
 -- Convert the destination with that size, even before writing either axis.
@@ -2525,7 +2845,7 @@ local function DockSizeChanged(a)
     local extra = a.captionExtra and a.captionExtra()
     if a._dockWidth == a.w and a._dockHeight == a.h and a._dockExtra == extra then return false end
     a._dockWidth, a._dockHeight, a._dockExtra = a.w, a.h, extra
-    return ns.LayoutDocked(a.key)
+    return true
 end
 
 -- Every main and kept tile of a class placed anew (its main place moved, a tile of it switched on or off).
@@ -2535,6 +2855,11 @@ function S.PlaceMains(class)
     placingMains[class] = true
     local reflow = false
     local ok, err = pcall(function()
+        if class == S.class then
+            -- Another tile at the same place has another width: what hangs beside it is laid anew.
+            local at, stands = table.concat({ S.MainPlace(class) }, "/"), S.DockedFrame("main" .. class)
+            reflow, S.drawnAt, S.drawnTile = S.drawnTile ~= stands, at, stands
+        end
         for _, a in pairs(S.anchors) do
             if (MainClassOf(a) == class or a.relClass == class) and a.frame then
                 S.PlaceAnchor(a)
@@ -2575,16 +2900,18 @@ end
 
 local viewportAnchors = { combatTimer = true, realLoot = true, pullLight = true, pullOpener = true,
     specHint = true, raidMana = true, multiDotList = true }
-local function ReflowViewport()
-    if not (ns.db and ns.db.layoutV3) then return end
-    for key in pairs(viewportAnchors) do
-        local a = S.anchors[key]
-        if a and a.frame then S.PlaceAnchor(a) end
-    end
+local function ReflowViewport(all)
+    if not (ns.db and (all or ns.db.layoutV3)) then return end
+    for key, a in pairs(S.anchors) do if a.frame and (all or viewportAnchors[key]) then S.PlaceAnchor(a) end end
     if ns.MeleeRange and ns.MeleeRange.Place then pcall(ns.MeleeRange.Place) end
     if S.class == "SHAMAN" and ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
 end
-S._reflowViewport = ReflowViewport
+-- The screen has another size: what was put near its edge by hand has to be on this one too (S.KeepIn).
+S._reflowViewport = function()
+    ReflowViewport(true)
+    if S.class then S.MoveMains(S.class) end
+    ns.PlaceAnchor()
+end
 
 -- Layout edits geometry. Reposition the already prepared frames
 -- without rereading talents, gear, bags or chat subscriptions on every tick.
@@ -2624,7 +2951,7 @@ function S.Resize(key)
     else
         return false
     end
-    if ns.UI and ns.UI.Unlock then ns.UI.Unlock.ReflowDocks() end
+    ns.UI.Unlock.ReflowDocks()
     return true
 end
 
@@ -2634,8 +2961,8 @@ function S.AnchorFrame(a)
     f:SetFrameStrata("MEDIUM")
     f:SetSize(a.w, a.h)
     a.frame, a._appliedScale = f, nil
-    if viewportAnchors[a.key] and ns.UI and ns.UI.WatchScale then
-        ns.UI.WatchScale(ReflowViewport)
+    if viewportAnchors[a.key] then
+        ns.UI.WatchScale(S._reflowViewport)
     end
     if a.routine then
         f.hcRoutineAlpha = 1
@@ -2647,8 +2974,10 @@ function S.AnchorFrame(a)
 end
 
 function S.SetAnchorSize(a, w, h)
+    local other = a.w ~= w or a.h ~= h
     a.w, a.h = w, h
     if a.frame then a.frame:SetSize(w, h) end
+    if other and a.frame and a._appliedScale then S.PlaceAnchor(a) end   -- on the screen in this size
     if DockSizeChanged(a) then ns.UI.Unlock.ReflowDocks() end
 end
 
@@ -2746,8 +3075,8 @@ function S.WarnCeiling()
     end
     -- Keep the automatic right warning column below the standard right-side nameplate card corridor.
     if db and (db.pos == nil or db.pos == "right") and (tonumber(db.ox) or 0) == 0
-        and ((ns.ProcCardsOn and ns.ProcCardsOn()) or (ns.MissCardsOn and ns.MissCardsOn())) then
-        local cardScale = ns.ElementScale and ns.ElementScale("scale") or ns.GlobalScale()
+        and (ns.ProcCardsOn() or ns.MissCardsOn()) then
+        local cardScale = ns.ElementScale("scale")
         ceilY = math.min(ceilY, 120 - 32 * cardScale - 8)
     end
     local light = S.anchors.pullLight
@@ -2818,14 +3147,14 @@ local function FitWarning(a, scale)
 end
 
 function S.AnchorScale(a)
-    if a and a.scaleKey and ns.ElementScale then
+    if a and a.scaleKey then
         local scale = a.scaleKey == "warningScale" and ns.WarningScale() or ns.ElementScale(a.scaleKey)
         if centreFrames[a.key] then scale = FitCentre(a, scale)
         elseif a.FitScale and ns.LayoutAuto(a.key .. "X", a.key .. "Y", a.key) then scale = a.FitScale(scale)
         elseif a.key == "specHint" or a.key == "raidMana" then scale = FitWarning(a, scale) end
         return a.scaleCap and math.min(scale, a.scaleCap) or scale
     end
-    return ns.TwistScale and ns.TwistScale() or 1
+    return ns.TwistScale()
 end
 
 local function FitMover(a)
@@ -2880,26 +3209,52 @@ function S.PlaceAnchor(a)
     end
 end
 
-local MOVER_EDGE = (ns.UI and ns.UI.MOVER_EDGE) or { 1.000, 0.812, 0.329 }
+local MOVER_EDGE = ns.UI.MOVER_EDGE
 -- Where an anchor's own content stands beyond its frame, for its name's tab, until its module says so
 -- itself (a.over, a.under, a.tabSide; the Protection taunt tile says its TAUNT's room itself, Prot.lua): the shield
 -- tile under the paladin's holy row, which is no mover, so its name hangs at its foot.
 S.MOVER_TABS = {
     protShield = { side = "below" },
 }
+-- A class's place drawn anew, the paladin's twist tile and holy row with it.
+function S.MoveMains(class)
+    S.PlaceMains(class)
+    if class == "PALADIN" then
+        if ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
+        if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
+    end
+end
+-- Draws the frame others hang on where it belongs together with them.
+function S.PlaceRoot(name)
+    local class, a, item = S.DockClass(name), S.anchors[name], ns.UI.Unlock.items[name]
+    if not class then
+        if a and a.frame then S.PlaceAnchor(a) elseif item and item.place then pcall(item.place) end
+        return
+    end
+    if class ~= S.class then return end
+    local x, y = S.MainPlace(class)
+    if S.drawnAt ~= x .. "/" .. y then S.MoveMains(class) end
+end
 -- Reuse the editor's exact edges for docked groups after a resize, including
 -- a fresh login where no drag handles or lazy frames have been created yet.
+function S.DockExtra(a) return (a.captionExtra and a.captionExtra() or a.rightExtra or 0) * S.AnchorScale(a) end
+function S.DockFoot(a) return a.key == "pullLight" and a.under() * S.AnchorScale(a) or 0 end   -- the lines under the lamp
 function S.DockItem(key)
     local a = S.anchors[key]
+    if key == "@twist" then return ns.sealClass and ns.Twist.DockItem() or nil end
     if not a then return end
-    local function ExtraRight()
-        return (a.captionExtra and a.captionExtra() or a.rightExtra or 0) * S.AnchorScale(a)
-    end
-    local function Rect()
-        local f = a.frame
+    local function ExtraRight() return S.DockExtra(a) end
+    -- Beside these of a paladin's tiles stand the seal and Vengeance (Twist.lua, T.Beside). The others have their own in their frame.
+    local flanked = key == "retShockTile" or key == "abilityCardTile"
+    local function Sides()
+        if not ns.sealClass then return 0, 0, 0 end
+        local left, right, top = ns.Twist.Beside(key)
         local scale = S.AnchorScale(a)
-        local x, y, drop = AnchorPlace(a)
-        local cx, cy = ns.TwistUnits(x) * scale, (ns.TwistUnits(y) - drop) * scale
+        return left * scale, right * scale, top * scale
+    end
+    -- Its width with what is drawn at the right of it, its height and its scale.
+    local function Measure()
+        local f, scale = a.frame, S.AnchorScale(a)
         local okW, w, okH, h
         if f then
             okW, w = pcall(f.GetWidth, f)
@@ -2913,7 +3268,26 @@ function S.DockItem(key)
         end
         w = ((okW and Plain(w) and type(w) == "number" and w > 0) and w or dw) * scale
         h = ((okH and Plain(h) and type(h) == "number" and h > 0) and h or dh) * scale
+        return w, h, scale
+    end
+    local function Size()
+        local w, h, scale = Measure()
+        local left, right, top = 0, ExtraRight(), 0
+        if flanked then left, right, top = Sides() end
+        return w + left + right, h + top, scale
+    end
+    -- The frame alone, as its name goes by it, and all that stands there.
+    local function FrameRect()
+        local w, h, scale = Measure()
+        local x, y, drop = AnchorPlace(a)
+        local cx, cy = ns.TwistUnits(x) * scale, (ns.TwistUnits(y) - drop) * scale
         return cx - w / 2, cy - h / 2, cx + w / 2 + ExtraRight(), cy + h / 2, scale
+    end
+    local function Rect()
+        local x0, y0, x1, y1, scale = FrameRect()
+        if not flanked then return x0, y0, x1, y1, scale end
+        local left, right, top = Sides()
+        return x0 - left, y0, x1 + right, y1 + top, scale
     end
     local function SaveScreenPos(sx, sy, skipPropagate, dragged)
         local scale, refit
@@ -2937,22 +3311,9 @@ function S.DockItem(key)
                 ns.db.chipAutoDrop[a.key] = nil
             end
         end
-        if refit then
-            refit()
-        elseif mc then
-            S.PlaceMains(mc)
-            if mc == "PALADIN" then
-                if ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
-                if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
-            end
-        else
-            S.PlaceAnchor(a)
-        end
-        if not skipPropagate and ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks then
-            local link = dragged and type(ns.db.anchorDocks) == "table" and ns.db.anchorDocks[a.key]
-            pcall(ns.UI.Unlock.PropagateDocks, link and link.target or a.key)
-        end
-        if ns.unlocked and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+        if refit then refit() elseif mc then S.MoveMains(mc) else S.PlaceAnchor(a) end
+        if not skipPropagate then pcall(ns.UI.Unlock.PropagateDocks, a.key) end
+        if ns.unlocked then pcall(ns.UI.LayMoverTabs) end
     end
     local function GetScreenPos()
         local scale = S.AnchorScale(a)
@@ -2984,11 +3345,7 @@ function S.DockItem(key)
         local sk = a.scaleKey or "twistScale"
         ns.SetOption(sk, ns.FreshOf(sk))
         if mc then
-            S.PlaceMains(mc)
-            if mc == "PALADIN" then
-                if ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
-                if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
-            end
+            S.MoveMains(mc)
             S.OnOption(sk)
         else
             S.OnOption()
@@ -2997,51 +3354,11 @@ function S.DockItem(key)
     return {
         key = key, frame = a.frame, scaleKey = a.scaleKey or "twistScale",
         getScale = function() return S.AnchorScale(a) end,
-        getRect = Rect, extraRight = ExtraRight,
+        getRect = Rect, frameRect = FrameRect, getSize = Size, extraRight = ExtraRight, sides = flanked and Sides or nil, foot = function() return S.DockFoot(a) end,
         getScreenPos = GetScreenPos, setScreenPos = SaveScreenPos,
         resetPos = ResetPos,
         onParentMove = a.OnDockParent,
     }
-end
-
--- Once after the update that took four of the twist tile's looks away (Core.lua, schema 20): the tile keeps its middle,
--- but the row is wider and lower than they were. What was docked to its edges keeps its gap to them, and what hangs on
--- that moves along. Out of a fight only.
-function S.FollowTwist()
-    local was, db = ns.twistWas, ns.db
-    if not (was and db) or S.inCombat or InCombatLockdown() then return end
-    ns.twistWas = nil
-    local docks = db.anchorDocks
-    if type(docks) ~= "table" or not (ns.Twist and ns.Twist.Size) then return end
-    local w, h = ns.Twist.Size()
-    local scale = ns.TwistScale()
-    local wide, tall = (w - was.w) / 2 * scale, (h - was.h) / 2 * scale
-    local plain = { meleeRange = { "rx", "ry" }, standIn = { "x", "y" } }   -- no anchors of this file: screen offsets
-    local seen = { ["@twist"] = true }
-    local function Shift(parent, px, py)
-        for key, d in pairs(docks) do
-            if type(d) == "table" and d.target == parent and not seen[key] then
-                seen[key] = true
-                local dx, dy = px, py
-                if parent == "@twist" then
-                    dx = d.side == "right" and wide or ((d.side == "left" or d.align == "leftEdge") and -wide or 0)
-                    dy = d.side == "top" and tall or (d.side == "bottom" and -tall or 0)
-                end
-                local item, own = S.DockItem(key), plain[key]
-                if item then
-                    local x, y = item.getScreenPos()
-                    item.setScreenPos(x + dx, y + dy, true)
-                elseif own and type(db[own[1]]) == "number" and type(db[own[2]]) == "number" then
-                    ns.SetOption(own[1], math.floor(db[own[1]] + dx + 0.5))
-                    ns.SetOption(own[2], math.floor(db[own[2]] + dy + 0.5))
-                end
-                Shift(key, dx, dy)
-            end
-        end
-    end
-    Shift("@twist", 0, 0)
-    if ns.PlaceAnchor then ns.PlaceAnchor() end
-    if ns.MeleeRange and ns.MeleeRange.Place then ns.MeleeRange.Place() end
 end
 
 local function Mover(a)
@@ -3059,8 +3376,7 @@ local function Mover(a)
     local item = S.DockItem(a.key)
     local SaveScreenPos = item.setScreenPos
     -- What a tile keeps over its frame (its tab clears it): a.over where the module names it (a label, a strip), else
-    -- S.MOVER_TABS' word for it, else for a class's tiles the highlight's room over its fields and what it keeps free
-    -- over itself (a.topExtra).
+    -- S.MOVER_TABS' word for it, else for a class's tiles the highlight's room over its fields.
     local known = S.MOVER_TABS[a.key] or {}
     local function Over()
         local v = a.over
@@ -3074,12 +3390,7 @@ local function Mover(a)
         end
         if not (MainClassOf(a) or a.relClass or a.side) then return 0 end
         local _, up = S.GlowRoom(S.TILE.ICON_W, S.TILE.H)
-        local extra = 0
-        if a.topExtra then
-            local ok, kept = pcall(a.topExtra)
-            if ok and type(kept) == "number" then extra = kept end
-        end
-        return math.max(up or 0, extra)
+        return up
     end
     local function Under()
         local v = a.under
@@ -3107,28 +3418,14 @@ local function Mover(a)
         end
         return tonumber(v) or 0
     end
-    if ns.UI and ns.UI.MoverChrome then
-        local chrome = ns.UI.MoverChrome(m, { label = caption, color = MOVER_EDGE, px = 1, rect = item.getRect, over = Over,
-            under = Under, side = Side, tabSide = a.tabSide or known.side })
-        m.bg, m.edges, m.label, m.moverChrome = chrome.bg, chrome.edges, chrome.label, chrome
-    else
-        -- UI.lua missing until the game restarts: a plain gold ground, its name at 12 over it.
-        local bg = m:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(MOVER_EDGE[1], MOVER_EDGE[2], MOVER_EDGE[3], 0.18)
-        local label = m:CreateFontString(nil, "OVERLAY")
-        ns.SetFont(label, 12, "OUTLINE")
-        label:SetPoint("BOTTOMLEFT", m, "TOPLEFT", 0, 2)
-        label:SetText(caption)
-        m.bg, m.label = bg, label
-    end
-    if ns.UI and ns.UI.Unlock and ns.UI.Unlock.Register then
-        item.label, item.mover = caption, m
-        ns.UI.Unlock.Register(item)
-    end
+    local chrome = ns.UI.MoverChrome(m, { label = caption, color = MOVER_EDGE, px = 1, rect = item.frameRect, over = Over,
+        under = Under, side = Side, tabSide = a.tabSide or known.side })
+    m.bg, m.edges, m.label, m.moverChrome = chrome.bg, chrome.edges, chrome.label, chrome
+    item.label, item.mover = caption, m
+    ns.UI.Unlock.Register(item)
     local dragging = false
     m:SetScript("OnMouseDown", function()
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.Select(a.key) end
+        ns.UI.Unlock.Select(a.key)
     end)
     m:SetScript("OnDragStart", function()
         -- The frame moves; the mover follows it (SetAllPoints). Never start a drag in combat.
@@ -3136,14 +3433,14 @@ local function Mover(a)
         dragging = true
         f:SetMovable(true)
         if f.StartMoving then f:StartMoving() end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.BeginDrag(a.key) end
+        ns.UI.Unlock.BeginDrag(a.key)
     end)
     m:SetScript("OnHide", function()
         local was = dragging
         dragging = false
         if f.StopMovingOrSizing then f:StopMovingOrSizing() end
         if was then
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+            ns.UI.Unlock.EndDrag(true)
             if Locked() then a.pending = true else S.PlaceAnchor(a) end
         end
     end)
@@ -3152,14 +3449,14 @@ local function Mover(a)
         dragging = false
         if f.StopMovingOrSizing then f:StopMovingOrSizing() end
         if not was or Locked() then
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+            ns.UI.Unlock.EndDrag(true)
             return
         end
         local snappedX, snappedY
-        if ns.UI and ns.UI.Unlock then snappedX, snappedY = ns.UI.Unlock.EndDrag(false) end
+        snappedX, snappedY = ns.UI.Unlock.EndDrag(false)
         if Plain(snappedX) and Plain(snappedY) and type(snappedX) == "number" and type(snappedY) == "number" then
             SaveScreenPos(snappedX, snappedY, false, true)
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+            ns.UI.Unlock.RefreshToolbar()
             return
         end
         local scale = f:GetScale() or 1
@@ -3171,9 +3468,9 @@ local function Mover(a)
         else
             local mc = MainClassOf(a)
             if mc then S.PlaceMains(mc) else S.PlaceAnchor(a) end
-            if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+            pcall(ns.UI.LayMoverTabs)
         end
-        if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+        ns.UI.Unlock.RefreshToolbar()
     end)
     m:Hide()
     a.mover = m
@@ -3249,7 +3546,7 @@ function S.Preview(phase)
             and (a.previewWanted == nil or a.previewWanted())
         if wantedNow and a.OnUnlock then
             S.PlaceAnchor(a)
-            local ok, err = pcall(a.OnUnlock, true)
+            local ok, err = pcall(a.OnUnlock, true, true)
             if ok then
                 LiftAnchorStrata(a, "TOOLTIP")
                 shown[#shown + 1] = a
@@ -3291,11 +3588,9 @@ function S.Preview(phase)
             S.HidePreview(ns.unlocked)
         end
     end)
-    if ns.After then
-        ns.After(PREVIEW_SECS, function()
-            if token == previewToken then S.HidePreview() end
-        end)
-    end
+    ns.After(PREVIEW_SECS, function()
+        if token == previewToken then S.HidePreview() end
+    end)
     return true
 end
 
@@ -3399,31 +3694,18 @@ function S.SetUnlocked(unlock)
         end
     end
     -- Every mover shown: each name's tab over its frame, or under it where another mover stands.
-    if unlock and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+    -- Locked, whatever finds its own place goes by where the others stand now.
+    if unlock then pcall(ns.UI.LayMoverTabs) elseif not Locked() then S._reflowViewport() end
 end
 
 -- ---------------------------------------------------------------------------------------------
 -- Three notices at most. A missing seal goes first, blessing and aura can share one quiet row.
 -- All other reminders keep their order and use their own width.
 -- ---------------------------------------------------------------------------------------------
--- UI.lua can be missing after an update without a restart of the game: the
--- tokens then come from here and the kit draws its pieces plainly or not at all, never an error.
-local UIK = ns.UI or {}
-local SIGNAL = UIK.SIGNAL or {
-    now = { line = { 1.000, 0.812, 0.329 }, text = { 1.000, 0.859, 0.451 } },
-    run = { line = { 0.227, 0.816, 0.471 }, text = { 0.545, 0.922, 0.702 } },
-    miss = { line = { 0.941, 0.176, 0.294 }, text = { 1.000, 0.561, 0.600 } },
-    amber = { line = { 0.961, 0.620, 0.141 }, text = { 1.000, 0.780, 0.302 } },
-    guard = { line = { 0.302, 0.639, 1.000 }, text = { 0.620, 0.839, 1.000 } },
-    wait = { line = { 0.290, 0.322, 0.384 }, text = { 0.765, 0.788, 0.831 } },
-}
-local NOTICE = UIK.NOTICE or { H = 24, WORD = 14, SUB = 12 }
--- The ground and the dim text (UI.COLOR.ink / UI.COLOR.dim) for every spec module and the coverage names
--- (S.INK, S.DIM): their one fallback, here. UI.lua loads before this file and every module in the TOC; it is
--- only missing after an update from 0.61.x or older with a /reload but no restart, as the game takes a TOC's new
--- files at its start only. The modules read S.INK / S.DIM and carry no colour of their own.
-S.INK = UIK.COLOR and UIK.COLOR.ink or { 0.055, 0.067, 0.086 }
-S.DIM = UIK.COLOR and UIK.COLOR.dim or { 0.580, 0.616, 0.675 }
+local UIK = ns.UI
+local SIGNAL, NOTICE = UIK.SIGNAL, UIK.NOTICE
+-- The ground and the dim text of every spec module and of the coverage names.
+S.INK, S.DIM = UIK.COLOR.ink, UIK.COLOR.dim
 -- The warnings' colours as the modules that draw their own read them (CombatGuard, RaidAssist, Hunter, Prot): the
 -- tokens (ink, miss, now), so that they look as the notices do.
 local WARN_INK, WARN_EDGE, WARN_TEXT = S.INK, SIGNAL.miss.line, SIGNAL.miss.text
@@ -3432,7 +3714,7 @@ local GOLD_TEXT, GOLD_EDGE = SIGNAL.now.text, SIGNAL.now.line
 local HINT_H, HINT_GAP, HINT_SIZE, SUB_SIZE = NOTICE.H, 4, NOTICE.WORD, NOTICE.SUB
 S.WARN = { ink = WARN_INK, edge = WARN_EDGE, text = WARN_TEXT, gold = GOLD_TEXT, goldEdge = GOLD_EDGE }
 S.HINT = { H = HINT_H, GAP = HINT_GAP, SIZE = HINT_SIZE, SUB = SUB_SIZE, MAX = 3,
-    SEAL_EXTRA = (UIK.NOTICE_SEAL and UIK.NOTICE_SEAL.H or 28) - HINT_H }
+    SEAL_EXTRA = UIK.NOTICE_SEAL.H - HINT_H }
 -- Threat, a wrong shield or a missing seal can affect the very next hit.
 -- Tracking, party buffs and refresh reminders can stay still.
 S.HINT.URGENT = { protNoShield = true, warriorShield = true, protNoRF = true, cgPetTaunt = true, palSeal = true }
@@ -3491,7 +3773,7 @@ function S.PlaceWarnStack()
     if Locked() then warnStack.pendingPlace = true; return end
     warnStack.pendingPlace = false
     local hintF = S.AnchorFrame(hintAnchor)
-    local sc = (S.AnchorScale and S.AnchorScale(hintAnchor)) or (ns.WarningScale and ns.WarningScale()) or 1
+    local sc = (S.AnchorScale and S.AnchorScale(hintAnchor)) or ns.WarningScale()
     warnStack.root:SetScale(sc)
     warnStack.root:ClearAllPoints()
     if hintF then
@@ -3786,7 +4068,7 @@ S.SpellTexture = SpellTexture
 -- two at the left, the icon 14 (an 18 chip; 12 in a 16 one) at 4, the word 12 after it, left-aligned. What a module
 -- built as PlaqueFill(tag, PLAQUES.warn) + PlaqueText + S.DecoratePlaque looks so with no change of its own.
 local function ChipLook(tag, word, tex, h, centered)
-    local UI, K = ns.UI, S.Kit and S.Kit()
+    local UI, K = ns.UI, S.Kit()
     local C = UI.CHIP
     local ic = math.max(8, math.min(C.ICON, h - 4))
     -- The edge on warnings only, the icon two further in without it (UI.IsWarning).
@@ -3832,7 +4114,7 @@ local function ChipLook(tag, word, tex, h, centered)
         if Plain(tw) and type(tw) == "number" and tw > x then
             word.hpRoom = math.max(16, tw - x - (centered and x or 4))
         end
-        if K and K.FitPlaque then K.FitPlaque(word) end
+        K.FitPlaque(word)
     end
     return true
 end
@@ -3845,7 +4127,7 @@ function S.DecoratePlaque(tag, word, spec, centered)
     if not (tag and tex) then return false end
     local h = (tag.GetHeight and tag:GetHeight()) or 16
     if not (Plain(h) and type(h) == "number" and h >= 10) then h = 16 end
-    if rawget(tag, "hpHollow") and ns.UI and ns.UI.CHIP then return ChipLook(tag, word, tex, h, centered) end
+    if rawget(tag, "hpHollow") then return ChipLook(tag, word, tex, h, centered) end
     -- Main calls keep the same centre as an undecorated word. Leave room for the emblem on both sides.
     local ic = h - (centered and 4 or 2)
     local icon = rawget(tag, "icon") or tag:CreateTexture(nil, "OVERLAY")
@@ -3864,8 +4146,8 @@ function S.DecoratePlaque(tag, word, spec, centered)
     sep:Show()
     tag.icon, tag.iconSep = icon, sep
     if word then
-        local K = S.Kit and S.Kit()
-        local drop = (K and K.TEXT_DROP) or -1
+        local K = S.Kit()
+        local drop = K.TEXT_DROP
         word:ClearAllPoints()
         word:SetPoint("CENTER", tag, "CENTER", centered and 0 or math.floor((ic + 2) / 2), drop)
         local room = rawget(word, "hpRoom")
@@ -3873,13 +4155,13 @@ function S.DecoratePlaque(tag, word, spec, centered)
             local tw = tag.GetWidth and tag:GetWidth()
             if type(tw) == "number" and tw > 6 then room = tw - 6 end
         end
-        local size = rawget(word, "hpSize") or (K and K.BADGE_SIZE) or 14
+        local size = rawget(word, "hpSize") or K.BADGE_SIZE
         if type(room) == "number" and not rawget(word, "hpIconRoom") then
             word.hpIconRoom = true
             word.hpIconTrim = centered and 2 * (ic + 1) or (ic + 2)
             word.hpSize = size
             word.hpRoom = math.max(16, room - word.hpIconTrim)
-            if K and K.FitPlaque then K.FitPlaque(word) end
+            K.FitPlaque(word)
         end
     end
     return true
@@ -3889,7 +4171,7 @@ end
 -- itself; anything else a warning (miss).
 local function HintTone(tone)
     if tone == true then return "now" end
-    if type(tone) == "string" and ns.UI and ns.UI.Tone then
+    if type(tone) == "string" then
         local _, key = ns.UI.Tone(tone)
         if key then return key end
     end
@@ -3957,7 +4239,6 @@ S.OnHintAnchorMove(function()
 end)
 
 local function Lay()
-    if not (ns.UI and ns.UI.Notice) then return end   -- UI.lua missing until the game restarts: no warnings drawn
     local f = S.AnchorFrame(hintAnchor)
     local shown, widest = 0, 0
     local before = hints.shownIds or hints.shownA
@@ -4045,14 +4326,19 @@ function S.HintSampleWidth(width)
     end
 end
 
+-- The word that stands there as the example.
+function S.HintExample()
+    local sample = hints.words.__sample
+    return sample and sample.word
+end
 function S.HintSampleRows()
     return hints.shownCount or 0, hints.seal and S.HINT.SEAL_EXTRA or 0
 end
 
 function S.RefreshFonts()
     if Locked() then return end
-    for i = 1, S.HINT.MAX do
-        local plate = hints.plates[i]
+    for i = 0, S.HINT.MAX do
+        local plate = i == 0 and hints.measure or hints.plates[i]
         if plate then
             if plate.text then ns.SetFont(plate.text, plate.layout.WORD, "") end
             if plate.layout.GAP then ns.SetFont(plate.prefix, plate.layout.WORD, "") end
@@ -4115,7 +4401,6 @@ function S.Hinting(id) return hints.words[id] ~= nil end
 -- on a parent of the caller's; no anchor, no timer, no click, nothing of the live warnings touched.
 function S.SampleHint(parent, word, sub, tone, icon, reuse)
     local holder = reuse or CreateFrame("Frame", nil, parent)
-    if not (ns.UI and ns.UI.Notice) then holder:SetSize(1, HINT_H); return holder end
     local plate = rawget(holder, "plate") or HintPlate(holder, 1)
     local pw = plate:SetNotice(word, sub, HintTone(tone), SpellTexture(icon))
     plate:SetWidth(pw)
@@ -4132,7 +4417,6 @@ end
 function S.SampleTags(parent, words, reuse)
     local UI = ns.UI
     local holder = reuse or CreateFrame("Frame", nil, parent)
-    if not (UI and UI.Chip) then holder:SetSize(1, S.TILE.TAG_H); return holder end
     local chips = rawget(holder, "chips") or {}
     holder.chips = chips
     local C = UI.CHIP
@@ -4146,8 +4430,10 @@ function S.SampleTags(parent, words, reuse)
         chip:SetWidth(w)
         chip:ClearAllPoints()
         chip:SetPoint("TOPLEFT", holder, "TOPLEFT", x, 0)
+        chip:Show()
         x = x + w + (i < #words and gap or 0)
     end
+    for i = #words + 1, #chips do chips[i]:Hide() end
     holder:SetSize(x, C.H)
     return holder
 end
@@ -4156,7 +4442,7 @@ hintAnchor.enabled = function()
     if ns.db and ns.db.combatWarnings == false then return false end
     -- A shaman's class warnings stand in the reminders' column (Reminders.lua); only show this mover
     -- for Shaman when the optional Consumable Bar is enabled with warning pills active.
-    local cls = (ns.PlayerClass and ns.PlayerClass()) or S.class
+    local cls = ns.PlayerClass() or S.class
     if cls == "SHAMAN" then
         return ns.Consumables and ns.Consumables.Enabled() and ns.db.consumableWarnPills ~= false
     end
@@ -4166,34 +4452,54 @@ hintAnchor.enabled = function()
     end
     return false
 end
-hintAnchor.OnUnlock = function(on)
+-- One this character gets with the settings as they are: the spec's own, else one of the class's checks (CombatGuard.lua), else
+-- what the consumables' bar asks for, else the trinket for riding, which every class can forget to change. That one keeps quiet
+-- in a fight, and so in its preview, as food does. Word, icon, tone.
+function hintAnchor.Pick(class, preview)
+    local db = ns.db
+    if class == "DRUID" and db.balanceNoMoonkin ~= false and S.Has("moonkinForm") then return "NO MOONKIN", 24858 end
+    if class == "HUNTER" and S.Has("loneWolf") then
+        if db.hunterPetOut ~= false then return "PET OUT", 883 end
+    elseif class == "HUNTER" and db.hunterNoPet ~= false and ns.Hunter.CanHavePet() ~= false then return "NO PET", 883 end
+    if class == "WARLOCK" and db.wlDemoNoPet ~= false and (S.Has("demonicBrand") or S.Has("demonicPact")) then return "NO PET", 688 end
+    if class == "PALADIN" and db.protNoRF ~= false and S.Has("holyShield") and S.Knows("righteousFury") ~= false then return "NO RIGHTEOUS FURY", 25780 end
+    if class == "PALADIN" and db.combatHint and not ns.PaladinHolyHealer() then return "NO BLESSING", 19740 end
+    if class == "SHAMAN" and not hintAnchor.enabled() then return end
+    local word, icon = ns.CombatGuard.Example(class)
+    if word then return word, icon end
+    word, icon = ns.Consumables.Example(preview)
+    if word then return word, icon end
+    if not preview and db.cgTrinketWarn ~= false then return "MOUNT TRINKET", { item = 11122 }, true end
+end
+function hintAnchor.previewWanted() return hintAnchor.Pick(ns.PlayerClass() or S.class, true) ~= nil end
+function hints.Width(word, icon)
+    if not hints.measure then hints.measure = ns.UI.Notice(UIParent, { pop = false }); hints.measure:Hide() end
+    return hints.measure:SetNotice(word, nil, "miss", SpellTexture(icon))
+end
+-- How far its examples reach past it, whether or not they stand there now: what hangs beside it keeps clear of them.
+function hintAnchor.captionExtra()
+    local class, db = ns.PlayerClass() or S.class, ns.db
+    local word, icon = hintAnchor.Pick(class)
+    local width = word and hints.Width(word, icon) or 0
+    if class == "PALADIN" and db.combatHint and (word == "NO RIGHTEOUS FURY" or word == "NO BLESSING") then
+        -- The missing aura stands at the blessing's right.
+        local aura, sign = ns.CombatGuard.Example(class)
+        width = math.max(width, hints.Width("NO BLESSING", 19740) + (aura == "NO AURA" and hints.Width(aura, sign) or 0))
+    end
+    return math.max(0, width - hintAnchor.w)
+end
+hintAnchor.OnUnlock = function(on, preview)
     if on then
-        local class = (ns.PlayerClass and ns.PlayerClass()) or S.class or "PALADIN"
-        local cg = ns.CombatGuard
-        local weaponWord, weaponIcon
-        if cg and cg.WeaponSample then weaponWord, weaponIcon = cg.WeaponSample(class) end
-        local weapon = weaponWord and { weaponWord, weaponIcon } or { "OIL LOW", { item = 20749 } }
-        local samples = {
-            HUNTER  = { "NO PET",           883 },
-            ROGUE   = { "NO MH POISON",     2818 },
-            WARLOCK = { "NO PET",           688 },
-        }
-        local pick = (class == "SHAMAN"
-            and hintAnchor.enabled() and { "NO FLASK", { item = 13512 } })
-            or (class ~= "SHAMAN" and ((class == "DRUID" and S.Has("moonkinForm") and { "NO MOONKIN", 24858 })
-            or (class == "HUNTER" and S.Has("loneWolf") and { "PET OUT", 883 })
-            or (class == "HUNTER" and S.Knows("callPet") == false and S.Knows("tameBeast") == false and weapon)
-            or (class == "PALADIN" and S.Has("holyShield") and { "NO RIGHTEOUS FURY", 25780 })
-            or (class == "PALADIN" and not (ns.PaladinHolyHealer and ns.PaladinHolyHealer()) and { "NO BLESSING", 19740 })
-            or samples[class] or weapon)) or nil
-        hints.words.__sample = pick and { word = pick[1], at = 1e12, icon = pick[2], gold = pick[1] == "OIL LOW" and "amber" } or nil
-        if class == "PALADIN" and ns.db.combatHint and ns.PaladinSealUser and ns.PaladinSealUser()
+        local class = ns.PlayerClass() or S.class or "PALADIN"
+        local word, icon, tone = hintAnchor.Pick(class, preview)
+        hints.words.__sample = word and { word = word, at = 1e12, icon = icon, gold = tone } or nil
+        if class == "PALADIN" and ns.db.combatHint and ns.PaladinSealUser()
             and not ns.SealChipOn() and not hints.words.palSeal then
             hints.words.__sampleSeal = { word = "NO SEAL", at = 1e12 + 1, icon = 20375 }
         else
             hints.words.__sampleSeal = nil
         end
-        if class == "PALADIN" and S.Has("holyShield") then
+        if word == "NO RIGHTEOUS FURY" and ns.db.combatHint then
             hints.words.__sample2 = { word = "NO BLESSING", at = 1e12 - 1, icon = 19740 }
         else
             hints.words.__sample2 = nil
@@ -4337,7 +4643,7 @@ end
 -- Spells that share one cooldown category in Forever's spell data (traps, shocks, Fire Blast and Ice Lance): name a
 -- word of our own, then their rank keys, watched or not. A cooldown answer named for one of them answers for the
 -- others too (S.CooldownEvent, scope "shared"), so a category that talents shorten (Survivalist's Discipline,
--- Reverberation, Improved Fire Blast) frees the partner as the client says, not at the untalented maximum (#15).
+-- Reverberation, Improved Fire Blast) frees the partner as the client says, not at the untalented maximum.
 local shareOf = {}
 function S.Share(name, ...)
     local group = cdIdx.shareGroup[name]
@@ -4556,7 +4862,7 @@ local function WatchesName(class, first, second)
         IndexNames(index, cdIdx.shareAny)
         cdNameMaps[class] = index
     elseif index.hasPending then
-        local now = ns.Now and ns.Now() or 0
+        local now = ns.Now()
         if now >= index.retryAt then
             index.retryAt = now + 1.5
             local still = false
@@ -4711,10 +5017,7 @@ end
 -- /hc check: one block for the specs. Profiles and talents, events, the lines, every module's state
 -- and last decisions, and the probes. Words and counts only.
 -- ---------------------------------------------------------------------------------------------
-local function TF(v)
-    if v == true then return "T" elseif v == false then return "F" end
-    return "?"
-end
+local TF = S.TF
 
 -- The probes' names, for the reader of a report.
 local PROBES = {
@@ -5155,7 +5458,6 @@ end
 S.TILE = { H = 32, ICON_W = 44, FIELD = 32, SMALL = 26, MID = 80, GAP = 4, GROUP_GAP = 10, PLAQUE_H = 18, PLAQUE_SIZE = 14,
     PLAQUE_MIN = 12,                         -- FitPlaque shrinks a plaque's word to 12 at most, then shortens it
     -- One measure for the same piece in every spec (the same building blocks, sizes and gaps for every class).
-    -- Modules take them with their old value as a fallback (S.TILE.SEC_W or 24).
     LABEL_H = 16, LABEL_SIZE = 13,           -- LABEL_H: the height of a label's row
     LABEL_ROW = 14, LABEL_GAP = 6,           -- A state's word over a field (S.Label): 13 OUTLINE in a row of 14, 6 over it
     TAUNT_W = 58,                            -- the room TAUNT / TAUNTS takes (warrior, bear, Protection paladin)
@@ -5200,7 +5502,7 @@ function S.TimeSize(h, besideChip)
     if besideChip then return T.TIME_CHIP end
     if not (Plain(h) and type(h) == "number") or h >= T.FIELD then return T.TIME_SIZE end
     if h >= T.SMALL then return T.TIME_SMALL end
-    return T.TIME_MINI or 13
+    return T.TIME_MINI
 end
 
 local function Measure(region, fallbackW, fallbackH)
@@ -5220,38 +5522,19 @@ function S.Field(parent, size, iconKey, timeSize)
     local UI = ns.UI
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(size, size)
-    -- Black round the icon, its corners cut by a step (the twist tile's ground); without the kit a plain square.
-    local kit = S.Kit()
-    local key
-    if kit and kit.Cell then
-        f.hpCell = kit.Cell(f)
-        key = f.hpCell.ground
-    else
-        key = f:CreateTexture(nil, "BACKGROUND")
-        key:SetColorTexture(0, 0, 0, 1)
-        key:SetAllPoints()
-    end
+    -- Black round the icon, its corners cut by a step (the twist tile's ground).
+    f.hpCell = S.Kit().Cell(f)
+    local key = f.hpCell.ground
     f.hpKey = key
     local icon = f:CreateTexture(nil, "ARTWORK")
     icon:SetPoint("TOPLEFT", 1, -1)
     icon:SetPoint("BOTTOMRIGHT", -1, 1)
     icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-    if UI then UI.Unsnap(key); UI.Unsnap(icon) end
+    UI.Unsnap(key); UI.Unsnap(icon)
     f.icon = icon
-    if UI and UI.IconVignette then UI.IconVignette(f, icon, 1) end
+    UI.IconVignette(f, icon, 1)
     if iconKey then S.SetIcon(f, iconKey) end
-    local cooldown
-    if UI and UI.Cooldown then
-        cooldown = UI.Cooldown(f, { size = timeSize or S.TimeSize(size), swipe = S.TILE.SWIPE })
-    else
-        -- UI.lua missing until the game restarts: the game's own sweep and figure, left alone by OmniCC as well.
-        local okC, made = pcall(CreateFrame, "Cooldown", nil, f, "CooldownFrameTemplate")
-        if okC and made then
-            made.noCooldownCount = true
-            if made.SetHideCountdownNumbers then made:SetHideCountdownNumbers(false) end
-            cooldown = made
-        end
-    end
+    local cooldown = UI.Cooldown(f, { size = timeSize or S.TimeSize(size), swipe = S.TILE.SWIPE })
     if cooldown then
         cooldown:SetAllPoints(icon)
         f.cooldown = cooldown
@@ -5273,17 +5556,7 @@ end
 -- The time in the middle of the field, white, OUTLINE, the figures' drop (UI.FigureDrop); in a field 40 and wider
 -- with a corner chip, in the middle of the room left of the chip and at 14, so that "3.8" keeps air to it (Holy Shield,
 -- Maelstrom); a 34 field with a count shows its time as the running foot line instead (S.SetRun). opts: { size, chip }.
-local function Drop(size)
-    if ns.UI and ns.UI.FigureDrop then return ns.UI.FigureDrop(size) end
-    return -math.floor(size * 0.1 + 0.5)
-end
-
--- A signal by its name (UI.Tone), from this file's tokens where UI.lua is missing.
-local function SpecTone(t, fallback)
-    if ns.UI and ns.UI.Tone then return ns.UI.Tone(t, fallback) end
-    local key = (t == true and "now") or (type(t) == "string" and SIGNAL[t] and t) or fallback
-    return key and SIGNAL[key], key
-end
+local Drop, SpecTone = ns.UI.FigureDrop, ns.UI.Tone
 
 function S.FieldTime(field, opts)
     opts = opts or {}
@@ -5300,6 +5573,7 @@ function S.FieldTime(field, opts)
     local card = rawget(field, "hpCardW")
     local beside = chip and w >= 40 and not card
     local corner = chip and card == S.CARD.FIELD
+    local nudge = S.Kit().TEXT_NUDGE
     local size = opts.size or (corner and S.TILE.TIME_CHIP) or (rawget(field, "hpCard") and S.CARD.TIME) or S.TimeSize(h, beside)
     ns.SetFont(fs, size, "OUTLINE")
     fs:ClearAllPoints()
@@ -5307,9 +5581,9 @@ function S.FieldTime(field, opts)
         fs:SetPoint("TOPLEFT", field, "TOPLEFT", 4, -3)
     elseif beside then
         local room = w - (S.TILE.COUNT_W + 2)
-        fs:SetPoint("CENTER", field, "LEFT", math.floor(room / 2 + 0.5), Drop(size))
+        fs:SetPoint("CENTER", field, "LEFT", math.floor(room / 2 + 0.5) + nudge, Drop(size))
     else
-        fs:SetPoint("CENTER", field, "CENTER", 0, Drop(size) + S.CardUp(field))
+        fs:SetPoint("CENTER", field, "CENTER", nudge, Drop(size) + S.CardUp(field))
     end
     fs.hpSize, fs.hpBeside = size, beside
     return fs
@@ -5330,7 +5604,7 @@ function S.SetTime(field, value)
         if Plain(value) then
             local key = value >= 10 and (1000 + math.floor(value)) or math.floor(math.max(0, value) * 10 + 1e-6)
             if field._timeKey == key then return fs end
-            fs:SetText(ns.UI and ns.UI.TimeText(value) or ("%d"):format(math.floor(value)))
+            fs:SetText(ns.UI.TimeText(value))
             nextKey = key
         else
             fs:SetText("")
@@ -5352,7 +5626,6 @@ end
 function S.FieldCount(field, opts)
     local chip = rawget(field, "hpCount")
     if chip then return chip end
-    if not (ns.UI and ns.UI.CountChip) then return nil end
     chip = ns.UI.CountChip(Over(field), { field = field, wide = opts and opts.wide, up = S.CardFoot(field), plain = not S.CARD.ROW })
     if rawget(field, "hpCardW") then S.CardCount(chip) end
     chip:Hide()
@@ -5384,7 +5657,6 @@ end
 -- formatter, handed to SetApplicationCount with the chip in the one call (Fingers of Frost keeps its last stack's "1").
 function S.NativeCount(button, host, opts)
     opts = opts or {}
-    if not (ns.UI and ns.UI.CountChip) then return nil, nil, false end
     local gate = CreateFrame("StatusBar", nil, opts.parent or button)
     gate:SetAllPoints(host or button)
     local chip = ns.UI.CountChip(gate, {
@@ -5414,12 +5686,12 @@ function S.TimedStackFace(parent, opts)
         -- As these fields stood beside the row: the line along the top, the time under it, the count in a box.
         local plain = {}
         for k, v in pairs(opts) do plain[k] = v end
-        plain.foot, plain.clockAbove = nil, nil
+        plain.foot = nil
         opts = plain
     end
     local UI = ns.UI
     local size = opts.size or S.TILE.FIELD
-    local runH = S.TILE.RUN_H or 2
+    local runH = S.TILE.RUN_H
     local face = CreateFrame("Frame", nil, parent)
     if opts.fillParent then
         face:SetAllPoints(parent)
@@ -5431,7 +5703,7 @@ function S.TimedStackFace(parent, opts)
     local kit = opts.foot and S.Kit() or nil
     if opts.foot then face.hpCardW = size end   -- one of the fields beside a card
     local key, cell
-    if kit and kit.Cell then
+    if kit then
         cell = kit.Cell(face)
         key = cell.ground
     else
@@ -5460,7 +5732,7 @@ function S.TimedStackFace(parent, opts)
     local barBack, barTrack
     -- Both ends of the bar: along the top, along the bottom (opts.bottom), or on the card's strip at the foot.
     local edge, up, inset, high = "TOP", -1, cell and 2 or 1, runH
-    if opts.foot and kit and UI and UI.MARKS then
+    if opts.foot then
         edge, up, inset, high = "BOTTOM", S.CARD.LINE, S.CARD.IN, UI.MARKS.H
         barBack = S.CardStrip(face, face)
         barTrack = barBack[3]
@@ -5477,21 +5749,21 @@ function S.TimedStackFace(parent, opts)
         barBack:SetColorTexture(0, 0, 0, 0.90)
         Along(barBack, 1)
         barBack:SetHeight(runH + 1)
-        local trackCol = (UI and UI.COLOR and UI.COLOR.track) or { 0.133, 0.157, 0.200 }
+        local trackCol = UI.COLOR.track
         barTrack = face:CreateTexture(nil, "ARTWORK", nil, 3)
         barTrack:SetColorTexture(trackCol[1], trackCol[2], trackCol[3], 1)
         Along(barTrack, inset)
         barTrack:SetHeight(runH)
-        if UI and UI.Unsnap then UI.Unsnap(barBack); UI.Unsnap(barTrack) end
+        UI.Unsnap(barBack); UI.Unsnap(barTrack)
     end
-    if UI and UI.Unsnap then UI.Unsnap(key); UI.Unsnap(shade) end
+    UI.Unsnap(key); UI.Unsnap(shade)
     local bar = CreateFrame("StatusBar", nil, face)
     bar:SetFrameLevel(face:GetFrameLevel() + 1)
     Along(bar, inset)
     bar:SetHeight(high)
     bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
     local tone = SpecTone(opts.tone, "run")
-    local col = (tone and tone.line) or { 0.227, 0.816, 0.471 }
+    local col = tone.line
     bar:SetStatusBarColor(col[1], col[2], col[3])
     bar:SetMinMaxValues(0, 1)
     bar:SetValue(opts.barShare or 1)
@@ -5499,21 +5771,17 @@ function S.TimedStackFace(parent, opts)
     textHolder:SetAllPoints(face)
     textHolder:SetFrameLevel(bar:GetFrameLevel() + 2)
     local secs = textHolder:CreateFontString(nil, "OVERLAY")
-    ns.SetFont(secs, opts.foot and S.TILE.TIME_CHIP or S.TILE.TIME_MINI or 13, "OUTLINE")
+    ns.SetFont(secs, opts.foot and S.TILE.TIME_CHIP or S.TILE.TIME_MINI, "OUTLINE")
     secs:SetTextColor(1, 1, 1)
-    if opts.clockAbove then
-        -- Use the card's header row, outside the icon and its bottom-right stack count.
-        secs:SetJustifyH("CENTER")
-        secs:SetPoint("CENTER", textHolder, "TOP", 0, (S.CARD.H - size) / 2)
-    else
-        secs:SetJustifyH("LEFT")
-        secs:SetPoint("TOPLEFT", textHolder, "TOPLEFT", opts.foot and 4 or 3, opts.bottom and -2 or (opts.foot and -3 or -4))
-    end
+    -- Seconds at the top left, stacks at the bottom right. In a field beside a card both stand in its corners, a few pixels apart:
+    -- one over the other, they are read as two numbers and not as "24.5".
+    secs:SetJustifyH("LEFT")
+    secs:SetPoint("TOPLEFT", textHolder, "TOPLEFT", 3, opts.foot and -1 or opts.bottom and -2 or -4)
     if opts.secs ~= nil then secs:SetText(tostring(opts.secs)) end
     local chipPlain = opts.foot == true or opts.bottom == true
     local chipUp = opts.foot and S.CARD.COUNT or (opts.bottom and (runH + 1) or nil)
     local chip
-    if opts.stacks ~= nil and UI and UI.CountChip then
+    if opts.stacks ~= nil then
         chip = UI.CountChip(textHolder, { field = face, up = chipUp, plain = chipPlain })
         chip:SetFrameLevel(textHolder:GetFrameLevel() + 1)
         if opts.foot then S.CardCount(chip) end
@@ -5571,7 +5839,8 @@ end
 -- One size for every spec, the twist tile's: 66 wide. LINE: where every foot line and every mark stands, over the field's foot,
 -- and IN from its sides. A time stands in the middle of the picture that is seen (UP over the field's own middle where a line or marks
 -- stand at the foot), a count clear over them (COUNT), at the same height on every field, also on one without a line.
-S.CARD = { LINE = 3, IN = 4, UP = 3, COUNT = 6, W = 66, H = 50, FIELD = 34, HEAD = 17, SIZE = 12, TIME = 18, ZOOM = 0.18, MID = 0.45 }
+S.CARD = { LINE = 3, IN = 4, UP = 3, COUNT = 5, ZOOM = 0.18, MID = 0.45, WORD_ROOM = 4 }
+for k, v in pairs(ns.UI.CARD) do S.CARD[k] = v end
 -- PIC: how wide the picture is, ROOM: what the word has, WX: how far right of its head's middle it stands.
 S.CARD.PIC, S.CARD.ROOM, S.CARD.WX = S.CARD.W, S.CARD.W - 2, 0
 -- The row (tileLayout, chosen before the tiles are built: Core.lua, ns.tileRow), as the tiles stood until 1.5.1: a picture at
@@ -5580,7 +5849,7 @@ S.CARD.PIC, S.CARD.ROOM, S.CARD.WX = S.CARD.W, S.CARD.W - 2, 0
 if ns.tileRow then
     local D = S.CARD
     D.ROW, D.PIC, D.MID_W, D.PLATE, D.GAP = true, 44, 96, 84, 4
-    D.W, D.H, D.HEAD, D.FIELD, D.SIZE, D.TIME = 2 * D.PIC + D.MID_W, 32, 32, 32, 14, 16
+    D.W, D.H, D.HEAD, D.FIELD, D.SIZE, D.REST, D.TIME = 2 * D.PIC + D.MID_W, 32, 32, 32, 14, 14, 16
     D.ROOM, D.LINE, D.IN, D.UP = D.PLATE - 6, 1, 2, 0
 end
 S.CARD.T = S.CARD.W + 2 * (S.CARD.FIELD - 1)
@@ -5589,10 +5858,10 @@ do
     local rims = setmetatable({}, { __mode = "k" })   -- the frames the heads bring: in the colour chosen, or none
     local seen = {}
     local function Golds() return ns.Twist and ns.Twist.GLOW_COLORS or {} end
-    -- As on the twist tile nothing reaches out of its field: the brackets are the frame. Only the game's own glow stays outside.
-    local function Rimmed(kind) return kind ~= "proc" and kind ~= "none" end
+    -- As on the twist tile nothing reaches out of its field but the game's own glow: that one shines out from behind the card and
+    -- under the fields beside it, and the card has its frame as well.
     local function DressRim(rim)
-        local on = rim.row and S.GlowKind() ~= "none" or not rim.row and Rimmed(S.GlowKind()) and (rim.over or rawget(rim.host, "hpMeant") ~= nil)
+        local on = S.GlowKind() ~= "none" and (rim.row or rim.over or rawget(rim.host, "hpMeant") ~= nil)
         local c = rim.now and Golds()[rawget(rim.host, "hpMeant") or S.GlowColor()] or rim.color
         rim.on, rim.c = on, c
         for i = 1, #rim do
@@ -5621,31 +5890,35 @@ do
 
     -- What does not fit over the picture says the same in one short word.
     S.HEAD_WORDS = {
-        ["OVERPOWER"] = "OP", ["VIGIL SHOCK"] = "SHOCK", ["INNER FOCUS"] = "FOCUS", ["HOLY LIGHT"] = "LIGHT", ["CRIT SHOCK"] = "CRIT",
-        ["FREE CAST"] = "FREE", ["FREE HEAL"] = "FREE", ["HOLD BLAST"] = "HOLD", ["ARCANE BLAST"] = "ARCANE", ["SHADOWBURN"] = "BURN",
-        ["COOL"] = "SNIPER", ["BUILD"] = "FIRE BLAST", ["ADRENALINE"] = "RUSH", ["DEATH MARK"] = "MARK", ["BLOODTHIRST"] = "BLOOD", ["WHIRLWIND"] = "WHIRL",
+        ["OVERPOWER"] = "OP", ["INNER FOCUS"] = "FOCUS", ["HOLY LIGHT"] = "LIGHT", ["CRIT SHOCK"] = "CRIT",
+        ["FREE CAST"] = "FREE", ["HOLD BLAST"] = "HOLD", ["ARCANE BLAST"] = "ARCANE", ["SHADOWBURN"] = "BURN",
+        ["COOL"] = "SNIPER", ["BUILD"] = "FIRE BLAST", ["BLOODTHIRST"] = "BLOOD", ["WHIRLWIND"] = "WHIRL",
     }
     -- While nothing is due a card names the spell it waits for, in gray.
     S.WAIT_WORDS = {
         shank = "SHANK", holyShock = "SHOCK", riptide = "RIPTIDE", manaTideTotem = "MANA TIDE", wildGrowth = "GROWTH", swiftmend = "MEND",
-        innervate = "INNERVATE", penance = "PENANCE", prayerOfMending = "MENDING", powerInfusion = "INFUSION", innerFocus = "FOCUS",
-        mortalStrike = "MORTAL", spearingStrike = "SPEAR", overpower = "OP", stormstrike = "STORM", earthShock = "SHOCK", shred = "SHRED",
-        wrack = "WRACK", shadowBolt = "BOLT", shiftingPower = "SHIFT", summonHawk = "HAWK", mindBlast = "BLAST", conflagrate = "CONFLAG", divineFavor = "FAVOR",
+        innervate = "INNERVATE", penance = "PENANCE", prayerOfMending = "MENDING", powerInfusion = "INFUSION", innerFocus = "INNER FOCUS",
+        mortalStrike = "MORTAL", spearingStrike = "SPEAR", overpower = "OVERPOWER", stormstrike = "STORM", earthShock = "SHOCK", shred = "SHRED",
+        wrack = "WRACK", shadowBolt = "BOLT", shiftingPower = "SHIFT", summonHawk = "HAWK", mindBlast = "BLAST", conflagrate = "CONFLAG",
+        shadowburn = "BURN", divineFavor = "FAVOR", riposte = "RIPOSTE", rupture = "RUPTURE",
+        arcaneMissiles = "MISSILES", [635] = "HOLY LIGHT",
     }
-    -- Beside the picture there is room for these as they are.
+    -- Beside the picture there is room for these as they are, and the texts call them so (S.Text).
     if D.ROW then
-        for _, word in ipairs({ "OVERPOWER", "VIGIL SHOCK", "INNER FOCUS", "CRIT SHOCK", "FREE CAST", "FREE HEAL", "ADRENALINE", "DEATH MARK",
-            "BLOODTHIRST", "WHIRLWIND" }) do S.HEAD_WORDS[word] = nil end
+        S.ROW_WORDS = { OP = "OVERPOWER", BLOOD = "BLOODTHIRST", WHIRL = "WHIRLWIND", FREE = "FREE CAST", FOCUS = "INNER FOCUS",
+            CRIT = "CRIT SHOCK" }
+        for _, word in pairs(S.ROW_WORDS) do S.HEAD_WORDS[word] = nil end
     end
     function S.HeadWord(word, spell)
-        return (word == "WAIT" or word == "DOTS") and S.WAIT_WORDS[spell] or S.HEAD_WORDS[word] or word
+        if word == "WAIT" or word == "DOTS" then word = S.WAIT_WORDS[spell] or word end
+        return S.HEAD_WORDS[word] or word
     end
 
     -- The foot of a field on which something runs down, the same as under the marks: a ground of ink that closes the picture off
     -- with a black line, and on it the track of what is gone. layer: over what it is drawn. Returns its pieces.
     function S.CardStrip(parent, field, layer)
         local K, T = S.Kit(), {}
-        for i, p in ipairs({ { K and K.INK, 1, 1, 6 }, { { 0, 0, 0 }, 1, 7, 1 }, { K and K.TRACK, D.IN, D.LINE, ns.UI and ns.UI.MARKS.H or 3 } }) do
+        for i, p in ipairs({ { K.INK, 1, 1, 6 }, { { 0, 0, 0 }, 1, 7, 1 }, { K.TRACK, D.IN, D.LINE, ns.UI.MARKS.H } }) do
             local t = K.Solid(parent, layer or "ARTWORK", p[1])
             t:SetDrawLayer(layer or "ARTWORK", 1 + i)
             t:SetPoint("BOTTOMLEFT", field, "BOTTOMLEFT", p[2], p[3])
@@ -5710,7 +5983,7 @@ do
             for j, size in ipairs({ { 11, 2 }, { 2, 11 } }) do
                 local line = on:CreateTexture(nil, "OVERLAY", nil, 2)
                 line:SetTexture("Interface\\Buttons\\WHITE8X8")
-                if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(line) end
+                ns.UI.Unsnap(line)
                 line:SetPoint(c[1], at, c[1], 0, 0)
                 line:SetSize(size[1], size[2])
                 rim[2 * i - 2 + j] = line
@@ -5718,6 +5991,7 @@ do
         end
         return rim
     end
+    S.RowBrackets = RowBrackets
     -- A head's colours and its word. over: it lies over the others (the game's or a curve's) and covers their frame too:
     -- "picture", where its word is the picture's spell, brings one of its own, "beside" none. "alone": it stands without its
     -- card (out of a fight), in a box of its own. host: the tile, for a head of the addon's own.
@@ -5754,7 +6028,7 @@ do
                 { "TOPLEFT", 1, -1, "BOTTOMLEFT", 1, foot + 1 }, { "TOPRIGHT", -1, -1, "BOTTOMRIGHT", -1, foot + 1 } }) do
                 local line = plate:CreateTexture(nil, "ARTWORK", nil, 3)
                 line:SetTexture("Interface\\Buttons\\WHITE8X8")
-                if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(line) end
+                ns.UI.Unsnap(line)
                 line:SetPoint(p[1], plate, p[1], p[2], p[3])
                 line:SetPoint(p[4], plate, p[4], p[5], p[6])
                 if i <= 2 then line:SetHeight(1) else line:SetWidth(1) end
@@ -5774,9 +6048,9 @@ do
             dot:SetPoint(p[1], p[2], -1)
             dot:SetSize(1, 1)
         end
-        local text = K.PlaqueText(plate, S.HeadWord(word or ""), palette, D.SIZE)
+        local text = K.PlaqueText(plate, S.HeadWord(word or ""), palette, palette.name == "wait" and D.REST or D.SIZE)
         text:SetPoint("CENTER", K.TEXT_NUDGE, K.TEXT_DROP)
-        text.hpRoom = (host and rawget(host, "hpCardWide") or D.W) - 2
+        text.hpRoom = (host and rawget(host, "hpCardWide") or D.W) - D.WORD_ROOM
         if K.FitPlaque then K.FitPlaque(text) end
         plate.word = text
         return text
@@ -5820,7 +6094,7 @@ do
             at:SetAllPoints(card or field)
             at:SetFrameLevel(host:GetFrameLevel())
             return K.Glow(at, button, card and card.hpW or rawget(field, "hpCardH") or D.FIELD,
-                card and card.hpF + D.H - D.FIELD or rawget(field, "hpCardH") or D.FIELD)
+                card and card.hpF + D.H - D.FIELD or rawget(field, "hpCardH") or D.FIELD, nil, nil, card and card:GetFrameLevel() - 1)
         end
         -- What it is as it is built; a field that changes its place later (S.CardShape) gets the other then.
         local top
@@ -5829,12 +6103,94 @@ do
             S.SyncCardRims()
             local card = rawget(field, "hpCard")
             if card and own then Mean(card:GetParent(), kind ~= nil and kind ~= "none" and (color or "gold") or nil) end
-            if kind == nil or Rimmed(kind) then kind = card and "none" or "rim" end
+            if kind ~= "proc" and kind ~= "none" then kind = card and "none" or "rim" end
             if card and not bigPick then bigPick = select(2, Build(card))
             elseif not card and not smallPick then smallPick = select(2, Build()) end
             if bigPick then bigPick(card and kind or "none", color) end
             if smallPick then smallPick(card and "none" or kind, color) end
         end
+    end
+    -- What every class's card does alike.
+    -- Its words: one plaque per colour the class uses, hidden until S.HeadSay shows one.
+    local function HeadPlate(t, kind)
+        local plate, text = S.Head(t.headOn, S.Kit().PLAQUES[kind], "")
+        plate:SetFrameLevel(t.headOn:GetFrameLevel() + 6)
+        plate:Hide()
+        t.plates[kind] = { plate = plate, text = text }
+    end
+    function S.HeadPlates(t, parent, kinds)
+        t.plates, t.headOn = {}, parent
+        for _, kind in ipairs(kinds) do HeadPlate(t, kind) end
+    end
+    -- The word now, in its colour. spell: the one a waiting card names.
+    function S.HeadSay(t, word, kind, spell)
+        kind = kind or "wait"
+        if t.kind ~= kind then
+            if not t.plates[kind] then HeadPlate(t, kind) end   -- a head the game draws in a fight, here in a picture
+            for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
+            t.kind, t.word = kind, nil
+        end
+        if t.word == word and t.wordSpell == spell then return end
+        local text = t.plates[kind].text
+        text.hpFull = nil
+        text:SetText(S.HeadWord(word, spell))
+        S.Kit().FitPlaque(text)
+        t.word, t.wordSpell = word, spell
+    end
+    -- Its highlight on or off, in the kind and colour chosen (kind: another one). Returns whether that changed anything.
+    function S.GlowOn(t, on, kind)
+        local color = S.GlowColor()
+        on, kind = on and true or false, kind or S.GlowKind()
+        if t.glowOn == on and t.glowKind == kind and t.glowColor == color then return false end
+        t.glowOn, t.glowKind, t.glowColor = on, kind, color
+        t.glow = on and kind or "none"
+        t.main.glow(t.glow, color)
+        return true
+    end
+    -- A card as a picture of itself, for a page's example, the guide and the welcome: build(holder) makes it, paint(t, d) puts
+    -- a state into it, its sample where d is nil. f.Say(d): another of its states (S.Words) until f.Say(nil); d.secs: the
+    -- seconds the game writes into that head. mine: tells whether it is the tile this player has.
+    local function Never() return false end
+    function S.CardSample(parent, build, paint, w, h, mine)
+        local f = CreateFrame("Frame", nil, parent)
+        local holder = CreateFrame("Frame", nil, f)
+        holder:SetSize(w or D.W, h or D.H)
+        holder:SetPoint("CENTER", f, "CENTER", 0, 0)
+        local t, said = build(holder), nil
+        if not t then return nil end
+        t.mine = mine or Never
+        function f.Refresh()
+            t.glowOn, t.layKind, t.sampled = nil, nil, nil   -- a talent or a setting may have changed under the same word
+            paint(t, said)
+            S.HeadSeconds(t, said and said.secs, 15)
+            f:SetSize(t.width, h or D.H)
+        end
+        function f.Say(d) said = d; f.Refresh() end
+        f.tile = t
+        f.Refresh()
+        return f
+    end
+    -- A highlight on a field that comes and goes with what the game shows (owner: its frame; button: the game's own, which
+    -- plays it), at a level of its own. as: the field as S.CardGlow takes it, where that is not the frame itself.
+    function S.GateGlow(t, owner, button, field, level, as)
+        local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
+        host:SetAllPoints(field)
+        host:SetFrameLevel(level)
+        local _, pick = S.CardGlow(host, button and button.AddAuraShownAnimation and button or nil, as or field)
+        local kind, color = S.GlowKind(), S.GlowColor()
+        pick(kind, color)
+        t.gateGlows = t.gateGlows or {}
+        t.gateGlows[#t.gateGlows + 1] = pick
+        t.gateGlowKind, t.gateGlowColor = kind, color
+    end
+    -- Their kind and colour as chosen now, picked out of a fight only.
+    function S.SyncGateGlows(t)
+        if not (t and t.gateGlows) or S.Locked() then return end
+        local kind, color = S.GlowKind(), S.GlowColor()
+        if t.gateGlowKind == kind and t.gateGlowColor == color then return end
+        local all = true
+        for _, pick in ipairs(t.gateGlows) do if not pcall(pick, kind, color) then all = false end end
+        if all then t.gateGlowKind, t.gateGlowColor = kind, color end
     end
     -- w: how wide, S.CARD.W unless given (S.CardWide changes it later, the heads with it).
     function S.CardWide(parent, card, w)
@@ -5842,7 +6198,7 @@ do
         card:SetWidth(w)
         for _, rim in ipairs(rawget(parent, "hpHeadRims") or {}) do
             rim.plate:SetWidth(w)
-            rim.plate.word.hpRoom = w - 2
+            rim.plate.word.hpRoom = w - D.WORD_ROOM
         end
     end
     -- field: how high its picture and what stands there is, S.CARD.FIELD unless given.
@@ -5888,7 +6244,7 @@ do
         RowPut(card, mate, false)
         S.CardLights(mate)
         card.hpMate = mate
-        if mate.cooldown and ns.UI and ns.UI.CountdownFont then ns.UI.CountdownFont(mate.cooldown, D.TIME) end
+        if mate.cooldown then ns.UI.CountdownFont(mate.cooldown, D.TIME) end
         S.CardSpell(mate, card.hpPair.mate, false)
         S.Lit(mate, false)
         return mate
@@ -5939,7 +6295,7 @@ do
         end
         S.CardCrop(f.icon, f)
         if rawget(f, "hpTime") then S.FieldTime(f) end
-        if rawget(f, "cooldown") and ns.UI and ns.UI.CountdownFont then ns.UI.CountdownFont(f.cooldown, card and D.TIME or S.TimeSize(h)) end
+        if rawget(f, "cooldown") then ns.UI.CountdownFont(f.cooldown, card and D.TIME or S.TimeSize(h)) end
     end
     -- Its highlight in a frame over it (host: what it hangs in, the field unless given; hung in the game's curves it frames
     -- nothing by itself, the head those show does).
@@ -6063,10 +6419,10 @@ do
             local icon = face:CreateTexture(nil, "BORDER")
             icon:SetPoint("TOPLEFT", place, "TOPLEFT", 1, -1)
             icon:SetPoint("BOTTOMRIGHT", place, "BOTTOMRIGHT", -1, foot and 8 or 1)
-            if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(icon) end
+            ns.UI.Unsnap(icon)
             if D.ROW then K.Crop(icon, D.PIC - 2, D.H - 2) else K.Crop(icon, D.W - 2, D.FIELD - 2 - (foot and 7 or 0), D.ZOOM, D.MID) end
             S.Picture(icon, key, nil, true)
-            if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(face, icon, 0):SetDrawLayer("BORDER", 1) end
+            ns.UI.IconVignette(face, icon, 0):SetDrawLayer("BORDER", 1)
             return icon
         end
         if D.ROW then
@@ -6118,25 +6474,50 @@ do
         S.CardLights(f)
         return f
     end
-    -- A leveling character may have learned only one of the two spells.
+    -- A leveling character may have learned only one of the two spells: a plain field stands beside the card then, so that
+    -- there is no hole, and with neither of them nothing does (gone). In a row the one end stays empty.
     -- A preview or a different action taking the same end restores it.
-    local function SideKnown(f, key, live)
-        local missing = live and S.Knows(key) == false
+    local function Missing(f, missing, gone)
         if missing or rawget(f, "hpMissing") then
-            S.Visible(f, not missing)
+            local plain = rawget(f, "hpPlain")
+            if plain then plain:SetShown(missing) end
+            S.Visible(f, not missing or plain ~= nil and not gone)
             f.hpMissing = missing
         end
         return not missing
+    end
+    local function SideKnown(f, key, live, gone) return Missing(f, live and S.Knows(key) == false, gone) end
+    -- What is not learned is missing on the player's own tile, in a fight, unlocked and in its example (t.mine: whether a
+    -- sample's page is the player's own).
+    local function Own(t) return t.mine == nil or t.mine() end
+    -- Over the picture of what is not learned: the plain field of S.CardFill.
+    local function PlainField(f)
+        local plain = S.Kit().Solid(f, "ARTWORK", { 1, 1, 1 })
+        plain:SetDrawLayer("ARTWORK", 2)
+        plain:SetAllPoints(f.icon)
+        ns.UI.Blend(plain, S.Kit().TRACK, S.Kit().RAISED)
+        plain:Hide()
+        f.hpPlain = plain
+    end
+    -- The same for a field a tile has beside its card on its own. learned: whether the build has what it is for.
+    function S.SideLearned(t, f, learned)
+        if not (D.ROW or rawget(f, "hpPlain")) then PlainField(f) end
+        return Missing(f, Own(t) and not learned)
+    end
+    -- The two ends of a row, whatever spells they show now.
+    local function RowKnown(t)
+        for i = 1, 2 do
+            local f = i == 1 and t.main or t.card.hpMate
+            if f then SideKnown(f, rawget(f, "hpShown"), Own(t)) end
+        end
     end
     -- In a row these are already the two spell pictures. Only change the
     -- sweep on a matching spell, never replace an active window or its time.
     local function RowClock(f, left, right, runL, runR)
         if not f then return end
         local key = rawget(f, "hpShown")
-        local matching = key and (key == left or key == right)
-        local known = SideKnown(f, key, matching and (runL or runR))
-        if not matching then return end
-        local run = known and ((key == left and runL == true) or (key == right and runR == true))
+        if not key or key ~= left and key ~= right then return end
+        local run = not rawget(f, "hpMissing") and ((key == left and runL == true) or (key == right and runR == true))
         if f.hpRuns == run then return end
         f.hpRuns = run
         if not f.cooldown then return end
@@ -6144,13 +6525,23 @@ do
     end
     function S.SideSpells(t, left, right, runL, runR)
         if D.ROW then
+            RowKnown(t)
             RowClock(t.main, left, right, runL, runR)
             RowClock(t.card.hpMate, left, right, runL, runR)
         else
-            local live = runL or runR
-            S.CardSpell(t.flankL, left, SideKnown(t.flankL, left, live) and runL == true, true)
-            S.CardSpell(t.flankR, right, SideKnown(t.flankR, right, live) and runR == true, true)
+            local live = Own(t)
+            local none = live and S.Knows(left) == false and S.Knows(right) == false
+            S.CardSpell(t.flankL, left, SideKnown(t.flankL, left, live, none) and runL == true, true)
+            S.CardSpell(t.flankR, right, SideKnown(t.flankR, right, live, none) and runR == true, true)
         end
+    end
+    -- Laid anew only where the highlight's kind changed, and out of a fight: a card holds the game's aura containers.
+    function S.CardRelay(t)
+        if D.ROW and t.card then RowKnown(t) end
+        if not t.Lay or t.layKind == S.GlowKind() or S.Locked() then return false end
+        local w = t.Lay()
+        if t.anchor then t.anchor.w = w end
+        return true
     end
     function S.CheckSides(t, add)
         if not (t and t.main and t.card) then return end
@@ -6161,13 +6552,15 @@ do
         end
         if not (a and b) then return end
         local key, run = D.ROW and "hpShown" or "hpSpell", D.ROW and "hpRuns" or "hpSweep"
-        add(("sides=%s/%s,%s/%s"):format(tostring(rawget(a, key) or "-"), TF(rawget(a, run)),
-            tostring(rawget(b, key) or "-"), TF(rawget(b, run))))
+        local function Side(f) return tostring(rawget(f, key) or "-") .. "/" .. (rawget(f, "hpMissing") and "none" or TF(rawget(f, run))) end
+        add("sides=" .. Side(a) .. "," .. Side(b))
     end
     function S.CardSides(t, left, right)
         if D.ROW then t.card.hpSideClocks = true; return end
         t.flankL, t.flankR = S.CardThird(t.parent), S.CardThird(t.parent)
         t.main.hpFlankL, t.main.hpFlankR = t.flankL, t.flankR
+        PlainField(t.flankL)
+        PlainField(t.flankR)
         S.SideSpells(t, left, right, false, false)
         S.CardLay(t)
     end
@@ -6183,7 +6576,7 @@ do
             if not f and i <= miss then
                 f = S.Field(parent, D.FIELD)
                 f.icon:SetColorTexture(1, 1, 1, 1)
-                if ns.UI and ns.UI.Blend then ns.UI.Blend(f.icon, S.Kit().TRACK, S.Kit().RAISED) end
+                ns.UI.Blend(f.icon, S.Kit().TRACK, S.Kit().RAISED)
                 S.CardShape(f)
                 f.hpBlank, blanks[i] = true, f
             end
@@ -6226,7 +6619,6 @@ do
     -- What the picture counts (charges, copies): marks along its foot, as the twist tile's. most: LayMarks may set up to
     -- so many later. m.On(on) shows them or gives the picture its whole height again.
     function S.CardMarks(f, n, most)
-        if not (ns.UI and ns.UI.Marks) then return nil end
         local row = D.ROW and RowCard(f)
         if row then
             -- Under the plaque, in the middle of the row.
@@ -6315,11 +6707,8 @@ do
         end
         seam:SetShown(on == true)
     end
-    -- From the card to a field beside it: one black line for both, or the room of the game's own glow.
-    function S.CardRoom()
-        if D.ROW then return D.GAP end
-        return Rimmed(S.GlowKind()) and -1 or S.GlowKind() == "none" and -1 or (S.GlowRoom(D.W, D.H))
-    end
+    -- From the card to a field beside it: one black line for both, on a row a gap, whatever the highlight is.
+    function S.CardRoom() return D.ROW and D.GAP or -1 end
     -- A field as high as the side ones (or its frame), docked at the card or placed freely. Returns where it stands.
     function S.CardDock(t, child, anchor, field)
         local gap, mode = S.CardRoom(), S.SideDockMode(anchor)
@@ -6497,20 +6886,12 @@ do
 
     S.WholeSecFormatter = WholeSecFormatter
 
-    function S.BindTimedPlaque(button, wrap, wordText, paletteKey, opts)
-        local K = S.Kit()
-        local pal = K and K.PLAQUES and (K.PLAQUES[paletteKey or "swing"] or K.PLAQUES.swing)
-        local face = CreateFrame("Frame", nil, button, "DisableUntrustedLayoutScriptsTemplate")
-        face:SetAllPoints(wrap)
-        face:SetFrameLevel(wrap:GetFrameLevel() + 1)
-        wordText = S.HeadWord(wordText)
-        local word = S.HeadFill(face, pal, wordText, opts and opts.over or "beside")
-        if opts and opts.picture then return S.TimedPicture(button, face, word, pal, opts) end
-
-        local runH = S.TILE.RUN_H or 2
+    -- The line at a head's foot, its ground and the seconds at its right; Room(timed, text) puts the word beside them.
+    local function HeadClock(face, word, pal)
+        local K, runH = S.Kit(), S.TILE.RUN_H
         local barBack = face:CreateTexture(nil, "ARTWORK", nil, 3)
         barBack:SetColorTexture(0, 0, 0, 0.85)
-        if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(barBack) end
+        ns.UI.Unsnap(barBack)
         -- The plaque the line and the seconds stand on: all of the head, in a row only what is filled of it.
         local on = S.CARD.ROW and rawget(face, "hpFill") or face
         local barIn = on == face and 2 or 1
@@ -6528,6 +6909,61 @@ do
         bar:SetMinMaxValues(0, 1)
         bar:SetValue(1)
 
+        local yOff = K.TEXT_DROP   -- in the middle of what the line leaves
+        local secs = face:CreateFontString(nil, "OVERLAY")
+        ns.SetFont(secs, S.TILE.PLAQUE_MIN, "")
+        local ink = pal.text
+        secs:SetTextColor(ink[1], ink[2], ink[3])
+        secs:SetShadowOffset(0, 0)
+        secs:SetWordWrap(false)
+        if secs.SetMaxLines then secs:SetMaxLines(1) end
+        secs:SetJustifyH("RIGHT")
+        secs:SetPoint("RIGHT", on, "RIGHT", -3, yOff)
+        return bar, barBack, secs, function(timed, text)
+            -- In the middle; a word too long to stand there beside its seconds in the middle of what they leave.
+            local time = timed and S.TILE.TIME_ROOM or 0
+            local long = timed and #text > 6
+            word:ClearAllPoints()
+            word:SetPoint("CENTER", on, "CENTER", long and -math.floor(time / 2) or K.TEXT_NUDGE, yOff)
+            word.hpRoom, word.hpFull = S.CARD.ROOM - (long and time or 2 * time), text
+            K.FitPlaque(word)
+        end
+    end
+
+    -- The same on a preview's head, for a word the game writes with its buff's seconds; left: nil without them.
+    function S.HeadSeconds(t, left, dur)
+        local p = t.plates[t.kind]
+        local clock = rawget(p, "clock")
+        if not clock then
+            if not left then return end
+            clock = { HeadClock(p.plate, p.text, S.Kit().PLAQUES[t.kind]) }
+            clock.room, p.clock = p.text.hpRoom, clock
+        end
+        for i = 1, 3 do clock[i]:SetShown(left ~= nil) end
+        if left then clock[1]:SetValue(left / dur); clock[3]:SetText(tostring(left)) end
+        clock[4](left ~= nil, S.HeadWord(t.word, t.wordSpell))
+        if not left then p.text.hpRoom = clock.room; S.Kit().FitPlaque(p.text) end
+    end
+
+    -- The seconds beside the word of an own tile's example (d.secs) while it is unlocked. Without any they go again: first of all, as
+    -- the word they stand beside is still on the tile then.
+    function S.TileSeconds(t, secs)
+        if rawget(t, "hpSecs") == secs then return end
+        t.hpSecs = secs
+        S.HeadSeconds(t, secs, 15)
+    end
+
+    function S.BindTimedPlaque(button, wrap, wordText, paletteKey, opts)
+        local K = S.Kit()
+        local pal = K.PLAQUES[paletteKey or "swing"] or K.PLAQUES.swing
+        local face = CreateFrame("Frame", nil, button, "DisableUntrustedLayoutScriptsTemplate")
+        face:SetAllPoints(wrap)
+        face:SetFrameLevel(wrap:GetFrameLevel() + 1)
+        wordText = S.HeadWord(wordText)
+        local word = S.HeadFill(face, pal, wordText, opts and opts.over or "beside")
+        if opts and opts.picture then return S.TimedPicture(button, face, word, pal, opts) end
+
+        local bar, barBack, secs, Room = HeadClock(face, word, pal)
         local okBar = false
         if type(button.SetDurationBar) == "function" then
             local running = _G.Enum and _G.Enum.StatusBarTimerDirection and _G.Enum.StatusBarTimerDirection.RemainingTime
@@ -6538,19 +6974,6 @@ do
             bar:Hide()
             barBack:Hide()
         end
-
-        local minSize = S.TILE.PLAQUE_MIN or 12
-        local yOff = K.TEXT_DROP or 0   -- in the middle of what the line leaves
-        local secs = face:CreateFontString(nil, "OVERLAY")
-        ns.SetFont(secs, minSize, "")
-        local ink = (pal and pal.text) or { 0.016, 0.071, 0.039 }
-        secs:SetTextColor(ink[1], ink[2], ink[3])
-        secs:SetShadowOffset(0, 0)
-        secs:SetWordWrap(false)
-        if secs.SetMaxLines then secs:SetMaxLines(1) end
-        secs:SetJustifyH("RIGHT")
-        secs:SetPoint("RIGHT", on, "RIGHT", -3, yOff)
-
         local okTime = false
         if type(button.SetDurationText) == "function" then
             local fmt = WholeSecFormatter()
@@ -6560,15 +6983,7 @@ do
             okTime = ok and res ~= false
         end
         if not okTime then secs:Hide() end
-
-        -- In the middle; a word too long to stand there beside its seconds in the middle of what they leave.
-        word:ClearAllPoints()
-        local time = okTime and S.TILE.TIME_ROOM or 0
-        local long = okTime and #wordText > 6
-        word:SetPoint("CENTER", on, "CENTER", long and -math.floor(time / 2) or K.TEXT_NUDGE, yOff)
-        word.hpRoom, word.hpFull = S.CARD.ROOM - (long and time or 2 * time), wordText
-        if K.FitPlaque then K.FitPlaque(word) end
-
+        Room(okTime, wordText)
         face.bar, face.barBack, face.secs, face.word = bar, barBack, secs, word
         return face, okTime, okBar
     end
@@ -6581,7 +6996,7 @@ do
         bar:SetFrameLevel(face:GetFrameLevel() + 1)
         bar:SetPoint("BOTTOMLEFT", at, "BOTTOMLEFT", S.CARD.IN, S.CARD.LINE)
         bar:SetPoint("BOTTOMRIGHT", at, "BOTTOMRIGHT", -S.CARD.IN, S.CARD.LINE)
-        bar:SetHeight(ns.UI and ns.UI.MARKS.H or S.TILE.RUN_H)
+        bar:SetHeight(ns.UI.MARKS.H)
         bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
         local tone = pal and pal.fill or { 1, 1, 1 }
         bar:SetStatusBarColor(tone[1], tone[2], tone[3])
@@ -6597,8 +7012,8 @@ do
         local secs = over:CreateFontString(nil, "OVERLAY")
         ns.SetFont(secs, S.CARD.TIME, "OUTLINE")
         secs:SetTextColor(1, 1, 1)
-        local drop = ns.UI and ns.UI.FigureDrop and ns.UI.FigureDrop(S.CARD.TIME) or 0
-        secs:SetPoint("CENTER", at, "CENTER", 0, drop + S.CARD.UP)
+        local drop = ns.UI.FigureDrop(S.CARD.TIME)
+        secs:SetPoint("CENTER", at, "CENTER", S.Kit().TEXT_NUDGE, drop + S.CARD.UP)
         local fmt, okTime, res = WholeSecFormatter(), false, nil
         if fmt then okTime, res = pcall(button.SetDurationText, button, secs, { textFormatter = fmt }) end
         if not (okTime and res ~= false) then okTime, res = pcall(button.SetDurationText, button, secs, {}) end
@@ -6620,7 +7035,7 @@ do
 
         function p.SyncScale()
             if not p.wrap then return end
-            local scale = ns.TwistScale and ns.TwistScale() or 1
+            local scale = ns.TwistScale()
             if p.scale == scale then return end
             if Locked() then p.scalePending = true; return end
             p.scalePending = false
@@ -6632,7 +7047,7 @@ do
             if not parent or p.built or p.failed then return end
             if Locked() or (S.AurasClosed and S.AurasClosed()) then
                 p.pending = true
-                if not Locked() and not p.retry and ns.After then
+                if not Locked() and not p.retry then
                     p.retry = true
                     ns.After(1, function()
                         p.retry = false
@@ -6653,7 +7068,7 @@ do
                 local wrap = CreateFrame("Frame", nil, UIParent)
                 wrap:SetFrameStrata("MEDIUM")
                 wrap:SetSize(S.CARD.W, S.CARD.HEAD)
-                local scale = ns.TwistScale and ns.TwistScale() or 1
+                local scale = ns.TwistScale()
                 wrap:SetScale(scale)
                 S.PlacePlaque(wrap, parent)
                 wrap:SetFrameLevel(parent:GetFrameLevel() + (opts.level or 8))
@@ -6740,14 +7155,14 @@ function S.FieldRun(field, tone)
     if not bar then
         local over = Over(field)
         local card = rawget(field, "hpCardW") ~= nil
-        local inset, up, high = card and S.CARD.IN or 2, card and S.CARD.LINE or 1, card and ns.UI and ns.UI.MARKS.H or S.TILE.RUN_H
+        local inset, up, high = card and S.CARD.IN or 2, card and S.CARD.LINE or 1, card and ns.UI.MARKS.H or S.TILE.RUN_H
         local back
         if card then
             back = S.CardStrip(over, field)
         else
             back = over:CreateTexture(nil, "ARTWORK")
             back:SetColorTexture(0, 0, 0, 0.85)
-            if ns.UI then ns.UI.Unsnap(back) end
+            ns.UI.Unsnap(back)
             back:SetPoint("BOTTOMLEFT", field, "BOTTOMLEFT", 1, 1)
             back:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -1, 1)
             back:SetHeight(S.TILE.RUN_H + 1)
@@ -6806,7 +7221,7 @@ function S.SetMiss(field, on)
     local want = on == true
     local lines = rawget(field, "hpMiss")
     if not lines then
-        if not (want and ns.UI and ns.UI.Lines) then return end
+        if not (want and ns.UI.Lines) then return end
         lines = ns.UI.Lines(Over(field), SIGNAL.miss.line, 0, "OVERLAY", 7)
         -- Along the key line, whose corners are cut.
         if rawget(field, "hpCell") then
@@ -6914,8 +7329,11 @@ do
     -- The texture shows something else now.
     function S.PictureDone(texture) untold[texture] = nil end
 end
+-- Of a row's two pictures it is the one that shows this spell, wherever the frame around them points.
 function S.SetIcon(field, key)
-    S.Picture(S.CARD.ROW and S.CardMeant(field).icon or field.icon, key)
+    local card = S.CARD.ROW and rawget(field, "hpCore")
+    local mate = card and card.hpMain == field and card.hpMate
+    S.Picture((mate and rawget(mate, "hpShown") == key and mate or field).icon, key)
 end
 
 -- Bright and lit, or waiting: drained and darkened to S.TILE.WAIT_SHADE, opaque, so the world does not
@@ -6933,27 +7351,24 @@ end
 function S.Lit(field, on)
     local card = S.CARD.ROW and rawget(field, "hpCore")
     if card and card.hpMate and card.hpMain == field then
-        -- Of a row's two pictures the one that is meant takes it; the other is dark only while its spell cools.
+        -- Of a row's two pictures the one that is meant takes it; the other is dark only while its spell cools, in an example
+        -- where its word says so (S.Words, cools).
         local to = S.CardMeant(field)
         local rest = to == field and card.hpMate or field
         local key = rawget(rest, "hpShown")
-        Shade(rest, not (key and S.Ready and S.Ready(key) == "cooling"))
+        Shade(rest, not (key and (key == rawget(card, "hpCools") or S.Ready and S.Ready(key) == "cooling")))
         return Shade(to, on)
     end
     return Shade(field, on)
 end
 
 -- Settings the tile kit follows: the tile look's highlight (Tile look page).
-function S.GlowKind() return ns.db and ns.db.twistGlow or "corners" end
+function S.GlowKind() return ns.Twist.GlowKind() end
 function S.GlowColor() return ns.db and ns.db.twistGlowColor or "gold" end
 -- The room the chosen highlight wants beside a lit field of w x h (h defaults to w), and over it for a
 -- label: every tile keeps its neighbours that far, so a highlight never lies on another field (Twist.lua,
--- GlowRoomFor). Without the kit: the corner brackets' room.
-function S.GlowRoom(w, h)
-    local kit = S.Kit()
-    if kit and kit.GlowRoom then return kit.GlowRoom(S.GlowKind(), w, h or w) end
-    return 6, 5
-end
+-- GlowRoomFor).
+function S.GlowRoom(w, h) return S.Kit().GlowRoom(S.GlowKind(), w, h or w) end
 
 -- ---------------------------------------------------------------------------------------------
 -- Dynamic balanced side-tile docking & manual slot ordering.
@@ -6975,6 +7390,18 @@ function S.SideDockMode(key)
     end
     if v == "left" or v == "right" or v == "free" then return v end
     return "balanced"
+end
+
+-- What the setting moves now (Tile look page): this build's groups, but for those the player has put somewhere by hand.
+function S.SideGroups()
+    local out = {}
+    for _, a in ipairs(S.sideAnchors) do
+        local link = ns.db and ns.db[a.linkKey]
+        if link ~= "free" and link ~= "main" and S.Active(a.module) and a.sideWanted() == true and not (a.noHost and a.noHost()) then
+            out[#out + 1] = a.label
+        end
+    end
+    return out
 end
 
 -- Half a card with a field beside it, including its glow clearance,
@@ -7111,16 +7538,15 @@ do
         S.PlaceMains(class)
     end
 
-    -- Unified chip face (UI.Chip when UI.lua is loaded, K.PlaqueFill + S.DecoratePlaque fallback).
-    -- fixedW = true preserves the exact configured chip width (used by compact fixed-width chips like COR/BOA/SL
+    -- A chip under a tile (UI.Chip). fixedW = true preserves the exact configured chip width (used by compact fixed-width chips like COR/BOA/SL
     -- or NO REND/NO IMMOLATE/NO PAIN); otherwise measures the rendered word (even width, fallbackW minimum).
     function S.NativeChip(parent, word, decor, fallbackW, opts)
-        local h = (opts and opts.h) or S.TILE.TAG_H or 18
+        local h = (opts and opts.h) or S.TILE.TAG_H
         local tone = (opts and opts.tone) or "miss"
         local plaqueKind = (opts and opts.plaqueKind) or (tone == "now" and "now" or "warn")
         local fixedW = opts and opts.fixedW == true
         local UI = ns.UI
-        if not fixedW and UI and UI.Chip then
+        if not fixedW then
             local tag = CreateFrame("Frame", nil, parent, "DisableUntrustedLayoutScriptsTemplate")
             local chip = UI.Chip(tag, { tone = tone })
             chip:SetAllPoints(tag)
@@ -7133,16 +7559,14 @@ do
             return tag, w
         end
         local K = S.Kit()
-        local palette = K and K.PLAQUES and (K.PLAQUES[plaqueKind] or K.PLAQUES.warn)
+        local palette = K.PLAQUES[plaqueKind] or K.PLAQUES.warn
         local tag = CreateFrame("Frame", nil, parent, "DisableUntrustedLayoutScriptsTemplate")
         tag:SetSize(fallbackW, h)
-        if K and palette then
-            K.PlaqueFill(tag, palette)
-            local text = K.PlaqueText(tag, word, palette, S.TILE.TAG_SIZE or 12)
-            text:SetPoint("CENTER", K.TEXT_NUDGE, K.TEXT_DROP)
-            S.DecoratePlaque(tag, text, decor)
-            tag.word = text
-        end
+        K.PlaqueFill(tag, palette)
+        local text = K.PlaqueText(tag, word, palette, S.TILE.TAG_SIZE)
+        text:SetPoint("CENTER", K.TEXT_NUDGE, K.TEXT_DROP)
+        S.DecoratePlaque(tag, text, decor)
+        tag.word = text
         return tag, fallbackW
     end
 
@@ -7155,7 +7579,7 @@ do
         local tileX = ns.TwistUnits(tx or 0)
         local tileY = ns.TwistUnits(ty or 0) - (tDrop or 0)
         local tileH = tileAnchor.h or S.TILE.H
-        local tileW = math.max(tileAnchor.w or S.TILE.W or 148, S.TILE.W or 148)
+        local tileW = math.max(tileAnchor.w or 148, 148)
         local tileBottom = tileY - tileH / 2
         local gap = S.MAIN_GAP or 10
         local reach = 0
@@ -7167,7 +7591,7 @@ do
                 local sx, sy, sDrop = AnchorPlace(a)
                 local chipX, chipY = ns.TwistUnits(sx or 0), ns.TwistUnits(sy or 0) - (sDrop or 0)
                 local chipW = ch.w or a.w or 60
-                local chipH = ch.h or a.h or S.TILE.TAG_H or 18
+                local chipH = ch.h or a.h or S.TILE.TAG_H
                 local chipTop, chipBot = chipY + chipH / 2, chipY - chipH / 2
                 local nextBot = tileBottom - reach - gap - tileH
                 local overlapX = math.abs(tileX - chipX) < (tileW + chipW) / 2 + 4
@@ -7192,7 +7616,7 @@ do
         local tileY = ns.TwistUnits(ty or 0) - (tDrop or 0)
         local tileH = tileAnchor.h or S.TILE.H
         local tileBottom = tileY - tileH / 2
-        local tagH = S.TILE.TAG_H or 18
+        local tagH = S.TILE.TAG_H
         for _ = 1, 6 do
             local rowTop = tileBottom - drop
             local rowBot = rowTop - tagH
@@ -7233,8 +7657,20 @@ do
         return "T"
     end
 
+    -- Whether a fight of this build has a chip with that word, with the player's settings or those the addon comes with; nil where
+    -- none is called so.
+    function S.HasChip(word)
+        local has
+        for _, ch in ipairs(S.chipAnchors[S.class] or {}) do
+            for _, db in ipairs(ch.word == word and { ns.db, ns.DEFAULTS } or {}) do
+                local ok, on = ns.Intro.Ask(db, ch.anchor.enabled)
+                has = has or ok and on == true
+            end
+        end
+        return has
+    end
     function S.ChipAnchor(opts)
-        local h = opts.h or S.TILE.TAG_H or 18
+        local h = opts.h or S.TILE.TAG_H
         local a = S.Anchor(opts.key, opts.label, opts.x, opts.y, opts.w, h)
         a.module = opts.module
         a.enabled = function() return ns.ClassDisplaysEnabled() and (not opts.enabled or opts.enabled()) end
@@ -7243,6 +7679,7 @@ do
         a.tabSide = opts.tabSide or "below"
         local ch = {
             key = opts.key,
+            word = opts.word,
             anchor = a,
             class = opts.class,
             w = opts.w,

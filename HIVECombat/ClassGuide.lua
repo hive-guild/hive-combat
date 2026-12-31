@@ -27,7 +27,7 @@ ns.Specs.Text({
     },
     CLASS_GUIDE_WARRIOR_SHARED = {
         "NO BATTLE SHOUT in combat, OUT OF MELEE, and cards for extra attacks.",
-        "NO BATTLE SHOUT im Kampf, AUSSER NAHKAMPF und Karten für Extra-Angriffe.",
+        "NO BATTLE SHOUT im Kampf, OUT OF MELEE und Karten für Extra-Angriffe.",
     },
     CLASS_GUIDE_ROGUE_SHARED = {
         "Warnings for missing or nearly empty poisons in dungeons and raids. Cards for missed Kicks.",
@@ -69,10 +69,10 @@ ns.Specs.Text({
             .. "die Restzeit daneben.",
     },
     CLASS_GUIDE_ENH = {
-        "Look for BOLT at 5 Maelstrom stacks and FREE on Clearcasting. Your stacks are on the left and Flame "
-            .. "Shock counts down on the right.",
-        "Bei 5 Mahlstrom-Stacks siehst du BOLT, bei Freizaubern FREE. Links stehen die Stacks, rechts läuft "
-            .. "die Zeit für Flammenschock.",
+        "Look for BOLT at 5 Maelstrom stacks and FREE on Clearcasting. Your stacks and your Flame Shock timer sit "
+            .. "beside it.",
+        "Bei 5 Mahlstrom-Stacks siehst du BOLT, bei Freizaubern FREE. Daneben stehen deine Stacks und die Restzeit "
+            .. "von Flammenschock.",
     },
     CLASS_GUIDE_ELE = {
         "MASTERY for your 15 seconds of Lightning Mastery, CHAIN for Chain Lightning, FREE on Clearcasting. Plus "
@@ -89,24 +89,24 @@ ns.Specs.Text({
     CLASS_GUIDE_WARRIOR_TANKING = {
         "BLOCK when Shield Block is due. During REVENGE you can still see the blocks left, unless you need that "
             .. "spot for a taunt.",
-        "BLOCK, wenn Schildblock fällig ist. Bei REVENGE siehst du links die übrigen Ladungen. Bricht dein Ziel "
+        "BLOCK, wenn Schildblock fällig ist. Bei REVENGE siehst du daneben die übrigen Ladungen. Bricht dein Ziel "
             .. "aus, hat dort der Spott Vorrang.",
     },
     CLASS_GUIDE_ARMS = {
-        "OP is Overpower, Reckless Swings sits on the left. Rend turns amber at 1.5 s on the right, NO REND when missing.",
-        "OP ist Überwältigen, links stehen die Ladungen von Reckless Swings. Rechts wird Verwunden bei 1,5 s orange, ohne "
-            .. "Blutung steht NO REND.",
+        "OP is Overpower. Your Reckless Swings charges and Rend sit beside it. Rend turns amber at 1.5 s, NO REND means "
+            .. "it's missing.",
+        "OP ist Überwältigen. Daneben stehen die Ladungen von Reckless Swings und dein Verwunden, das bei 1,5 s orange "
+            .. "wird. Fehlt die Blutung, siehst du NO REND.",
     },
     CLASS_GUIDE_FURY = {
-        "For OP, the tile checks your Rage and when you can change stance. Reckless Swings on the left, Flurry "
-            .. "or Gore Drinker on the right.",
-        "Für OP prüft die Kachel deine Wut und die Zeit bis zum Haltungswechsel. Links Reckless Swings, rechts "
+        "For OP, the tile checks your Rage and when you can change stance. Beside it: Reckless Swings and Flurry or "
+            .. "Gore Drinker.",
+        "Für OP prüft die Kachel deine Wut und die Zeit bis zum Haltungswechsel. Daneben stehen Reckless Swings und "
             .. "Schlaghagel oder Gore Drinker.",
     },
     CLASS_GUIDE_DRUID_TANKING = {
-        "TAUNT for Growl, Lacerate with stacks and time on the left, Challenging Roar on the right. Nameplates "
-            .. "mark loose enemies.",
-        "TAUNT für Knurren, links Aufschlitzen mit Stacks und Restzeit, rechts Herausforderndes Gebrüll. Die "
+        "TAUNT for Growl. Beside it: Lacerate with stacks and time, and Challenging Roar. Nameplates mark loose enemies.",
+        "TAUNT für Knurren. Daneben stehen Aufschlitzen mit Stacks und Restzeit und Herausforderndes Gebrüll. Die "
             .. "Namensplaketten markieren lose Gegner.",
     },
     CLASS_GUIDE_FERAL = {
@@ -133,22 +133,22 @@ ns.Specs.Text({
             .. "POISON.",
     },
     CLASS_GUIDE_ROGUE_COMBAT = {
-        "SHANK before RUSH when both are ready. Adrenaline Rush runs on the left, Blade Flurry on the right. "
-            .. "RIPOSTE after a parry.",
-        "Sind beide bereit, kommt SHANK vor RUSH. Links läuft Adrenalinrausch, rechts Klingenwirbel. Nach einer "
-            .. "Parade erscheint RIPOSTE.",
+        "SHANK before RUSH when both are ready. Adrenaline Rush and Blade Flurry count down beside it. RIPOSTE "
+            .. "after a parry.",
+        "Sind beide bereit, kommt SHANK vor RUSH. Daneben laufen Adrenalinrausch und Klingenwirbel. Nach einer Parade "
+            .. "erscheint RIPOSTE.",
     },
     CLASS_GUIDE_ROGUE_SUB = {
         "Death Mark counts down beside SHANK. After Ghostly Strike, look for GARROTE while you can use it out "
             .. "of stealth.",
-        "Neben SHANK siehst du die Zeit, bis Death Mark platzt. GARROTE zeigt, wann Erdrosseln nach Geisterhafter "
-            .. "Stoß ohne Verstohlenheit geht.",
+        "Neben SHANK siehst du die Zeit, bis Death Mark platzt. GARROTE zeigt, wann Erdrosseln nach "
+            .. "„Geisterhafter Stoß“ ohne Verstohlenheit geht.",
     },
     CLASS_GUIDE_HUNTER = {
-        "Raptor Strike on the left, Auto Shot in the middle, trap on the right. WEAVE to go in, BACK to get out. At "
-            .. "range you see your next shot and the Auto Shot timer.",
-        "Links Raptorstoß, in der Mitte Auto Shot, rechts die Falle. Bei WEAVE rein, bei BACK wieder raus. Im "
-            .. "Fernkampf siehst du den nächsten Schuss und den Auto-Shot-Timer.",
+        "Auto Shot, Raptor Strike and your trap in one tile. WEAVE to go in, BACK to get out. At range you see your next "
+            .. "shot and the Auto Shot timer.",
+        "Auto Shot, Raptorstoß und Falle in einer Kachel. Bei WEAVE rein, bei BACK wieder raus. Im Fernkampf siehst du den "
+            .. "nächsten Schuss und den Auto-Shot-Timer.",
     },
     CLASS_GUIDE_HUNTER_BM = {
         "HAWK if a hawk is missing or the older one is about to leave. Its timer stays beside ARCANE or AIMED.",
@@ -167,9 +167,9 @@ ns.Specs.Text({
             .. "Geschosse laufen, steht dort HOLD. Bei drei Stacks Aufheizen erscheint PYRO.",
     },
     CLASS_GUIDE_MAGE_FIRE = {
-        "FIRE BLAST, PYRO 1.5s at 3 Heating Up stacks and MISSILES on Missile Barrage. Heating Up on the left, "
-            .. "the Scorch timer for your Fire Vulnerability on the right.",
-        "FIRE BLAST, PYRO 1.5s bei 3 Stacks Aufheizen und MISSILES bei Geschosssalve. Links deine Stacks, rechts "
+        "FIRE BLAST, PYRO 1.5s at 3 Heating Up stacks and MISSILES on Missile Barrage. Beside it: your stacks and the "
+            .. "Scorch timer for your Fire Vulnerability.",
+        "FIRE BLAST, PYRO 1.5s bei 3 Stacks Aufheizen und MISSILES bei Geschosssalve. Daneben stehen deine Stacks und "
             .. "der Versengen-Timer für deine Feuerverwundbarkeit.",
     },
     CLASS_GUIDE_MAGE_FROST = {
@@ -209,7 +209,8 @@ ns.Specs.Text({
             .. "Restzeit daneben sichtbar.",
     },
 
-    -- The welcome's line for each of Intro.lua's 28 tiles, after "This is your tile." (INTRO_CUE_<specKey>).
+    -- The welcome's line for each of Intro.lua's 28 tiles, after "This is your tile." (INTRO_CUE_<specKey>). A side is named
+    -- only where a row has it there as well.
     INTRO_CUE_ret = {
         "Switch seals when TWIST turns gold.",
         "Sobald TWIST gold wird, wechselst du das Siegel.",
@@ -227,20 +228,20 @@ ns.Specs.Text({
         "Wirke Heiligen Schock, solange Wacht des Lichts läuft.",
     },
     INTRO_CUE_enh = {
-        "STORM lights up for Stormstrike, with Maelstrom stacks on the left.",
-        "Bei STORM ist Sturmschlag bereit, links siehst du deine Mahlstrom-Stacks.",
+        "STORM lights up for Stormstrike, with your Maelstrom stacks beside it.",
+        "Bei STORM ist Sturmschlag bereit, daneben siehst du deine Mahlstrom-Stacks.",
     },
     INTRO_CUE_elemental = {
         "MASTERY counts down your Lightning Mastery.",
         "MASTERY zählt deine Blitzschlagbeherrschung herunter.",
     },
     INTRO_CUE_healShaman = {
-        "MANA TIDE in the middle, your Riptide timer on the right.",
-        "MANA TIDE in der Mitte, rechts die Restzeit von Springflut.",
+        "MANA TIDE is ready, with your Riptide timer beside it.",
+        "MANA TIDE ist bereit, daneben siehst du die Restzeit von Springflut.",
     },
     INTRO_CUE_warriorTanking = {
-        "REVENGE is ready, with Shield Block charges on the left.",
-        "REVENGE ist bereit, links siehst du die Schildblock-Ladungen.",
+        "REVENGE is ready, with your Shield Block charges beside it.",
+        "REVENGE ist bereit, daneben siehst du die Schildblock-Ladungen.",
     },
     INTRO_CUE_arms = {
         "Use Mortal Strike when MORTAL turns gold.",
@@ -263,8 +264,8 @@ ns.Specs.Text({
         "Bei STARFIRE siehst du die übrigen Ladungen von Finsternis.",
     },
     INTRO_CUE_healDruid = {
-        "Innervate is ready and Clearcasting is still up on the right.",
-        "Anregen ist bereit, rechts siehst du die Restzeit von Freizaubern.",
+        "Innervate is ready and Clearcasting is still up beside it.",
+        "Anregen ist bereit, daneben siehst du die Restzeit von Freizaubern.",
     },
     INTRO_CUE_rogueAssa = {
         "The timer beside SHANK shows how long your Venom lasts.",
@@ -295,8 +296,8 @@ ns.Specs.Text({
         "Neben dem nächsten Schuss siehst du die übrigen Sniper-Schüsse.",
     },
     INTRO_CUE_mageArcane = {
-        "WRATH lights up if Arcane Wrath can land before your stacks expire.",
-        "Bei WRATH reicht die Zeit für Arkanen Zorn, bevor die Stacks ablaufen.",
+        "Cast Arcane Wrath when WRATH turns gold.",
+        "Bei WRATH ist Arkaner Zorn dran.",
     },
     INTRO_CUE_mageFire = {
         "Fire Blast gives you the third Heating Up stack.",
@@ -323,8 +324,8 @@ ns.Specs.Text({
         "HOLD FLAY bleibt bis zum letzten Tick von Gedankenschinden stehen.",
     },
     INTRO_CUE_healPriest = {
-        "Inner Focus is ready, with Power Infusion on the right.",
-        "Innerer Fokus ist bereit, rechts läuft Seele der Macht.",
+        "Inner Focus is ready, with Power Infusion beside it.",
+        "Innerer Fokus ist bereit, daneben läuft Seele der Macht.",
     },
 })
 
@@ -335,9 +336,12 @@ ns.Specs.Text({
 -- and its warnings through Specs.lua's own plate (S.SampleHint). Fixed sample values only; no module is asked whether
 -- it is active, none is switched on, nothing registers: a priest may look at a warrior's tank tile.
 --   tile   a function(parent) returning the sample frame, nil where there is none
---   cards  { "seal" | "windfury" | { title, sub, text, color ("class" for the class's own), icon (spell ID) } }
+--   cards  { "seal" | "windfury" | { title, sub, text, color ("class" for the class's own), icon (spell ID),
+--            on = function(db): the switches in front of it in a fight (its module's), for the menu's scene } }
 --   below  { { word, width } }: the chips and tags the game draws under the tile from its own containers
 --   hints  { { word, sub, gold } }
+--   needs  the talents and spells one of them hangs on, where no container of the game's tells (Lacks). A spec's own: what its
+--          description speaks of; a build without one of them reads its tile's words instead (Intro.lua, I.Legend)
 -- The cards' words as the modules write them now (the head what was pressed, the line what
 -- happened: TAUNT / Missed, MOCKING BLOW / Resisted, GROWL / Resisted, EXTRA ATTACK), their one ember (UI.COLOR.cardEmber)
 -- and the hunter's scene as a fight lays it out: MARK and NO STING under the tile, PET OUT in the column.
@@ -357,112 +361,150 @@ local function BuildClasses()
             if tanks and tanks.SampleFull then return tanks.SampleFull(parent, class) end
         end
     end
-    local UIK = ns.UI or {}
-    local EMBER = UIK.COLOR and UIK.COLOR.cardEmber or { 1.000, 0.420, 0.478 }
-    local GREEN = UIK.SIGNAL and UIK.SIGNAL.run.line or { 0.227, 0.816, 0.471 }
+    local UIK = ns.UI
+    local EMBER = UIK.COLOR.cardEmber
+    local GREEN = UIK.SIGNAL.run.line
     -- MARK and PET OUT have their own places in the guide.
     local function HunterTile(parent)
-        return ns.Hunter and ns.Hunter.Sample and ns.Hunter.Sample(parent, true)
+        return ns.Hunter and ns.Hunter.Sample and ns.Hunter.Sample(parent)
     end
+    local function Missed(option) return function(db) return ns.MissCardsOn(db) and db[option] ~= false end end
+    local function Hit(option) return function(db) return ns.ProcCardsOn(db) and db[option] ~= false end end
+    -- The weave's card needs the tile it counts for, the strike's does not (Hunter.lua, RaptorWanted). As below, another spec's
+    -- page is an example.
     local function HunterCard()
-        if ns.db and ns.db.hunterWeaveCard then
-            return { title = "Weave", sub = "AUTO", text = "+0.3 s", color = GREEN, icon = 2973 }
+        local function On(option) return function(db) return ns.ClassDisplaysOn(db) and Hit(option)(db) end end
+        if ns.db and ns.db.hunterWeaveCard and (ns.Specs.PlayerPage() ~= "hunter" or ns.Hunter.WeaveOn()) then
+            return { title = "Weave", sub = "AUTO", text = "+0.3 s", color = GREEN, icon = 2973, on = On("hunterWeaveCard") }
         end
-        return { title = "Raptor Strike", text = "486", color = "class", icon = 2973 }
+        return { title = "Raptor Strike", text = "486", color = "class", icon = 2973, on = On("hunterRaptorCard") }
     end
+    local NO_SLICE, NO_STING = { "NO SLICE", 64, 5171 }, { "NO STING", 78, 1978 }
     local SCENES = {
-    ret = { tile = function(parent) return ns.Twist.Sample(parent, "ready", { reusable = true }) end,
+    ret = { tile = function(parent, which)
+            if which == "retShock" then return ns.RetShock.Sample(parent, true) end
+            return ns.Twist.Sample(parent, "ready", { reusable = true })
+        end,
+        which = function() return ns.Intro.SpecKey() == "retShock" and "retShock" or "ret" end,
         cards = { "seal" } },
     prot = { tile = function(parent)
             if ns.Prot and ns.Prot.GuideSample then return ns.Prot.GuideSample(parent) end
             return PageSample("prot")(parent)
         end,
-        cards = { { title = "Taunt", text = L.MISS_MISSED or "Missed", color = EMBER, icon = 20271 } },
-        hints = { { "NO RIGHTEOUS FURY", nil, false, 25780 } } },
+        cards = { { title = "Taunt", text = L.MISS_MISSED or "Missed", color = EMBER, icon = 20271, on = Missed("protTauntCard") } },
+        hints = { { "NO RIGHTEOUS FURY", nil, false, 25780, needs = "righteousFury" } } },
     healPaladin = { tile = PageSample("healPaladin") },
     enh = { tile = function(parent) return ns.Enhancement and ns.Enhancement.Sample and ns.Enhancement.Sample(parent) end,
-        cards = { "windfury", { title = "Maelstrom", sub = "BOLT", text = "412", color = { 0.00, 0.56, 1.00 }, icon = 403 } },
-        below = { { "NO FLAME", 64, 8050 } }, hints = { { L.NO_WF_TOTEM, nil, false, 8512 } } },
+        cards = { "windfury", { title = "Maelstrom", sub = "BOLT", text = "412", color = { 0.00, 0.56, 1.00 }, icon = 403, needs = "maelstromWeapon" } },
+        hints = { { L.NO_WF_TOTEM, nil, false, 8512, needs = "windfuryTotem" } } },
     elemental = { tile = PageSample("elemental"), below = { { "NO FLAME", 64, 8050 }, { "LOW MANA", 68, 403 } } },
     healShaman = { tile = PageSample("healShaman") },
     warriorTank = { tile = TankSample("WARRIOR"),
-        cards = { { title = "MOCKING BLOW", text = L.MISS_RESISTED or "Resisted", color = EMBER, icon = 694 } } },
-    arms = { tile = PageSample("arms"), below = { { "NO REND", 68, 772 } } },
+        cards = { { title = "MOCKING BLOW", text = L.MISS_RESISTED or "Resisted", color = EMBER, icon = 694, on = Missed("warriorTauntCard"), needs = "mockingBlow" } } },
+    arms = { tile = PageSample("arms"), below = { { "NO REND", 68, 772, needs = "rend" } } },
     fury = { tile = PageSample("fury") },
     bear = { tile = TankSample("DRUID"),
-        cards = { { title = "GROWL", text = L.MISS_RESISTED or "Resisted", color = EMBER, icon = 6795 } } },
+        cards = { { title = "GROWL", text = L.MISS_RESISTED or "Resisted", color = EMBER, icon = 6795, on = Missed("bearGrowlCard"), needs = "growl" } } },
     feral = { tile = PageSample("feral"), below = { { "RAKE", 36, 1822 }, { "RIP", 36, 1079 } } },
     balance = { tile = PageSample("balance"), below = { { "MF", 36, 8921 }, { "IS", 36, 5570 } },
-        hints = { { "NO MOONKIN", nil, false, 24858 } } },
+        hints = { { "NO MOONKIN", nil, false, 24858, needs = "moonkinForm" } } },
     healDruid = { tile = PageSample("healDruid") },
-    rogueAssa = { tile = PageSample("rogueAssa"), below = { { "NO SLICE", 64, 5171 }, { "NO POISON", 70, 2818 } } },
-    rogueCombat = { tile = PageSample("rogueCombat"), below = { { "NO SLICE", 64, 5171 } },
-        cards = { { title = L.CARD_EXTRA or "Extra Attack", text = "312", color = "class", icon = 13960 } } },
-    rogueSub = { tile = PageSample("rogueSub"), below = { { "NO SLICE", 64, 5171 }, { "NO HEMO", 62, 16511 } },
-        cards = { { title = "Death Mark", text = "412", color = "class", icon = 1316709 } } },
-    hunter = { tile = HunterTile, below = { { "MARK", 33, 1130 }, { "NO STING", 78, 1978 } },
+    rogueAssa = { tile = PageSample("rogueAssa"), below = { NO_SLICE, { "NO POISON", 70, 2818 } } },
+    rogueCombat = { tile = PageSample("rogueCombat"), below = { NO_SLICE },
+        cards = { { title = L.CARD_EXTRA or "Extra Attack", text = "312", color = "class", icon = 13960, on = Hit("xaShow"), needs = "hackAndSlash" } } },
+    rogueSub = { tile = PageSample("rogueSub"), below = { NO_SLICE, { "NO HEMO", 62, 16511 } },
+        cards = { { title = "Death Mark", text = "412", color = "class", icon = 1316709, on = Hit("rogueDeathMark"), needs = "deathMark" } } },
+    hunter = { tile = HunterTile, below = { { "MARK", 33, 1130, needs = "exposePrey" }, NO_STING },
         cards = { HunterCard },
-        hints = { { "PET OUT", nil, false, 883 } } },
-    hunterBM = { tile = PageSample("hunterBM"), below = { { "NO STING", 78, 1978 } } },
-    hunterMM = { tile = PageSample("hunterMM"), below = { { "NO STING", 78, 1978 } } },
+        hints = { { "PET OUT", nil, false, 883, needs = "loneWolf" } } },
+    hunterBM = { tile = PageSample("hunterBM"), below = { NO_STING } },
+    hunterMM = { tile = PageSample("hunterMM"), below = { NO_STING } },
     mageArcane = { tile = PageSample("mageArcane") },
     mageFire = { tile = PageSample("mageFire"), below = { { "NO SCORCH", 78, 2948 } } },
     mageFrost = { tile = PageSample("mageFrost") },
-    wlAff = { tile = PageSample("wlAff"), below = { { "COR", 36, 172 }, { "BOA", 36, 980 }, { "SL", 36, 18265 } } },
+    wlAff = { tile = PageSample("wlAff"),
+        below = { { "COR", 36, 172 }, { "BOA", 36, 980 }, { "SL", 36, 18265 } } },
     -- The sample's brand carries its charges: no NO BRAND beside it (both at once cannot be).
     wlDemo = { tile = PageSample("wlDemo") },
     wlDestro = { tile = PageSample("wlDestro"), below = { { "NO IMMOLATE", 78, 348 } } },
     priestShadow = { tile = PageSample("priestShadow"), below = { { "NO PAIN", 68, 589 }, { "NO PLAGUE", 68, 2944 } },
-        hints = { { "NO SHADOWFORM", nil, false, 15473 } } },
+        hints = { { "NO SHADOWFORM", nil, false, 15473, needs = "shadowform" } } },
     healPriest = { tile = PageSample("healPriest") },
 }
 
-    local SI = ns.UI and ns.UI.SPEC_ICON or {}
+    local SI = ns.UI.SPEC_ICON
     return {
         { group = "paladin", shared = L.CLASS_GUIDE_PALADIN, specs = {
-            { key = "ret", scene = SCENES.ret, name = L.PAGE_RET, icon = SI.ret, text = L.CLASS_GUIDE_RET },
-            { key = "prot", scene = SCENES.prot, name = L.PAGE_PROT, icon = SI.prot, text = L.CLASS_GUIDE_PROT },
-            { key = "healPaladin", scene = SCENES.healPaladin, name = L.HEAL_PAL_PAGE, icon = SI.healPaladin, text = L.CLASS_GUIDE_HEAL_PAL },
+            { key = "ret", scene = SCENES.ret, name = L.PAGE_RET, icon = SI.ret, text = L.CLASS_GUIDE_RET,
+                needs = "unsealedWrath" },
+            { key = "prot", scene = SCENES.prot, name = L.PAGE_PROT, icon = SI.prot, text = L.CLASS_GUIDE_PROT,
+                needs = "holyShield holyStrike shieldsworn" },
+            { key = "healPaladin", scene = SCENES.healPaladin, name = L.HEAL_PAL_PAGE, icon = SI.healPaladin, text = L.CLASS_GUIDE_HEAL_PAL,
+                needs = "lightsVigil holyShock infusionOfLight" },
         } },
         { group = "shaman", shared = L.CLASS_GUIDE_SHAMAN_SHARED, specs = {
-            { key = "enh", scene = SCENES.enh, name = L.PAGE_ENH, icon = SI.enh, text = L.CLASS_GUIDE_ENH },
-            { key = "elemental", scene = SCENES.elemental, name = L.ELE_PAGE, icon = SI.elemental, text = L.CLASS_GUIDE_ELE },
-            { key = "healShaman", scene = SCENES.healShaman, name = L.HEAL_SHA_PAGE, icon = SI.healShaman, text = L.CLASS_GUIDE_HEAL_SHA },
+            { key = "enh", scene = SCENES.enh, name = L.PAGE_ENH, icon = SI.enh, text = L.CLASS_GUIDE_ENH,
+                needs = "maelstromWeapon elementalFocus flameShock" },
+            { key = "elemental", scene = SCENES.elemental, name = L.ELE_PAGE, icon = SI.elemental, text = L.CLASS_GUIDE_ELE,
+                needs = "lightningMastery chainLightning elementalFocus flameShock" },
+            { key = "healShaman", scene = SCENES.healShaman, name = L.HEAL_SHA_PAGE, icon = SI.healShaman, text = L.CLASS_GUIDE_HEAL_SHA,
+                needs = "chainHeal riptide manaTideTotem" },
         } },
         { group = "warrior", shared = L.CLASS_GUIDE_WARRIOR_SHARED, specs = {
-            { key = "warriorTank", scene = SCENES.warriorTank, name = L.PAGE_WARRIOR_TANKING, icon = SI.warriorTank, text = L.CLASS_GUIDE_WARRIOR_TANKING },
-            { key = "arms", scene = SCENES.arms, name = L.ARMS_PAGE, icon = SI.arms, text = L.CLASS_GUIDE_ARMS },
-            { key = "fury", scene = SCENES.fury, name = L.FURY_PAGE, icon = SI.fury, text = L.CLASS_GUIDE_FURY },
+            { key = "warriorTank", scene = SCENES.warriorTank, name = L.PAGE_WARRIOR_TANKING, icon = SI.warriorTank, text = L.CLASS_GUIDE_WARRIOR_TANKING,
+                needs = "shieldBlock revenge taunt" },
+            { key = "arms", scene = SCENES.arms, name = L.ARMS_PAGE, icon = SI.arms, text = L.CLASS_GUIDE_ARMS,
+                needs = "overpower recklessSwings rend" },
+            { key = "fury", scene = SCENES.fury, name = L.FURY_PAGE, icon = SI.fury, text = L.CLASS_GUIDE_FURY,
+                needs = "overpower recklessSwings flurry goreDrinker" },
         } },
         { group = "druid", specs = {
-            { key = "bear", scene = SCENES.bear, name = L.PAGE_DRUID_TANKING, icon = SI.bear, text = L.CLASS_GUIDE_DRUID_TANKING },
-            { key = "feral", scene = SCENES.feral, name = L.FERAL_PAGE, icon = SI.feral, text = L.CLASS_GUIDE_FERAL },
-            { key = "balance", scene = SCENES.balance, name = L.BAL_PAGE, icon = SI.balance, text = L.CLASS_GUIDE_BALANCE },
-            { key = "healDruid", scene = SCENES.healDruid, name = L.HEAL_DRU_PAGE, icon = SI.healDruid, text = L.CLASS_GUIDE_HEAL_DRU },
+            { key = "bear", scene = SCENES.bear, name = L.PAGE_DRUID_TANKING, icon = SI.bear, text = L.CLASS_GUIDE_DRUID_TANKING,
+                needs = "growl lacerate challengingRoar" },
+            { key = "feral", scene = SCENES.feral, name = L.FERAL_PAGE, icon = SI.feral, text = L.CLASS_GUIDE_FERAL,
+                needs = "shiftingPower omenOfClarity shred" },
+            { key = "balance", scene = SCENES.balance, name = L.BAL_PAGE, icon = SI.balance, text = L.CLASS_GUIDE_BALANCE,
+                needs = "wrath eclipse starfire omenOfClarity moonfire insectSwarm moonkinForm" },
+            { key = "healDruid", scene = SCENES.healDruid, name = L.HEAL_DRU_PAGE, icon = SI.healDruid, text = L.CLASS_GUIDE_HEAL_DRU,
+                needs = "omenOfClarity innervate" },
         } },
         { group = "rogue", shared = L.CLASS_GUIDE_ROGUE_SHARED, specs = {
-            { key = "rogueAssa", scene = SCENES.rogueAssa, name = L.ROGUE_PAGE_ASSA, icon = SI.rogueAssa, text = L.CLASS_GUIDE_ROGUE_ASSA },
-            { key = "rogueCombat", scene = SCENES.rogueCombat, name = L.ROGUE_PAGE_COMBAT, icon = SI.rogueCombat, text = L.CLASS_GUIDE_ROGUE_COMBAT },
-            { key = "rogueSub", scene = SCENES.rogueSub, name = L.ROGUE_PAGE_SUB, icon = SI.rogueSub, text = L.CLASS_GUIDE_ROGUE_SUB },
+            { key = "rogueAssa", scene = SCENES.rogueAssa, name = L.ROGUE_PAGE_ASSA, icon = SI.rogueAssa, text = L.CLASS_GUIDE_ROGUE_ASSA,
+                needs = "shank venom mutilate" },
+            { key = "rogueCombat", scene = SCENES.rogueCombat, name = L.ROGUE_PAGE_COMBAT, icon = SI.rogueCombat, text = L.CLASS_GUIDE_ROGUE_COMBAT,
+                needs = "shank adrenalineRush bladeFlurry riposte" },
+            { key = "rogueSub", scene = SCENES.rogueSub, name = L.ROGUE_PAGE_SUB, icon = SI.rogueSub, text = L.CLASS_GUIDE_ROGUE_SUB,
+                needs = "shank deathMark ghostlyStrike garrote" },
         } },
         { group = "hunter", shared = L.CLASS_GUIDE_HUNTER_SHARED, specs = {
-            { key = "hunter", scene = SCENES.hunter, name = L.HUNTER_PAGE, icon = SI.hunter, text = L.CLASS_GUIDE_HUNTER },
-            { key = "hunterBM", scene = SCENES.hunterBM, name = L.HUNTER_PAGE_BM, icon = SI.hunterBM, text = L.CLASS_GUIDE_HUNTER_BM },
-            { key = "hunterMM", scene = SCENES.hunterMM, name = L.HUNTER_PAGE_MM, icon = SI.hunterMM, text = L.CLASS_GUIDE_HUNTER_MM },
+            { key = "hunter", scene = SCENES.hunter, name = L.HUNTER_PAGE, icon = SI.hunter, text = L.CLASS_GUIDE_HUNTER,
+                needs = "raptorStrike immolationTrap", says = "WEAVE BACK" },
+            { key = "hunterBM", scene = SCENES.hunterBM, name = L.HUNTER_PAGE_BM, icon = SI.hunterBM, text = L.CLASS_GUIDE_HUNTER_BM,
+                needs = "summonHawk arcaneShot aimedShot" },
+            { key = "hunterMM", scene = SCENES.hunterMM, name = L.HUNTER_PAGE_MM, icon = SI.hunterMM, text = L.CLASS_GUIDE_HUNTER_MM,
+                needs = "sniperShot arcaneShot aimedShot" },
         } },
         { group = "mage", shared = L.CLASS_GUIDE_MAGE_SHARED, specs = {
-            { key = "mageArcane", scene = SCENES.mageArcane, name = L.MAGE_PAGE_ARCANE, icon = SI.mageArcane, text = L.CLASS_GUIDE_MAGE_ARCANE },
-            { key = "mageFire", scene = SCENES.mageFire, name = L.MAGE_PAGE_FIRE, icon = SI.mageFire, text = L.CLASS_GUIDE_MAGE_FIRE },
-            { key = "mageFrost", scene = SCENES.mageFrost, name = L.MAGE_PAGE_FROST, icon = SI.mageFrost, text = L.CLASS_GUIDE_MAGE_FROST },
+            { key = "mageArcane", scene = SCENES.mageArcane, name = L.MAGE_PAGE_ARCANE, icon = SI.mageArcane, text = L.CLASS_GUIDE_MAGE_ARCANE,
+                needs = "arcaneWrath arcaneMissiles heatingUp pyroblast" },
+            { key = "mageFire", scene = SCENES.mageFire, name = L.MAGE_PAGE_FIRE, icon = SI.mageFire, text = L.CLASS_GUIDE_MAGE_FIRE,
+                needs = "fireBlast heatingUp pyroblast missileBarrage arcaneMissiles improvedScorch scorch" },
+            { key = "mageFrost", scene = SCENES.mageFrost, name = L.MAGE_PAGE_FROST, icon = SI.mageFrost, text = L.CLASS_GUIDE_MAGE_FROST,
+                needs = "frostbolt fingersOfFrost iceLance wintersChill coneOfCold iceBarrier", says = "SHATTER" },
         } },
         { group = "warlock", shared = L.CLASS_GUIDE_WARLOCK_SHARED, specs = {
-            { key = "wlAff", scene = SCENES.wlAff, name = L.WL_PAGE_AFF, icon = SI.wlAff, text = L.CLASS_GUIDE_WL_AFF },
-            { key = "wlDemo", scene = SCENES.wlDemo, name = L.WL_PAGE_DEMO, icon = SI.wlDemo, text = L.CLASS_GUIDE_WL_DEMO },
-            { key = "wlDestro", scene = SCENES.wlDestro, name = L.WL_PAGE_DESTRO, icon = SI.wlDestro, text = L.CLASS_GUIDE_WL_DESTRO },
+            { key = "wlAff", scene = SCENES.wlAff, name = L.WL_PAGE_AFF, icon = SI.wlAff, text = L.CLASS_GUIDE_WL_AFF,
+                needs = "wrack nightfall shadowBolt" },
+            { key = "wlDemo", scene = SCENES.wlDemo, name = L.WL_PAGE_DEMO, icon = SI.wlDemo, text = L.CLASS_GUIDE_WL_DEMO,
+                needs = "demonicBrand searingPain decimation soulFire" },
+            { key = "wlDestro", scene = SCENES.wlDestro, name = L.WL_PAGE_DESTRO, icon = SI.wlDestro, text = L.CLASS_GUIDE_WL_DESTRO,
+                needs = "conflagrate shadowburn shadowAndFlame immolate" },
         } },
         { group = "priest", shared = L.CLASS_GUIDE_PRIEST_SHARED, specs = {
-            { key = "priestShadow", scene = SCENES.priestShadow, name = L.PRIEST_PAGE, icon = SI.priestShadow, text = L.CLASS_GUIDE_PRIEST_SHADOW },
-            { key = "healPriest", scene = SCENES.healPriest, name = L.HEAL_PRI_PAGE, icon = SI.healPriest, text = L.CLASS_GUIDE_HEAL_PRI },
+            { key = "priestShadow", scene = SCENES.priestShadow, name = L.PRIEST_PAGE, icon = SI.priestShadow, text = L.CLASS_GUIDE_PRIEST_SHADOW,
+                needs = "mindFlay mindBlast shadowWordDeath" },
+            { key = "healPriest", scene = SCENES.healPriest, name = L.HEAL_PRI_PAGE, icon = SI.healPriest, text = L.CLASS_GUIDE_HEAL_PRI,
+                needs = "innerFocus" },
         } },
     }
 end
@@ -472,6 +514,26 @@ ns.ClassGuide = setmetatable({
     sceneLater = L.CLASS_GUIDE_SCENE_LATER,
     subtitle = L.CLASS_GUIDE_SUBTITLE,
     totalSpecs = 27,
+    -- Whether a card, a chip or a warning of a scene is none of this player's: on the page of the spec that is played, without
+    -- what it needs, a chip where no fight has it. Another spec's page is an example.
+    Lacks = function(def, page)
+        local S = ns.Specs
+        if page ~= S.PlayerPage() then return false end
+        if def == "windfury" then
+            -- Windfury Weapon comes at 30, the tile of Stormstrike before it.
+            for _, id in ipairs({ 8232, 8235, 10486, 16362 }) do if ns.PlayerKnows(id) ~= false then return false end end
+            return true
+        end
+        if type(def) ~= "table" then return false end
+        if not def.needs then return def[1] ~= nil and S.HasChip(def[1]) == false end
+        if def.says and not ns.Intro.Says(page, def.says) then return true end
+        for key in def.needs:gmatch("%S+") do
+            local has
+            if key == "windfuryTotem" then has = ns.Reminders.HasTotem() elseif S.TALENTS[key] then has = S.Has(key) else has = S.Knows(key) end
+            if has == false then return true end
+        end
+        return false
+    end,
 }, {
     __index = function(t, k)
         if k == "classes" then

@@ -38,8 +38,8 @@ local C = {
     -- addon's fonts (Overpass, unscaled: RAKE 32.7 in 58 - 25, RIP 19.7 in 48 - 25, FF 13.9 in 44 - 25).
     CHIP_W = { faerie = 44, rake = 58, rip = 48 },
     CHIP_GAP = 4,
-    TAG_H = S.TILE.TAG_H or 18,
-    TAG_SIZE = S.TILE.TAG_SIZE or 12,
+    TAG_H = S.TILE.TAG_H,
+    TAG_SIZE = S.TILE.TAG_SIZE,
     ENERGY_AT = 0.50,
 }
 
@@ -106,78 +106,17 @@ local m = S.Module({
 FL.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
-local function TF(v)
-    if v == true then return "T" elseif v == false then return "F" end
-    return "?"
-end
+local Db, Num, TF = S.Db, S.Num, S.TF
 
 -- ---------------------------------------------------------------------------------------------
 -- /hc check's words (a copy of the report tells why the tile showed or not). Words, counts
 -- and settings only: no amount, no name, no protected value. The frames whose alpha a native curve sets (SHIFT) are
 -- never read back; their gate's last reason stands for them.
 -- ---------------------------------------------------------------------------------------------
-local function SpellWord(key, noCooldown)
-    local known = S.Knows(key)
-    if known ~= true then return known == false and "unknown" or "known?" end
-    local ready = not noCooldown and S.Ready(key) or nil
-    if ready == "cooling" then return "cd" end
-    local usable, noPower = S.Usable(key)
-    if usable == false then return noPower and "nopower" or "unusable" end
-    if S.InRange(key) == false then return "range" end
-    if usable == nil then return "usable?" end
-    if noCooldown or ready == "ready" then return "ready" end
-    return "cd?"
-end
+local SpellWord, Seen, Where = S.CastWord, S.Seen, S.PlaceWord
 
-local function Seen(f)
-    if not f then return "none" end
-    if not f:IsShown() then return "hidden" end
-    local get = f.GetAlpha
-    local a = type(get) == "function" and get(f) or nil
-    if a == nil then return "shown" end
-    if not Plain(a) then return "native" end
-    return a > 0 and "shown" or "a0"
-end
-
-local function Opts(add, defaults)
-    local db, diff = ns.db or {}, {}
-    for k, v in pairs(defaults) do
-        local now = db[k]
-        if now ~= nil and now ~= v then diff[#diff + 1] = k .. "=" .. tostring(now) end
-    end
-    table.sort(diff)
-    if #diff == 0 then add("opts=default") return end
-    add("opts:")
-    for _, d in ipairs(diff) do add(d) end
-end
-
-local function Where(a)
-    local db = ns.db or {}
-    local x, y = db[a.key .. "X"], db[a.key .. "Y"]
-    local moved = x ~= ns.DEFAULTS[a.key .. "X"] or y ~= ns.DEFAULTS[a.key .. "Y"]
-    return ("anchor=%s(%s,%s) w=%s%s"):format(moved and "moved" or "default", tostring(x), tostring(y),
-        tostring(a.w), a.pending and " pending" or "")
-end
-
-local saidA, saidB = {}, {}
--- Each fight notes its first decisions anew (OnCombat).
-local function Unsay() saidA, saidB = {}, {} end
-local function Say(slot, a, b)
-    if saidA[slot] == a and saidB[slot] == b then return end
-    saidA[slot], saidB[slot] = a, b
-    S.Note(m, slot .. " " .. tostring(a) .. (b ~= nil and (" " .. tostring(b)) or ""))
-end
-
-local errors = 0
-local function Fail(err)
-    errors = errors + 1
-    if not (type(ns.NoteError) == "function" and pcall(ns.NoteError, m.key, err)) then
-        S.lastError = m.key .. ": " .. tostring(err)
-    end
-end
+local journal = S.Journal(m)
+local Say, Unsay, Fail = journal.Say, journal.Unsay, journal.Fail
 
 function FL.TileOn()
     local db = Db()
@@ -190,7 +129,7 @@ function FL.TileOn()
     if S.Has("lacerate") or S.Has("primalBite") then return false end
     return S.Has("omenOfClarity")
 end
-local function TileOn() return ns.ClassDisplaysEnabled() and FL.TileOn() end
+local function TileOn() return S.Stands(m) and FL.TileOn() end
 
 local function InCatForm()
     local get = _G.GetShapeshiftForm
@@ -318,29 +257,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Native Clearcasting (16870) SHRED overlay & optional missing target debuffs (FF / Rake / Rip).
 -- ---------------------------------------------------------------------------------------------
--- The highlight round the card in the frame of a head the game or a curve shows, so that it comes and goes with the
--- word (b: the game's button, which plays it); its kind picked anew out of a fight only (SyncGateGlows).
-local function GateGlow(t, owner, b)
-    local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
-    host:SetAllPoints(t.main)
-    host:SetFrameLevel(t.main:GetFrameLevel() + 3)
-    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, t.main)
-    local kind, color = S.GlowKind(), S.GlowColor()
-    pick(kind, color)
-    t.gateGlows = t.gateGlows or {}
-    t.gateGlows[#t.gateGlows + 1] = pick
-    t.gateGlowKind, t.gateGlowColor = kind, color
-end
 
-local function SyncGateGlows(t)
-    if not (t and t.gateGlows) or S.Locked() then return end
-    local kind, color = S.GlowKind(), S.GlowColor()
-    if t.gateGlowKind == kind and t.gateGlowColor == color then return end
-    local all = true
-    for _, pick in ipairs(t.gateGlows) do if not pcall(pick, kind, color) then all = false end end
-    if all then t.gateGlowKind, t.gateGlowColor = kind, color end
-end
-FL.SyncGateGlows = SyncGateGlows
 
 local oocRetry = false
 local oocCc = S.OocPlaque({
@@ -352,9 +269,9 @@ FL.oocCc = oocCc
 
 local function AttachClearcasting(t)
     if t.oomBuilt or t.oomFailed then return end
-    if S.Locked() or (S.AurasClosed and S.AurasClosed()) then
+    if S.Locked() or S.AurasClosed() then
         t.oomPending = true
-        if not S.Locked() and not oocRetry and ns.After then
+        if not S.Locked() and not oocRetry then
             oocRetry = true
             ns.After(1, function()
                 oocRetry = false
@@ -387,7 +304,7 @@ local function AttachClearcasting(t)
                 b:EnableMouse(false)
                 local face, okTime, okBar = S.BindTimedPlaque(b, wrap, "SHRED", "twist", { over = "picture", picture = "shred" })
                 st.oomTime, st.oomBar = okTime, okBar
-                GateGlow(t, face, b)
+                S.GateGlow(t, face, b, t.main, t.main:GetFrameLevel() + 3)
             end,
         })
         if added == false then error("group refused") end
@@ -470,13 +387,7 @@ local function BuildTile(parent, isSample)
     S.CardOnly(t, { own = { shiftingPower = true }, keep = "shiftingPower", mate = "shred" })
     S.CardSides(t, "shiftingPower", "shred")
 
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "twist" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
+    S.HeadPlates(t, parent, { "wait", "twist" })
 
     if not isSample then
         -- SHIFT, shown by two curves one in the other (mana high, energy low), over SHRED: Shifting Power goes
@@ -494,7 +405,7 @@ local function BuildTile(parent, isSample)
         t.shiftReadyWrap, t.shiftManaWrap, t.shiftEnergyWrap = wraps[1], wraps[2], wraps[3]
         S.HeadFill(t.shiftEnergyWrap, K.PLAQUES.twist, "SHIFT", "picture")
         S.HeadPicture(t.shiftEnergyWrap, "shiftingPower")
-        GateGlow(t, t.shiftEnergyWrap)
+        S.GateGlow(t, t.shiftEnergyWrap, nil, t.main, t.main:GetFrameLevel() + 3)
     end
 
     -- The tile's size and its neighbours follow the highlight's kind (S.GlowRoom). The tile and the debuff windows
@@ -509,43 +420,20 @@ end
 FL.BuildTile = BuildTile
 
 local function Paint(t, word, palette, spell, now, isPreview)
-    local K = S.Kit()
-    local kind = palette or "wait"
-    if t.kind ~= kind then
-        for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind = kind
-        t.word = nil
-    end
-    if t.word ~= word or t.wordSpell ~= spell then
-        local p = t.plates[kind]
-        p.text.hpFull = nil
-        p.text:SetText(S.HeadWord(word, spell))
-        if K and K.FitPlaque then K.FitPlaque(p.text) end
-        t.word, t.wordSpell = word, spell
-    end
+    S.HeadSay(t, word, palette, spell)
     S.CardSpell(t.main, spell, not isPreview)
-    local shift = isPreview or S.Knows("shiftingPower") == true
+    local shift = isPreview and not TileOn() or S.Knows("shiftingPower") == true
     S.SideSpells(t, "shiftingPower", "shred", shift and not isPreview, false)
     S.Lit(t.main, now == true)
     S.Visible(t.flankL or t.main, shift)
     if t.flankL then
-        S.Visible(t.flankR, shift and (isPreview or S.Knows("shred") ~= false))
+        S.Visible(t.flankR, shift)
         S.Lit(t.flankL, isPreview or st.lastReady)
     end
     S.Lit(t.flankR or t.card.hpMate, isPreview or st.shred)
-    local glowKind, color = S.GlowKind(), S.GlowColor()
-    SyncGateGlows(t)
-    -- Laid anew only where the highlight's kind changed, and out of a fight (else SetSize and SetPoint of the frames
-    -- holding the game's containers run in a fight).
-    if t.Lay and t.layKind ~= glowKind and not S.Locked() then
-        local w = t.Lay()
-        if t.anchor then t.anchor.w = w end
-    end
-    local lit = now == true
-    if t.glowAt ~= lit or t.glowKind ~= glowKind or t.glowColor ~= color then
-        t.main.glow(lit and glowKind or "none", color)
-        t.glowAt, t.glowKind, t.glowColor = lit, glowKind, color
-    end
+    S.SyncGateGlows(t)
+    S.CardRelay(t)
+    S.GlowOn(t, now)
 end
 FL.Paint = Paint
 
@@ -637,6 +525,14 @@ local function RefreshDebuffs()
     end
 end
 
+-- An example's word, with Clearcasting's time on the Shred it makes free. d nil: takes that time away again.
+local function SayWord(t, d)
+    if d then Paint(t, d.state, d.palette, d.spell, true, true) end
+    local at, left = S.CARD.ROW and t.card.hpMate or t.main, d and d.left
+    if left or rawget(t, "hpLeft") then S.SetTime(at, left); S.SetRun(at, left and left / 15, "now") end
+    t.hpLeft = left
+end
+
 Update = function()
     if not S.Active(m) then return end
     local on = TileOn()
@@ -657,6 +553,7 @@ Update = function()
         if S.inCombat then Say("tile", st.tileWhy) end
         -- A free cast can outlast the run to the next mob. Keep the proc line, with no SHRED call until in reach.
         local shred = show and knowsShred and TargetEnemy() == true and not S.Far("shred")
+        SayWord(t)
         if t.oomWrap then S.Visible(t.oomWrap, shred) end
         if t.oomSide then S.Visible(t.oomSide, show and knowsShred and not shred) end
         st.shred = shred
@@ -669,16 +566,13 @@ Update = function()
             S.Visible(t.frame, true)
         elseif unlocked and on then
             HideShift(t, "ooc")
-            Paint(t, "SHIFT", "twist", "shiftingPower", true, true)
+            SayWord(t, S.Example("feral", S.WORDS.feral[1]))
             S.Visible(t.frame, true)
         else
             HideShift(t, S.inCombat and "form" or "ooc")
             S.Visible(t.frame, false)
         end
-        if t.Lay and t.layKind ~= S.GlowKind() and not S.Locked() then
-            local w = t.Lay()
-            if t.anchor then t.anchor.w = w end
-        end
+        S.CardRelay(t)
     else
         st.shown = false
     end
@@ -833,7 +727,7 @@ function m.Check(_, add)
     add("chipShow=" .. tostring(st.chipShow or "none") .. " " .. table.concat(wins, " "))
     add("chipPos=" .. table.concat(pos, " "))
     if tile then
-        add(("frame=%s glow=%s kind=%s shredWrap=%s"):format(Seen(tile.frame), TF(tile.glowAt),
+        add(("frame=%s glow=%s kind=%s shredWrap=%s"):format(Seen(tile.frame), TF(tile.glowOn),
             tostring(tile.glowKind or S.GlowKind()), tile.oomWrap and "built" or "none"))
         -- The card as painted, and the highlights in the heads the curves and the game show.
         add(("word=%s/%s spell=%s lit=%s gateGlow=%d"):format(tostring(tile.word or "-"), tostring(tile.kind or "-"),
@@ -843,32 +737,26 @@ function m.Check(_, add)
     else
         add("frame=none")
     end
-    add(Where(anchor))
-    Opts(add, m.defaults)
-    if errors > 0 then add("errors=" .. errors) end
+    add("anchor=" .. Where(anchor))
+    S.OptsLine(add, m.defaults)
+    if journal.errors > 0 then add("errors=" .. journal.errors) end
 end
 
 -- ---------------------------------------------------------------------------------------------
 -- Spec option page: DRUID -> Feral (Cat).
 -- ---------------------------------------------------------------------------------------------
 local function Sample(parent)
-    local K = S.Kit()
-    if not K then return nil end
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-    local t = BuildTile(holder, true)
-    if not t then return nil end
-    local function Refresh()
-        t.glowAt, t.layKind = nil, nil
-        Paint(t, "SHIFT", "twist", "shiftingPower", true, true)
-        f:SetSize(t.width, C.H)
-    end
-    Refresh()
-    f.tile, f.Refresh = t, Refresh
-    return f
+    return S.CardSample(parent, function(holder) return BuildTile(holder, true) end, function(t, d)
+        SayWord(t, d or S.WORDS.feral[1])
+    end, C.W, C.H, TileOn)
 end
+local Build = S.WordsOf(TileOn)
+S.Words("feral", {
+    { usual = true, state = "SHIFT", palette = "twist", spell = "shiftingPower", when = Build("shiftingPower"), "Low on Energy with mana to spare. Use Shifting Power.",
+        "Wenig Energie und genug Mana. Nutz Shifting Power." },
+    { state = "SHRED", palette = "twist", spell = "shred", left = 12, when = Build("omenOfClarity"),
+        "Clearcasting. This Shred is free.", "Freizaubern. Schreddern kostet jetzt nichts." },
+}, TileOn)
 FL.Sample = Sample
 
 S.Page({

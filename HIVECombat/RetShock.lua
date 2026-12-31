@@ -39,8 +39,8 @@ S.Text({
     RET_SHOCK_NAME = { "Holy Shock Tile", "Holy-Shock-Kachel" },
     RET_SHOCK_OPT = { "Holy Shock Tile", "Holy-Shock-Kachel" },
     RET_SHOCK_TIP = {
-        "FAVOR when Divine Favor and Holy Shock are ready, then CRIT SHOCK. Only without Unsealed Wrath.",
-        "FAVOR, wenn Göttliche Gunst und Heiliger Schock bereit sind, danach CRIT SHOCK. Nur ohne Unsealed Wrath.",
+        "FAVOR when Divine Favor and Holy Shock are ready, then CRIT. Only without Unsealed Wrath.",
+        "FAVOR, wenn Göttliche Gunst und Heiliger Schock bereit sind, danach CRIT. Nur ohne Unsealed Wrath.",
     },
     RET_VENG_OPT = { "Vengeance", "Rache" },
     RET_VENG_TIP = {
@@ -74,20 +74,14 @@ local m = S.Module({
 RS.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
-local function TF(v)
-    if v == true then return "T" elseif v == false then return "F" end
-    return "?"
-end
+local Db, Num, TF = S.Db, S.Num, S.TF
 local function MyClass()
     if S.inCombat and S.class then return S.class end
     return ns.PlayerClass() or S.class
 end
 
 local function RetDpsTalent()
-    if ns.PaladinRetDps and ns.PaladinRetDps() then return true end
+    if ns.PaladinRetDps() then return true end
     return S.Has("sealOfCommand")
 end
 
@@ -100,12 +94,15 @@ local function TileState()
     if MyClass() ~= "PALADIN" then return false, "class" end
     local v = Db().retShock
     if v == "off" then return false, "option:retShock" end
-    if v == "on" then return true, nil end
-    if (ns.TwistOn and ns.TwistOn() == true) or ns.wrathKnown == true or S.Has("unsealedWrath") then
+    if v == "on" then
+        if S.Talent("holyShock") == false then return false, "noTalent:holyShock" end
+        return true, nil
+    end
+    if (ns.TwistOn() == true) or ns.wrathKnown == true or S.Has("unsealedWrath") then
         return false, "twist"
     end
     if S.Has("holyShield") then return false, "prot" end
-    if ns.PaladinHolyHealer and ns.PaladinHolyHealer() == true then return false, "holyHealer" end
+    if ns.PaladinHolyHealer() == true then return false, "holyHealer" end
     local hs = S.Talent("holyShock")
     if hs == false then return false, "noTalent:holyShock" end
     if hs == nil then
@@ -140,18 +137,8 @@ function m.State()
     return TileState()
 end
 
-local said = {}
-local function Say(key, value)
-    if said[key] == value then return end
-    said[key] = value
-    S.Note(m, key .. "=" .. tostring(value))
-end
-
-local errors = 0
-local function Fail(err)
-    errors = errors + 1
-    if ns.NoteError then ns.NoteError("retShock", err) else S.lastError = "retShock: " .. tostring(err) end
-end
+local journal = S.Journal(m)
+local Say, Fail = journal.Say, journal.Fail
 
 local st = {
     shown = false,
@@ -178,26 +165,7 @@ local function SetSpellTex(field, id, fallback) S.Picture(field.icon, id, fallba
 -- ---------------------------------------------------------------------------------------------
 -- Native HELPFUL|PLAYER overlay for Divine Favor (20216): CRIT SHOCK + glow on Holy Shock.
 -- ---------------------------------------------------------------------------------------------
-local function GateGlow(t, owner, b, field)
-    local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
-    host:SetAllPoints(field)
-    host:SetFrameLevel(field:GetFrameLevel() + 3)
-    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, field)
-    local kind, color = S.GlowKind(), S.GlowColor()
-    pick(kind, color)
-    t.gateGlows = t.gateGlows or {}
-    t.gateGlows[#t.gateGlows + 1] = pick
-    t.gateGlowKind, t.gateGlowColor = kind, color
-    return host
-end
 
-local function SyncGateGlows(t)
-    if not (t and t.gateGlows) or S.Locked() then return end
-    local kind, color = S.GlowKind(), S.GlowColor()
-    if t.gateGlowKind == kind and t.gateGlowColor == color then return end
-    for _, pick in ipairs(t.gateGlows) do pcall(pick, kind, color) end
-    t.gateGlowKind, t.gateGlowColor = kind, color
-end
 
 local function AttachFavorProc(t)
     if t.procBuilt or t.procFailed then return end
@@ -231,7 +199,7 @@ local function AttachFavorProc(t)
                 face:SetFrameLevel(wrap:GetFrameLevel() + 1)
                 S.HeadFill(face, K.PLAQUES.twist, "CRIT SHOCK", "picture")
                 S.HeadPicture(face, C.SHOCK_ICON)
-                GateGlow(t, face, b, t.main)
+                S.GateGlow(t, face, b, t.main, t.main:GetFrameLevel() + 3)
             end,
         })
         if added == false then error("group refused") end
@@ -266,7 +234,7 @@ local function VengeanceConfigured()
     local db = Db()
     if MyClass() ~= "PALADIN" then return false end
     if db.retVengeance == false then return false end
-    if ns.PaladinHolyHealer and ns.PaladinHolyHealer() then return false end
+    if ns.PaladinHolyHealer() then return false end
     if ns.Healers and ns.Healers.SpecOn and ns.Healers.SpecOn("PALADIN") then return false end
     -- Prot/Ret hybrids with Vengeance (such as 0/21/30) get the native Vengeance tracker beside the Shield tile;
     -- deep Protection builds without Vengeance stay completely quiet.
@@ -278,8 +246,7 @@ local function VengeanceConfigured()
 end
 local function VengeanceWanted()
     if not (ns.ClassDisplaysOn() and VengeanceConfigured()) then return false end
-    if not (ns.TwistOn and ns.TwistOn()) and S.UnifiedCardOwns
-        and (S.UnifiedCardOwns("retShockTile") or S.UnifiedCardOwns("protShield")) then
+    if not ns.TwistOn() and (S.UnifiedCardOwns("retShockTile") or S.UnifiedCardOwns("protShield")) then
         return false
     end
     return true
@@ -313,6 +280,7 @@ local function AttachVengeance()
     local ok, err = pcall(function()
         local wrap = CreateFrame("Frame", "HIVECombatRetVengeance", UIParent)
         wrap:SetFrameStrata("MEDIUM")
+        wrap:SetFrameLevel(ns.Twist.BesideLevel(UIParent) + 1)
         wrap:SetSize(C.SIDE, C.SIDE)
         wrap:Show()
         wrap:SetAlpha(0)
@@ -330,7 +298,7 @@ local function AttachVengeance()
                 b:SetFrameLevel(box:GetFrameLevel() + 1)
                 b:SetAllPoints(box)
                 b:EnableMouse(false)
-                local obj = S.TimedStackFace(b, { size = C.SIDE, fillParent = true, foot = true, clockAbove = true, art = S.VENGEANCE_ART })
+                local obj = S.TimedStackFace(b, { size = C.SIDE, fillParent = true, foot = true, art = S.VENGEANCE_ART })
                 S.BindTimedStack(b, obj, { min = 1, max = 5 })
                 veng.face = obj
                 JoinVengeance()
@@ -360,7 +328,7 @@ anchor.enabled = function() return MyClass() == "PALADIN" and TileOn() end
 -- The movers' names clear the seal's caption over the tile as they do the highlight.
 anchor.over = function()
     local _, up = S.GlowRoom(C.ICON, C.H)
-    local seal = ns.SealChipOn and ns.SealChipOn() and ns.Twist and ns.Twist.SealTopHeight
+    local seal = ns.SealChipOn() and ns.Twist and ns.Twist.SealTopHeight
     return math.max(up or 0, seal and ns.Twist.SealTopHeight((RS.Size())) or 0)
 end
 RS.anchor = anchor
@@ -384,7 +352,7 @@ local function VengeanceHost(forUnlock)
         local f = (tile and tile.frame) or S.AnchorFrame(anchor)
         return f, "retShock", S.CardRoom(), true
     end
-    if ns.TwistOn and ns.TwistOn() then
+    if ns.TwistOn() then
         local mv = forUnlock and ns.Twist and ns.Twist.MoverFrame and ns.Twist.MoverFrame() or nil
         local f = (mv and mv:IsShown()) and mv or _G.HIVECombatTwist
         local gap = (ns.Twist and ns.Twist.SideGap and ns.Twist.SideGap()) or S.GlowRoom(C.ICON, C.H)
@@ -394,7 +362,7 @@ local function VengeanceHost(forUnlock)
         local pf, pgap, _, strike = ns.Prot.VengeanceDock(forUnlock)
         if pf then return pf, "prot", pgap, false, strike end
     end
-    if ns.SealChipOn and ns.SealChipOn() then
+    if ns.SealChipOn() then
         local mv = forUnlock and ns.Twist and ns.Twist.MoverFrame and ns.Twist.MoverFrame() or nil
         if mv and mv:IsShown() then return mv, "solo", 6, false end
         return _G.HIVECombatSealRoot, "solo", SoloSealGap(), false
@@ -402,7 +370,6 @@ local function VengeanceHost(forUnlock)
     return S.AnchorFrame(vengSideAnchor), "free", 0, false
 end
 
-vengSideAnchor.topExtra = function() return S.CARD.HEAD end
 vengSideAnchor.noHost = function()
     local host, kind = VengeanceHost(true)
     return not host or kind == "free"
@@ -410,9 +377,9 @@ end
 
 local function PlaceVengFrame(frame, forUnlock)
     if not frame or S.Locked() then return "none" end
-    local sc = (ns.TwistScale and ns.TwistScale()) or 1
+    local sc = ns.TwistScale()
     if frame.SetScale then frame:SetScale(sc) end
-    local side = S.SideDockMode and S.SideDockMode("retShockVeng") or "balanced"
+    local side = S.SideDockMode("retShockVeng") or "balanced"
     local host, kind, gap, hasSealLeft, strike = VengeanceHost(forUnlock)
     frame:ClearAllPoints()
     if side == "free" or kind == "free" or not host then
@@ -508,7 +475,7 @@ local function SyncIcons(t)
         SetSpellTex(t.card.hpMate, C.SHOCK_ICON, C.FAVOR_ICON)
         t.main.hpShown, t.card.hpMate.hpShown = "divineFavor", "holyShock"   -- which cooldown darkens which (S.Lit)
         t.main.hpAway = t.spell ~= "divineFavor"
-        t.glowPrevK = nil   -- the brackets with it
+        t.glowOn = nil   -- the brackets with it
     elseif t.spell ~= "divineFavor" then SetSpellTex(t.main, C.SHOCK_ICON, C.FAVOR_ICON) else SetSpellTex(t.main, C.FAVOR_ICON, C.SHOCK_ICON) end
     SetSpellTex(t.side, C.VENG_ICON, C.FAVOR_ICON)
 end
@@ -525,13 +492,7 @@ local function BuildTile(parent, isSample)
     S.CardShape(t.side)
     S.Lit(t.side, false)
 
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "now", "twist", "swing" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
+    S.HeadPlates(t, parent, { "wait", "now", "twist", "swing" })
 
     function t.Lay()
         local w = S.CardLay(t)
@@ -557,28 +518,12 @@ end
 RS.BuildTile = BuildTile
 
 local function Relay(t)
-    if t.Lay and t.layKind ~= S.GlowKind() and not S.Locked() then
-        local w = t.Lay()
-        if t.anchor then t.anchor.w = w end
-        if ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
-    end
+    if S.CardRelay(t) and ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
 end
 
 local function Paint(t, d)
-    local K = S.Kit()
-    local kind = d.palette or "wait"
-    if t.kind ~= kind then
-        for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind = kind
-        t.word = nil
-    end
-    if t.word ~= d.state or t.wordSpell ~= d.spell then
-        local p = t.plates[kind]
-        p.text.hpFull = nil
-        p.text:SetText(S.HeadWord(d.state, d.spell))
-        if K and K.FitPlaque then K.FitPlaque(p.text) end
-        t.word, t.wordSpell = d.state, d.spell
-    end
+    t.card.hpCools = d.cools
+    S.HeadSay(t, d.state, d.palette, d.spell)
     local spell = d.spell or "holyShock"
     if t.spell ~= spell then
         t.spell = spell
@@ -591,13 +536,8 @@ local function Paint(t, d)
     end
     S.Lit(t.main, d.lit == true)
     Relay(t)
-    SyncGateGlows(t)
-    local glowKind, color = S.GlowKind(), S.GlowColor()
-    if t.glowPrev ~= d.glow or t.glowPrevK ~= glowKind or t.glowPrevC ~= color then
-        t.glow = d.glow and glowKind or "none"
-        t.main.glow(t.glow, color)
-        t.glowPrev, t.glowPrevK, t.glowPrevC = d.glow, glowKind, color
-    end
+    S.SyncGateGlows(t)
+    S.GlowOn(t, d.glow)
 end
 RS.Paint = Paint
 
@@ -695,19 +635,18 @@ local SAMPLE_DEC = { state = "FAVOR", palette = "twist", spell = "divineFavor", 
 local function BuildVengSample(parent, withChrome)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(C.SIDE, C.SIDE)
-    if S.TimedStackFace then
-        f.face = S.TimedStackFace(f, {
-            size = C.SIDE, fillParent = true, art = S.VENGEANCE_ART, clockAbove = true, secs = "24", stacks = 5, barShare = 0.8, foot = true,
-        })
-    end
-    if withChrome and ns.UI and ns.UI.MoverChrome then
+    f:SetFrameLevel(ns.Twist.BesideLevel(parent))
+    f.face = S.TimedStackFace(f, {
+        size = C.SIDE, fillParent = true, art = S.VENGEANCE_ART, secs = "24", stacks = 5, barShare = 0.8, foot = true,
+    })
+    if withChrome then
         local cf = CreateFrame("Frame", nil, f)
         cf:SetAllPoints(f)
         cf:SetFrameLevel(f:GetFrameLevel() + 4)
         cf:EnableMouse(true)
         f.chromeFrame = cf
         f.chrome = ns.UI.MoverChrome(cf, {
-            label = L.ANCHOR_SIDE_VENG or "Vengeance", over = vengSideAnchor.topExtra,
+            label = L.ANCHOR_SIDE_VENG or "Vengeance",
             tabSide = "above",
             tip = L.MOVER_DOCKED_TIP,
         })
@@ -737,7 +676,7 @@ local function SyncUnlockVengeance(show)
                 unlockVeng.chromeFrame:EnableMouse(docked)
             end
             unlockVeng:Show()
-            if ns.unlocked == true and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+            if ns.unlocked == true then pcall(ns.UI.LayMoverTabs) end
         end
     elseif unlockVeng then
         if unlockVeng.chromeFrame then unlockVeng.chromeFrame:Hide() end
@@ -750,7 +689,7 @@ local function SyncUnlockExtras(t, show)
     if not (ns.Twist and ns.Twist.UpdateSampleSeal) then return end
     if show or t.unlockSeals then
         t.unlockSeals = t.unlockSeals or {}
-        local wantSeal = show and ns.SealChipOn and ns.SealChipOn()
+        local wantSeal = show and ns.SealChipOn()
         ns.Twist.UpdateSampleSeal(t.unlockSeals, t.parent, t.parent, wantSeal, false, t.width, C.H)
     end
 end
@@ -786,7 +725,7 @@ local function Update(preOn, fromTick)
     end
     if t.procWrap then S.Visible(t.procWrap, false) end
     if unlocked and on then
-        Paint(t, SAMPLE_DEC)
+        Paint(t, S.Example("retShock", SAMPLE_DEC))
         SyncUnlockExtras(t, true)
         S.Visible(t.frame, true)
     else
@@ -904,15 +843,7 @@ function m.OnProfile()
     if ns.Hammer and ns.Hammer.Update then pcall(ns.Hammer.Update) end
 end
 
-local function Vis(f)
-    if not f then return "-" end
-    local okS, shown = pcall(f.IsShown, f)
-    local okA, alpha = pcall(f.GetAlpha, f)
-    if not (okS and Plain(shown)) then return "?" end
-    if shown ~= true then return "F" end
-    if okA and Plain(alpha) and type(alpha) == "number" then return alpha > 0 and "T" or "F" end
-    return "T"
-end
+local Vis = S.Vis
 
 local function SpellWord(key)
     if S.Knows(key) ~= true then return "unk" end
@@ -930,7 +861,7 @@ local function BoxState(built, failed, pending, why)
     return "none"
 end
 
-local function Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
+local Coord = S.Coord
 
 function m.Check(_, add)
     local db = Db()
@@ -973,7 +904,7 @@ function m.Check(_, add)
             tostring(veng.hostKind or "-"),
             TF(veng.enabled == true or hosted), visStr))
     end
-    if errors > 0 then add("errors=" .. errors) end
+    if journal.errors > 0 then add("errors=" .. journal.errors) end
 end
 
 -- Sample for Options Tile look, Retribution stage, and ClassGuide.
@@ -985,12 +916,14 @@ function RS.Sample(parent, withSeal)
     holder:SetSize(C.W, C.H)
     local t = BuildTile(holder, true)
     if not t then return nil end
+    t.mine = TileOn
     local vengSample = BuildVengSample(f)
-    local sealSamples = {}
+    local sealSamples, said = {}, nil
     local function Refresh()
-        t.glowPrevK, t.layKind = nil, nil
-        Paint(t, SAMPLE_DEC)
-        local wantVeng = Db().retVengeance ~= false
+        t.glowOn, t.layKind = nil, nil
+        Paint(t, said or SAMPLE_DEC)
+        -- On one's own page where a fight has it, on another build's as set.
+        local wantVeng = Db().retVengeance ~= false and (not TileOn() or VengeanceWanted())
         vengSample:SetShown(wantVeng)
         local wantSeal = withSeal and ns.Twist and ns.Twist.SealSample and Db().sealChip ~= false
         local leftPad, topPad = 0, 0
@@ -1013,7 +946,22 @@ function RS.Sample(parent, withSeal)
     end
     Refresh()
     f.tile, f.veng, f.Refresh = t, vengSample, Refresh
+    function f.Say(d) said = d; Refresh() end
     return f
 end
+local Build = S.WordsOf(TileOn)
+local function NoFavor() return TileOn() and not S.Has("divineFavor") end
+S.Words("retShock", {
+    { state = "WAIT", palette = "wait", spell = "holyShock", sample = true, "Holy Shock is on cooldown.", "Heiliger Schock hat noch Abklingzeit." },
+    { state = "SHOCK", palette = "now", spell = "holyShock", lit = true, sample = true, when = NoFavor, "Holy Shock is ready.", "Heiliger Schock ist bereit." },
+    { state = "SHOCK", palette = "now", spell = "holyShock", lit = true, sample = true, cools = "divineFavor", when = Build("divineFavor"),
+        "Holy Shock is ready, but Divine Favor isn't.", "Heiliger Schock ist bereit, Göttliche Gunst aber nicht." },
+    { usual = true, state = "FAVOR", palette = "twist", spell = "divineFavor", lit = true, glow = true, sample = true, when = Build("divineFavor"),
+        "Divine Favor and Holy Shock are both ready. Favor first.",
+        "Göttliche Gunst und Heiliger Schock sind bereit. Erst die Gunst." },
+    { state = "CRIT SHOCK", palette = "twist", spell = "holyShock", lit = true, glow = true, sample = true, when = Build("divineFavor"),
+        "Divine Favor is up. This Holy Shock will crit.",
+        "Göttliche Gunst läuft. Dieser Heilige Schock trifft kritisch." },
+}, TileOn)
 
 return RS

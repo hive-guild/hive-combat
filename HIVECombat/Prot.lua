@@ -75,7 +75,7 @@ local C = {
     H = S.CARD.H, ICON_W = S.CARD.W, FIELD = S.CARD.FIELD, GAP = -1,
     SEAL_W = S.CARD.FIELD,
     -- Figures on the fields as large as the twist tile's (its seconds, Twist.lua M.TIME_SIZE) and every tile's stacks.
-    TIME_SIZE = 16, STACK_SIZE = S.TILE.STACK_SIZE or 16,
+    TIME_SIZE = 16, STACK_SIZE = S.TILE.STACK_SIZE,
     LABEL_H = S.TILE.LABEL_H, LABEL_SIZE = S.TILE.LABEL_SIZE,
 }
 C.BODY_W = S.CARD.T
@@ -84,11 +84,8 @@ C.BODY_W = S.CARD.T
 C.TAUNT_F = 28
 C.TAUNT_W, C.TAUNT_ONE, C.TAUNT_H = 2 * C.TAUNT_F, 48, C.TAUNT_F + (S.CARD.ROW and 20 or S.CARD.H - S.CARD.FIELD)
 
--- The tokens (UI.COLOR, UI.SIGNAL), the old values where UI.lua is missing.
 local UI = ns.UI
-local INK = S.INK   -- a notice's ground, obsidian (UI.COLOR.ink; its fallback in Specs.lua)
-local BLUE_TEXT = UI and UI.SIGNAL and UI.SIGNAL.guard.text or { 0.62, 0.84, 1.00 }  -- the low mana notice
-local CARD_EMBER = (ns.UI and ns.UI.COLOR and ns.UI.COLOR.cardEmber) or { 1.000, 0.420, 0.478 }   -- the one card ember
+local CARD_EMBER = UI.COLOR.cardEmber   -- the one card ember
 
 -- The buffs of every seal, every rank (as Twist.lua's SEAL_FAMILIES, which is local there): the seal
 -- field draws whichever is up, and a cast of any other seal than Fury ends Fury's taunt.
@@ -245,7 +242,7 @@ S.SoundRow({ key = "sndShieldDown", label = "SND_SHIELD_DOWN", tip = "SND_SHIELD
 S.SoundRow({ key = "sndTauntMissed", label = "SND_TAUNT_MISSED", tip = "SND_TAUNT_MISSED_TIP", group = "paladin", section = "SEC_PROT" })
 S.SoundRow({ key = "sndThreatWarn", label = "TANK_SND_THREAT", tip = "TANK_SND_THREAT_TIP", group = "paladin", section = "SEC_PROT" })
 
-local function Db() return ns.db or {} end
+local Db = S.Db
 
 -- Consistent Auto / On / Off tile mode (legacy true -> "auto", false -> "off").
 local function TileMode(v)
@@ -467,12 +464,6 @@ end
 -- ---------------------------------------------------------------------------------------------
 local function Kit() return S.Kit() end
 
-local function Solid(parent, layer, color, alpha)
-    local t = parent:CreateTexture(nil, layer)
-    t:SetColorTexture(color[1], color[2], color[3], alpha or 1)
-    return t
-end
-
 local function Text(parent, size, color, flags)
     local fs = parent:CreateFontString(nil, "OVERLAY")
     ns.SetFont(fs, size, flags or "OUTLINE")
@@ -531,6 +522,13 @@ local function RedoubtWanted(mode)
     return S.Has("redoubt") and (S.Has("reckoning") or not ProtVengeanceWant(mode))
 end
 local JoinReckoning       -- the game's own field of it, one piece with what stands beside it
+
+-- The page shows the strikes and Swift Judgement to a player of another build, a Holy Shield player's own where learned.
+local function Example(face) return face.isPageSample == true and not S.Has("holyShield") end
+-- Vengeance has its place there for a Holy Shield player without Shieldsworn.
+local function PageVengeance(face)
+    return face.isPageSample == true and not face.hasStrike and S.Has("vengeance") and Db().retVengeance ~= false
+end
 
 local function ShieldFace(parent, sealParent, isPageSample)
     local kit = Kit()
@@ -637,8 +635,7 @@ local function ShieldFace(parent, sealParent, isPageSample)
     -- Respects tileSideDock (balanced/right: seal left, auras right; left: mirrored; free: independent anchor)
     -- with fixed Redoubt -> Vengeance order matching the live FlowLayout.
     function face.Lay()
-        -- Show the full kit to players browsing another build. A Holy Shield player sees their own layout.
-        local sw = HasShieldsworn() or (face.isPageSample and not S.Has("holyShield"))
+        local sw = HasShieldsworn() or Example(face)
         face.hasStrike = sw
         local side = S.CardRoom()
         -- The card on the anchor's middle, so on the class's main axis, whatever stands beside it.
@@ -650,7 +647,7 @@ local function ShieldFace(parent, sealParent, isPageSample)
         if face.marks then face.marks.On(sw) end
         local db = Db()
         local aurasOn = db.protAuras == true
-        local redoubtShow = aurasOn and (face.isPageSample or RedoubtWanted()) or (face.isPageSample and not sw and S.Has("vengeance"))
+        local redoubtShow = aurasOn and (face.isPageSample or RedoubtWanted()) or PageVengeance(face)
         local reckShow = aurasOn and ((face.isPageSample and sw) or (not face.isPageSample and S.Has("reckoning")))
         local activeList, inactiveList = {}, {}
         if redoubtShow then activeList[#activeList + 1] = face.redoubt else inactiveList[#inactiveList + 1] = face.redoubt end
@@ -706,7 +703,7 @@ local function ShieldFace(parent, sealParent, isPageSample)
             if key ~= "reck" and vengShow and redoubtShow then
                 S.PictureDone(pic)
                 pic:SetColorTexture(1, 1, 1, 1)
-                if ns.UI and ns.UI.Blend then ns.UI.Blend(pic, kit.TRACK, kit.RAISED) end
+                ns.UI.Blend(pic, kit.TRACK, kit.RAISED)
             elseif key == "veng" then
                 pic:SetTexture(S.VENGEANCE_ART)
             else
@@ -780,10 +777,10 @@ local function SealFace(parent)
     icon:SetPoint("TOPLEFT", 1, -1)
     icon:SetPoint("BOTTOMRIGHT", -1, 1)
     icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-    if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(parent, icon, 1) end
+    ns.UI.IconVignette(parent, icon, 1)
     -- The seconds in the middle, by the figures' own middle (UI.FigureDrop).
     local time = Text(parent, S.CARD.TIME, { 1, 1, 1 })
-    time:SetPoint("CENTER", parent, "CENTER", 0, ns.UI and ns.UI.FigureDrop and ns.UI.FigureDrop(S.CARD.TIME) or 0)
+    time:SetPoint("CENTER", parent, "CENTER", Kit().TEXT_NUDGE, ns.UI.FigureDrop(S.CARD.TIME))
     time:SetJustifyH("CENTER")
     return icon, time
 end
@@ -798,22 +795,16 @@ local function ReckFace(parent)
     icon:SetPoint("TOPLEFT", 1, -1)
     icon:SetPoint("BOTTOMRIGHT", -1, 1)
     icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-    if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(parent, icon, 1) end
+    ns.UI.IconVignette(parent, icon, 1)
     return icon, cell
 end
 
--- A sample's stack in its corner chip (UI.CountChip), or the figure alone where UI.lua is missing.
+-- A sample's stack in its corner chip (UI.CountChip).
 local function SampleCount(parent, n)
-    if ns.UI and ns.UI.CountChip then
-        local chip = ns.UI.CountChip(parent, { field = parent, up = S.CARD.COUNT, plain = true })
-        S.CardCount(chip)
-        chip:SetCount(n)
-        return chip.text, chip
-    end
-    local count = Text(parent, C.STACK_SIZE, { 1, 1, 1 })
-    count:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -2, 2)
-    count:SetText(tostring(n))
-    return count
+    local chip = ns.UI.CountChip(parent, { field = parent, up = S.CARD.COUNT, plain = true })
+    S.CardCount(chip)
+    chip:SetCount(n)
+    return chip.text, chip
 end
 
 -- The taunt tile's face, a small card: Judgement and Swift Judgement, equal, under one TAUNT (gold: ready; under the off-tank's
@@ -941,7 +932,7 @@ ProtVengeanceWant = function(mode)
     if not TileWanted("protShield") then return false end
     -- Mirror RetShock.VengeanceHost priority: RetShock tile and Unsealed Wrath Twist tile take precedence
     -- over Prot even when a Ret player manually forces protShield = "on".
-    if ns.TwistOn and ns.TwistOn() then return false end
+    if ns.TwistOn() then return false end
     if ns.RetShock and type(ns.RetShock.TileOn) == "function" and ns.RetShock.TileOn() then return false end
     return ns.RetShock ~= nil and type(ns.RetShock.VengeanceConfigured) == "function"
         and ns.RetShock.VengeanceConfigured() == true
@@ -1070,7 +1061,7 @@ local function BuildAuraFlow(host)
                 b:SetSize(step, C.FIELD)
                 b:EnableMouse(false)
                 local curAlign = natives.flowAlign or align
-                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign, foot = true, clockAbove = true })
+                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign, foot = true })
                 local chip, _, took = S.BindTimedStack(b, obj, { min = 1, max = 5 })
                 RegFace(rFaces, obj.frame, b, obj.cell)
                 natives.redoubtChip = chip and (took and "native" or "refused") or "none"
@@ -1086,7 +1077,7 @@ local function BuildAuraFlow(host)
                 b:SetSize(step, C.FIELD)
                 b:EnableMouse(false)
                 local curAlign = natives.flowAlign or align
-                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign, foot = true, clockAbove = true, art = S.VENGEANCE_ART })
+                local obj = S.TimedStackFace(b, { size = C.FIELD, align = curAlign, foot = true, art = S.VENGEANCE_ART })
                 local chip, _, took = S.BindTimedStack(b, obj, { min = 1, max = 5 })
                 RegFace(vFaces, obj.frame, b, obj.cell)
                 natives.vengChip = chip and (took and "native" or "refused") or "none"
@@ -1148,16 +1139,9 @@ local function Natives(face)
         local flowOk = face.auraFlow and BuildAuraFlow(face.auraFlow) and natives.flowActive == true
         if not flowOk then
             natives.redoubt = natives.redoubt or Container(face.redoubt, S.RANKS.redoubtBuff, function(button)
-                if S.TimedStackFace and S.BindTimedStack then
-                    local obj = S.TimedStackFace(button, { size = C.FIELD, fillParent = true, foot = true, clockAbove = true })
-                    local chip, _, took = S.BindTimedStack(button, obj, { min = 1, max = 5 })
-                    natives.redoubtChip = chip and (took and "native" or "refused") or "none"
-                else
-                    local icon = ReckFace(button)
-                    button:SetIcon(icon)
-                    local chip, _, took = S.NativeCount(button, button, { min = 1, max = 5 })
-                    natives.redoubtChip = chip and (took and "native" or "refused") or "none"
-                end
+                local obj = S.TimedStackFace(button, { size = C.FIELD, fillParent = true, foot = true })
+                local chip, _, took = S.BindTimedStack(button, obj, { min = 1, max = 5 })
+                natives.redoubtChip = chip and (took and "native" or "refused") or "none"
             end)
         end
         natives.reck = natives.reck or Container(face.reck, S.RANKS.reckoningBuff, function(button)
@@ -1170,14 +1154,9 @@ local function Natives(face)
             JoinReckoning()
             button:SetIcon(icon)
             local count
-            if ns.UI and ns.UI.CountChip then
-                local chip = ns.UI.CountChip(gate, { field = gate, up = S.CARD.COUNT, plain = true })
-                count = S.CardCount(chip).text
-                natives.reckChip = "native"
-            else
-                count = Text(gate, C.STACK_SIZE, { 1, 1, 1 })
-                count:SetPoint("BOTTOMRIGHT", gate, "BOTTOMRIGHT", -2, 2)
-            end
+            local chip = ns.UI.CountChip(gate, { field = gate, up = S.CARD.COUNT, plain = true })
+            count = S.CardCount(chip).text
+            natives.reckChip = "native"
             if not pcall(button.SetApplicationCount, button, count, {}) then button:SetApplicationCount(count) end
             button:SetApplicationBar(gate, { minApplications = 2, maxApplications = 4 })
         end)
@@ -1241,7 +1220,6 @@ manaAnchor.enabled = function() return Active() and ManaShare() > 0 end
 local aurasAnchor = S.SideAnchor("protAurasDock", L.ANCHOR_SIDE_PROTAURAS or "Redoubt & Reckoning", 150, -205, C.FIELD * 2 + C.GAP, C.FIELD, m, function()
     return ShieldOn() and Db().protAuras ~= false and (S.Has("redoubt") or S.Has("reckoning"))
 end)
-aurasAnchor.topExtra = function() return S.CARD.HEAD end
 P.aurasAnchor = aurasAnchor
 local holyAnchor = S.SideAnchor("holySpellsDock", L.ANCHOR_SIDE_HOLY or "Holy spells", 150, -275, C.FIELD * 3 + 6, C.FIELD, m, function()
     return ns.sealClass == true and ns.Hammer.SampleWidth() > 0
@@ -1298,7 +1276,7 @@ function P.Relay()
         if face then
             face.Lay()
             if face.Refresh then face.Refresh() end
-            if face.host then face.host:SetSize(face.anchorWidth or face.width, C.H) end
+            if face.host then face.host:SetSize(face.anchorWidth or face.width, (kind == "shield" and shieldAnchor or tauntAnchor).h) end
         end
     end
     if not S.Locked() then
@@ -1367,13 +1345,13 @@ local function Sample(anchor, kind)
         else
             face.frame:SetAllPoints(f)
         end
-        f:SetSize(face.anchorWidth or face.width, C.H)
         if kind == "shield" then PaintShieldSample(face) else PaintTauntSample(face) end
+        f:SetSize(face.anchorWidth or face.width, anchor.h)
         unlocked[kind] = face
     elseif kind == "shield" and unlocked[kind] and unlocked[kind].Lay and not S.Locked() then
         unlocked[kind].Lay()
         if unlocked[kind].Refresh then unlocked[kind].Refresh() end
-        f:SetSize(unlocked[kind].anchorWidth, C.H)
+        f:SetSize(unlocked[kind].anchorWidth, anchor.h)
     end
     return unlocked[kind]
 end
@@ -1396,42 +1374,14 @@ local function ManaPlate()
     local holder = S.AnchorFrame(manaAnchor)
     local tex = Texture(20186)
     local plate
-    if ns.UI and ns.UI.Notice then
-        plate = ns.UI.Notice(holder, { pop = false, alone = true })
-        local w = plate:SetNotice("LOW MANA", nil, "guard", tex)
-        plate:SetWidth(w)
-        plate:SetPoint("CENTER", holder, "CENTER", 0, 0)
-        plate.hpNotice = true
-        -- The anchor as large as the notice: its mover frames exactly what stands.
-        manaAnchor.w, manaAnchor.h = w, ns.UI.NOTICE.H
-        holder:SetSize(w, ns.UI.NOTICE.H)
-    else
-        plate = CreateFrame("Frame", nil, holder)
-        plate:SetAllPoints(holder)
-        Solid(plate, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-        local inner = Solid(plate, "BORDER", INK)
-        inner:SetPoint("TOPLEFT", 1, -1)
-        inner:SetPoint("BOTTOMRIGHT", -1, 1)
-        local word = Text(plate, 14, BLUE_TEXT, "")
-        if tex then
-            local ib = CreateFrame("Frame", nil, plate)
-            ib:SetSize(18, 18)
-            ib:SetPoint("LEFT", plate, "LEFT", 3, 0)
-            Solid(ib, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
-            local ic = ib:CreateTexture(nil, "ARTWORK")
-            ic:SetPoint("TOPLEFT", 1, -1)
-            ic:SetPoint("BOTTOMRIGHT", -1, 1)
-            ic:SetTexture(tex)
-            ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-            plate.iconBox, plate.icon = ib, ic
-            word:SetPoint("LEFT", ib, "RIGHT", 6, -1)
-        else
-            word:SetPoint("LEFT", plate, "LEFT", 8, -1)
-        end
-        -- The word alone (no advice on Consecration beside it).
-        word:SetText("LOW MANA")
-        plate.text = word
-    end
+    plate = ns.UI.Notice(holder, { pop = false, alone = true })
+    local w = plate:SetNotice("LOW MANA", nil, "guard", tex)
+    plate:SetWidth(w)
+    plate:SetPoint("CENTER", holder, "CENTER", 0, 0)
+    plate.hpNotice = true
+    -- The anchor as large as the notice: its mover frames exactly what stands.
+    manaAnchor.w, manaAnchor.h = w, ns.UI.NOTICE.H
+    holder:SetSize(w, ns.UI.NOTICE.H)
     plate:SetAlpha(0)
     holder:Hide()
     mana.frame = plate
@@ -1534,7 +1484,7 @@ local function SealShown()
     -- The twist tile's seal display shows the same seal from the same buff (Twist.lua, ApplySeal): while
     -- it is on, the shield tile has no field of its own, so the seal does not stand twice.
     local db = Db()
-    local twistOn = ns.TwistOn and ns.TwistOn() or (db.twist == true)
+    local twistOn = ns.TwistOn() or (db.twist == true)
     return not (twistOn and db.sealChip == true)
 end
 P.SealShown = SealShown
@@ -1775,28 +1725,24 @@ P.Update = function() Update() end
 
 -- A state that can stand: with Shieldsworn the spell block and Holy Strike's cooldown run from the same strike
 -- (STRIKE lit beside SPELL BLOCK 3 cannot be).
+-- How many strikes the marks count: as set, and two on the page of a build that is not played.
+local function Aims() return HasShieldsworn() and Target() or 2 end
 PaintShieldSample = function(face)
     face.SetHead("STRIKE 3", "wait", 3)
     Glowing(face.strikeGlow, false)
     S.SetTime(face.hs, 6)
     S.SetCount(face.hs, 3)
-    face.SetDots(2, 1)
+    face.SetDots(Aims(), Aims() - 1)
     S.Lit(face.strike, false)
     local icon, time = SealFace(face.seal)
     face.seal.hpCardW = C.FIELD
     icon:SetTexture(Texture(20423))
     time:SetText("21")
-    if S.TimedStackFace then
-        local rFace = S.TimedStackFace(face.redoubt, { foot = true, clockAbove = true,
-            size = C.FIELD, fillParent = true, icon = 20128, secs = "8", stacks = 4, barShare = 0.8,
-        })
-        face.redoubtFace = rFace
-        face.redoubtCount = rFace.chip and rFace.chip.text or nil
-    else
-        local dIcon = ReckFace(face.redoubt)
-        dIcon:SetTexture(Texture(20128))
-        face.redoubtCount = SampleCount(face.redoubt, 4)
-    end
+    local rFace = S.TimedStackFace(face.redoubt, { foot = true,
+        size = C.FIELD, fillParent = true, icon = 20128, secs = "8", stacks = 4, barShare = 0.8,
+    })
+    face.redoubtFace = rFace
+    face.redoubtCount = rFace.chip and rFace.chip.text or nil
     local rIcon, rCell = ReckFace(face.reck)
     rIcon:SetTexture(Texture(20177))
     face.reckCount = SampleCount(face.reck, 2)
@@ -1808,12 +1754,14 @@ PaintShieldSample = function(face)
         Kit().Join(rCell, face.reck, not alone and side or nil, true)
     end
     face.Lay()
+    local said
+    function face.Say(d) said = d; face.Refresh() end
     face.Refresh = function()
         local db = Db()
         local sw = face.hasStrike
         Glowing(face.strikeGlow, false)
         if sw then
-            face.SetDots(2, 1)
+            face.SetDots(Aims(), Aims() - 1)
             S.Lit(face.strike, false)
         end
         local sealOn, aurasOn = face.isPageSample or SealShown(), db.protAuras == true
@@ -1821,18 +1769,65 @@ PaintShieldSample = function(face)
         if face.sealShown ~= sealOn then face.sealShown = sealOn; face.Lay() end
         if sw then face.SetHead("STRIKE 3", "wait", 3) else face.SetHead("SHIELD", "run") end
         if sw and not face.blockOn then S.SetTime(face.strike, 3) end
-        face.redoubt:SetShown((face.isPageSample and not sw and S.Has("vengeance")) or (aurasOn and (face.isPageSample or RedoubtWanted())))
+        face.redoubt:SetShown(PageVengeance(face) or aurasOn and (face.isPageSample or RedoubtWanted()))
         face.reck:SetShown(aurasOn and (face.isPageSample and sw or not face.isPageSample and S.Has("reckoning")))
         if face.isPageSample and face.redoubtFace then
-            local hybrid = not sw and S.Has("vengeance")
+            local hybrid = PageVengeance(face)
             face.redoubtFace.icon:SetTexture(hybrid and S.VENGEANCE_ART or Texture(20128))
             face.redoubtFace.secs:SetText(hybrid and "24" or "8")
             face.redoubtFace.chip:SetCount(hybrid and 5 or 4)
         end
         S.SetCount(face.hs, db.protCharges ~= false and 3 or nil)
+        S.SetTime(face.hs, 6)
+        S.Lit(face.hs, true)
+        Glowing(face.hsGlow, false)
+        if not said then return end
+        face.SetHead(said.state, said.palette, said.block)
+        if sw then
+            S.SetTime(face.strike, said.strike)
+            face.SetDots(Aims(), said.done and Aims() or 0)
+            S.Lit(face.strike, said.lit == "strike")
+        end
+        Glowing(face.strikeGlow, sw and said.lit == "strike")
+        Glowing(face.hsGlow, said.lit == "hs")
+        S.SetTime(face.hs, said.left)
+        S.SetCount(face.hs, said.left and db.protCharges ~= false and said.charges or nil)
     end
     face.Refresh()
 end
+-- Without Shieldsworn there are no strikes to fit in: Holy Shield alone, and what is left of it.
+local function Alone() return S.Has("holyShield") == true and not HasShieldsworn() end
+local function Strikes() return not Alone() end
+local function Counted(way) return function() return way() and Db().protCharges ~= false end end
+local function Two() return Strikes() and Aims() == 2 end
+local function One() return Strikes() and Aims() == 1 end
+local function Blocked(way, on) return function() return way() and (Db().protBlock ~= false) == on end end
+-- done: a second after the last strike, which is due 1.5 s after the shield (Two: and once more 6 s later) at the earliest.
+S.Words("prot", {
+    { usual = true, state = "SHIELD", palette = "twist", lit = "hs", when = Alone, "Holy Shield is ready. Cast it.", "Heiliger Schild ist bereit. Wirke ihn." },
+    { state = "SHIELD", palette = "run", left = 4.6, charges = 2, when = Counted(Alone), "Your shield is up, with its seconds and the blocks left.",
+        "Dein Schild steht. Du siehst seine Sekunden und die übrigen Blocks." },
+    { state = "SHIELD", palette = "run", left = 4.6, when = function() return Alone() and Db().protCharges == false end,
+        "Your shield is up. The number is how many seconds it has left.", "Dein Schild steht. Die Zahl zeigt, wie viele Sekunden noch." },
+    { state = "SHIELD ?", palette = "wait", left = 4.6, when = Alone, "The addon missed a hit, so it can't tell how many blocks are left.",
+        "Dem Addon fehlt ein Treffer. Wie viele Blocks übrig sind, weiß es deshalb nicht." },
+    { usual = true, state = "SHIELD x2", palette = "twist", lit = "hs", when = Two, "Cast Holy Shield now and two Holy Strikes fit into it.",
+        "Wirke jetzt Heiligen Schild, dann passen zwei Holy Strikes hinein." },
+    { state = "SHIELD", palette = "amber", lit = "hs", when = Two, "Holy Shield is ready, but only one Holy Strike would fit into it.",
+        "Heiliger Schild ist bereit, aber es passt nur ein Holy Strike hinein." },
+    { usual = true, state = "SHIELD", palette = "twist", lit = "hs", when = One, "Holy Shield is ready. Cast it.", "Heiliger Schild ist bereit. Wirke ihn." },
+    { state = "STRIKE", palette = "twist", lit = "strike", left = 9.1, charges = 4, when = Strikes, "Holy Strike is ready and your shield is still up.",
+        "Holy Strike ist bereit, und dein Schild steht noch." },
+    { state = "SHIELD", palette = "run", left = 1.5, charges = 2, done = true, block = 5, strike = 5, when = Blocked(Two, true),
+        "Both strikes are in. The blue line is your spell block.",
+        "Beide Schläge sind drin. Die blaue Linie ist dein Zauberblock." },
+    { state = "SHIELD", palette = "run", left = 1.5, charges = 2, done = true, strike = 5, when = Blocked(Two, false),
+        "Both strikes are in. Your shield is still up.", "Beide Schläge sind drin. Dein Schild steht noch." },
+    { state = "SHIELD", palette = "run", left = 7.5, charges = 2, done = true, block = 5, strike = 5, when = Blocked(One, true),
+        "Your strike is in. The blue line is your spell block.", "Dein Schlag ist drin. Die blaue Linie ist dein Zauberblock." },
+    { state = "SHIELD", palette = "run", left = 7.5, charges = 2, done = true, strike = 5, when = Blocked(One, false),
+        "Your strike is in. Your shield is still up.", "Dein Schlag ist drin. Dein Schild steht noch." },
+})
 
 PaintTauntSample = function(face)
     face.Refresh = function()
@@ -1841,7 +1836,7 @@ PaintTauntSample = function(face)
         Glowing(face.glow, true, off and "ember" or nil)
         -- As the tile will stand: Swift Judgement only where learned, as the spell group's anchor; it
         -- waits (its 60 s), its time in the middle.
-        local swift = Db().protSwift ~= false and (face.isPageSample or S.Has("swiftJudgement"))
+        local swift = Db().protSwift ~= false and (Example(face) or S.Has("swiftJudgement"))
         if face.swiftOn ~= swift then face.swiftOn = swift; face.Lay() end
         S.Lit(face.swift, false)
         S.SetTime(face.swift, "6")
@@ -2394,7 +2389,7 @@ function m.OnCombat(_, entering)
     end
     LowMana()
     Update()
-    if entering and tiles.shield and tiles.shield.sealWarn and tiles.shield.sealWarnShown and ns.UI and ns.UI.Arrive then
+    if entering and tiles.shield and tiles.shield.sealWarn and tiles.shield.sealWarnShown then
         ns.UI.Arrive(tiles.shield.sealWarn, nil, true)
     end
 end
@@ -2452,15 +2447,15 @@ end
 
 -- A fault in a ticker or timer, kept for /hc check (Specs.lua; Events.lua's ns.NoteError where there).
 function P.Fault(where, err)
-    local text = "prot " .. where .. ": " .. (ns.ErrorText and ns.ErrorText(err) or tostring(err))
+    local text = "prot " .. where .. ": " .. ns.ErrorText(err)
     P.error = text:sub(1, 60)
-    if ns.NoteError then ns.NoteError("prot " .. where, err) else S.lastError = text end
+    ns.NoteError("prot " .. where, err)
 end
 
 -- ---------------------------------------------------------------------------------------------
 -- /hc check: talents, ranks, states, and why something is silent. Words and counts only.
 -- ---------------------------------------------------------------------------------------------
-local function TF(v) if v == true then return "T" elseif v == false then return "F" end return "?" end
+local TF = S.TF
 
 -- Options not at their default, each as key=value (no amount: settings only).
 local function Changed(add)
@@ -2671,6 +2666,7 @@ local function PageSample(parent)
         shield.frame:SetAlpha(TileMode(db.protShield) ~= "off" and 1 or 0.3)
         taunt.frame:SetAlpha(TileMode(db.protTaunt) ~= "off" and 1 or 0.3)
     end
+    f.Say = shield.Say
     f:Refresh()
     return f
 end

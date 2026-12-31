@@ -28,7 +28,7 @@ local ICON_FALLBACK = "Interface\\Icons\\INV_Misc_Coin_16"
 local MIN_PLAYER_LEVEL = 55
 local CONFIRM_SECS = 1.6
 local SAMPLE_QTY, SAMPLE_CAP = 24, 250
-local FADE_SECS = (UI and UI.MOTION and UI.MOTION.LEAVE) or 0.3   -- going: 0.3 s
+local FADE_SECS = UI.MOTION.LEAVE
 local PENDING_TTL = 3600
 local LEARN_WINDOW = 180
 local LOOT_MATCH_SECS = 15
@@ -38,18 +38,17 @@ local CARD_W, CARD_H, DEFAULT_W = 256, 40, 136
 local COIN_SIZE, GAP, PAD = 26, 8, 10
 local TEXT_X = PAD + COIN_SIZE + GAP
 
-local TOK = UI and UI.COLOR or {}
-local SIG = UI and UI.SIGNAL or {}
+local TOK, SIG = UI.COLOR, UI.SIGNAL
 local COL = {
     ink = S.INK,
-    inset = TOK.inset or { 0.043, 0.051, 0.067 },
-    line = TOK.line or { 0.153, 0.180, 0.224 },
-    text = TOK.text or { 0.933, 0.941, 0.953 },
-    dim = TOK.dim or { 0.580, 0.616, 0.675 },
-    goldLine = SIG.now and SIG.now.line or { 1.000, 0.812, 0.329 },
-    goldText = SIG.now and SIG.now.text or { 1.000, 0.859, 0.451 },
-    okLine = SIG.run and SIG.run.line or { 0.227, 0.816, 0.471 },
-    okText = SIG.run and SIG.run.text or { 0.545, 0.922, 0.702 },
+    inset = TOK.inset,
+    line = TOK.line,
+    text = TOK.text,
+    dim = TOK.dim,
+    goldLine = SIG.now.line,
+    goldText = SIG.now.text,
+    okLine = SIG.run.line,
+    okText = SIG.run.text,
 }
 
 S.Text({
@@ -546,7 +545,7 @@ end
 local function CardScale()
     local v = tonumber(Db().realScale) or 1
     if v < 0.5 then v = 0.5 elseif v > 2.0 then v = 2.0 end
-    local g = ns.GlobalScale and ns.GlobalScale() or 1
+    local g = ns.GlobalScale()
     return v * g
 end
 
@@ -557,13 +556,13 @@ local function SafeRatio()
         base = a.frame:GetScale()
     end
     if not (Plain(base) and type(base) == "number" and base > 0) then
-        base = (a and S.AnchorScale and S.AnchorScale(a)) or (ns.TwistScale and ns.TwistScale()) or 1
+        base = (a and S.AnchorScale(a)) or ns.TwistScale()
     end
     if not (Plain(base) and type(base) == "number" and base > 0) then base = 1 end
     -- OnMove has already fitted the anchor. Only a size edit deferred by
     -- combat needs a temporary ratio on the card itself.
     if a and a._appliedScale and not a.pending then return 1 end
-    return ((a and S.AnchorScale and S.AnchorScale(a)) or CardScale()) / base
+    return ((a and S.AnchorScale(a)) or CardScale()) / base
 end
 
 local function SyncCurrency()
@@ -640,7 +639,7 @@ local function BuildCardFace(parent, clickable)
     local iconBox = CreateFrame("Frame", nil, f)
     iconBox:SetSize(COIN_SIZE + 2, COIN_SIZE + 2)
     iconBox:SetPoint("LEFT", f, "LEFT", PAD - 1, 0)
-    UI.Fill(iconBox, "BACKGROUND", TOK.key or { 0, 0, 0 }, 1, 0):SetAllPoints(iconBox)
+    UI.Fill(iconBox, "BACKGROUND", TOK.key, 1, 0):SetAllPoints(iconBox)
     f.iconBox = iconBox
     f.icon = iconBox:CreateTexture(nil, "ARTWORK")
     f.icon:SetSize(COIN_SIZE, COIN_SIZE)
@@ -799,7 +798,7 @@ SyncAnchorSize = function()
         st.anchorScaleRatio, st.anchorW = ratio, w
         anchor.frame:SetSize(math.floor(w * ratio + 0.5), math.floor(CARD_H * ratio + 0.5))
     end
-    if changed and ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks and ns.db and type(ns.db.anchorDocks) == "table" then
+    if changed and ns.db and type(ns.db.anchorDocks) == "table" then
         local docks = ns.db.anchorDocks
         local own = docks.realLoot
         if type(own) == "table" and type(own.target) == "string" then
@@ -1072,34 +1071,32 @@ function RL.Demo()
     local bossName = L.REAL_SAMPLE_BOSS or "General Angerforge"
     st.confirm = nil
     st.demoEntry = { name = bossName, mapID = 230, startedAt = nowT, expiresAt = nowT + 3.0 }
-    if not Off() and not ns.WarningsOnly() and Db().sndRealLoot and Db().sndRealLoot ~= "none" and ns.PlaySoundKey then
+    if not Off() and not ns.WarningsOnly() and Db().sndRealLoot and Db().sndRealLoot ~= "none" then
         ns.PlaySoundKey(Db().sndRealLoot)
     end
     RenderCard()
-    if ns.After then
-        ns.After(1.05, function()
-            if token ~= st.demoToken or not st.demo then return end
-            st.demoEntry = nil
-            if Db().realConfirm ~= false then
-                local t2 = ns.Now()
-                st.confirm = {
-                    name = bossName, mapID = 230,
-                    qty = SAMPLE_QTY + 1, maxQty = SAMPLE_CAP, delta = 1,
-                    startedAt = t2, expiresAt = t2 + CONFIRM_SECS,
-                }
-                RenderCard()
-                ns.After(CONFIRM_SECS + 0.1, function()
-                    if token ~= st.demoToken then return end
-                    st.demo = false
-                    st.confirm = nil
-                    RenderCard()
-                end)
-            else
+    ns.After(1.05, function()
+        if token ~= st.demoToken or not st.demo then return end
+        st.demoEntry = nil
+        if Db().realConfirm ~= false then
+            local t2 = ns.Now()
+            st.confirm = {
+                name = bossName, mapID = 230,
+                qty = SAMPLE_QTY + 1, maxQty = SAMPLE_CAP, delta = 1,
+                startedAt = t2, expiresAt = t2 + CONFIRM_SECS,
+            }
+            RenderCard()
+            ns.After(CONFIRM_SECS + 0.1, function()
+                if token ~= st.demoToken then return end
                 st.demo = false
+                st.confirm = nil
                 RenderCard()
-            end
-        end)
-    end
+            end)
+        else
+            st.demo = false
+            RenderCard()
+        end
+    end)
 end
 
 function RL.ResetToday()
@@ -1146,7 +1143,7 @@ local function PushPending(encounterID, encounterName, mapID)
     }
     SavePending()
     local visibleHere = mapID == nil or mapID == st.mapID
-    if visibleHere and not ns.WarningsOnly() and Db().sndRealLoot and Db().sndRealLoot ~= "none" and ns.PlaySoundKey then
+    if visibleHere and not ns.WarningsOnly() and Db().sndRealLoot and Db().sndRealLoot ~= "none" then
         ns.PlaySoundKey(Db().sndRealLoot)
     end
     RenderCard()
@@ -1583,7 +1580,7 @@ function m.OnProfile()
         PruneLearned()
         ApplyScale()
     end
-    if ns.unlocked and not InCombat() and S.SetUnlocked and st.unlocked ~= enabled then
+    if ns.unlocked and not InCombat() and st.unlocked ~= enabled then
         S.SetUnlocked(true)
     end
     RenderCard()
@@ -1676,7 +1673,7 @@ local function BuildLedger(page, kit)
     inner:SetPoint("TOPRIGHT", box, "TOPRIGHT", -8, 0)
     local bg = UI.Fill(inner, "BACKGROUND", COL.inset, 1, 0)
     bg:SetAllPoints()
-    if UI and UI.Border then UI.Border(inner, COL.line, 1) end
+    UI.Border(inner, COL.line, 1)
 
     local rows = {}
     local german = German()

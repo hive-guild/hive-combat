@@ -57,13 +57,13 @@ local C = {
     POISON_W = 82,
     RUP_W = 86,
     HEMO_W = 74,
-    TAG_H = S.TILE.TAG_H or 18,
+    TAG_H = S.TILE.TAG_H,
 }
 
 local SPEC_ORDER = { "assa", "combat", "sub" }
 local SPEC_META = {
     assa = {
-        pageKey = "rogueAssa",
+        words = "rogueAssa",
         tileOpt = "rogueAssaTile",
         rupOpt = "rogueAssaRupture",
         anchorKey = "rogueAssaTile",
@@ -71,7 +71,7 @@ local SPEC_META = {
         sample = "venom",
     },
     combat = {
-        pageKey = "rogueCombat",
+        words = "rogueCombat",
         tileOpt = "rogueCombatTile",
         rupOpt = "rogueCombatRupture",
         anchorKey = "rogueCombatTile",
@@ -79,7 +79,7 @@ local SPEC_META = {
         sample = "ar",
     },
     sub = {
-        pageKey = "rogueSub",
+        words = "rogueSub",
         tileOpt = "rogueSubTile",
         rupOpt = "rogueSubRupture",
         anchorKey = "rogueSubTile",
@@ -119,14 +119,13 @@ S.Text({
     },
     ROGUE_SHOW_COMBAT = { "Combat Tile", "Kampf-Kachel" },
     ROGUE_SHOW_COMBAT_TIP = {
-        "Look for SHANK, RUSH or RIPOSTE in the middle. Your Adrenaline Rush and Blade Flurry timers stay on "
-            .. "either side.",
-        "In der Mitte steht SHANK, RUSH oder RIPOSTE. Links läuft Adrenalinrausch, rechts Klingenwirbel.",
+        "Look for SHANK, RUSH or RIPOSTE. Your Adrenaline Rush and Blade Flurry timers stay beside it.",
+        "Achte auf SHANK, RUSH oder RIPOSTE. Daneben laufen Adrenalinrausch und Klingenwirbel.",
     },
     ROGUE_SHOW_SUB = { "Subtlety Tile", "Täuschungs-Kachel" },
     ROGUE_SHOW_SUB_TIP = {
         "GARROTE can follow Ghostly Strike. Your Death Mark timer stays in view even when SHANK lights up.",
-        "Nach Geisterhafter Stoß kannst du Erdrosseln einsetzen. Den Countdown von Death Mark siehst du auch "
+        "Nach „Geisterhafter Stoß“ kannst du Erdrosseln einsetzen. Den Countdown von Death Mark siehst du auch "
             .. "dann, wenn SHANK aufleuchtet.",
     },
     ROGUE_SHANK_AT = { "Shank below Energy", "Shank unter Energie" },
@@ -159,7 +158,7 @@ S.Text({
     ROGUE_RIPOSTE_TIP = { "RIPOSTE after a parry.", "RIPOSTE nach dem Parieren." },
     ROGUE_RUPTURE = { "No Rupture", "Keine Blutung" },
     ROGUE_RUPTURE_TIP = { "NO RUPTURE in combat.", "NO RUPTURE im Kampf." },
-    ROGUE_GHOSTLY = { "Garrote after Ghostly Strike", "Erdrosseln nach Geisterhafter Stoß" },
+    ROGUE_GHOSTLY = { "Garrote after Ghostly Strike", "Erdrosseln nach „Geisterhafter Stoß“" },
     ROGUE_GHOSTLY_TIP = {
         "GARROTE for the 7 seconds in which you can use it without stealth.",
         "GARROTE für die 7 Sekunden, in denen es ohne Verstohlenheit geht.",
@@ -222,7 +221,7 @@ R.module = m
 S.Want(EVENTS)
 S.SoundRow({ key = "sndDeathMark", label = "ROGUE_SND", tip = "ROGUE_SND_TIP", group = "rogue", section = "ROGUE_SND_SEC" })
 
-local function Db() return ns.db or {} end
+local Db = S.Db
 
 -- ---------------------------------------------------------------------------------------------
 -- Exclusive spec detection (Auto mode never stacks two Rogue tiles on hybrid builds like
@@ -258,33 +257,30 @@ local function SpecWhy(spec, autoPicked, autoWhy)
 end
 R.SpecWhy = SpecWhy
 
+-- What the card waits with: Shank, and below 24, before one learns it, what the build came for.
+local function Waiting(spec)
+    if S.Knows("shank") ~= false then return "shank" end
+    if spec == "combat" and S.Has("riposte") then return "riposte" end
+    return spec == "assa" and S.Has("bloodSplatter") and S.Knows("rupture") ~= false and "rupture" or "shank"
+end
 function R.SpecOn(spec, autoPicked)
     local meta = SPEC_META[spec]
     if not meta then return false end
     local v = Db()[meta.tileOpt]
-    if v == "on" then return true end
+    -- Switched on by hand as well, a card has nothing to say before the first of them is learned.
+    if v == "on" then return S.Knows("shank") ~= false or Waiting(spec) ~= "shank" end
     if v == "off" then return false end
     local picked = autoPicked
     if picked == nil then picked = AutoSpec() end
     return picked == spec
 end
-local function SpecOn(spec, autoPicked) return ns.ClassDisplaysEnabled() and R.SpecOn(spec, autoPicked) end
+local function SpecOn(spec, autoPicked) return S.Stands(m) and R.SpecOn(spec, autoPicked) end
 
 local function AnyTileOn()
     local picked = AutoSpec()
     return SpecOn("assa", picked) or SpecOn("combat", picked) or SpecOn("sub", picked)
 end
 R.TileOn = AnyTileOn
-
-function R.SpecKey()
-    local picked = AutoSpec()
-    if picked and R.SpecOn(picked) then return SPEC_META[picked].pageKey end
-    for _, spec in ipairs(SPEC_ORDER) do
-        if R.SpecOn(spec) then return SPEC_META[spec].pageKey end
-    end
-    if picked then return SPEC_META[picked].pageKey end
-    return "rogueCombat"
-end
 
 -- Whose window each spec's card counts down (re-evaluated when talents change).
 local function WindowMode(spec)
@@ -309,20 +305,9 @@ local function On()
 end
 m.lines = function() return On() end
 
--- ---------------------------------------------------------------------------------------------
--- /hc check notes & error tracking
--- ---------------------------------------------------------------------------------------------
-local said = {}
-local function Say(key, value)
-    if said[key] == value then return end
-    said[key] = value
-    S.Note(m, key .. "=" .. tostring(value))
-end
-R.said = said
-local function Fail(err)
-    if ns.NoteError then ns.NoteError("rogue", err) else S.lastError = "rogue: " .. tostring(err) end
-end
-
+local journal = S.Journal(m)
+local Say, Fail = journal.Say, journal.Fail
+R.said = journal.said
 local marks = {}
 local periodic = {}
 local bleeds = {}
@@ -746,6 +731,7 @@ local function WindowField(parent)
     S.CardShape(f)
     S.FieldRun(f, "run")
     S.FieldTime(f)
+    f.rests = false   -- of a picture: its spell is ready, not running
     f:SetAlpha(0)
     return f
 end
@@ -764,7 +750,7 @@ local function PaintWindow(f, now, preview, stays)
     local win = f.window
     if not win then return end
     stays = stays or win ~= WINDOWS.venom
-    local left = preview and win.sample or win.Left(now)
+    local left = preview and (f.rests and 0 or win.sample) or win.Left(now)
     local active = left > 0
     if active ~= f._lit or f.stays ~= stays then
         f.stays = stays
@@ -783,17 +769,12 @@ local function BuildTile(parent, spec, isSample, anchor)
     S.CardOnly(t, { take = "left" })
     t.left, t.right = WindowField(parent), WindowField(parent)
 
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "twist" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
+    S.HeadPlates(t, parent, { "wait", "twist" })
     function t.Lay()
         S.CardLay(t)
-        t.window = isSample and SPEC_META[spec].sample or WindowMode(spec)
-        t.flurry = spec == "combat" and (isSample or S.Has("bladeFlurry"))
+        local example = isSample and not SpecOn(spec)   -- another spec's page: its usual windows
+        t.window = example and SPEC_META[spec].sample or WindowMode(spec)
+        t.flurry = spec == "combat" and (example or S.Has("bladeFlurry"))
         SetWindow(t.left, t.window ~= "flurry" and t.window or nil)
         SetWindow(t.right, t.flurry and "flurry" or nil)
         t.rowEnd = S.CARD.ROW and (t.left.window and t.left or t.right.window and t.right) or nil
@@ -813,20 +794,12 @@ local function BuildTile(parent, spec, isSample, anchor)
 end
 R.BuildTile = BuildTile
 
-local function Relay(t)
-    if t.layKind ~= S.GlowKind() and not S.Locked() then
-        local w = t.Lay()
-        if t.anchor then t.anchor.w = w end
-    end
-end
-
 local function Paint(t, now, isPreview, shankReady, riposteReady, enemy)
-    local K = S.Kit()
-    Relay(t)
+    S.CardRelay(t)
     PaintWindow(t.left, now, isPreview, t.rowEnd == t.left)
     PaintWindow(t.right, now, isPreview, t.rowEnd == t.right)
 
-    local word, kind, spell, lit, why = "WAIT", "wait", "shank", false, nil
+    local word, kind, spell, lit, why = "WAIT", "wait", Waiting(t.spec), false, nil
     if riposteReady then
         word, kind, spell, lit, why = "RIPOSTE", "twist", "riposte", true, "riposte"
     elseif isPreview or shankReady then
@@ -835,27 +808,10 @@ local function Paint(t, now, isPreview, shankReady, riposteReady, enemy)
         if isPreview then kind = "twist" end
     end
 
-    if t.kind ~= kind then
-        for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind, t.word = kind, nil
-    end
-    if t.word ~= word or t.wordSpell ~= spell then
-        local text = t.plates[kind].text
-        text.hpFull = nil
-        text:SetText(S.HeadWord(word, spell))
-        if K and K.FitPlaque then K.FitPlaque(text) end
-        t.word, t.wordSpell = word, spell
-    end
+    S.HeadSay(t, word, kind, spell)
     S.CardSpell(t.main, spell, not isPreview and not t.isSample and word == "WAIT", true)
     S.Lit(t.main, lit)
-    local glow = lit
-    local gk, gc = S.GlowKind(), S.GlowColor()
-    if t.glowOn ~= glow or t.glowKind ~= gk or t.glowColor ~= gc then
-        t.glow = glow and gk or "none"
-        t.main.glow(t.glow, gc)
-        if t.shankGlow then t.shankGlow(gk, gc) end
-        t.glowOn, t.glowKind, t.glowColor = glow, gk, gc
-    end
+    if S.GlowOn(t, lit) and t.shankGlow then t.shankGlow(t.glowKind, t.glowColor) end
 
     if not (isPreview or t.isSample) then
         why = why or (S.Knows("shank") ~= true and "shank:unknown") or (S.Castable("shank") and "shank:range") or "shank:cd"
@@ -883,6 +839,18 @@ local function Paint(t, now, isPreview, shankReady, riposteReady, enemy)
     end
 end
 R.Paint = Paint
+
+-- An example of the tile: a word of its page (S.Words), nil: the usual one.
+local function PaintExample(t, d, now)
+    t.left.rests = d and d.rests or false
+    Paint(t, now, true)
+    if d then
+        S.HeadSay(t, d.state, d.palette, d.spell)
+        S.CardSpell(t.main, d.spell, false, true)
+        if d.palette == "wait" then S.Lit(t.main, false); S.GlowOn(t, false) end
+        S.CardRelay(t)
+    end
+end
 
 -- ---------------------------------------------------------------------------------------------
 -- Anchors & tile instances (one per spec; only enabled spec(s) build & show).
@@ -959,7 +927,7 @@ local function UpdateSpec(spec, now, on)
         if spec == "combat" then ApplyRushGate(t, now, riposte, shankReady, enemy) end
         S.Visible(t.frame, true)
     elseif unlocked[spec] and on then
-        Paint(t, now, true)
+        PaintExample(t, S.Example(SPEC_META[spec].words), now)
         Shut(t, "shank")
         if t.rushReadyWrap then Shut(t, "rush") end
         S.Visible(t.frame, true)
@@ -978,7 +946,7 @@ local function UpdateSpec(spec, now, on)
             t.auraGlow(t.auraKind, t.auraColor)
         end
         if t.ghostWrap then t.ghostWrap:SetShown(configured and Db().rogueGhostly ~= false and S.Has("ghostlyStrike")) end
-        Relay(t)
+        S.CardRelay(t)
     end
 end
 
@@ -1238,42 +1206,13 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- /hc check diagnostic report (every part <= 74 chars, every wrapped line <= 80 chars).
 -- ---------------------------------------------------------------------------------------------
-local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
-local function Vis(f)
-    if not f then return "-" end
-    local okS, shown = pcall(f.IsShown, f)
-    local okA, alpha = pcall(f.GetAlpha, f)
-    if not (okS and Plain(shown)) then return "?" end
-    if shown ~= true then return "F" end
-    if okA and Plain(alpha) and type(alpha) == "number" then return alpha > 0 and "T" or "F" end
-    return "T"
-end
-local function Box(t, key, why)
-    if not t then return "-" end
-    if t[key .. "Built"] then return "built" end
-    if t[key .. "Failed"] then return "failed:" .. tostring(why):sub(1, 20) end
-    if t[key .. "Pending"] then return "pending" end
-    return "none"
-end
-local function Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
+local TF, Vis, Box, Coord = S.TF, S.Vis, S.BuiltWord, S.Coord
 
 local OPTS = {
     "rogueAssaTile", "rogueCombatTile", "rogueSubTile", "rogueShankAt", "rogueSlice",
     "roguePoison", "rogueAssaRupture", "rogueAdrenalineGate", "rogueRiposte", "rogueCombatRupture",
     "rogueGhostly", "rogueHemo", "rogueSubRupture", "rogueDeathMark", "sndDeathMark",
 }
-local function Opts(add)
-    local db, any = Db(), false
-    for _, key in ipairs(OPTS) do
-        local v, d = db[key], ns.DEFAULTS[key]
-        if v ~= nil and v ~= d then
-            any = true
-            add("opt:" .. key .. "=" .. (type(v) == "number" and ("%.2f"):format(v) or (ns.SafeSoundCheck and ns.SafeSoundCheck(v) or tostring(v)):sub(1, 12)))
-        end
-    end
-    if not any then add("opts=default") end
-end
-
 local function CardWhy()
     local db = ns.db
     if not db then return false, "noDb" end
@@ -1366,7 +1305,7 @@ function m.Check(_, add)
     end
     if st.lastLines then add("lines=" .. st.lastLines) end
     add("shown=" .. st.shown .. " held=" .. st.held)
-    Opts(add)
+    S.OptsLine(add, OPTS)
     if st.last then add("last=" .. st.last) end
 end
 
@@ -1375,33 +1314,42 @@ end
 -- ---------------------------------------------------------------------------------------------
 local function SpecSample(spec)
     return function(parent)
-        local f = CreateFrame("Frame", nil, parent)
-        local holder = CreateFrame("Frame", nil, f)
-        holder:SetSize(S.CARD.W, C.H)
-        holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-        local t = BuildTile(holder, spec, true)
-        if not t then return nil end
-        local function Refresh()
-            t.glowKind, t.layKind = nil, nil
-            Paint(t, ns.Now(), true)
-            f:SetSize(t.width, C.H)
-        end
-        Refresh()
-        f.tile, f.Refresh = t, Refresh
-        return f
+        return S.CardSample(parent, function(holder) return BuildTile(holder, spec, true) end, function(t, d) PaintExample(t, d, ns.Now()) end,
+            S.CARD.W, C.H, function() return SpecOn(spec) end)
     end
 end
+-- With the limit on Always it is told as soon as it is ready, whatever the Energy.
+local function Always() return Db().rogueShankAt == 1 end
+local function Shank() return { usual = true, state = "SHANK", palette = "twist", spell = "shank", when = function() return not Always() end,
+    "Shank is ready and there's room for the Energy it gives back.", "Shank ist bereit, und du hast Platz für die Energie, die es zurückgibt." } end
+local function ShankAlways() return { usual = true, state = "SHANK", palette = "twist", spell = "shank", when = Always, "Shank is ready.", "Shank ist bereit." } end
+local function OnCombat() return SpecOn("combat") end
+local function OnSub() return SpecOn("sub") end
+local Combat, Sub = S.WordsOf(OnCombat), S.WordsOf(OnSub)
+S.Words("rogueAssa", { Shank(), ShankAlways(),
+    { state = "WAIT", palette = "wait", spell = "rupture", when = function()
+        return SpecOn("assa") and Waiting("assa") == "rupture" and Db().rogueAssaRupture ~= false
+    end, "Keep Rupture up. While it's missing, NO RUPTURE shows under the tile.",
+        "Halte Blutung aufrecht. Solange sie fehlt, steht NO RUPTURE unter der Kachel." },
+}, function() return SpecOn("assa") end)
+S.Words("rogueCombat", {
+    Shank(), ShankAlways(),
+    { state = "RUSH", palette = "twist", spell = "adrenalineRush", rests = true,
+        when = Combat("adrenalineRush", function() return Db().rogueAdrenalineGate ~= false end), "Adrenaline Rush is ready. Shank goes first if both are.",
+        "Adrenalinrausch ist bereit. Sind es beide, kommt Shank zuerst." },
+    { state = "RIPOSTE", palette = "twist", spell = "riposte", when = Combat("riposte", function() return Db().rogueRiposte ~= false end),
+        "You parried. Riposte is ready.", "Du hast pariert. Riposte ist bereit." },
+}, OnCombat)
+S.Words("rogueSub", {
+    Shank(), ShankAlways(),
+    { state = "GARROTE", palette = "twist", spell = "garrote", when = Sub("ghostlyStrike", function() return Db().rogueGhostly ~= false end),
+        "After Ghostly Strike you can Garrote without stealth.",
+        "Nach „Geisterhafter Stoß“ geht Erdrosseln auch ohne Verstohlenheit." },
+}, OnSub)
 
 R.SampleAssa = SpecSample("assa")
 R.SampleCombat = SpecSample("combat")
 R.SampleSub = SpecSample("sub")
-
-function R.Sample(parent)
-    local key = R.SpecKey()
-    if key == "rogueAssa" then return R.SampleAssa(parent) end
-    if key == "rogueSub" then return R.SampleSub(parent) end
-    return R.SampleCombat(parent)
-end
 
 -- ---------------------------------------------------------------------------------------------
 -- Three spec pages under ROGUE (Assassination, Combat, Subtlety).

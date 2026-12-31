@@ -54,7 +54,7 @@ local C = {
 }
 
 local function Off() return not RD.Enabled() end
-local function ClassNow() return (ns.PlayerClass and ns.PlayerClass()) or S.class end
+local function ClassNow() return ns.PlayerClass() or S.class end
 
 local function IntFormat(v) return ("%d"):format(math.floor((tonumber(v) or 0) + 0.5)) end
 
@@ -174,21 +174,19 @@ local function BuildDebuffManager(page, kit, debuffsHead)
                 UI.Paint(self.bg, COL.selected, 0.65)
                 UI.PaintBorder(self.rim, COL.menuOn, 0.85)
             end
-            if UI.ShowTip then
-                local names = {}
-                for j = 1, #p.keys do
-                    local d = Data.BY_KEY[p.keys[j]]
-                    if d then names[#names + 1] = Data.EntryName(d) end
-                end
-                UI.ShowTip(self, self._presetLabel, L.RD_PRESET_TIP .. "\n" .. table.concat(names, ", "))
+            local names = {}
+            for j = 1, #p.keys do
+                local d = Data.BY_KEY[p.keys[j]]
+                if d then names[#names + 1] = Data.EntryName(d) end
             end
+            UI.ShowTip(self, self._presetLabel, L.RD_PRESET_TIP .. "\n" .. table.concat(names, ", "))
         end)
         b:SetScript("OnLeave", function(self)
             if not self._active then
                 UI.Paint(self.bg, COL.menuRaised, 0.72)
                 UI.PaintBorder(self.rim, COL.line, 0.75)
             end
-            if UI.HideTip then UI.HideTip() end
+            UI.HideTip()
         end)
         state.presetBtns[i] = b
     end
@@ -370,13 +368,13 @@ local function BuildDebuffManager(page, kit, debuffsHead)
         end)
         r:SetScript("OnEnter", function(self)
             UI.Paint(self.hover, COL.menuHover, WIN.HOVER)
-            if self._tipTitle and UI.ShowTip then
+            if self._tipTitle then
                 UI.ShowTip(self, self._tipTitle, self._tipText or "")
             end
         end)
         r:SetScript("OnLeave", function(self)
             UI.Paint(self.hover, COL.menuHover, 0)
-            if UI.HideTip then UI.HideTip() end
+            UI.HideTip()
         end)
 
         r.upBtn, r.dnBtn, r.branchV, r.branchH = upBtn, dnBtn, branchV, branchH

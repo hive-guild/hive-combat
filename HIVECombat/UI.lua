@@ -114,7 +114,6 @@ local WORDMARK = { right = 153 / 256, bottom = 36 / 64, ratio = 153 / 36, height
 UI.BRAND = BRAND
 UI.WORDMARK = WORDMARK
 local SHAPE = {
-    dungeon  = SHAPE_DIR .. "scholomance.tga",
     circle   = SHAPE_DIR .. "circle.tga",
     ring     = SHAPE_DIR .. "ring.tga",
     housing  = SHAPE_DIR .. "housing.tga",
@@ -1108,7 +1107,7 @@ do
     -- The sidebar's symbols, the set HIVE Guild Tools uses (Lucide), in a texture of their own.
     local navNames = {
         "blades", "alert", "card", "ban", "timer", "hourglass", "light", "skull",
-        "food", "gem", "potion", "coins", "layout", "sound", "scroll", "book",
+        "food", "gem", "potion", "coins", "layout", "sound", "fine", "book",
     }
     local navVariants = { 14, 15, 16, 17, 18, 20, 22, 24, 27, 30, 32 }
     local navIndex, navTiles = {}, {}
@@ -1236,27 +1235,85 @@ function UI.Divider(parent, color, alpha, sublevel)
     return t
 end
 
--- Combat frames stay clipped to the sample area. The photo sits on the
--- window itself, so its dark upper edge can run behind the page title.
-function UI.PreviewStage(parent, pad)
+-- Where the examples stand: enemies (foe: the name on the nameplate, or its text's key) and places of the game, four times as wide
+-- as high.
+-- x: the middle of what a narrower box shows of it; y: how much of what a flatter one leaves out goes from the top;
+-- dim: its light behind bars, texts and lists.
+local SCENE_DIR = "Interface\\AddOns\\HIVECombat\\Media\\Scenes\\"
+UI.SCENES = {
+    gahzrilla  = { file = SCENE_DIR .. "gahzrilla.blp",  x = 0.53, y = 0.3, dim = 0.4,  foe = "Gahz'rilla" },
+    gharalis   = { file = SCENE_DIR .. "gharalis.blp",   x = 0.48, y = 0.9, dim = 0.6,  foe = "Gharalis" },
+    devilsaur  = { file = SCENE_DIR .. "devilsaur.blp",  x = 0.62, y = 0.4, dim = 0.35, foe = "FOE_DEVILSAUR" },
+    balnazzar  = { file = SCENE_DIR .. "balnazzar.blp",  x = 0.50, y = 0.2, dim = 0.6,  foe = "Balnazzar" },
+    valdrus    = { file = SCENE_DIR .. "valdrus.blp",    x = 0.42, y = 0.9, dim = 0.4,  foe = "Valdrus" },
+    ashenvale  = { file = SCENE_DIR .. "ashenvale.blp",  x = 0.50, y = 1,   dim = 0.65 },
+    hyjal      = { file = SCENE_DIR .. "hyjal.blp",      x = 0.40, y = 0.6, dim = 0.24 },
+    library    = { file = SCENE_DIR .. "library.blp",    x = 0.60, y = 1,   dim = 0.9 },
+    maraudon   = { file = SCENE_DIR .. "maraudon.blp",   x = 0.50, y = 0.4, dim = 0.32 },
+    stratholme = { file = SCENE_DIR .. "stratholme.blp", x = 0.60, y = 0.3, dim = 0.85 },
+    study      = { file = SCENE_DIR .. "study.blp",      x = 0.60, y = 0.6, dim = 0.85 },
+    ungoro     = { file = SCENE_DIR .. "ungoro.blp",     x = 0.45, y = 0.9, dim = 0.4 },
+}
+-- Which one belongs to a page of the menu: another enemy for each spec of a class, a place of its own for what is no fight.
+UI.SCENE_OF = {
+    seals = "gharalis", prot = "balnazzar", healPaladin = "gahzrilla",
+    arms = "devilsaur", fury = "gahzrilla", warriorTanking = "gharalis",
+    druidTanking = "devilsaur", feral = "valdrus", balance = "gharalis", healDruid = "balnazzar",
+    rogueAssa = "balnazzar", rogueCombat = "gahzrilla", rogueSub = "valdrus",
+    hunter = "gharalis", hunterBM = "devilsaur", hunterMM = "gahzrilla",
+    mageArcane = "valdrus", mageFire = "gharalis", mageFrost = "balnazzar",
+    wlAff = "gahzrilla", wlDemo = "balnazzar", wlDestro = "devilsaur",
+    priestShadow = "gharalis", healPriest = "valdrus",
+    reminders = "gahzrilla", elemental = "devilsaur", healShaman = "gharalis",
+    abilityCard = "hyjal", classExtras = "ashenvale",
+    messages = "gahzrilla", itemProcs = "devilsaur", combatGuard = "stratholme", combatTimer = "ashenvale",
+    pull = "valdrus", pullOpener = "valdrus", raidDebuffs = "gharalis",
+    consumables = "library", trinkets = "study", raidAssist = "ungoro", realLoot = "maraudon",
+    look = "balnazzar", placement = "gharalis", scale = "devilsaur",
+}
+-- Its picture on a texture of the given size: cut, never stretched.
+function UI.FitScene(tex, key, width, height)
+    local scene = UI.SCENES[key]
+    if rawget(tex, "hpScene") ~= key then tex.hpScene = key; UI.SetShape(tex, scene.file) end
+    local wide, high = math.min(1, width / (4 * height)), math.min(1, 4 * height / width)
+    local left, top = math.min(1 - wide, math.max(0, scene.x - wide / 2)), (1 - high) * scene.y
+    tex:SetTexCoord(left, left + wide, top, top + high)
+end
+function UI.PreviewStage(parent)
     local stage = CreateFrame("Frame", nil, parent)
     stage:SetClipsChildren(true)
-    local scene = UI.Shape(parent, "BACKGROUND", SHAPE.dungeon, 2)
-    scene:SetPoint("BOTTOM", stage, "BOTTOM", 0, -6)
+    Fill(stage, "BACKGROUND", COLOR.inset, 1, 1):SetAllPoints()
+    local scene, place, fitted = UI.Unsnap(stage:CreateTexture(nil, "BACKGROUND", nil, 2)), "gahzrilla", false
+    scene:SetAllPoints()
     stage.previewScene = scene
+    -- Over what stands in it, so that nothing it clips ends in an open edge.
+    local rim = CreateFrame("Frame", nil, stage)
+    rim:SetAllPoints()
+    rim:SetFrameLevel(stage:GetFrameLevel() + 60)
+    UI.Border(rim, COLOR.line)
     function stage:FitScene(width, height)
         self:SetSize(width, height)
-        local w = width + 2 * pad
-        local h = math.max(height, w / 4)
-        -- Crop the sides equally for a tall intro sample. Never stretch it.
-        local u = w / (8 * h)
-        scene:SetSize(w, h)
-        scene:SetTexCoord(0.5 - u, 0.5 + u, 0, 1)
+        UI.FitScene(scene, place, width, height)
+        fitted = true
     end
-    function stage:ShowScene(on)
-        self:SetShown(on)
-        scene:SetShown(on)
+    -- page: the page of the menu it stands on (UI.SCENE_OF). Returns the scene.
+    function stage:Place(page)
+        local to = UI.SCENE_OF[page] or "gahzrilla"
+        if to ~= place then
+            place = to
+            self:Light(self.lit)
+            if fitted then self:FitScene(self:GetWidth(), self:GetHeight()) end
+        end
+        return UI.SCENES[place]
     end
+    -- In full light it is the scene the frames stand in; behind bars, texts and lists it steps back.
+    function stage:Light(on)
+        local k = on and 1 or UI.SCENES[place].dim
+        scene:SetVertexColor(k, k, k)
+        self.lit = on == true
+    end
+    function stage:ShowScene(on) self:SetShown(on) end
+    stage:Light(false)
     return stage
 end
 
@@ -2203,6 +2260,11 @@ end
 -- m:SetMark(i, on, tone), m:FillMarks(k, tone) (the first k lit), m:LayMarks(n) (fewer or more, up to max).
 -- ---------------------------------------------------------------------------------------------
 UI.MARKS = { H = 3, GAP = 2, W2 = 18, W3 = 14, WN = 12 }
+-- The card, the one face of every class tile (Twist.lua, Specs.lua, AbilityCard.lua). W: the picture and its plaque; FIELD: how high
+-- the picture and the fields beside it are; HEAD: the plaque, which shares one black line with the picture; SIZE: its word, REST: the
+-- word of what only waits, smaller, so that the step to take is the one that is read first.
+UI.CARD = { W = 66, FIELD = 34, HEAD = 21, SIZE = 16, REST = 13, TIME = 18 }
+UI.CARD.H = UI.CARD.FIELD + UI.CARD.HEAD - 1
 function UI.MarkWidth(n)
     local K = UI.MARKS
     return n <= 2 and K.W2 or (n == 3 and K.W3 or K.WN)
@@ -2763,7 +2825,8 @@ end
 -- Strictly out of combat; no frames created at load time (lazy build on first unlock).
 -- ---------------------------------------------------------------------------------------------
 do
-    local U = { items = {}, order = {}, linked = {}, activeKey = nil, dragging = nil }
+    -- makers: frames that get made with their first use, by the function that makes them. Something may hang on them before that.
+    local U = { items = {}, order = {}, linked = {}, makers = {}, activeKey = nil, dragging = nil }
     UI.Unlock = U
     local L = ns.L
 
@@ -2857,24 +2920,57 @@ do
 
     local function Magnet(key)
         local docks = Db().anchorDocks
-        local dock = type(docks) == "table" and docks[key]
+        local dock = type(docks) == "table" and docks[ns.Specs.DockName(key)]
         if type(dock) == "table" and dock.target then return dock end
     end
 
-    local function Unlink(key)
-        if type(Db().anchorDocks) == "table" then Db().anchorDocks[key] = nil end
+    -- The frame at the head of what a name hangs in; nil in a circle.
+    local function Head(name)
+        local docks, S = Db().anchorDocks, ns.Specs
+        for _ = 1, 24 do
+            local d = docks[name]
+            if type(d) ~= "table" or type(d.target) ~= "string" or not S.DockedFrame(d.target) then return name end
+            name = S.DockName(d.target)
+        end
+    end
+    local function DockItem(key)
+        local make = not U.items[key] and U.makers[key]
+        if make then pcall(make) end
+        return U.items[key] or (ns.Specs and ns.Specs.DockItem and ns.Specs.DockItem(key))
+    end
+    -- Takes a frame off the one it hangs on. What made room for it at the edge of the screen goes back to where it was put, or stays
+    -- where it is seen: beside a frame that stays there itself (stay).
+    local function Unlink(key, stay)
+        local docks, S = Db().anchorDocks, ns.Specs
+        local name = S.DockName(key)
+        if type(docks) ~= "table" or not docks[name] then return end
+        local head = Head(name)
+        local on = head and head ~= name and S.DockedFrame(head)
+        local item = on and DockItem(on)
+        local ok, x, y
+        if item and stay then ok, x, y = pcall(item.getScreenPos) end
+        docks[name] = nil
+        if not item then return end
+        if ok then
+            local okNow, nowX, nowY = pcall(item.getScreenPos)
+            if okNow and (nowX ~= x or nowY ~= y) then pcall(item.setScreenPos, x, y, true) end
+        end
+        S.PlaceRoot(head)   -- also where nothing is docked any more
+        U.PropagateDocks(head)
     end
 
     local function SaveDock(key, dock)
-        local db = Db()
-        if not dock then Unlink(key); return end
+        local db, S = Db(), ns.Specs
+        Unlink(key)
+        if not dock then return end
         local target = U.items[dock.target]
         if db.layoutV3 then
-            if target and target.pinTarget then target.pinTarget(dock.target)
-            elseif ns.Specs then ns.Specs.PinDockTarget(dock.target) end
+            if target and target.pinTarget then target.pinTarget(dock.target) else S.PinDockTarget(dock.target) end
         end
+        if dock.target == "abilityCardTile" then dock.target = S.DockName(dock.target) end   -- this class's, whoever else has one
+        dock.tile = S.DockClass(key) and key or nil
         db.anchorDocks = db.anchorDocks or {}
-        db.anchorDocks[key] = dock
+        db.anchorDocks[S.DockName(key)] = dock
     end
 
     local function SidePosition(a)
@@ -2903,7 +2999,7 @@ do
             -- The free anchor goes away. Keep its former children where they
             -- are, without claiming they still follow an invisible frame.
             for key, child in pairs(ns.db.anchorDocks or {}) do
-                if type(child) == "table" and child.target == a.key then Unlink(key) end
+                if type(child) == "table" and child.target == a.key then Unlink(key, true) end
             end
         else
             if not (PlainNum(x) and PlainNum(y)) then x, y = SidePosition(a) end
@@ -2928,25 +3024,28 @@ do
         local item = Current(key)
         if not item then return end
         if not item.linked and Magnet(key) then
-            Unlink(key)
+            local ok, x, y = pcall(item.getScreenPos)
+            Unlink(key, true)
+            if ok and PlainNum(x) and PlainNum(y) then pcall(item.setScreenPos, x, y) end   -- alone it may have another size there
             U.RefreshToolbar()
             return
         end
         ChangeLink(ns.Specs.anchors[key], not item.linked)
     end
 
-    -- Cycle check before writing a parent dock so A -> B -> A is impossible.
+    -- Cycle check before writing a parent dock so A -> B -> A is impossible. A class's tiles have one place, and what is counted from
+    -- it (relClass) goes along with it.
     local function WouldCycle(childKey, targetKey)
-        if not childKey or not targetKey or childKey == targetKey then return true end
-        local docks = Db().anchorDocks
-        if type(docks) ~= "table" then return false end
-        local seen, cur = { [childKey] = true }, targetKey
+        if not childKey or not targetKey then return true end
+        local S, docks = ns.Specs, Db().anchorDocks
+        local seen, cur = { [S.DockName(childKey)] = true }, S.DockName(targetKey)
         for _ = 1, 24 do
             if not cur then return false end
             if seen[cur] then return true end
             seen[cur] = true
-            local d = docks[cur]
-            cur = type(d) == "table" and d.target or nil
+            local d, a = type(docks) == "table" and docks[cur], S.anchors[cur]
+            cur = type(d) == "table" and d.target or a and a.relClass and "main" .. a.relClass or nil
+            cur = cur and S.DockName(cur)
         end
         return true
     end
@@ -2955,10 +3054,29 @@ do
     -- (compact SHIELD) or extend past it. A live drag measures the entire frame,
     -- whereas a saved rect already includes the signed extension. Use the same
     -- distances from the saved point to both visible edges in either case.
+    -- sides: what stands left, right and over it and is no part of its frame (a paladin's tiles: Twist.lua, T.Beside).
     local function DockWidths(item, width, saved)
+        if item and item.sides then
+            local l, r = item.sides()
+            local half = (saved and width - l - r or width) / 2
+            return half + l, half + r
+        end
         local extra = item and item.extraRight and item.extraRight() or 0
         local left = (width - (saved and extra or 0)) / 2
         return left, left + extra
+    end
+    -- The same up and down.
+    local function DockHeights(item, height, saved)
+        local top = 0
+        if item and item.sides then top = select(3, item.sides()) end
+        local half = (saved and height - top or height) / 2
+        return half + top, half
+    end
+    -- What lines up with a frame goes by its own middle.
+    local function Middle(item, x0, y0, x1, y1)
+        local l, r, t = 0, 0, 0
+        if item and item.sides then l, r, t = item.sides() end
+        return (x0 + l + x1 - r) / 2, (y0 + y1 - t) / 2
     end
 
     -- Snap a dragged center (sx, sy in UIParent screen units from screen center) for an item of width w and height h.
@@ -2968,13 +3086,13 @@ do
         local gx, gy, dock, crossCentre
         if ShiftHeld() then return math.floor(sx + 0.5), math.floor(sy + 0.5), nil, nil, nil end
 
-        local hh = (h or 0) / 2
         local gap = DockGap()
 
         -- 1. Magnetic edge-snap & alignment guides against other visible unlocked movers.
         if DockOn() then
             local selfItem = U.items[key]
             local left, right = DockWidths(selfItem, w or 0, false)
+            local up, down = DockHeights(selfItem, h or 0, false)
             local skipTarget = selfItem and type(selfItem.ignoreTarget) == "function" and selfItem.ignoreTarget or nil
             local bestDx, bestDy = SNAP_DIST + 1, SNAP_DIST + 1
             -- The two axes compete independently. If a closer centre line
@@ -2986,9 +3104,9 @@ do
                     if ItemVisible(other) then
                         local ox0, oy0, ox1, oy1 = ItemRect(other)
                         if ox0 then
-                            local ocx, ocy = (ox0 + ox1) / 2, (oy0 + oy1) / 2
+                            local ocx, ocy = Middle(other, ox0, oy0, ox1, oy1)
                             -- Horizontal edge docking (left-of or right-of other when vertically overlapping/near).
-                            local vNear = (sy + hh >= oy0 - 24) and (sy - hh <= oy1 + 24)
+                            local vNear = (sy + up >= oy0 - 24) and (sy - down <= oy1 + 24)
                             if vNear then
                                 local rightOf = ox1 + gap + left
                                 local dR = math.abs(sx - rightOf)
@@ -3017,13 +3135,13 @@ do
                             -- Vertical edge docking (above or below other when horizontally overlapping/near).
                             local hNear = (sx + right >= ox0 - 24) and (sx - left <= ox1 + 24)
                             if hNear then
-                                local aboveOf = oy1 + gap + hh
+                                local aboveOf = oy1 + gap + down
                                 local dA = math.abs(sy - aboveOf)
                                 if dA <= SNAP_DIST and dA < bestDy then
                                     bestDy, snapY, gy = dA, aboveOf, oy1 + gap / 2
                                     sideY, targetY, centreX = "top", otherKey, ocx
                                 end
-                                local belowOf = oy0 - gap - hh
+                                local belowOf = oy0 - gap - up
                                 local dB = math.abs(sy - belowOf)
                                 if dB <= SNAP_DIST and dB < bestDy then
                                     bestDy, snapY, gy = dB, belowOf, oy0 - gap / 2
@@ -3217,13 +3335,8 @@ do
         if ns.MeleeRange and ns.MeleeRange.Place then pcall(ns.MeleeRange.Place) end
         if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
         if ns.OptionsChanged then pcall(ns.OptionsChanged) end
-        local dock = Magnet(item.key)
-        U.PropagateDocks(dock and dock.target or item.key)
+        U.PropagateDocks(item.key)
         U.RefreshToolbar()
-    end
-
-    local function DockItem(key)
-        return U.items[key] or (ns.Specs and ns.Specs.DockItem and ns.Specs.DockItem(key))
     end
 
     -- A docked bar grows away from the adjacent edge. Keep its assigned
@@ -3231,56 +3344,124 @@ do
     function U.DockRoom(key, w, h)
         local d = Magnet(key)
         if not d then return end
-        local x0, y0, x1, y1 = ItemRect(DockItem(d.target))
+        local on = ns.Specs.DockedFrame(d.target)
+        local item = on and DockItem(on)
+        local x0, y0, x1, y1 = ItemRect(item)
         if not x0 then return end
         local gap, offset = tonumber(d.gap) or DockGap(), tonumber(d.offset) or 0
+        local midX, midY = Middle(item, x0, y0, x1, y1)
         local width, height
         if d.side == "left" or d.side == "right" then
             width = w / 2 + (d.side == "left" and x0 or -x1) - gap
-            height = h - math.abs(y0 + y1 + 2 * offset)
+            height = h - math.abs(2 * midY + 2 * offset)
         else
-            width = d.align == "leftEdge" and (w / 2 - x0) or (w - math.abs(x0 + x1 + 2 * offset))
+            width = d.align == "leftEdge" and (w / 2 - x0) or (w - math.abs(2 * midX + 2 * offset))
             height = h / 2 + (d.side == "bottom" and y0 or -y1) - gap
         end
         if width > 8 and height > 8 then return width - 8, height - 8 end
     end
 
-    -- Moves all docked children of `parentKey` so they stay glued at their saved side & gap.
-    function U.PropagateDocks(parentKey, visited)
-        local docks = Db().anchorDocks
-        if type(docks) ~= "table" then return end
-        visited = visited or { [parentKey] = true }
-        local pItem = DockItem(parentKey)
-        if not pItem then return end
-        local px0, py0, px1, py1 = ItemRect(pItem)
-        if not px0 then return end
-        local pcx, pcy = (px0 + px1) / 2, (py0 + py1) / 2
-        for childKey, d in pairs(docks) do
-            if type(d) == "table" and d.target == parentKey and not visited[childKey] then
-                visited[childKey] = true
-                local cItem = DockItem(childKey)
-                if cItem and type(cItem.setScreenPos) == "function" then
-                    if type(cItem.onParentMove) == "function" then pcall(cItem.onParentMove) end
-                    local cx0, cy0, cx1, cy1 = ItemRect(cItem)
-                    if cx0 then
-                        local left, right = DockWidths(cItem, cx1 - cx0, true)
-                        local chh = (cy1 - cy0) / 2
-                        local gap = tonumber(d.gap) or DockGap()
-                        local nx, ny = pcx, pcy
-                        if d.side == "right" then nx = px1 + gap + left
-                        elseif d.side == "left" then nx = px0 - gap - right
-                        elseif d.side == "top" then ny = py1 + gap + chh
-                        elseif d.side == "bottom" then ny = py0 - gap - chh end
-                        local offset = tonumber(d.offset) or 0
-                        if d.side == "left" or d.side == "right" then ny = pcy + offset
-                        elseif d.align == "leftEdge" then nx = px0 + left
-                        else nx = pcx + offset end
-                        pcall(cItem.setScreenPos, math.floor(nx + 0.5), math.floor(ny + 0.5), true)
-                        U.PropagateDocks(childKey, visited)
-                    end
+    -- Where the middle of a docked frame stands beside another one (on) and its rect. left, right, up, down: how far it reaches from
+    -- there itself.
+    local function Beside(d, on, x0, y0, x1, y1, left, right, up, down)
+        local gap, offset = tonumber(d.gap) or DockGap(), tonumber(d.offset) or 0
+        local x, y = Middle(on, x0, y0, x1, y1)
+        x, y = x + offset, y + offset
+        if d.side == "right" then x = x1 + gap + left
+        elseif d.side == "left" then x = x0 - gap - right
+        else
+            if d.align == "leftEdge" then x = x0 + left end
+            y = d.side == "top" and y1 + gap + down or y0 - gap - up
+        end
+        return x, y
+    end
+    -- How far it reaches from its middle: left, right, up and down, and how far down with the lines under it.
+    local function Extent(item)
+        local w, h
+        if item and item.getSize then w, h = item.getSize() elseif item then
+            local x0, y0, x1, y1 = ItemRect(item)
+            if x0 then w, h = x1 - x0, y1 - y0 end
+        end
+        if not (PlainNum(w) and PlainNum(h)) then return end
+        local left, right = DockWidths(item, w, true)
+        local up, down = DockHeights(item, h, true)
+        return left, right, up, down, down + (item.foot and item.foot() or 0)
+    end
+    -- What hangs on a frame now, by the names in db.anchorDocks: the frame it hangs on and its own (S.DockedFrame), one after the other.
+    local function Hanging(name, seen)
+        local docks, S, out = Db().anchorDocks, ns.Specs, {}
+        for child, d in pairs(type(docks) == "table" and docks or {}) do
+            if type(d) == "table" and type(d.target) == "string" and not seen[child] and S.DockName(d.target) == name then
+                local on, key = S.DockedFrame(d.target), S.DockedFrame(child, d.tile)
+                if on and key then
+                    seen[child] = true
+                    out[#out + 1] = { name = child, dock = d, on = DockItem(on), item = DockItem(key) }
                 end
             end
         end
+        return out
+    end
+    -- How far a frame reaches from its middle with all that hangs on it. l, r, t, b: itself. fits: it needs its middle there alone
+    -- (Specs.lua, S.FitsItself). A class's place has several tiles, one under the other: something hangs on one of them, and where one
+    -- of them hangs on something the others come along.
+    function U.Reach(name, l, r, t, b, fits, seen)
+        local toL, toR, toT, toB = l, r, t, b
+        if fits then toL, toR, toT, toB = 0, 0, 0, 0 end
+        if next(Db().anchorDocks or {}) == nil then return toL, toR, toT, toB end
+        seen = seen or { [name] = true }
+        local S, class = ns.Specs, ns.Specs.DockClass(name)
+        for _, child in ipairs(Hanging(name, seen)) do
+            local left, right, up, half, down = Extent(child.item)
+            if left then
+                local x0, y0, x1, y1 = -l, -b, r, t
+                if class then x0, y0, x1, y1 = S.MainBox(class, child.on.key) end
+                local x, y = Beside(child.dock, child.on, x0, y0, x1, y1, left, right, up, half)
+                local a, own = S.anchors[child.item.key], S.DockClass(child.name)
+                if a and a.Least then
+                    local w, h = a.Least()
+                    local atX, atY = Beside(child.dock, child.on, x0, y0, x1, y1, w / 2, w / 2, h / 2, h / 2)
+                    toL, toR, toT, toB = math.max(toL, w / 2 - atX), math.max(toR, w / 2 + atX), math.max(toT, h / 2 + atY), math.max(toB, h / 2 - atY)
+                elseif own then
+                    local _, low, _, high = S.MainBox(own, child.item.key)
+                    y = y - select(2, Middle(child.item, 0, low, 0, high))
+                    x0, y0, x1, y1 = S.MainBox(own)
+                    left, right, up, down = -x0, x1, y1, -y0
+                end
+                left, right, up, down = U.Reach(child.name, left, right, up, down, S.FitsItself(child.item.key), seen)
+                toL, toR, toT, toB = math.max(toL, left - x), math.max(toR, right + x), math.max(toT, up + y), math.max(toB, down - y)
+            end
+        end
+        return toL, toR, toT, toB
+    end
+    -- Puts what hangs on a frame beside it, on its side and at its gap, and what hangs on that in turn.
+    local function LayTree(name, seen)
+        for _, child in ipairs(Hanging(name, seen)) do
+            local item = child.item
+            local x0, y0, x1, y1 = ItemRect(child.on)
+            if x0 and item and type(item.setScreenPos) == "function" then
+                if type(item.onParentMove) == "function" then pcall(item.onParentMove) end
+                local left, right, up, down = Extent(item)
+                if left then
+                    local x, y = Beside(child.dock, child.on, x0, y0, x1, y1, left, right, up, down)
+                    pcall(item.setScreenPos, math.floor(x + 0.5), math.floor(y + 0.5), true)
+                end
+            end
+            LayTree(child.name, seen)
+        end
+        -- A tile that stands beside a class's place went along with it, and what hangs on that one follows.
+        local class = ns.Specs.DockClass(name)
+        for key, rel in pairs(class and ns.Specs.REL_TILES or {}) do
+            if rel[1] == class and not seen[key] and not Magnet(key) then seen[key] = true; LayTree(key, seen) end
+        end
+    end
+    -- Lays all anew that hangs together with a frame, from its head: that one makes room on the screen for the others.
+    function U.PropagateDocks(key)
+        local docks = Db().anchorDocks
+        if type(docks) ~= "table" or not next(docks) then return end
+        local name = ns.Specs.DockName(key)
+        name = Head(name) or name
+        ns.Specs.PlaceRoot(name)
+        LayTree(name, { [name] = true })
     end
 
     -- A scale edit can resize several links at once, including a parent
@@ -3293,12 +3474,12 @@ do
         if CombatLocked() then U.docksPending = true; return end
         U._reflowing = true
         local ok, err = pcall(function()
-            local visited = {}
-            for _, d in pairs(docks) do
-                local key = type(d) == "table" and d.target
-                if key and not visited[key] and not Magnet(key) then
-                    visited[key] = true
-                    U.PropagateDocks(key, visited)
+            -- Twice: a frame drawn smaller at the edge of the screen has its own size again only where the first pass puts it.
+            for _ = 1, 2 do
+                local done = {}
+                for name in pairs(docks) do
+                    local head = Head(name)
+                    if head and not done[head] then done[head] = true; U.PropagateDocks(head) end
                 end
             end
         end)
@@ -3316,8 +3497,7 @@ do
         local ok, sx, sy = pcall(item.getScreenPos)
         if not (ok and PlainNum(sx) and PlainNum(sy)) then return false end
         local step = stepOverride or (CtrlHeld() and 10 or 1)
-        local docks = Db().anchorDocks
-        if type(docks) == "table" then docks[item.key] = nil end
+        Unlink(item.key, true)
         local nx, ny = math.floor(sx + dx * step + 0.5), math.floor(sy + dy * step + 0.5)
         pcall(item.setScreenPos, nx, ny)
         U.PropagateDocks(item.key)
@@ -3719,8 +3899,7 @@ do
                 local side = ns.Specs.GlowRoom(a.h, a.h)
                 return side
             end
-            local function Above() return math.max(Glow(), a.topExtra and a.topExtra() or 0) end
-            chrome = UI.MoverChrome(m, { label = a.label, over = Above, under = Glow, side = GlowSide })
+            chrome = UI.MoverChrome(m, { label = a.label, over = Glow, under = Glow, side = GlowSide })
         end
         local proxy = CreateFrame("Frame", nil, UIParent)
         proxy:SetFrameStrata("FULLSCREEN")

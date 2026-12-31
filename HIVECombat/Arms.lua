@@ -35,7 +35,7 @@ local FORM_DEFENSIVE = { [18] = true }
 -- OVERPOWER, MORTAL and EXECUTE filled yellow (now), SPEAR filled green (Spearing Strike's window open), WAIT hollow slate
 -- over Mortal Strike, dim, with its cooldown. NO REND and DUMP RAGE chips under the tile, hollow with an ember edge, the
 -- spell's icon, the word 12.
-local GOLD = (ns.UI and ns.UI.SIGNAL and ns.UI.SIGNAL.now and ns.UI.SIGNAL.now.line) or { 1.00, 0.81, 0.33 }
+local GOLD = ns.UI.SIGNAL.now.line
 
 local C = {
     TICK = 0.1,
@@ -49,8 +49,8 @@ local C = {
     -- The chips under the tile (18 high, word 12): wide enough for their word with the icon in the widest of the
     -- addon's fonts (Overpass, unscaled): NO REND 52.8 in 82 - 25, DUMP RAGE 71.0 in 116 - 2 * 21.
     TAG_W = 82,
-    TAG_H = S.TILE.TAG_H or 18,
-    TAG_SIZE = S.TILE.TAG_SIZE or 12,
+    TAG_H = S.TILE.TAG_H,
+    TAG_SIZE = S.TILE.TAG_SIZE,
     -- x2 in the picture's corner: the room of a count there, wide enough for the word.
     X2_W = 30,
     X2_H = S.TILE.COUNT_H,
@@ -119,13 +119,7 @@ local m = S.Module({
 A.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
-local function TF(v)
-    if v == true then return "T" elseif v == false then return "F" end
-    return "?"
-end
+local Db, Num, TF = S.Db, S.Num, S.TF
 
 -- ---------------------------------------------------------------------------------------------
 -- /hc check's words (a copy of the report tells why the tile showed or not). Words, counts
@@ -137,70 +131,13 @@ local function SpellWord(key, noCooldown)
     if key == "mortalStrike" and not S.Has("mortalStrike") then
         return S.Talent("mortalStrike") == nil and "talent?" or "noTalent"
     end
-    local known = S.Knows(key)
-    if known ~= true then return known == false and "unknown" or "known?" end
-    local ready = not noCooldown and S.Ready(key) or nil
-    if ready == "cooling" then return "cd" end
-    local usable, noPower = S.Usable(key)
-    if usable == false then return noPower and "nopower" or "unusable" end
-    if S.InRange(key) == false then return "range" end
-    if usable == nil then return "usable?" end
-    if noCooldown or ready == "ready" then return "ready" end
-    return "cd?"
+    return S.CastWord(key, noCooldown)
 end
 
--- A frame of the addon's own whose alpha only S.Visible sets: none, hidden, a0 (shown, see-through) or shown.
-local function Seen(f)
-    if not f then return "none" end
-    if not f:IsShown() then return "hidden" end
-    local get = f.GetAlpha
-    local a = type(get) == "function" and get(f) or nil
-    if a == nil then return "shown" end
-    if not Plain(a) then return "native" end
-    return a > 0 and "shown" or "a0"
-end
+local Seen, Where = S.Seen, S.PlaceWord
 
--- The settings that differ from their defaults, each as key=value.
-local function Opts(add, defaults)
-    local db, diff = ns.db or {}, {}
-    for k, v in pairs(defaults) do
-        local now = db[k]
-        if now ~= nil and now ~= v then diff[#diff + 1] = k .. "=" .. tostring(now) end
-    end
-    table.sort(diff)
-    if #diff == 0 then add("opts=default") return end
-    add("opts:")
-    for _, d in ipairs(diff) do add(d) end
-end
-
--- Where a tile's anchor stands (saved units from the screen's middle), and its width.
-local function Where(a)
-    local db = ns.db or {}
-    local x, y = db[a.key .. "X"], db[a.key .. "Y"]
-    local moved = x ~= ns.DEFAULTS[a.key .. "X"] or y ~= ns.DEFAULTS[a.key .. "Y"]
-    return ("anchor=%s(%s,%s) w=%s%s"):format(moved and "moved" or "default", tostring(x), tostring(y),
-        tostring(a.w), a.pending and " pending" or "")
-end
-
--- A decision noted for /hc check only when it changes (S.Note: the last eight, with the time since): no string
--- is made while nothing changes (a tick ten times a second in a fight).
-local saidA, saidB = {}, {}
--- Each fight notes its first decisions anew (OnCombat).
-local function Unsay() saidA, saidB = {}, {} end
-local function Say(slot, a, b)
-    if saidA[slot] == a and saidB[slot] == b then return end
-    saidA[slot], saidB[slot] = a, b
-    S.Note(m, slot .. " " .. tostring(a) .. (b ~= nil and (" " .. tostring(b)) or ""))
-end
-
--- An error in the tick or a handler of its own: kept for /hc check (ns.NoteError where the frame has it).
-local errors = 0
-local function Fail(err)
-    errors = errors + 1
-    if not (type(ns.NoteError) == "function" and pcall(ns.NoteError, m.key, err)) then
-        S.lastError = m.key .. ": " .. tostring(err)
-    end
-end
+local journal = S.Journal(m)
+local Say, Unsay, Fail = journal.Say, journal.Unsay, journal.Fail
 
 function A.TileOn()
     local db = Db()
@@ -209,7 +146,7 @@ function A.TileOn()
     if v == "off" then return false end
     return S.Has("mortalStrike") or S.Has("bloodthrill") or (S.Has("spearingStrike") and not S.Has("bloodthirst"))
 end
-local function TileOn() return ns.ClassDisplaysEnabled() and A.TileOn() end
+local function TileOn() return S.Stands(m) and A.TileOn() end
 
 function m.State()
     local db = Db()
@@ -578,20 +515,30 @@ A.rend, A.rendAnchor = rendChip, rendChip.anchor
 -- Spearing Strike's x2 on giants and dragonkin, on this card and on Fury's (Fury.lua): where a count stands in a picture, in
 -- the game's own cell. The creature type is handed to the game unread (in a dungeon it is protected).
 -- ---------------------------------------------------------------------------------------------
+local function Twice(cell)
+    cell.text = cell:CreateFontString(nil, "OVERLAY")
+    S.CardCount(cell)
+    cell.text:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    cell.text:SetText("x2")
+    cell:Show()
+end
+local function PlaceGiant(frame, picture)
+    frame:SetPoint("BOTTOMRIGHT", picture, "BOTTOMRIGHT", 0, S.CardFoot(picture))
+    frame:SetFrameLevel(picture:GetFrameLevel() + 4)
+end
 function A.GiantView(picture)
     if not (CD and CD.Create) then return nil end
-    local view = CD.Create(picture, { DRAGONKIN, GIANT }, function(cell)
-        cell.text = cell:CreateFontString(nil, "OVERLAY")
-        S.CardCount(cell)
-        cell.text:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-        cell.text:SetText("x2")
-        cell:Show()
-    end)
-    if view then
-        view.frame:SetPoint("BOTTOMRIGHT", picture, "BOTTOMRIGHT", 0, S.CardFoot(picture))
-        view.frame:SetFrameLevel(picture:GetFrameLevel() + 4)
-    end
+    local view = CD.Create(picture, { DRAGONKIN, GIANT }, Twice)
+    if view then PlaceGiant(view.frame, picture) end
     return view
+end
+-- A preview's, on either card: no creature is there to ask for.
+function A.GiantSample(picture)
+    local cell = CreateFrame("Frame", nil, picture)
+    cell:SetSize(C.X2_W, C.X2_H)
+    PlaceGiant(cell, picture)
+    Twice(cell)
+    return cell
 end
 -- spear: SPEAR is the card; revision: a new target. Returns what was done, a word for /hc check, never the type.
 function A.DrawGiant(view, spear, enemy, revision)
@@ -614,17 +561,25 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Tile construction (shared Row geometry with Twist.lua / Enhancement.lua / Mage.lua).
 -- ---------------------------------------------------------------------------------------------
--- Before Mortal Strike is learned, Spearing Strike has its place. Move the
--- native stance cue and its opposite edge together when talents change.
+-- Before Mortal Strike is learned, Spearing Strike has its place (another spec's page is an example and has both).
+local function SpearFirst(t)
+    return (not t.isSample or TileOn()) and not S.Has("mortalStrike") and S.Knows("spearingStrike") == true
+end
+-- In a row the native stance cue, its opposite edge and the x2 move together when talents change.
 local function PlaceSpear(t)
-    if not S.CARD.ROW or t.isSample or S.Locked() then return end
-    local left = not S.Has("mortalStrike") and S.Knows("spearingStrike") == true
+    if not S.CARD.ROW or S.Locked() then return end
+    local left = SpearFirst(t)
     if left == (t.spearLeft == true) then return end
     t.spearLeft = left
     local pair = t.card.hpPair
     pair.own.spearingStrike = left
     pair.keep = left and "spearingStrike" or "mortalStrike"
     t.main.hpSpell = nil
+    if t.giantSample then
+        t.giantSample:ClearAllPoints()
+        PlaceGiant(t.giantSample, left and t.main or t.card.hpMate)
+        return
+    end
     local at = t.spearWrap.hpPictureAt
     local x = (S.CARD.MID_W + S.CARD.PIC) / 2 * (left and -1 or 1)
     at:ClearAllPoints()
@@ -645,13 +600,7 @@ local function BuildTile(parent, isSample)
     S.CardOnly(t, { own = { mortalStrike = true }, keep = "mortalStrike", mate = "overpower" })
     S.CardSides(t, "mortalStrike", "overpower")
 
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "twist", "swing", "warn" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
+    S.HeadPlates(t, parent, { "wait", "twist", "swing", "warn" })
 
     if not isSample then
         t.swapLayer = CreateFrame("Frame", nil, parent)
@@ -664,6 +613,8 @@ local function BuildTile(parent, isSample)
         t.giantView = A.GiantView(S.CARD.ROW and t.card.hpMate or t.main)
         if t.giantView then st.giantWhy = "built" end
         PlaceSpear(t)
+    else
+        t.giantSample = A.GiantSample(S.CARD.ROW and t.card.hpMate or t.main)
     end
 
     -- Native DUMP RAGE band below the tile (driven by UnitPowerPercent Rage step curve in Berserker Stance).
@@ -808,29 +759,18 @@ local function ApplyRendHpGate(armed, clock)
 end
 
 local function Paint(t, d, enemy)
-    local K = S.Kit()
-    local kind = d.palette or "wait"
-    if t.kind ~= kind then
-        for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind = kind
-        t.word = nil
-    end
-    if t.word ~= d.state or t.wordSpell ~= d.spell then
-        local p = t.plates[kind]
-        p.text.hpFull = nil
-        p.text:SetText(S.HeadWord(d.state, d.spell))
-        if K and K.FitPlaque then K.FitPlaque(p.text) end
-        t.word, t.wordSpell = d.state, d.spell
-    end
+    if t.isSample then PlaceSpear(t) end
+    t.card.hpCools = d.cools
+    S.HeadSay(t, d.state, d.palette, d.spell)
     local runClocks = S.inCombat and not t.isSample
     S.CardSpell(t.main, d.spell, runClocks and d.spell ~= "execute")
-    local spear = runClocks and not S.Has("mortalStrike") and S.Knows("spearingStrike") == true
+    local spear = SpearFirst(t)
     S.SideSpells(t, spear and "spearingStrike" or "mortalStrike", "overpower", runClocks, runClocks)
     if t.flankL then
-        S.Lit(t.flankL, not runClocks or d.msReady or (spear and d.spearReady))
+        S.Lit(t.flankL, d.msReady or (spear and d.spearReady))
         S.Lit(t.flankR, d.opReady or d.opDance)
     end
-    local due = kind ~= "wait"
+    local due = t.kind ~= "wait"
     S.Lit(t.main, due)
     local live = S.inCombat and enemy ~= false
     st.opWhy = "off"
@@ -855,21 +795,15 @@ local function Paint(t, d, enemy)
             st.btGate = battle and "battle" or "off"
         end
     end
-    local glowKind, color = S.GlowKind(), S.GlowColor()
-    -- Laid anew only where the highlight's kind changed, and out of a fight: the tile holds the game's containers.
-    if t.Lay and t.layKind ~= glowKind and not S.Locked() then
-        local w = t.Lay()
-        if t.anchor then t.anchor.w = w end
-    end
+    S.CardRelay(t)
+    local glowKind = S.GlowKind()
     -- The overlay covers the picture but not a proc animation outside it.
     if S.CARD.ROW and glowKind == "proc" and (d.spell == "mortalStrike" or (spear and d.spell == "spearingStrike"))
         and (d.opDance or (t.btWrap and (d.btSwap or d.btBattle) and S.Has("bloodthrill"))) then
         glowKind = "corners"
     end
-    if t.glowDue ~= due or t.glowKind ~= glowKind or t.glowColor ~= color then
-        t.main.glow(due and glowKind or "none", color)
-        t.glowDue, t.glowKind, t.glowColor = due, glowKind, color
-    end
+    S.GlowOn(t, due, glowKind)
+    if t.giantSample then t.giantSample:SetShown(d.state == "SPEAR") end
     if t.giantView then
         local showingSpear = d.state == "SPEAR"
         if showingSpear and enemy == nil then enemy = TargetEnemy() end
@@ -988,7 +922,7 @@ local function Sweeps()
     if tile then S.CardSpell(tile.main) end
 end
 
-local SAMPLE = { state = "MORTAL", palette = "twist", spell = "mortalStrike" }
+local SAMPLE = { state = "MORTAL", palette = "twist", spell = "mortalStrike", msReady = true }
 
 Update = function()
     if not S.Active(m) then return end
@@ -1014,7 +948,7 @@ Update = function()
             ApplyRageGate(t, stance)
             S.Visible(t.frame, true)
         elseif unlocked and on then
-            Paint(t, SAMPLE, enemy)
+            Paint(t, S.Example("arms", SAMPLE), enemy)
             if t.btWrap then S.Visible(t.btWrap, false) end
             if t.dumpWrap then t.dumpWrap:SetAlpha(0); t._dumpZero = true end
             S.Visible(t.frame, true)
@@ -1199,7 +1133,7 @@ function m.Check(_, add)
     add(("rageCap=%d%% dance=%s"):format(math.floor((tonumber(db.armsDanceRage) or 0.25) * 100 + 0.5),
         db.armsDance == false and "off" or "on"))
     if tile then
-        add(("frame=%s glow=%s/%s w=%s"):format(Seen(tile.frame), TF(tile.glowDue == true),
+        add(("frame=%s glow=%s/%s w=%s"):format(Seen(tile.frame), TF(tile.glowOn == true),
             tostring(tile.glowKind or S.GlowKind()), tostring(tile.width or "-")))
         -- The word and the picture's spell as painted.
         add(("word=%s/%s pic=%s"):format(tostring(tile.word or "-"), tostring(tile.kind or "-"),
@@ -1207,32 +1141,30 @@ function m.Check(_, add)
     else
         add("frame=none")
     end
-    add(Where(anchor))
-    Opts(add, m.defaults)
-    if errors > 0 then add("errors=" .. errors) end
+    add("anchor=" .. Where(anchor))
+    S.OptsLine(add, m.defaults)
+    if journal.errors > 0 then add("errors=" .. journal.errors) end
 end
 
 -- ---------------------------------------------------------------------------------------------
 -- Spec option page: WARRIOR -> Arms.
 -- ---------------------------------------------------------------------------------------------
 local function Sample(parent)
-    local K = S.Kit()
-    if not K then return nil end
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("CENTER", f, "CENTER", 0, 0)
-    local t = BuildTile(holder, true)
-    if not t then return nil end
-    local function Refresh()
-        t.glowDue, t.layKind = nil, nil
-        Paint(t, SAMPLE)
-        f:SetSize(t.width, C.H)
-    end
-    Refresh()
-    f.tile, f.Refresh = t, Refresh
-    return f
+    return S.CardSample(parent, function(holder) return BuildTile(holder, true) end, function(t, d) Paint(t, d or SAMPLE) end, C.W, C.H, TileOn)
 end
+local Build = S.WordsOf(TileOn)
+S.Words("arms", {
+    { usual = true, state = "MORTAL", palette = "twist", spell = "mortalStrike", msReady = true, when = Build("mortalStrike"),
+        "Mortal Strike is ready.", "Tödlicher Stoß ist bereit." },
+    { state = "OVERPOWER", palette = "twist", spell = "overpower", opReady = true, cools = "mortalStrike",
+        "Your target dodged. Use Overpower. In Berserker Stance, switch at 5 to 30 rage.",
+        "Dein Ziel ist ausgewichen. Wirke Überwältigen. In der Berserkerhaltung wechselst du dafür bei 5 bis 30 Wut." },
+    { state = "EXECUTE", palette = "twist", spell = "execute", cools = "mortalStrike", "Execute is up. Your target is almost dead.",
+        "Hinrichten geht. Dein Ziel ist fast tot." },
+    { state = "SPEAR", palette = "twist", spell = "spearingStrike", spearReady = true, cools = "mortalStrike", when = Build("spearingStrike"),
+        "Spearing Strike is ready. x2 in the corner means it hits giants twice as hard.",
+        "Spearing Strike ist bereit. x2 in der Ecke heißt doppelter Schaden an Riesen." },
+}, TileOn)
 A.Sample = Sample
 
 local function RageLabel(v)

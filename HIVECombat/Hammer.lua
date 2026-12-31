@@ -103,6 +103,9 @@ local function Known(spell, playerKnows)
     return nil
 end
 
+-- Whether the player has Hammer of Wrath (its sound's row and the status page, Options.lua).
+function M.Learned() return Known(hammerSpell) ~= nil end
+
 local function Plainly(f, a, b)
     if type(f) ~= "function" then return nil end
     local ok, v
@@ -302,16 +305,7 @@ local function Face(tile, spell)
     Unsnapped(tile.icon)
     local UI = ns.UI
     local cooldown
-    if UI and UI.Cooldown then
-        cooldown = UI.Cooldown(tile, { size = 16 })
-    else
-        local okC, made = pcall(CreateFrame, "Cooldown", nil, tile, "CooldownFrameTemplate")
-        if okC and made then
-            made.noCooldownCount = true
-            if made.SetHideCountdownNumbers then made:SetHideCountdownNumbers(false) end
-            cooldown = made
-        end
-    end
+    cooldown = UI.Cooldown(tile, { size = 16 })
     if cooldown then
         cooldown:SetAllPoints(tile.icon)
         tile.cooldown = cooldown
@@ -385,7 +379,7 @@ local function BandHost()
     host:SetSize(1, 1)
     host:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     band.host = host
-    if ns.UI and ns.UI.Band then band.band = ns.UI.Band(host, { plain = true }) end
+    band.band = ns.UI.Band(host, { plain = true })
     return host
 end
 -- The band from the first to the last of the spells standing (by their places), or none.
@@ -1079,10 +1073,9 @@ function M.NoteSpell(spell, show)
     if spell.noted ~= word then spell.noted = word; Note(word) end
 end
 function M.Fault(where, err)
-    local msg = ns.ErrorText and ns.ErrorText(err) or (Plain(err) and tostring(err) or "?")
+    local msg = ns.ErrorText(err)
     local text = where .. ": " .. msg
-    if ns.NoteError then ns.NoteError("hammer " .. where, err)
-    elseif ns.Specs then ns.Specs.lastError = text:sub(1, 70) end
+    ns.NoteError("hammer " .. where, err)
     M.error = text:sub(1, 70)
 end
 
@@ -1152,12 +1145,12 @@ function M.OnCast(key)
     M.Update()
 end
 
--- The width of the group as a sample shows it: the spells switched on.
+-- The width of the group as a sample shows it: the spells switched on, of those the player has.
+local function Drawn(spell) return (ns.db or {})[spell.setting] ~= false and Known(spell) ~= nil end
 function M.SampleWidth()
     if not ns.HolyCuesOn() then return 0 end
-    local db = ns.db or {}
     local n = 0
-    for i = 1, #SPELLS do if db[SPELLS[i].setting] ~= false then n = n + 1 end end
+    for i = 1, #SPELLS do if Drawn(SPELLS[i]) then n = n + 1 end end
     if n == 0 then return 0 end
     return n * Size() + (n - 1) * SPACING
 end
@@ -1186,21 +1179,20 @@ function M.Refit(group)
     end
 end
 
--- The group as plain frames, for the preview and the unlocked tile: Hammer of Wrath ready, Exorcism
--- cooling down, Holy Wrath ready; the spells switched off left out. Hidden until shown.
+-- The group as plain frames, for the preview and the unlocked tile, in the player's order: Hammer of Wrath ready, Exorcism
+-- cooling down, Holy Wrath ready; those switched off or not learned left out. Hidden until shown.
 function M.SampleKey()
-    local db, key = ns.db or {}, 0
-    for _, spell in ipairs(SPELLS) do key = key * 2 + (db[spell.setting] ~= false and 1 or 0) end
+    local key = ""
+    for _, spell in ipairs(OrderedSpells()) do if Drawn(spell) then key = key .. spell.key .. " " end end
     return key
 end
 
 function M.Sample(parent)
-    local db = ns.db or {}
     local group = CreateFrame("Frame", nil, parent)
     local s = Size()
-    local x, n = 0, 0
-    for _, spell in ipairs(SPELLS) do
-        if db[spell.setting] ~= false then
+    local x, n, first, last = 0, 0, nil, nil
+    for _, spell in ipairs(OrderedSpells()) do
+        if Drawn(spell) then
             local tile = CreateFrame("Frame", nil, group)
             Face(tile, spell)
             tile:SetSize(s, s)
@@ -1210,18 +1202,13 @@ function M.Sample(parent)
             Look(tile, ready)
             if not ready and tile.cooldown then pcall(tile.cooldown.SetCooldown, tile.cooldown, GetTime() - 5, 15) end
             tile:Show()
-            group[spell.key] = tile
+            group[spell.key], first, last = tile, first or tile, tile
             x, n = x + s + SPACING, n + 1
         end
     end
     group:SetSize(math.max(1, x - SPACING), s)
     -- On its band, as in a fight.
-    if n > 0 and ns.UI and ns.UI.Band then
-        local first, last
-        for _, spell in ipairs(SPELLS) do
-            local tile = rawget(group, spell.key)
-            if tile then first = first or tile; last = tile end
-        end
+    if n > 0 then
         group.band = ns.UI.Band(group, { plain = true })
         group.band:Span(first, last)
     end
@@ -1268,19 +1255,17 @@ function M.SetUnlocked(unlock)
         holder:SetSize(math.max(1, holder.group.hpWidth or 1), Size())
         holder.group:SetPoint("BOTTOM", holder, "BOTTOM", 0, 0)
         holder.group:Show()
-        if ns.UI and ns.UI.MoverChrome then
-            local cf = CreateFrame("Frame", nil, holder)
-            cf:SetAllPoints(holder)
-            cf:SetFrameLevel(holder:GetFrameLevel() + 4)
-            cf:EnableMouse(true)
-            holder.chromeFrame = cf
-            holder.chrome = ns.UI.MoverChrome(cf, {
-                label = (ns.L and ns.L.ANCHOR_SIDE_HOLY) or "Holy spells",
-                color = ns.UI.MOVER_EDGE,
-                tabSide = "above",
-                tip = ns.L and ns.L.MOVER_DOCKED_TIP,
-            })
-        end
+        local cf = CreateFrame("Frame", nil, holder)
+        cf:SetAllPoints(holder)
+        cf:SetFrameLevel(holder:GetFrameLevel() + 4)
+        cf:EnableMouse(true)
+        holder.chromeFrame = cf
+        holder.chrome = ns.UI.MoverChrome(cf, {
+            label = (ns.L and ns.L.ANCHOR_SIDE_HOLY) or "Holy spells",
+            color = ns.UI.MOVER_EDGE,
+            tabSide = "above",
+            tip = ns.L and ns.L.MOVER_DOCKED_TIP,
+        })
         unlockSamples[key] = holder
     end
     unlockShown = holder
@@ -1304,7 +1289,7 @@ function M.SetUnlocked(unlock)
     end
     PlaceUnlockSample()
     holder:Show()
-    if ns.unlocked == true and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+    if ns.unlocked == true then pcall(ns.UI.LayMoverTabs) end
 end
 M.PlaceUnlockSample = PlaceUnlockSample
 -- The attached sample alone has its own hit area. Detached, the anchor handles all input.
@@ -1326,12 +1311,8 @@ do
     -- A notice (UI.Notice) in amber, the signal for a situation (knapp): 24 high, the key line, obsidian,
     -- an amber edge of 3, the weapon's icon 16 in its box of 18, the word 14 light amber; as wide as its text. It does
     -- not breathe; as it comes, a pop and two pulses of the edge.
-    local PILL_H = ns.UI and ns.UI.NOTICE and ns.UI.NOTICE.H or 24
+    local PILL_H = ns.UI.NOTICE.H
     local PILL_TONE = "amber"
-    local TOK_C, TOK_S = ns.UI and ns.UI.COLOR, ns.UI and ns.UI.SIGNAL   -- the tokens; literals only without UI.lua
-    local BG = TOK_C and TOK_C.ink or { 0.055, 0.067, 0.086 }
-    local ACCENT = TOK_S and TOK_S.amber.line or { 0.961, 0.620, 0.141 }
-    local LABEL_COLOR = TOK_S and TOK_S.amber.text or { 1.000, 0.780, 0.302 }
 
     -- 5-yard melee abilities per class (base IDs resolved via GetSpellName, with ID fallback).
     -- Paladin includes rank 6 (5569), rank 7 (10332) and rank 8 (10333) in case a client checks rank-specific IDs.
@@ -1401,7 +1382,7 @@ do
     local function CurrentClass()
         local specs = ns.Specs
         local class = inFight and specs and specs.inCombat and specs.class
-        if not class then class = ns.PlayerClass and ns.PlayerClass() end
+        if not class then class = ns.PlayerClass() end
         if class then lastPlainClass = class end
         return class or lastPlainClass
     end
@@ -1569,13 +1550,14 @@ do
             scale = scale or ns.TwistScale()
             ry = math.ceil((ns.LayoutY(scale) + 100) * scale)
         end
-        if db and rx == defX and (ns.sealClass == true or CurrentClass() == "PALADIN") then
+        -- With something docked to it, it stands where it was then (pinTarget): the tile it gives way to may hang on it.
+        if db and rx == defX and (ns.sealClass == true or CurrentClass() == "PALADIN") and not ns.LayoutDocked("meleeRange") then
             if ry == defY and ns.Twist and ns.Twist.Size and ns.Twist.SampleExtent then
-                local twistOn = ns.TwistOn and ns.TwistOn() or (ns.TwistOn == nil and db.twist ~= false and db.twist ~= "off")
+                local twistOn = ns.TwistOn() or (ns.TwistOn == nil and db.twist ~= false and db.twist ~= "off")
                 if twistOn then
                     local tw, th = ns.Twist.Size()
                     local extL, extR, extTop, extBot = ns.Twist.SampleExtent("ready", true)
-                    scale = scale or (ns.TwistScale and ns.TwistScale() or 1)
+                    scale = scale or ns.TwistScale()
                     local units = ns.TwistUnits
                     local tx, ty = tonumber(db.tx) or 0, tonumber(db.ty) or -190
                     if ns.Specs then tx, ty = ns.Specs.MainPlace("PALADIN") end
@@ -1594,7 +1576,7 @@ do
             end
             -- Nor on a paladin's holy row over the main place, whichever spec: over it where they would meet.
             if M.RowPlace then
-                scale = scale or (ns.TwistScale and ns.TwistScale() or 1)
+                scale = scale or ns.TwistScale()
                 local mx, my, lift = rowMx, rowMy, rowLift
                 if mx == nil then mx, my, lift = M.RowPlace() end
                 local half = M.RowWidth(M.ROW_MAX) / 2
@@ -1606,17 +1588,17 @@ do
                 end
             end
         end
-        local ws = ns.WarningScale and ns.WarningScale() or 1
+        local ws = ns.WarningScale()
         if db and db.layoutV3 and ns.LayoutAuto("rx", "ry", "meleeRange") and pill.w and pill.w > 0 then
             -- The automatic tank and gear columns start 145 units either side.
             ws = math.min(ws, 2 * (145 * ns.GlobalScale() - 4) / pill.w)
             local width = UIParent and UIParent:GetWidth()
-            if ns.Plain and ns.Plain(width) and type(width) == "number" and width >= 480 then
+            if ns.Plain(width) and type(width) == "number" and width >= 480 then
                 ws = math.min(ws, math.max(0.5, (width / 2 - 4) / (221 + 176)))
             end
             -- Grown by the warnings' size it still stands over a paladin's holy row.
             if CurrentClass() == "PALADIN" and M.RowPlace then
-                local rs = scale or (ns.TwistScale and ns.TwistScale() or 1)
+                local rs = scale or ns.TwistScale()
                 local mx, my, lift = M.RowPlace()
                 local half, foot, top = M.RowWidth(M.ROW_MAX) / 2, (my + lift) * rs, (my + lift + Size()) * rs
                 local halfW, halfH = pill.w * ws / 2, PILL_H * ws / 2
@@ -1645,6 +1627,8 @@ do
             -- A Survival hunter can see the countdown and range notice together.
             if ns.Specs and ns.Specs.class == "HUNTER" then ry = math.min(ry, -math.ceil(PILL_H * ws / 2 + 6)) end
         end
+        local S, halfW, halfH = ns.Specs, (pill.w or 96) * ws / 2, PILL_H * ws / 2
+        if S and S.KeepIn then rx, ry = S.KeepIn("meleeRange", rx, ry, halfW, halfW, halfH, halfH) end
         if pill.rx == rx and pill.ry == ry and pill.wScale == ws then return end
         pill.rx, pill.ry, pill.wScale = rx, ry, ws
         pill:SetScale(ws)
@@ -1702,47 +1686,21 @@ do
             and Plain(actualSize) and type(actualSize) == "number"
         if hasFont and pill.fontPath == actualFont and pill.fontSize == actualSize
             and pill.textKey == text and pill.iconTexApplied == texState then return end
-        local w, measured
-        if pill.SetNotice then
-            w = pill:SetNotice(text, nil, PILL_TONE, tex)
-        else
-            -- Without UI.lua (an update without a restart): the word alone on the plain plate.
-            pill.label:SetText(text)
-            w = 96
-        end
+        local w = pill:SetNotice(text, nil, PILL_TONE, tex)
         local okW, sw = pcall(pill.label.GetStringWidth, pill.label)
-        measured = okW and Plain(sw) and type(sw) == "number" and sw > 0
+        local measured = okW and Plain(sw) and type(sw) == "number" and sw > 0
         pill.iconTexApplied, pill.textKey = texState, text
         if hasFont and measured then pill.fontPath, pill.fontSize = actualFont, actualSize
         else pill.fontPath, pill.fontSize = nil, nil end
-        if not pill.SetNotice and measured then w = math.max(96, math.ceil(sw) + 22) end
         pill.w = w
         pill:SetSize(w, PILL_H)
     end
 
     local function BuildPill()
         local UI = ns.UI
-        local f
-        if UI and UI.Notice then
-            f = UI.Notice(UIParent, { name = "HIVECombatMeleeRange" })
-            f.hpNotice = true
-            f.label, f.accent = f.text, f.edge
-        else
-            f = CreateFrame("Frame", "HIVECombatMeleeRange", UIParent)
-            local bg = f:CreateTexture(nil, "BACKGROUND")
-            bg:SetAllPoints()
-            bg:SetColorTexture(BG[1], BG[2], BG[3], 0.94)
-            local accent = f:CreateTexture(nil, "ARTWORK")
-            accent:SetPoint("TOPLEFT", 1, -1)
-            accent:SetPoint("BOTTOMLEFT", 1, 1)
-            accent:SetWidth(3)
-            accent:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-            local label = f:CreateFontString(nil, "OVERLAY")
-            if ns.SetFont then ns.SetFont(label, 14, "") end
-            label:SetPoint("LEFT", f, "LEFT", 11, -1)
-            label:SetTextColor(LABEL_COLOR[1], LABEL_COLOR[2], LABEL_COLOR[3])
-            f.label, f.accent = label, accent
-        end
+        local f = UI.Notice(UIParent, { name = "HIVECombatMeleeRange" })
+        f.hpNotice = true
+        f.label, f.accent = f.text, f.edge
         f:SetFrameStrata("MEDIUM")
         f:SetClampedToScreen(true)
         f:SetHeight(PILL_H)
@@ -1752,17 +1710,8 @@ do
         chromeFrame:Hide()
         f.chromeFrame = chromeFrame
         local name = (ns.L and ns.L.RANGE_ANCHOR) or "Melee range"
-        if UI and UI.MoverChrome then
-            local chrome = UI.MoverChrome(chromeFrame, { label = name, color = UI.MOVER_EDGE, handle = f, px = 1, hover = false })
-            f.chrome, f.moverLabel = chrome, chrome.label
-        else
-            local moverLabel = chromeFrame:CreateFontString(nil, "OVERLAY")
-            if ns.SetFont then ns.SetFont(moverLabel, 12, "OUTLINE") end
-            moverLabel:SetTextColor(0.933, 0.941, 0.953)
-            moverLabel:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, 2)
-            moverLabel:SetText(name)
-            f.moverLabel = moverLabel
-        end
+        local chrome = UI.MoverChrome(chromeFrame, { label = name, color = UI.MOVER_EDGE, handle = f, px = 1, hover = false })
+        f.chrome, f.moverLabel = chrome, chrome.label
         f:SetScript("OnEnter", function(self)
             if not self.showUnlock then return end
             if self.chrome and self.chrome.SetHover then self.chrome.SetHover(true) end
@@ -1775,46 +1724,49 @@ do
             ns.SetOption("ry", math.floor(sy + 0.5))
             f.rx, f.ry = nil, nil
             PlacePill()
-            if not skipPropagate and ns.UI and ns.UI.Unlock and ns.UI.Unlock.PropagateDocks then
+            if not skipPropagate then
                 pcall(ns.UI.Unlock.PropagateDocks, "meleeRange")
             end
-            if ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+            pcall(ns.UI.LayMoverTabs)
         end
-        if UI and UI.Unlock and UI.Unlock.Register then
-            UI.Unlock.Register({
-                key = "meleeRange", label = name, frame = f, mover = f,
-                pinTarget = function()
-                    if pill.rx and pill.ry and ns.LayoutAuto("rx", "ry", "meleeRange") then
-                        ns.SetOption("rx", pill.rx)
-                        ns.SetOption("ry", pill.ry)
-                    end
-                end,
-                scaleKey = "warningScale",
-                getScale = function() return (pill and pill.wScale) or (ns.WarningScale and ns.WarningScale()) or 1 end,
-                getScreenPos = function()
-                    local db = ns.db or {}
-                    return math.floor((pill.rx or tonumber(db.rx) or 0) + 0.5), math.floor((pill.ry or tonumber(db.ry) or -90) + 0.5)
-                end,
-                setScreenPos = SaveMeleePos,
-                resetPos = function()
-                    ns.SetOption("rx", ns.FreshOf("rx"))
-                    ns.SetOption("ry", ns.FreshOf("ry"))
-                    ns.SetOption("warningScale", ns.FreshOf("warningScale"))
-                    f.rx, f.ry, f.wScale = nil, nil, nil
-                    PlacePill()
-                end,
-            })
-        end
+        UI.Unlock.Register({
+            key = "meleeRange", label = name, frame = f, mover = f,
+            pinTarget = function()
+                if pill.rx and pill.ry then
+                    ns.SetOption("rx", pill.rx)
+                    ns.SetOption("ry", pill.ry)
+                end
+            end,
+            scaleKey = "warningScale",
+            getScale = function() return (pill and pill.wScale) or ns.WarningScale() end,
+            getScreenPos = function()
+                local db = ns.db or {}
+                return math.floor((pill.rx or tonumber(db.rx) or 0) + 0.5), math.floor((pill.ry or tonumber(db.ry) or -90) + 0.5)
+            end,
+            getRect = function()
+                if not (pill and pill.rx) then PlacePill() end
+                local w, h = (pill.w or 96) * pill.wScale / 2, PILL_H * pill.wScale / 2
+                return pill.rx - w, pill.ry - h, pill.rx + w, pill.ry + h, pill.wScale
+            end,
+            setScreenPos = SaveMeleePos, place = function() PlacePill() end,
+            resetPos = function()
+                ns.SetOption("rx", ns.FreshOf("rx"))
+                ns.SetOption("ry", ns.FreshOf("ry"))
+                ns.SetOption("warningScale", ns.FreshOf("warningScale"))
+                f.rx, f.ry, f.wScale = nil, nil, nil
+                PlacePill()
+            end,
+        })
         f:SetMovable(true)
         f:RegisterForDrag("LeftButton")
         f:SetScript("OnMouseDown", function()
-            if unlocked and ns.UI and ns.UI.Unlock then ns.UI.Unlock.Select("meleeRange") end
+            if unlocked then ns.UI.Unlock.Select("meleeRange") end
         end)
         f:SetScript("OnDragStart", function(self)
             if unlocked and not Locked() then
                 dragging = true
                 if self.StartMoving then pcall(self.StartMoving, self) end
-                if ns.UI and ns.UI.Unlock then ns.UI.Unlock.BeginDrag("meleeRange") end
+                ns.UI.Unlock.BeginDrag("meleeRange")
             end
         end)
         f:SetScript("OnDragStop", function(self)
@@ -1822,32 +1774,32 @@ do
             dragging = false
             if self.StopMovingOrSizing then pcall(self.StopMovingOrSizing, self) end
             if not wasDragging or not unlocked or Locked() then
-                if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+                ns.UI.Unlock.EndDrag(true)
                 return
             end
             local sx, sy
-            if ns.UI and ns.UI.Unlock then sx, sy = ns.UI.Unlock.EndDrag(false) end
-            if type(sx) == "number" and type(sy) == "number" and (not ns.Plain or (ns.Plain(sx) and ns.Plain(sy))) then
+            sx, sy = ns.UI.Unlock.EndDrag(false)
+            if type(sx) == "number" and type(sy) == "number" and ns.Plain(sx) and ns.Plain(sy) then
                 SaveMeleePos(sx, sy)
-                if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+                ns.UI.Unlock.RefreshToolbar()
                 return
             end
             local okC, cx, cy = pcall(self.GetCenter, self)
             local okU, ux, uy = pcall(UIParent.GetCenter, UIParent)
             if okC and okU and type(cx) == "number" and type(cy) == "number"
                 and type(ux) == "number" and type(uy) == "number"
-                and (not ns.Plain or (ns.Plain(cx) and ns.Plain(cy) and ns.Plain(ux) and ns.Plain(uy))) then
-                local ws = (self.GetScale and self:GetScale()) or (ns.WarningScale and ns.WarningScale()) or 1
+                and ns.Plain(cx) and ns.Plain(cy) and ns.Plain(ux) and ns.Plain(uy) then
+                local ws = (self.GetScale and self:GetScale()) or ns.WarningScale()
                 if not (type(ws) == "number" and ws > 0) then ws = 1 end
                 SaveMeleePos(cx * ws - ux, cy * ws - uy)
             end
-            if ns.UI and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+            ns.UI.Unlock.RefreshToolbar()
         end)
         f:SetScript("OnHide", function(self)
             if dragging then
                 dragging = false
                 if self.StopMovingOrSizing then pcall(self.StopMovingOrSizing, self) end
-                if ns.UI and ns.UI.Unlock then ns.UI.Unlock.EndDrag(true) end
+                ns.UI.Unlock.EndDrag(true)
                 self.rx, self.ry = nil, nil
             end
         end)
@@ -1857,6 +1809,7 @@ do
         PlacePill()
         return f
     end
+    ns.UI.Unlock.makers.meleeRange = BuildPill
 
     local rDue, rSlow, rPending = 0, false, 0
     local function OnRangeTimer()
@@ -1922,8 +1875,8 @@ do
                 pill.shownState = show
                 pill:SetShown(show)
                 -- Coming in a fight: a pop and two pulses of its edge; nothing breathes.
-                if show and not showUnlock and ns.UI and ns.UI.Arrive then ns.UI.Arrive(pill, nil, true) end
-                if show and showUnlock and ns.UI and ns.UI.LayMoverTabs then pcall(ns.UI.LayMoverTabs) end
+                if show and not showUnlock then ns.UI.Arrive(pill, nil, true) end
+                if show and showUnlock then pcall(ns.UI.LayMoverTabs) end
             end
         end
         if want and combat then

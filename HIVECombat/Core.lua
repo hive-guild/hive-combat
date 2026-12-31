@@ -10,7 +10,7 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.11.5"
+ns.VERSION = "1.12.0"
 -- The class tiles as a row: known before their files run, since the client loads the settings first (the TOC's
 -- LoadSavedVariablesFirst). Another choice stands after a reload.
 ns.tileRow = type(_G.HIVECombatDB) == "table" and _G.HIVECombatDB.tileLayout == "row"
@@ -195,7 +195,7 @@ ns.DEFAULTS = {
     -- The tile's look (Twist.STYLES): the card ("panel"), the only one since 1.5.2.
     twistStyle = "panel",
     tileSideDock = "balanced", -- "balanced" | "left" | "right" | "free" (class tile auxiliary placement, Specs.lua)
-    v = 23,              -- the settings' own version: what InitDB has already carried over
+    v = 24,              -- the settings' own version: what InitDB has already carried over
     sealChip = true,     -- the seal that is up, with its time, at the tile; a warning in a fight without one
     hammer = true,       -- Hammer of Wrath beside the tile while the target is low enough (Hammer.lua)
     exorcism = true,
@@ -262,7 +262,7 @@ ns.INTERNAL_KEYS = { pullResume = true, introSeen = true, introShown = true, int
 -- defaults and "default positions" take these too (ns.FreshOf).
 ns.FRESH = {
     critScale = 1.2, softMotion = true, sndSeal2 = "own:Chime2", sndSeal3 = "own:Saber",
-    x = 206, y = 32, rx = 0, ry = 2, tx = 0, ty = -142,
+    x = 206, y = 32, rx = 0, ry = 2, tx = 0, ty = -140,
     specHintX = 335, specHintY = -150, endgameProcX = 160, endgameProcY = -96,
     coverStyle = "compact",
     holySpellsDockLink = "free", holySpellsDockX = -156, holySpellsDockY = -184,
@@ -509,9 +509,7 @@ local function Upgrade(db)
     -- picked from here on.
     if had and had < 19 and db.mageWrathAt == 4 then db.mageWrathAt = -1 end
     -- 20: fewer looks for the twist tile and its highlight. One that is gone
-    -- takes its nearest kin; every look that is left, its place and its size stay as saved. Every tile that is gone was
-    -- 58 x 44 on the same middle: what the player had docked to its edges moves out to the row's (Specs.lua,
-    -- S.FollowTwist).
+    -- takes its nearest kin; every look that is left, its place and its size stay as saved.
     if had and had < 20 then
         local GONE = {
             twistStyle = { pips = "card", fill = "card", tile = "card", below = "card" },
@@ -520,10 +518,7 @@ local function Upgrade(db)
         }
         for key, to in pairs(GONE) do
             local new = to[db[key]]
-            if new then
-                db[key] = new
-                if key == "twistStyle" then ns.twistWas = { w = 58, h = 44 } end
-            end
+            if new then db[key] = new end
         end
     end
     -- 21: a hunter's weave style goes by the talents. The old default "normal" was saved
@@ -581,11 +576,7 @@ local function Upgrade(db)
         local BAR = { twistStyle = "panel", twistScale = 1, twistGlow = "corners", twistGlowColor = "gold", twistJudge = true,
             sealChip = true, sealStyle = "label", sealScale = 1, retVengeance = true,
             holySpellsDockLink = "auto", retShockVengLink = "auto" }
-        -- What was docked to the old tile's edges moves with them (Specs.lua, S.FollowTwist), in the new size's units.
-        local SIZE = { card = { 184, 32 }, panel = { 64, 56 }, compact = { 69, 24 } }
-        local old, by = SIZE[db.twistStyle], tonumber(db.twistScale) or 1
-        if ns.twistWas then old = { ns.twistWas.w, ns.twistWas.h } end
-        if old and by > 0 then ns.twistWas = { w = old[1] * by, h = old[2] * by } end
+        local by = tonumber(db.twistScale) or 1
         -- A place is saved in the tiles' own units: one chosen by hand is turned into the new size's, so that every
         -- class's tile stays where it stands. At its default place a tile takes the new size's default.
         if by > 0 then by = math.max(0.5, math.min(2.5, by)) end
@@ -630,6 +621,31 @@ local function Upgrade(db)
                         rec.pendingArcane = true
                     end
                 end
+            end
+        end
+    end
+    -- 24: the card's plaque is 4 higher. A saved place is a tile's middle: lifted by half of that, its foot stays where it was
+    -- and it grows upward. What the player docked on top of a tile is laid to its new edge at the login (Specs.lua), what is docked
+    -- beside one stays as high as it was. The row is as high as before.
+    if had and had < 24 and db.tileLayout ~= "row" then
+        local LIFT, S = 2, ns.Specs
+        local function Lift(places)
+            local up = {}
+            local function Up(class, kx, ky)
+                local x, y = places[kx], places[ky]
+                if type(y) == "number" and not (x == ns.DEFAULTS[kx] and y == ns.DEFAULTS[ky]) then places[ky], up[class] = y + LIFT, true end
+            end
+            Up("PALADIN", "tx", "ty")
+            for class in pairs(places.layoutV3 ~= false and S and S.MAIN_TILES or {}) do
+                if class ~= "PALADIN" then Up(class, S.MainKeys(class)) end
+            end
+            return up
+        end
+        local up, scale = Lift(db), (tonumber(db.globalScale) or 1) * (tonumber(db.twistScale) or 1)
+        if type(db.layoutBackup) == "table" then Lift(db.layoutBackup) end
+        for _, dock in pairs(S and type(db.anchorDocks) == "table" and db.anchorDocks or {}) do
+            if type(dock) == "table" and type(dock.target) == "string" and (dock.side == "left" or dock.side == "right") and up[S.DockClass(dock.target)] then
+                dock.offset = (tonumber(dock.offset) or 0) - LIFT * scale
             end
         end
     end
@@ -914,6 +930,34 @@ function ns.LogWanted(db)
     return ns.MissCardsOn(db) and ns.Specs ~= nil and ns.Specs.LinesIndependentWanted("miss")
 end
 
+-- Up to 1.11.5 each of a class's tiles had a dock of its own for the one place they share, and all classes' Ability Cards one together
+-- (Specs.lua, S.DockName). cards: the classes that have the card on; it goes before the tiles whose place it takes. What was docked
+-- to "the" card now hangs on one class's place: the played one's, or the first that has the card, among those that see the frame.
+local function DocksByPlace(docks, cards)
+    if type(docks) ~= "table" then return end
+    local mine = ns.PlayerClass and ns.PlayerClass()
+    for key, dock in pairs(docks) do
+        if type(dock) == "table" and dock.target == "abilityCardTile" then
+            local to
+            for class, on in pairs(cards or {}) do
+                if on == true and (not ns.Specs or ns.Specs.SeenBy(key, class)) and (to == nil or class == mine or to ~= mine and class < to) then to = class end
+            end
+            if to then dock.target = "main" .. to else docks[key] = nil end
+        end
+    end
+    for class, tiles in pairs(ns.Specs and ns.Specs.MAIN_TILES or {}) do
+        local tile = type(docks.abilityCardTile) == "table" and cards and cards[class] == true and "abilityCardTile" or nil
+        for _, key in ipairs(tiles) do tile = tile or type(docks[key]) == "table" and key or nil end
+        if tile and docks["main" .. class] == nil then
+            local own = { tile = tile }
+            for field, v in pairs(docks[tile]) do own[field] = v end
+            docks["main" .. class] = own
+        end
+        for _, key in ipairs(tiles) do docks[key] = nil end
+    end
+    if ns.Specs then docks.abilityCardTile = nil end
+end
+
 -- Called after our SavedVariables have loaded. Only this addon's table is used, even
 -- when empty. Existing settings and restoration backups remain in that same table.
 function ns.InitDB()
@@ -960,9 +1004,10 @@ function ns.InitDB()
             and k ~= "trinketProfiles" and k ~= "trinketLearned"
             and k ~= "customDamageProcs" and k ~= "customSounds"
             and k ~= "abilityCardPick" and k ~= "abilityCardByClass"
-            and k ~= "layoutBackup" and k ~= "barBackup" then db[k] = nil end
+            and k ~= "layoutBackup" and k ~= "barBackup" and k ~= "setupBackup" then db[k] = nil end
     end
     if db.layoutBackup ~= nil and type(db.layoutBackup) ~= "table" then db.layoutBackup = nil end
+    if db.setupBackup ~= nil and type(db.setupBackup) ~= "table" then db.setupBackup = nil end
     if db.tileOrder ~= nil and type(db.tileOrder) ~= "table" then db.tileOrder = nil end
     if db.anchorDocks ~= nil and type(db.anchorDocks) ~= "table" then db.anchorDocks = nil end
     if db.chipAutoDrop ~= nil and type(db.chipAutoDrop) ~= "table" then db.chipAutoDrop = nil end
@@ -974,6 +1019,8 @@ function ns.InitDB()
     if db.customSounds ~= nil and type(db.customSounds) ~= "table" then db.customSounds = nil end
     if db.abilityCardPick ~= nil and type(db.abilityCardPick) ~= "table" then db.abilityCardPick = nil end
     if db.abilityCardByClass ~= nil and type(db.abilityCardByClass) ~= "table" then db.abilityCardByClass = nil end
+    DocksByPlace(db.anchorDocks, db.abilityCardByClass)
+    if db.layoutBackup then DocksByPlace(db.layoutBackup.anchorDocks, db.abilityCardByClass) end
     -- What is the author's alone is off in a release, whatever an earlier version saved.
     if not ns.DEV then
         db.trace = false
@@ -1214,11 +1261,12 @@ end
 -- An otherwise untouched main tile may itself have a user-placed child. Moving either
 -- endpoint on upgrade would change the gap between them.
 function ns.LayoutDocked(key)
-    local docks = ns.db and ns.db.anchorDocks
+    local docks, S = ns.db and ns.db.anchorDocks, ns.Specs
     if not (key and type(docks) == "table") then return false end
-    if docks[key] then return true end
+    local name = S.DockName(key)
+    if docks[name] then return true end
     for _, dock in pairs(docks) do
-        if type(dock) == "table" and dock.target == key then return true end
+        if type(dock) == "table" and type(dock.target) == "string" and S.DockName(dock.target) == name then return true end
     end
     return false
 end
@@ -1259,6 +1307,7 @@ do
         S.positionKeys, S.positionCount = keys, count
         return keys, count
     end
+    ns.PositionKeys = PositionKeys
 
     local function ApplyPositions()
         if ns.Intro and ns.Intro.DismissLayout then ns.Intro.DismissLayout() end
@@ -1351,20 +1400,6 @@ do
         ApplyPositions()
         return true
     end
-end
-
--- A tip's title and its lines in the addon's tip colours (UI.TipTitle / UI.TipLine). UI.lua can be missing
--- after an update without a restart of the game: then the client's own colours, as Display.lua's
--- stand-in mover shows them, and no Lua error from a hover.
-function ns.TipTitle(tt, text)
-    local UI = ns.UI
-    if UI and UI.TipTitle then return UI.TipTitle(tt, text) end
-    if tt and tt.SetText then tt:SetText(text or "") end
-end
-function ns.TipLine(tt, text, kind, nowrap)
-    local UI = ns.UI
-    if UI and UI.TipLine then return UI.TipLine(tt, text, kind, nowrap) end
-    if tt and tt.AddLine then tt:AddLine(text or "", nil, nil, nil, nowrap ~= true) end
 end
 
 -- A chat line of the addon: its icon, its name, the message.

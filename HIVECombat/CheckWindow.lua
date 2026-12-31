@@ -7,7 +7,7 @@
 -- function. This window needs no event registrations and may open in a fight.
 -- No button anywhere opens it and nothing mentions it: only the command does.
 local _, ns = ...
-if ns.legacyPresent or not ns.UI then return end -- Migration.lua owns pause; a /reload without restart waits for UI.lua.
+if ns.legacyPresent then return end -- Migration.lua owns the paused upgrade session.
 local L = ns.L
 
 -- The menu's look (ns.WinKit): its type roles, title and footer. The report remains a single plain EditBox
@@ -99,7 +99,7 @@ local function Build()
     scroll:EnableMouseWheel(true)
     local scrollbar
     local function PlainNum(v)
-        return type(v) == "number" and (not ns.Plain or ns.Plain(v))
+        return type(v) == "number" and ns.Plain(v)
     end
     local function ReadNum(obj, method, fallback)
         local fn = obj and obj[method]
@@ -157,11 +157,7 @@ local function Build()
     end
     local function EndSync()
         local seq = syncSeq
-        if ns.After then
-            ns.After(0, function() if syncSeq == seq then syncing = false end end)
-        else
-            syncing = false
-        end
+        ns.After(0, function() if syncSeq == seq then syncing = false end end)
     end
     local function SelectAll()
         BeginSync()

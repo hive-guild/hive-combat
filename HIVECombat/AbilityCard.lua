@@ -14,7 +14,8 @@ local AC = {}
 ns.AbilityCard = AC
 
 local MAX_MAIN, MAX_SIDE = 3, 6
-local CARD_W, CARD_H, CARD_F, HEAD_H = 66, 50, 34, 17
+local FACE = ns.UI.CARD
+local CARD_W, CARD_H, CARD_F, HEAD_H = FACE.W, FACE.H, FACE.FIELD, FACE.HEAD
 local SIDE_W = 34
 local HEAD_KINDS = { "twist", "run", "wait", "warn" }
 local BLOCK_SECONDS = 7
@@ -41,13 +42,14 @@ S.Text({
     AC_SIDE = { "Side", "Seite" },
     AC_MAIN = { "Card", "Karte" },
     AC_RESET = { "Reset", "Zurücksetzen" },
-    AC_EMPTY = { "Pick at least one ability below.", "Wähle unten mindestens eine Fähigkeit." },
+    AC_EMPTY = { "Pick at least one ability you have learned.", "Wähle mindestens eine gelernte Fähigkeit." },
+    AC_UNLEARNED = { "Not learned", "Nicht gelernt" },
     AC_MAX_MAIN = { "Up to 3 priority cards at once.", "Höchstens 3 Hauptkarten gleichzeitig." },
     AC_MAX_SIDE = { "Up to 6 side icons at once.", "Höchstens 6 Seitenfelder gleichzeitig." },
 })
 
 -- Known-spell checks run out of combat only (zero GCD or combat cost).
-S.WatchKnown("shieldSlam", "primalBite", "shred", "wrath", "starfire", "lightningBolt",
+S.WatchKnown("shieldSlam", "holyStrike", "primalBite", "shred", "wrath", "starfire", "lightningBolt",
     "pyroblast", "arcaneBlast", "arcaneMissiles", "presenceOfMind",
     "garrote", "mutilate", "deathMark", "ghostlyStrike", "multiShot", "wrack", "deathCoil", "shadowBolt")
 
@@ -215,7 +217,7 @@ AC.module = m
 S.Want(m.events)
 
 local function MyClass() return S.class or ns.PlayerClass() or "WARRIOR" end
-local function Db() return ns.db or {} end
+local Db = S.Db
 local function Kit() return S.Kit() end
 local function DefOf(class, key)
     local map = BY_CLASS_KEY[class]
@@ -273,7 +275,7 @@ local function DefaultPick(class)
             local side = { "judgement" }
             if S.Has("swiftJudgement") then side[#side + 1] = "swiftJudgement" end
             return { main = { "holyShield", "holyStrike" }, side = side }
-        elseif ns.TwistOn and ns.TwistOn() then
+        elseif ns.TwistOn() then
             -- Unsealed Wrath Twist tile already owns Judgement (TwistJudge.lua); avoid duplicating it by default.
             local main = { "holyStrike" }
             if S.Has("holyShock") then main[#main + 1] = "holyShock" end
@@ -426,9 +428,37 @@ function AC.GetPick(class)
     end
     local custom = type(saved) == "table"
     local pick = SanitizePick(class, custom and saved or DefaultPick(class))
-    pickCache.generation = S.profileGen
+    pickCache.generation, pickCache.live = S.profileGen, nil
     pickCache.class, pickCache.saved, pickCache.pick, pickCache.custom = class, saved, pick, custom
     return pick, custom
+end
+
+-- Whether this character plainly has not learned it: another spec's talent or a later level's spell.
+local function Unlearned(def)
+    local known
+    if def.kind ~= "aura" then known = S.Knows(def.key) end
+    if known == nil and def.talent then known = S.Talent(def.talent) end
+    return known == false
+end
+
+-- What the card is made of: the picks without those not learned (out), which stay picked for the spec or the level that has
+-- them. any: whether one is left; where none is, the class's own tiles stand.
+function AC.LivePick(class)
+    class = class or MyClass()
+    local pick, custom = AC.GetPick(class)
+    local live = pickCache.live
+    if not live then
+        live = { main = {}, side = {}, out = {} }
+        for _, role in ipairs({ "main", "side" }) do
+            for _, key in ipairs(pick[role]) do
+                local to = Unlearned(DefOf(class, key)) and live.out or live[role]
+                to[#to + 1] = key
+            end
+        end
+        live.any = #live.main + #live.side > 0
+        pickCache.live = live
+    end
+    return live, custom
 end
 
 local function RoleOfPick(pick, key)
@@ -444,7 +474,7 @@ end
 local function SelectionChanged()
     InvalidatePickCache()
     -- OnOption also places the player's main tiles, or defers until combat ends.
-    if S.OnOption then pcall(S.OnOption) end
+    pcall(S.OnOption)
     if ns.OptionsChanged then ns.OptionsChanged() end
 end
 
@@ -492,7 +522,7 @@ local auraRetry = {}
 
 local function LiveGlowKind()
     local k = S.GlowKind()
-    -- Switching to proc glow mid-combat cannot lift/widen the frame until lockdown ends: stay inside the card with rim.
+    -- Switching to proc glow mid-combat cannot lift the frame until lockdown ends: stay inside the card with rim.
     if k == "proc" and S.Locked() and layGlow ~= "proc" then return "rim" end
     return k
 end
@@ -504,7 +534,7 @@ end
 local function LayoutFresh()
     if not (tile and laid and laySig) then return false end
     local class = MyClass()
-    return laySig == PickSig(class, AC.GetPick(class))
+    return laySig == PickSig(class, AC.LivePick(class))
 end
 
 function AC.IsEnabled(class)
@@ -524,13 +554,13 @@ function AC.SetEnabled(class, on)
     SelectionChanged()
 end
 
-function AC.Active(class)
-    if not ns.ClassDisplaysOn() then return false end
+-- Whether it is the player's tile: on, and something of it is learned.
+function AC.Chosen(class)
     class = class or MyClass()
-    if not AC.IsEnabled(class) then return false end
-    local pick = AC.GetPick(class)
-    return (#pick.main + #pick.side) > 0
+    return AC.IsEnabled(class) and AC.LivePick(class).any
 end
+-- The same with none of the class's displays paused.
+function AC.Active(class) return ns.ClassDisplaysOn() and AC.Chosen(class) end
 
 local function InUse()
     return (combatPick ~= nil and S.Locked()) or AC.Active()
@@ -551,7 +581,7 @@ end
 function AC.Tracks(class, key)
     if not key or MyClass() ~= class then return false end
     if combatPick and S.Locked() then return RoleOfPick(combatPick, key) ~= "off" end
-    return AC.Active(class) and AC.RoleOf(class, key) ~= "off"
+    return AC.Active(class) and RoleOfPick(AC.LivePick(class), key) ~= "off"
 end
 
 -- Replaces stacked main spec tiles of the player's current class once the unified card is ready to stand.
@@ -573,6 +603,23 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Rendering primitives: standalone 66x50 priority card & 34x34 side field, safe in Card & Row.
 -- ---------------------------------------------------------------------------------------------
+-- On a row the brackets at a picture's corners are a highlight of their own. Returns what shows them.
+local function Brackets(on, at)
+    local lines = ns.tileRow and S.RowBrackets(on, at) or {}
+    local function Show(shown, c)
+        for i = 1, #lines do
+            lines[i]:SetShown(shown)
+            if shown then lines[i]:SetVertexColor(c[1], c[2], c[3]) end
+        end
+    end
+    Show(false)
+    return Show
+end
+local function GlowTone(color)
+    local golds = ns.Twist and ns.Twist.GLOW_COLORS or {}
+    return golds[color] or golds.gold or { 1, 0.85, 0.30 }
+end
+
 local function BuildPriorityCard(parent)
     local K = Kit()
     local slot = CreateFrame("Frame", nil, parent)
@@ -593,7 +640,7 @@ local function BuildPriorityCard(parent)
         field.hpCell.dots[2]:Hide()
     end
     K.Crop(field.icon, CARD_W - 2, CARD_F - 2, S.CARD.ZOOM, S.CARD.MID)
-    if field.cooldown and ns.UI and ns.UI.CountdownFont then ns.UI.CountdownFont(field.cooldown, S.CARD.TIME) end
+    if field.cooldown then ns.UI.CountdownFont(field.cooldown, S.CARD.TIME) end
     S.FieldCount(field)
     S.FieldRun(field, "run")
     S.FieldTime(field)
@@ -610,14 +657,14 @@ local function BuildPriorityCard(parent)
             local dot = K.Solid(plate, "OVERLAY", { 0, 0, 0 })
             dot:SetPoint(p[1], p[2], -1); dot:SetSize(1, 1)
         end
-        local text = K.PlaqueText(plate, "", pal, 12)
+        local text = K.PlaqueText(plate, "", pal, kind == "wait" and FACE.REST or FACE.SIZE)
         text:SetPoint("CENTER", K.TEXT_NUDGE, K.TEXT_DROP)
         text.hpRoom = CARD_W - 2
         plate:Hide()
         heads[kind] = { plate = plate, text = text }
     end
 
-    -- Inner rim framing the whole 66x50 card for corners/rim glow styles, plus K.Glow for proc glow.
+    -- A rim round the whole card; the game's own glow, where that is chosen, shines out from behind it.
     local rimFrame = CreateFrame("Frame", nil, slot)
     rimFrame:SetAllPoints(slot)
     rimFrame:SetFrameLevel(slot:GetFrameLevel() + 7)
@@ -630,18 +677,19 @@ local function BuildPriorityCard(parent)
     }
     for i, e in ipairs(edges) do
         local line = K.Solid(rimFrame, "OVERLAY", { 1, 1, 1 })
-        if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(line) end
+        ns.UI.Unsnap(line)
         line:SetPoint(e[1], rimFrame, e[1], e[2], e[3])
         line:SetPoint(e[4], rimFrame, e[4], e[5], e[6])
         if i <= 2 then line:SetHeight(1) else line:SetWidth(1) end
         line:Hide()
         rimLines[i] = line
     end
+    local brackets = Brackets(rimFrame, field)
 
     local glowHost = CreateFrame("Frame", nil, slot)
     glowHost:SetAllPoints(slot)
     glowHost:SetFrameLevel(slot:GetFrameLevel() + 6)
-    local _, procPick = K.Glow(glowHost, nil, CARD_W, CARD_H)
+    local _, procPick = K.Glow(glowHost, nil, CARD_W, CARD_H, nil, nil, slot:GetFrameLevel() - 1)
     procPick("none")
 
     function slot.PaintHead(word, kind)
@@ -663,9 +711,10 @@ local function BuildPriorityCard(parent)
         local kind = on and LiveGlowKind() or "none"
         local color = overrideColor or S.GlowColor()
         if slot.gOn == on and slot.gKind == kind and slot.gCol == color then return end
-        local golds = ns.Twist and ns.Twist.GLOW_COLORS or {}
-        local c = golds[color] or golds.gold or { 1, 0.85, 0.30 }
-        local showRim = on and (overrideColor == "ember" or (kind ~= "none" and kind ~= "proc"))
+        local c = GlowTone(color)
+        local corners = kind == "corners" and overrideColor ~= "ember"
+        local showRim = on and (overrideColor == "ember" or kind ~= "none") and not corners
+        brackets(corners, c)
         for i = 1, 4 do
             rimLines[i]:SetShown(showRim)
             if showRim then rimLines[i]:SetVertexColor(c[1], c[2], c[3]) end
@@ -692,15 +741,16 @@ local function BuildSideSlot(parent)
     wrap:SetAllPoints(f)
     wrap:SetFrameLevel(f:GetFrameLevel() + 6)
     local _, pick = K.Glow(wrap, nil, SIDE_W, SIDE_W)
+    local brackets = Brackets(wrap, f)
     pick("none")
     function f.SetGlow(on, overrideColor)
         on = on == true
         local kind = on and LiveGlowKind() or "none"
-        if on and overrideColor == "ember" then kind = "rim"
-        elseif kind ~= "none" and kind ~= "proc" then kind = "rim" end
+        if on and overrideColor == "ember" then kind = "rim" end
         local color = overrideColor or S.GlowColor()
         if f.gOn == on and f.gKind == kind and f.gCol == color then return end
-        pcall(pick, kind, color)
+        brackets(kind == "corners", GlowTone(color))
+        pcall(pick, kind == "corners" and "none" or kind, color)
         f.gOn, f.gKind, f.gCol = on, kind, color
     end
     f:Hide()
@@ -712,7 +762,7 @@ local function BuildBlankSlot(parent)
     f:SetSize(SIDE_W, SIDE_W)
     f.hpCardW, f.hpCardH = SIDE_W, SIDE_W
     f.icon:SetColorTexture(1, 1, 1, 1)
-    if ns.UI and ns.UI.Blend then ns.UI.Blend(f.icon, Kit().TRACK, Kit().RAISED) end
+    ns.UI.Blend(f.icon, Kit().TRACK, Kit().RAISED)
     f.hpBlank = true
     f:Hide()
     return f
@@ -726,7 +776,7 @@ local function EnsureAuraOverlay(slot, def)
     if not auras then auras = {}; slot.acAuras = auras end
     local entry = auras[def.key]
     if entry and (entry.box or entry.failed) then return entry end
-    if S.Locked() or (S.AurasClosed and S.AurasClosed()) then
+    if S.Locked() or S.AurasClosed() then
         auraPending = true
         return entry
     end
@@ -754,7 +804,7 @@ local function EnsureAuraOverlay(slot, def)
                 b:SetFrameLevel(c:GetFrameLevel() + 1)
                 b:SetAllPoints(c)
                 b:EnableMouse(false)
-                if def.timed and S.TimedStackFace and S.BindTimedStack then
+                if def.timed then
                     local obj = S.TimedStackFace(b, { size = SIDE_W, fillParent = true, foot = true, icon = def.icon, tone = "run" })
                     if def.fallbackIcon and obj.icon and (not obj.icon.GetTexture or not obj.icon:GetTexture()) then
                         obj.icon:SetTexture(def.fallbackIcon)
@@ -766,14 +816,14 @@ local function EnsureAuraOverlay(slot, def)
                     icon:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
                     icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
                     icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-                    if ns.UI and ns.UI.IconVignette then ns.UI.IconVignette(b, icon, 1) end
+                    ns.UI.IconVignette(b, icon, 1)
                     if Kit() then entry.dots = Kit().Corners(b) end
                     b:SetIcon(icon)
                     local _, gate, took = S.NativeCount(b, b, { min = def.min or 2, max = def.max or 3 })
                     if not took then
                         if gate then gate:Hide() end
                         local count = b:CreateFontString(nil, "OVERLAY")
-                        ns.SetFont(count, S.TILE.COUNT_SIZE or 13, "OUTLINE")
+                        ns.SetFont(count, S.TILE.COUNT_SIZE, "OUTLINE")
                         count:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
                         if not pcall(b.SetApplicationCount, b, count, {}) then b:SetApplicationCount(count) end
                     end
@@ -801,7 +851,7 @@ local function SyncSlotAuras(slot, activeKey, joinSide, outer)
         local on = (k == activeKey)
         if entry.box and entry.enabled ~= on then needChange = true; break end
     end
-    if S.Locked() or (S.AurasClosed and S.AurasClosed()) then
+    if S.Locked() or S.AurasClosed() then
         if needChange then auraPending = true end
         return
     end
@@ -822,17 +872,8 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Layout: centered block of 1..3 priority cards with balanced left/right side fields.
 -- ---------------------------------------------------------------------------------------------
-local function RoomGaps()
-    if S.GlowKind() == "proc" then
-        -- Leave full clearance for two adjacent proc glows (0.2 * width overhang on each side).
-        return 28, 22
-    end
-    local room = S.CardRoom()
-    if S.CARD.ROW then room = -1 end
-    local cardGap = room < 0 and 4 or room
-    if cardGap % 2 ~= 0 then cardGap = cardGap + 1 end
-    return cardGap, room
-end
+-- Between two cards, and from a card to a field beside it: one black line for both, whatever the highlight is.
+local CARD_GAP, SIDE_GAP = 4, -1
 
 local function BuildBlock(parent)
     local block = { parent = parent, mains = {}, sides = {} }
@@ -846,7 +887,6 @@ local EnsureDeathDanger
 
 local function LayBlock(block, class, pick, live)
     local K = Kit()
-    local cardGap, sideGap = RoomGaps()
     local mainList, sideList = pick.main or {}, pick.side or {}
     local nMain, nSide = math.min(MAX_MAIN, #mainList), math.min(MAX_SIDE, #sideList)
     local nLeft = math.ceil(nSide / 2)
@@ -868,17 +908,17 @@ local function LayBlock(block, class, pick, live)
     end
     block.blank:SetShown(needBlank)
 
-    local centerW = nMain > 0 and (nMain * CARD_W + (nMain - 1) * cardGap) or 0
+    local centerW = nMain > 0 and (nMain * CARD_W + (nMain - 1) * CARD_GAP) or 0
     local sidePerSide = nMain > 0 and nLeft or 0
     local totalW, totalH
     if nMain > 0 then
-        totalW = centerW + 2 * sidePerSide * (SIDE_W + sideGap)
+        totalW = centerW + 2 * sidePerSide * (SIDE_W + SIDE_GAP)
         totalH = CARD_H
         local x0 = -centerW / 2
         for i = 1, nMain do
             local slot = block.mains[i]
             slot:ClearAllPoints()
-            slot:SetPoint("BOTTOMLEFT", block.parent, "BOTTOM", x0 + (i - 1) * (CARD_W + cardGap), 0)
+            slot:SetPoint("BOTTOMLEFT", block.parent, "BOTTOM", x0 + (i - 1) * (CARD_W + CARD_GAP), 0)
         end
         -- Left side fields grow outward from the leftmost priority card.
         local anchorL = block.mains[1]
@@ -886,8 +926,8 @@ local function LayBlock(block, class, pick, live)
             local f = block.sides[idx]
             local outer = (idx < nLeft)
             f:ClearAllPoints()
-            f:SetPoint("BOTTOMRIGHT", anchorL, "BOTTOMLEFT", -sideGap, 0)
-            local join = sideGap < 0 and "right" or nil
+            f:SetPoint("BOTTOMRIGHT", anchorL, "BOTTOMLEFT", -SIDE_GAP, 0)
+            local join = "right"
             if rawget(f, "hpCell") then K.Join(f.hpCell, f, join, outer) end
             if live then
                 local def = DefOf(class, f._key)
@@ -902,8 +942,8 @@ local function LayBlock(block, class, pick, live)
             local f = block.sides[idx]
             local outer = (idx > nLeft + 1)
             f:ClearAllPoints()
-            f:SetPoint("BOTTOMLEFT", anchorR, "BOTTOMRIGHT", sideGap, 0)
-            local join = sideGap < 0 and "left" or nil
+            f:SetPoint("BOTTOMLEFT", anchorR, "BOTTOMRIGHT", SIDE_GAP, 0)
+            local join = "left"
             if rawget(f, "hpCell") then K.Join(f.hpCell, f, join, outer) end
             if live then
                 local def = DefOf(class, f._key)
@@ -915,19 +955,19 @@ local function LayBlock(block, class, pick, live)
         if needBlank then
             local b = block.blank
             b:ClearAllPoints()
-            b:SetPoint("BOTTOMLEFT", anchorR, "BOTTOMRIGHT", sideGap, 0)
-            if rawget(b, "hpCell") then K.Join(b.hpCell, b, sideGap < 0 and "left" or nil, nRight > 0) end
+            b:SetPoint("BOTTOMLEFT", anchorR, "BOTTOMRIGHT", SIDE_GAP, 0)
+            if rawget(b, "hpCell") then K.Join(b.hpCell, b, "left", nRight > 0) end
         end
     else
-        local step = SIDE_W + sideGap
-        totalW = nSide > 0 and (nSide * SIDE_W + (nSide - 1) * sideGap) or CARD_W
+        local step = SIDE_W + SIDE_GAP
+        totalW = nSide > 0 and (nSide * SIDE_W + (nSide - 1) * SIDE_GAP) or CARD_W
         totalH = SIDE_W
         local x0 = -totalW / 2
         for i = 1, nSide do
             local f = block.sides[i]
             f:ClearAllPoints()
             f:SetPoint("BOTTOMLEFT", block.parent, "BOTTOM", x0 + (i - 1) * step, 0)
-            local join = sideGap < 0 and i > 1 and "left" or nil
+            local join = i > 1 and "left" or nil
             if rawget(f, "hpCell") then K.Join(f.hpCell, f, join, i > 1) end
             if live then
                 local def = DefOf(class, f._key)
@@ -944,16 +984,15 @@ local function LayBlock(block, class, pick, live)
 end
 
 local function PickDimensions(class)
-    local pick = AC.GetPick(class)
-    local cardGap, sideGap = RoomGaps()
+    local pick = AC.LivePick(class)
     local nMain = math.min(MAX_MAIN, #(pick.main or {}))
     local nSide = math.min(MAX_SIDE, #(pick.side or {}))
     if nMain > 0 then
-        local centerW = nMain * CARD_W + (nMain - 1) * cardGap
+        local centerW = nMain * CARD_W + (nMain - 1) * CARD_GAP
         local sidePerSide = math.ceil(nSide / 2)
-        return centerW + 2 * sidePerSide * (SIDE_W + sideGap), CARD_H
+        return centerW + 2 * sidePerSide * (SIDE_W + SIDE_GAP), CARD_H
     end
-    local totalW = nSide > 0 and (nSide * SIDE_W + (nSide - 1) * sideGap) or CARD_W
+    local totalW = nSide > 0 and (nSide * SIDE_W + (nSide - 1) * SIDE_GAP) or CARD_W
     return totalW, SIDE_W
 end
 
@@ -1034,7 +1073,7 @@ EnsureDeathDanger = function(host, isCard)
     wrap:SetAllPoints(host)
     wrap:SetFrameLevel(host:GetFrameLevel() + 8)
     wrap:EnableMouse(false)
-    local c = (ns.Twist and ns.Twist.GLOW_COLORS and ns.Twist.GLOW_COLORS.ember) or { 0.94, 0.18, 0.29 }
+    local c = ns.Twist.GLOW_COLORS.ember
     local edges = {
         { "TOPLEFT", 1, -1, "TOPRIGHT", -1, -1 },
         { "BOTTOMLEFT", 1, 1, "BOTTOMRIGHT", -1, 1 },
@@ -1043,7 +1082,7 @@ EnsureDeathDanger = function(host, isCard)
     }
     for i, e in ipairs(edges) do
         local line = K.Solid(wrap, "OVERLAY", c)
-        if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(line) end
+        ns.UI.Unsnap(line)
         line:SetPoint(e[1], wrap, e[1], e[2], e[3])
         line:SetPoint(e[4], wrap, e[4], e[5], e[6])
         if i <= 2 then line:SetHeight(1) else line:SetWidth(1) end
@@ -1055,7 +1094,7 @@ EnsureDeathDanger = function(host, isCard)
         plate:SetPoint("TOP", wrap, "TOP", 0, 0)
         plate:SetFrameLevel(wrap:GetFrameLevel() + 1)
         K.PlaqueFill(plate, pal)
-        local text = K.PlaqueText(plate, S.HeadWord("LOW HP"), pal, 12)
+        local text = K.PlaqueText(plate, S.HeadWord("LOW HP"), pal, FACE.SIZE)
         text:SetPoint("CENTER", K.TEXT_NUDGE, K.TEXT_DROP)
         text.hpRoom = CARD_W - 2
         K.FitPlaque(text)
@@ -1236,7 +1275,7 @@ local function EvalAbility(def, now, enemy, sample, index)
             return SetEval(def.key, "TAUNTS", "warn", true, true, nil, nil, nil, nil, true, nil, nil, "ember")
         end
         -- Unsealed Wrath Twist tile: mirror TwistJudge (dark when blocked, gold only when TwistJudge says "judge").
-        if ns.TwistOn and ns.TwistOn() and ns.TwistJudge and ns.TwistJudge.Shows and ns.TwistJudge.Shows() then
+        if ns.TwistOn() and ns.TwistJudge and ns.TwistJudge.Shows and ns.TwistJudge.Shows() then
             if ns.TwistJudge.Blocked and ns.TwistJudge.Blocked() then
                 return SetEval(def.key, def.word, "wait", false, false, nil, nil, nil, nil, true)
             end
@@ -1270,7 +1309,7 @@ local function EvalAbility(def, now, enemy, sample, index)
     end
 
     if kind == "holyShock" then
-        local healer = ns.PaladinHolyHealer and ns.PaladinHolyHealer() == true
+        local healer = ns.PaladinHolyHealer() == true
         local castable = S.Castable("holyShock")
         local ok = castable and S.InRange("holyShock") ~= false and (healer or enemy == true)
         return SetEval("holyShock", "SHOCK", ok and "twist" or "wait", ok, ok, nil, nil, nil, nil, true)
@@ -1279,7 +1318,7 @@ local function EvalAbility(def, now, enemy, sample, index)
     if kind == "divineFavor" then
         local dfReady = S.Castable("divineFavor")
         if S.Has("holyShock") then
-            local healer = ns.PaladinHolyHealer and ns.PaladinHolyHealer() == true
+            local healer = ns.PaladinHolyHealer() == true
             local hsOk = S.Castable("holyShock") and S.InRange("holyShock") ~= false and (healer or enemy == true)
             local pair = dfReady and hsOk
             return SetEval("divineFavor", "FAVOR", pair and "twist" or "wait", dfReady, pair, nil, nil, nil, nil, true)
@@ -1358,7 +1397,7 @@ local function EvalAbility(def, now, enemy, sample, index)
 end
 
 local DIM_TEXT = S.DIM
-local LIGHT_TEXT = (ns.UI and ns.UI.COLOR and ns.UI.COLOR.text) or { 0.933, 0.941, 0.953 }
+local LIGHT_TEXT = ns.UI.COLOR.text
 
 local function PaintSlot(field, slotOrNil, def, state, sample)
     SetSlotIcon(field, state.spell, def)
@@ -1419,14 +1458,14 @@ anchor.mainAllClasses = true
 anchor.routine = true
 anchor.enabled = function() return AC.Active() end
 anchor.sideOver = function()
-    if MyClass() == "PALADIN" and not (ns.TwistOn and ns.TwistOn()) and ns.SealChipOn and ns.SealChipOn()
+    if MyClass() == "PALADIN" and not ns.TwistOn() and ns.SealChipOn()
         and ns.Twist and ns.Twist.SealLeftWidth then
         return ns.Twist.SealLeftWidth() or 0, 0
     end
     return 0, 0
 end
 anchor.over = function()
-    if MyClass() == "PALADIN" and not (ns.TwistOn and ns.TwistOn()) and ns.SealChipOn and ns.SealChipOn()
+    if MyClass() == "PALADIN" and not ns.TwistOn() and ns.SealChipOn()
         and ns.Twist and ns.Twist.SealTopHeight then
         return ns.Twist.SealTopHeight(anchor.w) or 0
     end
@@ -1436,8 +1475,8 @@ AC.anchor = anchor
 
 local function SyncUnlockSeal(show)
     if not (tile and ns.Twist and ns.Twist.UpdateSampleSeal) then return end
-    local pal = MyClass() == "PALADIN" and not (ns.TwistOn and ns.TwistOn())
-    local want = show == true and pal and ns.SealChipOn and ns.SealChipOn() == true
+    local pal = MyClass() == "PALADIN" and not ns.TwistOn()
+    local want = show == true and pal and ns.SealChipOn() == true
     if want or unlockSeals then
         unlockSeals = unlockSeals or {}
         local w, h = AC.Size("PALADIN")
@@ -1461,7 +1500,7 @@ end
 local function Lay()
     if not tile or S.Locked() then return end
     local class = MyClass()
-    local pick = AC.GetPick(class)
+    local pick = AC.LivePick(class)
     auraPending = false
     local w, h = LayBlock(liveBlock, class, pick, true)
     anchor.w, anchor.h = w, h
@@ -1470,11 +1509,9 @@ local function Lay()
     cdRev = cdRev + 1
     if auraPending then
         laySig = nil
-        if S.RetryAura then
-            S.RetryAura(auraRetry, function()
-                if tile and AC.Active() and not S.Locked() then Lay(); AC.Refresh() end
-            end)
-        end
+        S.RetryAura(auraRetry, function()
+            if tile and AC.Active() and not S.Locked() then Lay(); AC.Refresh() end
+        end)
     else
         laySig = PickSig(class, pick)
     end
@@ -1517,7 +1554,7 @@ function AC.Refresh(now)
     if not tile then Build() end
     if not locked and not LayoutFresh() then
         Lay()
-        if S.PlaceAnchor then S.PlaceAnchor(anchor) end
+        S.PlaceAnchor(anchor)
     end
     S.Visible(tile, show)
     SyncUnlockSeal(unlocked and not S.inCombat)
@@ -1612,7 +1649,7 @@ function m.OnCombat(_, entering)
             Build()
             if not LayoutFresh() then Lay() end
         end
-        if not combatPick and active and LayoutFresh() then combatPick, combatCustom = AC.GetPick() end
+        if not combatPick and active and LayoutFresh() then combatPick, combatCustom = AC.LivePick() end
     else
         local wasInCombat = combatPick ~= nil
         combatPick, combatCustom = nil, nil
@@ -1624,8 +1661,8 @@ function m.OnCombat(_, entering)
             Lay()
         end
         if wasDeferred or (wasInCombat and not nowOn) then
-            if S.OnOption then pcall(S.OnOption) end
-            if S.PlaceMains then pcall(S.PlaceMains, MyClass()) end
+            pcall(S.OnOption)
+            pcall(S.PlaceMains, MyClass())
         end
     end
     AC.Refresh()
@@ -1643,8 +1680,8 @@ function m.OnProfile()
     if lastActive ~= on then
         lastActive = on
         if not S.Locked() then
-            if S.PlaceMains then pcall(S.PlaceMains, MyClass()) end
-            if ns.unlocked and S.SetUnlocked then pcall(S.SetUnlocked, true) end
+            pcall(S.PlaceMains, MyClass())
+            if ns.unlocked then pcall(S.SetUnlocked, true) end
         end
     end
     if MyClass() == "SHAMAN" and not S.Locked() then
@@ -1667,11 +1704,13 @@ end
 function m.Check(_, add)
     local class = MyClass()
     if not AC.ReadyToStand(class) then
-        local reason = AC.Active(class) and "pending" or (AC.IsEnabled(class) and "empty" or "option")
+        local out = AC.LivePick(class).out
+        local reason = AC.Active(class) and "pending" or not AC.IsEnabled(class) and "option"
+            or #out > 0 and "unlearned:" .. table.concat(out, ",") or "empty"
         add("active=no why=" .. reason)
         return
     end
-    local pick, custom = AC.GetPick(class)
+    local pick, custom = AC.LivePick(class)
     if combatPick and S.Locked() then
         pick, custom = combatPick, combatCustom
         if not AC.Active(class) or not LayoutFresh() then add("pending=yes") end
@@ -1712,7 +1751,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 local function BuildPicklistPage(page, kit)
     local L2, WK, UI = kit.L, ns.WinKit, ns.UI
-    local COLOR = UI and UI.COLOR or {}
+    local COLOR = UI.COLOR
     local win = WK and WK.WIN or {}
 
     local onRow = kit.ToggleRow(page, "abilityCard", L2.AC_ON, L2.AC_ON_TIP)
@@ -1772,6 +1811,7 @@ local function BuildPicklistPage(page, kit)
         r.need:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -1)
         r.need:SetJustifyH("LEFT")
         if r.need.SetWordWrap then r.need:SetWordWrap(false) end
+        r.need:SetText(L2.AC_UNLEARNED)
         r.need:Hide()
 
         -- Segmented role buttons: Off | Side | Card (Card hidden for sideOnly aura trackers).
@@ -1823,10 +1863,8 @@ local function BuildPicklistPage(page, kit)
         local pick, custom = AC.GetPick(class)
         resetBtn:SetShown(custom)
         meta:SetText(L2.AC_COUNT:format(#pick.main, MAX_MAIN))
-        if (#pick.main + #pick.side) == 0 then
-            notice:SetText(L2.AC_EMPTY); notice:Show()
-        elseif noteMsg then
-            notice:SetText(noteMsg); notice:Show()
+        if noteMsg or not AC.LivePick(class).any then
+            notice:SetText(noteMsg or L2.AC_EMPTY); notice:Show()
         else
             notice:Hide()
         end
@@ -1839,9 +1877,8 @@ local function BuildPicklistPage(page, kit)
             local tex = AbilityIcon(def)
             if tex then r.icon:SetTexture(tex) end
             r.name:SetText(AbilityLabel(def))
-            local missing = def.talent and S.Talent(def.talent) ~= true
+            local missing = Unlearned(def)
             if missing then
-                r.need:SetText(L2.NEEDS:format(S.TalentName(def.talent)))
                 r.need:Show()
                 r.name:ClearAllPoints()
                 r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, 2)
@@ -1920,11 +1957,11 @@ S.Page({
         local sBlock = BuildBlock(holder)
         function f.Refresh()
             local class = MyClass()
-            local pick = AC.GetPick(class)
-            local w, h = LayBlock(sBlock, class, pick, false)
+            local live = AC.LivePick(class)
+            local w, h = LayBlock(sBlock, class, live.any and live or AC.GetPick(class), false)
             f:SetSize(w, h)
             PaintBlock(sBlock, class, ns.Now(), true)
-            holder:SetAlpha(AC.IsEnabled(class) and 1 or 0.35)
+            holder:SetAlpha(AC.Active(class) and 1 or 0.35)
         end
         f.Refresh()
         f.block = sBlock

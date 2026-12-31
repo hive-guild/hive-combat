@@ -40,8 +40,8 @@ function Display.Create(parent, kinds, build)
         return view
     end
     stats.fails = stats.fails + 1
-    stats.lastErr = (ns.ErrorText and ns.ErrorText(view) or tostring(view)):sub(1, 36)
-    if ns.NoteError then ns.NoteError("creature", view) end
+    stats.lastErr = ns.ErrorText(view):sub(1, 36)
+    ns.NoteError("creature", view)
 end
 
 -- Detach cells from the status bar's secret fill back onto the public viewport
@@ -114,9 +114,9 @@ function Display.Draw(view, value, w, h, revision, prepare)
         stats.draws = stats.draws + 1
     else
         stats.fails = stats.fails + 1
-        stats.lastErr = (ns.ErrorText and ns.ErrorText(err) or tostring(err)):sub(1, 36)
+        stats.lastErr = ns.ErrorText(err):sub(1, 36)
         Display.Hide(view)
-        if ns.NoteError then ns.NoteError("creature", err) end
+        ns.NoteError("creature", err)
     end
     return ok
 end

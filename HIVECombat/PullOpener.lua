@@ -80,23 +80,22 @@ local m = S.Module({
 PO.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
+local Db = S.Db
 local function OpenerOn() return Db().pullOpener == true and not ns.WarningsOnly() end
-local function Class() return S.class or (ns.PlayerClass and ns.PlayerClass()) or nil end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
+local function Class() return S.class or ns.PlayerClass() end
+local Num = S.Num
 local function Short(tenths)
     return ("%d%s%d s"):format(math.floor(tenths / 10), L.NUMBER_DOT or ".", tenths % 10)
 end
 
 local function HighestKnown(key)
     local list = S.RANKS and S.RANKS[key]
-    if type(list) == "table" and ns.PlayerKnows then
+    if type(list) == "table" then
         for i = #list, 1, -1 do
             if ns.PlayerKnows(list[i]) == true then return list[i] end
         end
     end
-    if S.Knows and S.Knows(key) == true then return S.Rank(key) end
+    if S.Knows(key) == true then return S.Rank(key) end
     return nil
 end
 

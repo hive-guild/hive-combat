@@ -148,7 +148,7 @@ local function EnsureCatalog()
     [287972] = { kind = "buff",  buff = 25722, short = "RUMSEY",     mode = "req",   scope = "default", dur = 900  }, -- Rumsey Rum Dark (Forever)
     [18269]  = { kind = "buff",  buff = 22789, short = "GROG",       mode = "req",   scope = "default", dur = 900  },
     [18284]  = { kind = "buff",  buff = 22790, short = "KREEGS",     mode = "req",   scope = "default", dur = 900  },
-    [13813]  = { kind = "buff",  buff = 18141, short = "SUNFRUIT",   mode = "req",   scope = "default", dur = 600  }, -- Blessed Sunfruit Juice
+    [13813]  = { kind = "buff",  buff = 18141, short = "SUNFRUIT",   mode = "req",   scope = "default", dur = 600, seated = true }, -- Blessed Sunfruit Juice
     [12217]  = { kind = "buff",  buff = 15852, short = "CHILI",      mode = "req",   scope = "default", dur = 600  }, -- Dragonbreath Chili
     [5206]   = { kind = "buff",  buff = 5665,  short = "BOGLING",    mode = "req",   scope = "default", dur = 600  }, -- Bogling Root (+1 physical dmg, 10m; counts with elixirs)
 
@@ -616,7 +616,7 @@ function D.ShortName(itemID, itemName)
         if cut < #s then s = s:sub(1, cut) end
         s = s:gsub("%s+$", "")
         if s ~= "" then
-            return ns.Upper and ns.Upper(s) or s:upper()
+            return ns.Upper(s)
         end
     end
     return "ITEM"

@@ -33,8 +33,8 @@ local C = {
     TICK_COMBAT = 0.1,
     TICK_TENTHS = 0.05,
     TICK_HOLD = 0.25,
-    TIME_SIZE = (ns.UI and ns.UI.TYPE and ns.UI.TYPE.STATUS) or 18,
-    MIN_TIME_SIZE = (ns.UI and ns.UI.TYPE and ns.UI.TYPE.CLOCK) or 20,
+    TIME_SIZE = ns.UI.TYPE.STATUS,
+    MIN_TIME_SIZE = ns.UI.TYPE.CLOCK,
     ICON = "Interface\\Icons\\INV_Misc_PocketWatch_01",
     SAMPLE_SECS = 102.4,
     DEFAULT_X = 0,
@@ -85,8 +85,7 @@ local function ReadDb()
     if type(raw) == "table" then return raw end
     return {}
 end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
+local Num = S.Num
 local function Enabled(db) return (db or ReadDb()).combatTimer == true and not ns.WarningsOnly(db) end
 local function Style(db)
     return (db or ReadDb()).combatTimerStyle == "minimal" and "minimal" or "panel"
@@ -388,9 +387,9 @@ local function EnsureFrame()
 end
 
 local function ReflowTimerDocks()
-    local u = ns.UI and ns.UI.Unlock
+    local u = ns.UI.Unlock
     if not u then return end
-    if ns.LayoutDocked and ns.LayoutDocked("combatTimer") then
+    if ns.LayoutDocked("combatTimer") then
         if u.ReflowDocks then
             pcall(u.ReflowDocks)
         elseif u.PropagateDocks and not S.Locked() then
@@ -416,7 +415,7 @@ local function ResizeFrame(w, noReflow)
             anchor.mover:SetSize(w, C.H)
         end
         if not noReflow then ReflowTimerDocks() end
-        if ns.unlocked and not S.Locked() and ns.UI and ns.UI.LayMoverTabs then
+        if ns.unlocked and not S.Locked() then
             pcall(ns.UI.LayMoverTabs)
         end
     end
@@ -452,10 +451,6 @@ local function HideFrame(why)
 end
 
 local function PaintAndShow(secs, active, arrive, db)
-    if not (ns.UI and ns.UI.Slab) then
-        HideFrame("noUI")
-        return
-    end
     local d = db or ReadDb()
     local f = EnsureFrame()
     local wasShown = f:IsShown()
@@ -463,7 +458,7 @@ local function PaintAndShow(secs, active, arrive, db)
     ResizeFrame(w)
     if not wasShown then f:Show() end
     -- A new fight while the last one's time still stands pops as well.
-    if arrive and ns.UI and ns.UI.Arrive then ns.UI.Arrive(ui.face.frame) end
+    if arrive then ns.UI.Arrive(ui.face.frame) end
 end
 
 local function FinishCombat(now, db)
@@ -621,7 +616,6 @@ function CT.ResumeLocked()
     if ns.db then return end
     local raw = _G.HIVECombatDB
     if type(raw) ~= "table" or raw.combatTimer ~= true then return end
-    if not (ns.UI and ns.UI.Slab) then return end
     if not PlayerInCombat() then return end
     if not st.inCombat then
         local now = ns.Now()
@@ -692,7 +686,7 @@ local function SyncOption(inCombat)
     st.wasEnabled = nowOn
     if ui.frame then S.PlaceAnchor(anchor) end
     Sync(false)
-    if toggled and not inCombat and ns.unlocked and not S.Locked() and S.SetUnlocked then
+    if toggled and not inCombat and ns.unlocked and not S.Locked() then
         pcall(S.SetUnlocked, true)
     end
 end
@@ -737,7 +731,7 @@ function CT.Sample(parent)
         f:SetSize(w, C.H)
     end
     function f.Scale()
-        return (ns.CombatTimerScale and ns.CombatTimerScale()) or TimerScale()
+        return ns.CombatTimerScale()
     end
     function f.Extent() return 0, 2, 0, 2 end
     f.Refresh()

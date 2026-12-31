@@ -38,8 +38,8 @@ local C = {
     CAST_HOLD = 0.3,    -- after its end at most so long until its charge is gone
     CHIP_W = 50,
     CHIP_GAP = 4,
-    TAG_H = S.TILE.TAG_H or 18,
-    TAG_SIZE = S.TILE.TAG_SIZE or 12,
+    TAG_H = S.TILE.TAG_H,
+    TAG_SIZE = S.TILE.TAG_SIZE,
 }
 
 S.Text({
@@ -112,65 +112,17 @@ local m = S.Module({
 B.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
-local function TF(v)
-    if v == true then return "T" elseif v == false then return "F" end
-    return "?"
-end
+local Db, Num, TF = S.Db, S.Num, S.TF
 
 -- ---------------------------------------------------------------------------------------------
 -- /hc check's words (a copy of the report tells why the tile showed or not). Words, counts
 -- and settings only: no amount, no name, no protected value; what the game draws in its containers (Eclipse's
 -- charges, STARFIRE, FREE, the chips) is never read back.
 -- ---------------------------------------------------------------------------------------------
-local function Seen(f)
-    if not f then return "none" end
-    if not f:IsShown() then return "hidden" end
-    local get = f.GetAlpha
-    local a = type(get) == "function" and get(f) or nil
-    if a == nil then return "shown" end
-    if not Plain(a) then return "native" end
-    return a > 0 and "shown" or "a0"
-end
+local Seen, Where = S.Seen, S.PlaceWord
 
-local function Opts(add, defaults)
-    local db, diff = ns.db or {}, {}
-    for k, v in pairs(defaults) do
-        local now = db[k]
-        if now ~= nil and now ~= v then diff[#diff + 1] = k .. "=" .. tostring(now) end
-    end
-    table.sort(diff)
-    if #diff == 0 then add("opts=default") return end
-    add("opts:")
-    for _, d in ipairs(diff) do add(d) end
-end
-
-local function Where(a)
-    local db = ns.db or {}
-    local x, y = db[a.key .. "X"], db[a.key .. "Y"]
-    local moved = x ~= ns.DEFAULTS[a.key .. "X"] or y ~= ns.DEFAULTS[a.key .. "Y"]
-    return ("anchor=%s(%s,%s) w=%s%s"):format(moved and "moved" or "default", tostring(x), tostring(y),
-        tostring(a.w), a.pending and " pending" or "")
-end
-
-local saidA, saidB = {}, {}
--- Each fight notes its first decisions anew (OnCombat).
-local function Unsay() saidA, saidB = {}, {} end
-local function Say(slot, a, b)
-    if saidA[slot] == a and saidB[slot] == b then return end
-    saidA[slot], saidB[slot] = a, b
-    S.Note(m, slot .. " " .. tostring(a) .. (b ~= nil and (" " .. tostring(b)) or ""))
-end
-
-local errors = 0
-local function Fail(err)
-    errors = errors + 1
-    if not (type(ns.NoteError) == "function" and pcall(ns.NoteError, m.key, err)) then
-        S.lastError = m.key .. ": " .. tostring(err)
-    end
-end
+local journal = S.Journal(m)
+local Say, Unsay, Fail = journal.Say, journal.Unsay, journal.Fail
 
 function B.TileOn()
     local db = Db()
@@ -179,7 +131,7 @@ function B.TileOn()
     if v == "off" then return false end
     return S.Has("eclipse")
 end
-local function TileOn() return ns.ClassDisplaysEnabled() and B.TileOn() end
+local function TileOn() return S.Stands(m) and B.TileOn() end
 
 local function MoonkinWarnOn()
     return Db().combatWarnings ~= false and Db().balanceNoMoonkin ~= false and S.Has("moonkinForm")
@@ -276,7 +228,7 @@ local function UpdateMoonkin(forceDead)
         ClearMoonkin(S.Talent("moonkinForm") == nil and "unread" or "noTalent")
         return
     end
-    if not S.inCombat and not (S.InGroupInstance and S.InGroupInstance() == true) then ClearMoonkin("ooc"); return end
+    if not S.inCombat and S.InGroupInstance() ~= true then ClearMoonkin("ooc"); return end
     local dead = forceDead and true or PlayerDead()
     if dead ~= false then ClearMoonkin(dead == true and "dead" or "dead?"); return end
     local form = ReadForm()
@@ -295,28 +247,7 @@ B.UpdateMoonkin = UpdateMoonkin
 -- ---------------------------------------------------------------------------------------------
 -- Native Eclipse (408255): STARFIRE with its charges (1-4), Clearcasting, and missing DoTs.
 -- ---------------------------------------------------------------------------------------------
--- The highlight round the card in the frame of the head the game shows, so that it comes and goes with the word; its
--- kind picked anew out of a fight only (SyncGateGlows).
-local function GateGlow(t, owner, b, field)
-    local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
-    host:SetAllPoints(field)
-    host:SetFrameLevel(field:GetFrameLevel() + 3)
-    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, field)
-    local kind, color = S.GlowKind(), S.GlowColor()
-    pick(kind, color)
-    t.gateGlows = t.gateGlows or {}
-    t.gateGlows[#t.gateGlows + 1] = pick
-    t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
-    return host
-end
 
-local function SyncGateGlows(t)
-    if not (t and t.gateGlows) or S.Locked() then return end
-    local kind, color = S.GlowKind(), S.GlowColor()
-    if t.gateGlowKind == kind and t.gateGlowColor == color then return end   -- no string per tick
-    for _, pick in ipairs(t.gateGlows) do pcall(pick, kind, color) end
-    t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
-end
 
 -- The game's count from 1 on: the last charge is still a Starfire (by itself it hides a 1).
 local function ChargeFormatter()
@@ -367,7 +298,7 @@ local function AttachEclipse(t)
                     face:SetAllPoints(gate)
                     S.HeadFill(face, K.PLAQUES.twist, "STARFIRE", "picture")
                     S.HeadPicture(face, "starfire")
-                    GateGlow(t, gate, b, t.main)
+                    S.GateGlow(t, gate, b, t.main, t.main:GetFrameLevel() + 3)
                     b:SetApplicationBar(gate, { minApplications = min, maxApplications = 4 })
                 end
             end,
@@ -475,9 +406,9 @@ B.oocCc = oocCc
 
 local function AttachClearcasting(t)
     if t.oomBuilt or t.oomFailed then return end
-    if S.Locked() or (S.AurasClosed and S.AurasClosed()) then
+    if S.Locked() or S.AurasClosed() then
         t.oomPending = true
-        if not S.Locked() and not oocRetry and ns.After then
+        if not S.Locked() and not oocRetry then
             oocRetry = true
             ns.After(1, function()
                 oocRetry = false
@@ -585,13 +516,7 @@ local function BuildTile(parent, isSample)
     local t = { parent = parent, isSample = isSample }
     S.CardOnly(t, { own = { wrath = true }, keep = "wrath", mate = "starfire" })
 
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "twist" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
+    S.HeadPlates(t, parent, { "wait", "twist" })
 
     -- The tile's size and its neighbours follow the highlight's kind (S.GlowRoom). The tile holds the game's aura
     -- containers: laid out of a fight only (Paint asks).
@@ -606,35 +531,12 @@ end
 B.BuildTile = BuildTile
 
 local function Paint(t, word, palette, spell, glow)
-    local K = S.Kit()
-    local kind = palette or "wait"
-    if t.kind ~= kind then
-        for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind = kind
-        t.word = nil
-    end
-    if t.word ~= word then
-        local p = t.plates[kind]
-        p.text.hpFull = nil
-        p.text:SetText(S.HeadWord(word))
-        if K and K.FitPlaque then K.FitPlaque(p.text) end
-        t.word = word
-    end
+    S.HeadSay(t, word, palette)
     S.CardSpell(t.main, spell, false)   -- neither has a cooldown
     S.Lit(t.main, true)
-    local glowKind, color = S.GlowKind(), S.GlowColor()
-    SyncGateGlows(t)
-    -- Laid anew only where the highlight's kind changed, and out of a fight (else the frame holding the game's
-    -- containers is sized in a fight).
-    if t.Lay and t.layKind ~= glowKind and not S.Locked() then
-        local w = t.Lay()
-        if t.anchor then t.anchor.w = w end
-    end
-    local lit = glow == true
-    if t.glowAt ~= lit or t.glowKind ~= glowKind or t.glowColor ~= color then
-        t.main.glow(lit and glowKind or "none", color)
-        t.glowAt, t.glowKind, t.glowColor = lit, glowKind, color
-    end
+    S.SyncGateGlows(t)
+    S.CardRelay(t)
+    S.GlowOn(t, glow)
 end
 B.Paint = Paint
 
@@ -711,6 +613,10 @@ local function RefreshDots()
     end
 end
 
+-- The example's word (S.Words below).
+local STARFIRE = { usual = true, state = "STARFIRE", palette = "twist", spell = "starfire", count = 4,
+    "Eclipse is up. The number is how many charges you have left.", "Finsternis ist da. Die Zahl zeigt, wie viele Ladungen du noch hast." }
+
 Update = function()
     if not S.Active(m) then ClearMoonkin("class"); return end
     UpdateMoonkin()
@@ -727,23 +633,23 @@ Update = function()
         if S.inCombat then Say("tile", st.tileWhy) end
         ApplyGates(t)
         if t.oomWrap then S.Visible(t.oomWrap, show) end
+        S.TileSeconds(t)
         if show then
             -- The charges are the game's (the native count); the preview's own stands down.
             if rawget(t.main, "hpCount") then S.SetCount(t.main, nil) end
             Paint(t, "WRATH", "wait", "wrath", false)
             S.Visible(t.frame, true)
         elseif unlocked and on then
-            -- As in a fight with Eclipse up.
-            Paint(t, "STARFIRE", "twist", "starfire", true)
-            S.SetCount(t.main, 4)
+            -- As in a fight with Eclipse up, where the build has it.
+            local d = S.Example("balance", STARFIRE)
+            Paint(t, d.state, d.palette, d.spell, d.palette == "twist")
+            S.SetCount(t.main, d.count)
+            S.TileSeconds(t, d.secs)
             S.Visible(t.frame, true)
         else
             S.Visible(t.frame, false)
         end
-        if t.Lay and t.layKind ~= S.GlowKind() and not S.Locked() then
-            local w = t.Lay()
-            if t.anchor then t.anchor.w = w end
-        end
+        S.CardRelay(t)
     else
         st.shown = false
     end
@@ -895,7 +801,7 @@ function m.Check(_, add)
         tile and tile.ecBox and "built" or "none", Seen(tile and tile.oomWrap), TF(S.Knows("wrath")), TF(S.Knows("starfire"))))
     -- The game's count of the charges, the highlight inside the STARFIRE gate, the card as painted under it.
     add(("look charges=%s sfGlow=%d glowKey=%s"):format(tile and tile.ecChip and "native" or "none",
-        tile and tile.gateGlows and #tile.gateGlows or 0, tostring(tile and tile.gateGlowKey or "none")))
+        tile and tile.gateGlows and #tile.gateGlows or 0, tile and tile.gateGlowKind and tile.gateGlowKind .. tile.gateGlowColor or "none"))
     add(("starfireCast=%s castGate=%s held=%s"):format(tostring(sf.phase or "none"), Seen(tile and tile.ecCastWrap), st.sfHeld or "-"))
     if tile then
         add(("card word=%s/%s spell=%s"):format(tostring(tile.word or "-"), tostring(tile.kind or "-"), tostring(tile.main.hpSpell or "-")))
@@ -911,35 +817,33 @@ function m.Check(_, add)
     end
     add("chipShow=" .. tostring(st.chipShow or "none") .. " " .. table.concat(wins, " "))
     if tile then
-        add(("frame=%s gateWrap=%s glow=%s kind=%s"):format(Seen(tile.frame), Seen(tile.ecGateWrap), TF(tile.glowAt),
+        add(("frame=%s gateWrap=%s glow=%s kind=%s"):format(Seen(tile.frame), Seen(tile.ecGateWrap), TF(tile.glowOn),
             tostring(tile.glowKind or S.GlowKind())))
     else
         add("frame=" .. (TileOn() and (S.Locked() and "notBuilt(combat)" or "notBuilt") or "none"))
     end
-    add(Where(anchor))
-    Opts(add, m.defaults)
-    if errors > 0 then add("errors=" .. errors) end
+    add("anchor=" .. Where(anchor))
+    S.OptsLine(add, m.defaults)
+    if journal.errors > 0 then add("errors=" .. journal.errors) end
 end
 
 local function Sample(parent)
-    local K = S.Kit()
-    if not K then return nil end
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-    local t = BuildTile(holder, true)
-    if not t then return nil end
-    S.SetCount(t.main, 4)
-    local function Refresh()
-        t.glowAt, t.layKind = nil, nil
-        Paint(t, "STARFIRE", "twist", "starfire", true)
-        f:SetSize(t.width, C.H)
-    end
-    Refresh()
-    f.tile, f.Refresh = t, Refresh
-    return f
+    return S.CardSample(parent, function(holder) return BuildTile(holder, true) end, function(t, d)
+        d = d or STARFIRE
+        Paint(t, d.state, d.palette, d.spell, d.palette == "twist")   -- FREE stands over the card without a frame
+        if d.count or rawget(t.main, "hpCount") then S.SetCount(t.main, d.count) end
+    end, C.W, C.H, TileOn)
 end
+local Build = S.WordsOf(TileOn)
+STARFIRE.when = Build("eclipse")
+S.Words("balance", {
+    { state = "WRATH", palette = "wait", spell = "wrath", when = Build("eclipse"), "Cast Wrath until Eclipse is up.", "Wirke Zorn, bis Finsternis da ist." },
+    STARFIRE,
+    { state = "FREE CAST", palette = "swing", spell = "wrath", secs = 12, when = Build("omenOfClarity"), "Clearcasting. Your next spell costs no mana.",
+        "Freizaubern. Dein nächster Zauber kostet kein Mana." },
+    { state = "WRATH", palette = "wait", spell = "wrath", when = function() return TileOn() and not S.Has("eclipse") end,
+        "Nothing better is ready. Cast Wrath.", "Nichts Besseres ist bereit. Wirke Zorn." },
+}, TileOn)
 B.Sample = Sample
 
 S.Page({

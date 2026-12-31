@@ -386,7 +386,7 @@ local mnt = {} -- mount auto-swap
 -- Helpers: plain-safe WoW API wrappers & profile storage
 -- ---------------------------------------------------------------------------------------------
 local function Db() return ns.db or ns.DEFAULTS end
-local function Now() return (ns.Now and ns.Now()) or (GetTime and GetTime()) or 0 end
+local function Now() return ns.Now() end
 ---@secret-guard v accessible
 local function Num(v) return type(v) == "number" and Plain(v) and v == v end
 ---@secret-guard v accessible
@@ -796,7 +796,7 @@ end
 
 local function CanSwapNow()
     if S.Locked() or S.inCombat then return false, "combat" end
-    if S.PlayerDead and S.PlayerDead() then return false, "dead" end
+    if S.PlayerDead() then return false, "dead" end
     if IsCasting() then return false, "casting" end
     if Looting() then return false, "loot" end
     if not HasControl() then return false, "cc" end
@@ -943,14 +943,10 @@ local function ScheduleRetry()
     st.retryPending = true
     st.retryCount = st.retryCount + 1
     st.retryAt = Now()
-    if ns.After then
-        ns.After(C.RETRY_DELAY, function()
-            st.retryPending = false
-            ux.FlushQueue()
-        end)
-    else
+    ns.After(C.RETRY_DELAY, function()
         st.retryPending = false
-    end
+        ux.FlushQueue()
+    end)
 end
 
 local function TrySwap(invSlot, itemID)
@@ -1228,7 +1224,7 @@ TRK.FlushQueue = ux.FlushQueue
 -- Active Buff, 30s Equip-CD, Shared-CD & Out-of-Combat Buff Self-Learning
 -- ---------------------------------------------------------------------------------------------
 local function SnapshotPlayerAurasOOC()
-    if S.inCombat or S.Locked() or (S.AurasClosed and S.AurasClosed()) then return nil end
+    if S.inCombat or S.Locked() or S.AurasClosed() then return nil end
     local fn = _G.C_UnitAuras and _G.C_UnitAuras.GetAuraDataByIndex
     if type(fn) ~= "function" then return nil end
     local out = {}
@@ -1318,7 +1314,7 @@ local function CheckLearnOOC()
 end
 
 local function AuraRemainingOOC(spellID)
-    if S.inCombat or S.Locked() or (S.AurasClosed and S.AurasClosed()) or not spellID or spellID <= 0 then return nil end
+    if S.inCombat or S.Locked() or S.AurasClosed() or not spellID or spellID <= 0 then return nil end
     local fn = _G.C_UnitAuras and _G.C_UnitAuras.GetPlayerAuraBySpellID
     if type(fn) ~= "function" then return nil end
     local ok, aura = pcall(fn, spellID)
@@ -1992,7 +1988,7 @@ local function ApplyTopScrim(tex, alpha)
 end
 
 local function HideTooltip(owner)
-    if ns.UI and ns.UI.HideTip then ns.UI.HideTip(owner) end
+    ns.UI.HideTip(owner)
 end
 
 -- What WoW's tooltip cannot know: the swap to come and what the automatic swaps are doing.
@@ -2037,7 +2033,7 @@ local function LayFace(host, on, sz)
     local size = sz <= C.MIN_SIZE and 16 or (sz <= C.DEFAULT_SIZE and 18 or 20)
     pcall(ns.SetFont, host.timeFs, size, "OUTLINE")
     host.timeFs:ClearAllPoints()
-    host.timeFs:SetPoint("CENTER", on, "CENTER", 0, -4 + (ns.UI.FigureDrop and ns.UI.FigureDrop(size) or 0))
+    host.timeFs:SetPoint("CENTER", on, "CENTER", 0, -4 + ns.UI.FigureDrop(size))
 end
 
 -- The light of a ready trinket at the bottom left: a small lamp with a black ring and a soft glow, one picture drawn for
@@ -2446,10 +2442,8 @@ local function EnsureFlyout()
             if not st.flyoutPinned then fly.Hide(true) end
         end, function()
             TRK.SavePreset(idx)
-            if ns.Print then
-                local sp = EnsureSpecProfile()
-                ns.Print(L.TRK_PRESET_SAVED:format(sp.presets[idx].name))
-            end
+            local sp = EnsureSpecProfile()
+            ns.Print(L.TRK_PRESET_SAVED:format(sp.presets[idx].name))
         end, function(self) ShowPresetTooltip(self, idx) end)
         f.presets[i] = p
     end
@@ -2775,7 +2769,7 @@ function fly.Refresh()
         local dockLeft = ui.dock.GetLeft and ui.dock:GetLeft()
         local uiH = UIParent and UIParent.GetHeight and UIParent:GetHeight() or 768
         local uiW = UIParent and UIParent.GetWidth and UIParent:GetWidth() or 1366
-        local scale = ns.ElementScale and ns.ElementScale("trinketScale") or 1
+        local scale = ns.ElementScale("trinketScale")
         if uiW > 16 and uiH > 16 then scale = math.min(scale, (uiW - 16) / totalW, (uiH - 16) / totalH) end
         f:SetScale(scale)
         local high = Num(dockTop) and dockTop > uiH * 0.68
@@ -2838,13 +2832,11 @@ function fly.ScheduleHide()
     if st.flyoutPinned or not st.flyoutOpen then return end
     st.closeToken = st.closeToken + 1
     local tok = st.closeToken
-    if ns.After then
-        ns.After(C.FLYOUT_GRACE, function()
-            if tok == st.closeToken and not st.flyoutPinned then
-                fly.Hide(false)
-            end
-        end)
-    end
+    ns.After(C.FLYOUT_GRACE, function()
+        if tok == st.closeToken and not st.flyoutPinned then
+            fly.Hide(false)
+        end
+    end)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -2934,7 +2926,7 @@ function ux.SetBinding(invSlot, rawKey)
         local okG, old1 = pcall(_G.GetBindingKey, cmd)
         local okS, bound = pcall(_G.SetBinding, full, cmd)
         if not (okS and bound ~= false) then
-            if ns.Print then ns.Print(L.TRK_KB_INVALID) end
+            ns.Print(L.TRK_KB_INVALID)
             return false
         end
         if okG and Str(old1) and old1 ~= full then pcall(_G.SetBinding, old1) end
@@ -2950,9 +2942,7 @@ function ux.SetBinding(invSlot, rawKey)
 
     ux.UpdateSlots()
     if ns.OptionsChanged then pcall(ns.OptionsChanged) end
-    if ns.Print then
-        ns.Print(L.TRK_KB_BOUND_FMT:format(invSlot == 13 and L.TRK_SLOT_NAME_13 or L.TRK_SLOT_NAME_14, ShortKey(full)))
-    end
+    ns.Print(L.TRK_KB_BOUND_FMT:format(invSlot == 13 and L.TRK_SLOT_NAME_13 or L.TRK_SLOT_NAME_14, ShortKey(full)))
     NotifyList()
     return true
 end
@@ -2972,9 +2962,7 @@ function ux.ClearBinding(invSlot)
     end
     ux.UpdateSlots()
     if ns.OptionsChanged then pcall(ns.OptionsChanged) end
-    if ns.Print then
-        ns.Print(L.TRK_KB_CLEARED_FMT:format(invSlot == 13 and L.TRK_SLOT_NAME_13 or L.TRK_SLOT_NAME_14))
-    end
+    ns.Print(L.TRK_KB_CLEARED_FMT:format(invSlot == 13 and L.TRK_SLOT_NAME_13 or L.TRK_SLOT_NAME_14))
     NotifyList()
     return true
 end
@@ -3046,11 +3034,11 @@ end
 
 function ux.SetQuickBind(on, silent)
     if on and (S.Locked() or S.inCombat) then
-        if not silent and ns.Print then ns.Print(L.TRK_KB_COMBAT) end
+        if not silent then ns.Print(L.TRK_KB_COMBAT) end
         return false
     end
     if on and not Enabled() then
-        if not silent and ns.Print then ns.Print(L.TRK_KB_OFF_ERR) end
+        if not silent then ns.Print(L.TRK_KB_OFF_ERR) end
         return false
     end
     if on and ns.PrepareQuickBind then ns.PrepareQuickBind() end
@@ -3121,11 +3109,11 @@ function TRK.IsQuickBind() return st.quickBind == true end
 function TRK.ToggleQuickBind()
     if st.quickBind then
         ns.EndQuickBind()
-        if ns.Print then ns.Print(L.TRK_KB_OFF) end
+        ns.Print(L.TRK_KB_OFF)
         return true
     end
     if ux.SetQuickBind(true, false) then
-        if ns.Print then ns.Print(L.TRK_KB_ON) end
+        ns.Print(L.TRK_KB_ON)
         return true
     end
     return false
@@ -3505,8 +3493,7 @@ local function Activate()
     ux.ApplyBindings()
     ux.UpdateSlots()
     if not wasActive then
-        if S.RegisterWanted then S.RegisterWanted()
-        elseif S.Wants then S.Wants() end
+        S.RegisterWanted()
     end
     mnt.Check()
     aq.Evaluate()
@@ -3529,8 +3516,7 @@ local function Deactivate()
     if ui.dock then ui.dock:Hide() end
     SyncSlotAttributes()
     if wasActive then
-        if S.RegisterWanted then S.RegisterWanted()
-        elseif S.Wants then S.Wants() end
+        S.RegisterWanted()
     end
 end
 
@@ -3626,7 +3612,7 @@ function m.OnCombat(_, entering)
         Activate()
     elseif st.heldInCombat and not Enabled() then
         Deactivate()
-        if S.RegisterWanted then S.RegisterWanted() end
+        S.RegisterWanted()
         return
     end
     if not st.active and not st.mountRestore and not st.queue[13] and not st.queue[14] then return end
@@ -3636,7 +3622,7 @@ function m.OnCombat(_, entering)
     mnt.Check()
     aq.Evaluate()
     ux.UpdateSlots()
-    if not st.active and not st.mountRestore and S.RegisterWanted then S.RegisterWanted() end
+    if not st.active and not st.mountRestore then S.RegisterWanted() end
 end
 
 function m.OnEvent(_, ev, arg1, _, arg3)
@@ -3674,7 +3660,7 @@ function m.OnEvent(_, ev, arg1, _, arg3)
                 st.bagDirty = true
                 ux.FlushQueue()
             end
-            if not st.mountRestore and not st.queue[13] and not st.queue[14] and S.RegisterWanted then
+            if not st.mountRestore and not st.queue[13] and not st.queue[14] then
                 S.RegisterWanted()
             end
         end

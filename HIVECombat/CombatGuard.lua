@@ -32,7 +32,7 @@ local C = {
     LOW_CHARGES = 5,   -- <= 5 remaining poison charges OOC
     -- A pill shares the notice height and spacing. Its width follows the actual word and icon.
     PILL_W = 156,
-    PILL_H = (ns.UI and ns.UI.NOTICE and ns.UI.NOTICE.H) or 24,
+    PILL_H = ns.UI.NOTICE.H,
     PILL_GAP = 4,
     VIPER_AT = 0.80,
     ICON_POISON = 2818,
@@ -64,6 +64,7 @@ S.Text({
         "Der Schalter für die Buff-, Gift- und Begleiter-Warnungen darunter.",
     },
     CG_ROGUE_POISON = { "Poisons", "Gifte" },
+    CG_LEVEL_POISON = { "level 20", "Stufe 20" },
     CG_ROGUE_POISON_TIP = {
         "Missing or nearly gone, for both weapons. Only in dungeons and raids, and only if you carry some.",
         "Fehlend oder fast leer, für beide Waffen. Nur in Dungeons und Raids und nur, wenn du welche dabeihast.",
@@ -113,8 +114,8 @@ S.Text({
     CG_SEC_MORE = { "More", "Weitere" },
     CG_TRINKET_WARN = { "Wrong Trinket", "Falsches Trinket" },
     CG_TRINKET_WARN_TIP = {
-        "When you still wear a mount trinket or teleporter in a dungeon or raid.",
-        "Wenn du im Dungeon oder Raid noch ein Reit-Trinket oder einen Teleporter trägst.",
+        "When you still wear a mount trinket or teleporter in a dungeon or raid. Quiet in combat.",
+        "Wenn du im Dungeon oder Raid noch ein Reit-Trinket oder einen Teleporter trägst. Im Kampf still.",
     },
     V1_WARN_ONLY_HINT = { "Pauses class tiles and proc cards", "Pausiert Kacheln und Proc-Karten" },
 })
@@ -172,24 +173,16 @@ local m = S.Module({
 CG.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
+local Db = S.Db
 local function GuardOn() return Db().combatWarnings ~= false and Db().combatGuard ~= false end
-local function Class() return S.class or (ns.PlayerClass and ns.PlayerClass()) or nil end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
+local function Class() return S.class or ns.PlayerClass() end
+local Num = S.Num
 ---@secret-guard v accessible
 local function Bool(v) return Plain(v) and type(v) == "boolean" end
-local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
+local TF = S.TF
 
 local function IsGroupInstance()
-    if S.InGroupInstance then return S.InGroupInstance() end
-    local fn = _G.IsInInstance
-    if type(fn) ~= "function" then return false, "none" end
-    local ok, inside, kind = pcall(fn)
-    if ok and Plain(inside) and (inside == true or inside == 1) and Plain(kind) and type(kind) == "string" then
-        return (kind == "party" or kind == "raid"), kind
-    end
-    return false, "none"
+    return S.InGroupInstance()
 end
 
 local BAG_ITEMS = {
@@ -221,12 +214,6 @@ local function FirstCarried(list)
         if n > 0 then return id end
     end
     return false
-end
-
--- The weapon warning a class can get, for a preview (Specs.lua, the warnings' place when unlocked): word and icon.
-function CG.WeaponSample(class)
-    if class == "ROGUE" then return "NO MH POISON", C.ICON_POISON end
-    return nil
 end
 
 local WEAPON_LOCS = {
@@ -275,6 +262,12 @@ local function PlayerLevel()
     local ok, lvl = pcall(fn, "player")
     if ok and Num(lvl) and lvl > 0 then return lvl end
     return nil
+end
+
+-- A rogue learns poisons at 20: until then none is missed.
+local function BeforePoisons()
+    local level = PlayerLevel()
+    return level ~= nil and level < 20
 end
 
 local function AurasSecret()
@@ -501,6 +494,28 @@ local NATIVE_DEFS = {
     },
 }
 
+-- Whether this character can get a native warning at all: its own condition holds with its switch thought on (RIGHTEOUS FURY ON
+-- never for a Prot Paladin, NO SHADOWFORM only with Shadowform talented).
+local function Eligible(def)
+    local db = ns.db
+    if not (db and def.want) then return false end
+    local saved = db[def.opt]
+    db[def.opt] = nil
+    local ok, yes = pcall(def.want)
+    db[def.opt] = saved
+    return ok and yes == true
+end
+-- The first of its class's checks this character gets with the settings as they are, as an example of the warnings (Specs.lua,
+-- their place when unlocked): word and icon.
+function CG.Example(class)
+    if not GuardOn() then return end
+    if class == "ROGUE" and Db().cgRoguePoison ~= false and not BeforePoisons() then return "NO MH POISON", C.ICON_POISON end
+    for _, def in ipairs(NATIVE_DEFS[class] or {}) do if def.want() then return def.word, def.icon end end
+    if Db().cgPetTaunt == false then return end
+    if class == "WARLOCK" then return "PET TAUNT ON", C.ICON_TORMENT end
+    if class == "HUNTER" and ns.Hunter.CanHavePet() ~= false then return "PET TAUNT ON", C.ICON_GROWL end
+end
+
 local function AnyNativeClass(class)
     return NATIVE_DEFS[class or Class() or ""] ~= nil
 end
@@ -531,7 +546,7 @@ local guardAnchor = S.Anchor("combatGuard", L.CG_ANCHOR, 343, -67, C.PILL_W, C.P
 guardAnchor.module = m
 guardAnchor.scaleKey = "warningScale"
 guardAnchor.enabled = function() return false end
-CG.anchor = (S.HintAnchor and S.HintAnchor()) or guardAnchor
+CG.anchor = S.HintAnchor() or guardAnchor
 
 local host = {
     frame = nil,
@@ -562,7 +577,6 @@ end
 
 local function PillWidth(def)
     local base = def.w or C.PILL_W
-    if not (ns.UI and ns.UI.Notice) then return base end
     if host.measure then
         local w = host.measure:SetNotice(def.word, nil, def.mode == "viper" and "now" or "miss", S.SpellTexture(def.icon))
         local okW, sw = pcall(host.measure.text.GetStringWidth, host.measure.text)
@@ -582,16 +596,16 @@ end
 
 local function PlaceNativeHost()
     if not host.frame or S.Locked() then return end
-    if S.PlaceWarnStack then S.PlaceWarnStack() end
-    local stackRoot = S.WarnStackRoot and S.WarnStackRoot()
+    S.PlaceWarnStack()
+    local stackRoot = S.WarnStackRoot()
     host.frame:ClearAllPoints()
     if stackRoot then
         host.frame:SetScale(1)
         host.frame:SetPoint("TOPLEFT", stackRoot, "TOPLEFT", 0, 0)
     else
-        local hintA = S.HintAnchor and S.HintAnchor()
+        local hintA = S.HintAnchor()
         local hintF = hintA and S.AnchorFrame(hintA)
-        local scale = (hintA and S.AnchorScale and S.AnchorScale(hintA)) or (ns.WarningScale and ns.WarningScale()) or 1
+        local scale = (hintA and S.AnchorScale(hintA)) or ns.WarningScale()
         host.frame:SetScale(scale)
         if hintF then
             host.frame:SetPoint("TOPLEFT", hintF, "TOPLEFT", 0, 0)
@@ -599,12 +613,12 @@ local function PlaceNativeHost()
             host.frame:SetPoint("CENTER", UIParent, "CENTER", 343, -67)
         end
     end
-    if S.RelinkWarnStack then S.RelinkWarnStack() end
+    S.RelinkWarnStack()
     for _, p in pairs(host.pills) do
         if p and p.def and p.def.mode == "missing" then RefreshClip(p.wrap) end
     end
 end
-if S.OnHintAnchorMove then S.OnHintAnchorMove(PlaceNativeHost) end
+S.OnHintAnchorMove(PlaceNativeHost)
 
 local function ViperThreshold()
     local v = tonumber(Db().cgViperAt) or C.VIPER_AT
@@ -687,18 +701,16 @@ local function BuildNativePill(parent, def, idx)
             local rec = { wrap = wrap, box = c, pill = pill, notice = n, text = textObj, def = def, width = pillW }
             if def.key == "paladinAura" then rec.divider = AuraDivider(n) end
             host.pills[def.key] = rec
-            if S.RegisterWarnNode then
-                S.RegisterWarnNode("cg_" .. def.key, {
-                    order = def.order or (30 + idx),
-                    mode = "missing",
-                    container = c,
-                    clip = wrap,
-                    pill = pill,
-                    side = rec.divider and rec,
-                    active = true,
-                    deferRelink = true,
-                })
-            end
+            S.RegisterWarnNode("cg_" .. def.key, {
+                order = def.order or (30 + idx),
+                mode = "missing",
+                container = c,
+                clip = wrap,
+                pill = pill,
+                side = rec.divider and rec,
+                active = true,
+                deferRelink = true,
+            })
         else
             -- Presence container (Hunter VIPER ON with mana-curve gate, or Paladin RIGHTEOUS FURY ON directly).
             local isViper = def.mode == "viper"
@@ -737,16 +749,14 @@ local function BuildNativePill(parent, def, idx)
             if added == false then error("group refused") end
             box:Show()
             host.pills[def.key] = rec
-            if S.RegisterWarnNode then
-                S.RegisterWarnNode("cg_" .. def.key, {
-                    order = def.order or (30 + idx),
-                    mode = "present",
-                    container = box,
-                    wrap = wrap,
-                    active = true,
-                    deferRelink = true,
-                })
-            end
+            S.RegisterWarnNode("cg_" .. def.key, {
+                order = def.order or (30 + idx),
+                mode = "present",
+                container = box,
+                wrap = wrap,
+                active = true,
+                deferRelink = true,
+            })
         end
     end)
     if not ok then
@@ -779,15 +789,13 @@ local function EnsureNativeHost()
         return
     end
     if not host.frame then
-        local stackRoot = (S.WarnStackRoot and S.WarnStackRoot()) or UIParent
+        local stackRoot = S.WarnStackRoot() or UIParent
         local f = CreateFrame("Frame", "HIVECombatcombatGuard", stackRoot)
         f:SetFrameStrata("MEDIUM")
         f:SetSize(1, 1)
-        if ns.UI and ns.UI.Notice then
-            local measure = ns.UI.Notice(f, { pop = false })
-            measure:Hide()
-            host.measure = measure
-        end
+        local measure = ns.UI.Notice(f, { pop = false })
+        measure:Hide()
+        host.measure = measure
         local sw = PillWidth(defs[1])
         local sample = CreateFrame("Frame", nil, f)
         sample:SetSize(sw, C.PILL_H)
@@ -846,31 +854,38 @@ local function UpdateNative()
     local defs = NATIVE_DEFS[class or ""]
     if not defs then
         host.anyArmed = false
-        if S.SetWarnNodeActive and not S.Locked() then
+        if not S.Locked() then
             for key, p in pairs(host.pills) do p._warnNodeActive = false; S.SetWarnNodeActive("cg_" .. key, false, true) end
-            if S.RelinkWarnStack then S.RelinkWarnStack() end
+            S.RelinkWarnStack()
         end
         if host.frame then S.Visible(host.frame, false) end
         return
     end
     if st.unlocked then
         host.anyArmed = false
-        if S.SetWarnNodeActive and not S.Locked() then
+        if not S.Locked() then
             for key, p in pairs(host.pills) do p._warnNodeActive = false; S.SetWarnNodeActive("cg_" .. key, false, true) end
-            if S.RelinkWarnStack then S.RelinkWarnStack() end
+            S.RelinkWarnStack()
         end
         if GuardOn() then
             EnsureNativeHost()
-            if host.frame and host.samplePill then
+            -- The first this character gets, unless it stands there already (Specs.lua, CG.Example).
+            local def
+            for _, one in ipairs(defs) do if not def and one.want() then def = one end end
+            if def and def.word == S.HintExample() then def = nil end
+            if host.frame and host.samplePill and not def then
                 for _, p in pairs(host.pills) do p.wrap:SetAlpha(0); p.armed = false end
-                local sw = PillWidth(defs[1])
+                host.samplePill:Hide()
+            elseif host.frame and host.samplePill then
+                for _, p in pairs(host.pills) do p.wrap:SetAlpha(0); p.armed = false end
+                local sw = PillWidth(def)
                 host.samplePill:SetSize(sw, C.PILL_H)
-                host.samplePill.notice:SetNotice(defs[1].word, nil, defs[1].mode == "viper" and "now" or "miss",
-                    S.SpellTexture(defs[1].icon), S.HINT.URGENT[defs[1].key])
+                host.samplePill.notice:SetNotice(def.word, nil, def.mode == "viper" and "now" or "miss",
+                    S.SpellTexture(def.icon), S.HINT.URGENT[def.key])
                 -- Keep the sample inside the mover. Beside the blessing if it fits, otherwise below.
                 local rows, extra = S.HintSampleRows()
                 local x, y
-                if defs[1].key == "paladinAura" then x, y = S.BlessingDock(sw) end
+                if def.key == "paladinAura" then x, y = S.BlessingDock(sw) end
                 host.samplePill.divider:SetShown(x ~= nil)
                 host.samplePill:ClearAllPoints()
                 host.samplePill:SetPoint("TOPLEFT", host.frame, "TOPLEFT", x or 0, y or -(rows * S.WARN_STEP + extra))
@@ -916,7 +931,7 @@ local function UpdateNative()
         end
     end
     local relinked = false
-    if S.SetWarnNodeActive and not S.Locked() then
+    if not S.Locked() then
         local changed = false
         for key, p in pairs(host.pills) do
             local wantActive = activeKeysScratch[key] == true
@@ -926,7 +941,7 @@ local function UpdateNative()
                 changed = true
             end
         end
-        if changed and S.RelinkWarnStack then
+        if changed then
             S.RelinkWarnStack()
             relinked = true
         end
@@ -1018,13 +1033,10 @@ local function UpdateWeapons(fromTick)
         st.weaponWhy = "noWeapon"
         return
     end
-    if not (fromTick and st.hadTemp) then
-        local lvl = PlayerLevel()
-        if lvl and lvl < 20 and not st.hadTemp then
-            ClearHint("cgWeapon")
-            st.weaponWhy = "lowLevel"
-            return
-        end
+    if not st.hadTemp and BeforePoisons() then
+        ClearHint("cgWeapon")
+        st.weaponWhy = "lowLevel"
+        return
     end
     RefreshCarried(class)
     local ohWeapon = SlotIsWeapon(17, fromTick) == true
@@ -1138,8 +1150,14 @@ local function UpdateTrinketWarn()
         st.trinketWhy = inInst and "dead" or "outside"
         return
     end
-    -- Stay quiet while riding between pulls OOC (e.g. ZG / AQ40); warn as soon as dismounted or in combat.
-    if not S.inCombat and type(_G.IsMounted) == "function" then
+    -- Trinkets cannot be changed in a fight: said before it and again after it.
+    if S.inCombat then
+        ClearHint("cgTrinket")
+        st.trinketWhy = "combat"
+        return
+    end
+    -- Stay quiet while riding between pulls (e.g. ZG / AQ40); warn as soon as dismounted.
+    if type(_G.IsMounted) == "function" then
         local okM, mounted = pcall(_G.IsMounted)
         if okM and Plain(mounted) and mounted == true then
             ClearHint("cgTrinket")
@@ -1443,18 +1461,8 @@ function CG.Sample(parent, withMelee)
         p:SetAlpha(dim and 0.4 or 1)
     end
 
-    -- Which pills this class and its talents can really get (Intro and the page's preview): a native warning
-    -- only where its own condition holds with its switch thought on (RIGHTEOUS FURY ON never for a Prot Paladin,
-    -- NO SHADOWFORM only with Shadowform talented); a switch that is off dims its pill instead.
-    local function Eligible(def)
-        local db = ns.db
-        if not (db and def.want) then return false end
-        local saved = db[def.opt]
-        db[def.opt] = nil
-        local ok, yes = pcall(def.want)
-        db[def.opt] = saved
-        return ok and yes == true
-    end
+    -- Which pills this class and its talents can really get (Intro and the page's preview); a switch that is off dims its
+    -- pill instead.
     function f.Pills()
         local class = Class() or "MAGE"
         local list = {}
@@ -1463,10 +1471,10 @@ function CG.Sample(parent, withMelee)
                 list[#list + 1] = { def.word, def.icon, def.opt, def.mode == "viper" and "now" or "miss", def.independent }
             end
         end
-        if class == "ROGUE" then
+        if class == "ROGUE" and not BeforePoisons() then
             list[#list + 1] = { "NO MH POISON", C.ICON_POISON, "cgRoguePoison", "miss" }
             list[#list + 1] = { "POISON LOW", C.ICON_POISON, "cgRoguePoison", "amber" }
-        elseif class == "HUNTER" or class == "WARLOCK" then
+        elseif class == "HUNTER" and ns.Hunter.CanHavePet() ~= false or class == "WARLOCK" then
             list[#list + 1] = { "PET TAUNT ON", class == "HUNTER" and C.ICON_GROWL or C.ICON_TORMENT, "cgPetTaunt", "miss" }
         end
         local melee = withMelee and ns.MeleeRange
@@ -1529,6 +1537,8 @@ S.Page({
     build = function(page, kit)
         local L2 = kit.L
         local cls = kit.ClassIs
+        -- Before its spell is learned a check rests, and its row says what for.
+        local function Spell(key) return { learned = function() return S.Knows(key) ~= false end, name = function() return S.Name(key) or key end } end
         kit.ToggleRow(page, "warningsOnly", L2.V1_WARN_ONLY, L2.V1_WARN_ONLY_TIP, L2.V1_WARN_ONLY_HINT)
         -- The page's own switch stands in its head. This one only for who has turned these checks off before 1.4.0.
         kit.ToggleRow(page, "combatGuard", L2.CG_ENABLE, L2.CG_ENABLE_TIP, nil, function()
@@ -1536,16 +1546,17 @@ S.Page({
         end).dimBy = WarnOff
 
         kit.Section(page, L2.CG_SEC_SELF, function() return IsRogue() or IsPetClass() or AnyNativeClass() end)
-        kit.ToggleRow(page, "cgRoguePoison", L2.CG_ROGUE_POISON, L2.CG_ROGUE_POISON_TIP, nil, cls("ROGUE")).dimBy = Off
+        kit.Needs(kit.ToggleRow(page, "cgRoguePoison", L2.CG_ROGUE_POISON, L2.CG_ROGUE_POISON_TIP, nil, cls("ROGUE")),
+            { learned = function() return not BeforePoisons() end, name = function() return L2.CG_LEVEL_POISON end }).dimBy = Off
         kit.Needs(kit.ToggleRow(page, "cgShadowform", L2.CG_SHADOWFORM, L2.CG_SHADOWFORM_TIP, nil, cls("PRIEST")), "shadowform").dimBy = Off
-        kit.ToggleRow(page, "cgInnerFire", L2.CG_INNER_FIRE, L2.CG_INNER_FIRE_TIP, nil, cls("PRIEST")).dimBy = Off
-        kit.ToggleRow(page, "cgMageArmor", L2.CG_MAGE_ARMOR, L2.CG_MAGE_ARMOR_TIP, nil, cls("MAGE")).dimBy = Off
-        kit.ToggleRow(page, "cgWarlockArmor", L2.CG_WL_ARMOR, L2.CG_WL_ARMOR_TIP, nil, cls("WARLOCK")).dimBy = Off
-        kit.ToggleRow(page, "cgBattleShout", L2.CG_BATTLE_SHOUT, L2.CG_BATTLE_SHOUT_TIP, nil, cls("WARRIOR")).dimBy = Off
+        kit.Needs(kit.ToggleRow(page, "cgInnerFire", L2.CG_INNER_FIRE, L2.CG_INNER_FIRE_TIP, nil, cls("PRIEST")), Spell("innerFire")).dimBy = Off
+        kit.Needs(kit.ToggleRow(page, "cgMageArmor", L2.CG_MAGE_ARMOR, L2.CG_MAGE_ARMOR_TIP, nil, cls("MAGE")), Spell("mageArmors")).dimBy = Off
+        kit.Needs(kit.ToggleRow(page, "cgWarlockArmor", L2.CG_WL_ARMOR, L2.CG_WL_ARMOR_TIP, nil, cls("WARLOCK")), Spell("demonArmor")).dimBy = Off
+        kit.Needs(kit.ToggleRow(page, "cgBattleShout", L2.CG_BATTLE_SHOUT, L2.CG_BATTLE_SHOUT_TIP, nil, cls("WARRIOR")), Spell("battleShout")).dimBy = Off
         kit.ToggleRow(page, "combatHint", L2.COMBAT_HINT, L2.COMBAT_HINT_TIP, L2.COMBAT_HINT_HINT, cls("PALADIN")).dimBy = WarnOff
-        kit.ToggleRow(page, "cgPaladinAura", L2.CG_PALADIN_AURA, L2.CG_PALADIN_AURA_TIP, nil, cls("PALADIN")).dimBy = Off
-        kit.ToggleRow(page, "cgPaladinRF", L2.CG_PALADIN_RF, L2.CG_PALADIN_RF_TIP, nil, cls("PALADIN")).dimBy = Off
-        kit.ToggleRow(page, "cgHunterViper", L2.CG_HUNTER_VIPER, L2.CG_HUNTER_VIPER_TIP, nil, cls("HUNTER")).dimBy = Off
+        kit.Needs(kit.ToggleRow(page, "cgPaladinAura", L2.CG_PALADIN_AURA, L2.CG_PALADIN_AURA_TIP, nil, cls("PALADIN")), Spell("paladinAuraBase")).dimBy = Off
+        kit.Needs(kit.ToggleRow(page, "cgPaladinRF", L2.CG_PALADIN_RF, L2.CG_PALADIN_RF_TIP, nil, cls("PALADIN")), Spell("righteousFury")).dimBy = Off
+        kit.Needs(kit.ToggleRow(page, "cgHunterViper", L2.CG_HUNTER_VIPER, L2.CG_HUNTER_VIPER_TIP, nil, cls("HUNTER")), Spell("aspectViper")).dimBy = Off
         kit.SliderRow(page, "cgViperAt", L2.CG_VIPER_AT, L2.CG_VIPER_AT_TIP, 0.50, 0.95, 0.05, kit.Percent, true, nil, cls("HUNTER")).dimBy = function()
             return Off() or Db().cgHunterViper == false
         end
@@ -1569,13 +1580,17 @@ S.Page({
             return HasMiss() and Db().missCards == false
         end).dimBy = WarnOff
         if ns.Interrupts then
-            kit.ToggleRow(page, "interruptCard", L2.INT_CARD, L2.INT_CARD_TIP, L2.INT_CARD_HINT, ns.Interrupts.Supported).dimBy = MissOff
+            kit.Needs(kit.ToggleRow(page, "interruptCard", L2.INT_CARD, L2.INT_CARD_TIP, L2.INT_CARD_HINT, ns.Interrupts.Supported),
+                { learned = function() return ns.Interrupts.Learned() ~= false end, name = function() return S.Name(ns.Interrupts.First()) or "" end }).dimBy = MissOff
         end
         kit.Needs(kit.ToggleRow(page, "protTauntCard", L2.PROT_CARD, L2.PROT_CARD_TIP, nil, function()
             return Class() == "PALADIN" and (S.Has("holyShield") == true or Db().protTauntCard == false)
         end), "holyShield").dimBy = MissOff
-        kit.ToggleRow(page, "warriorTauntCard", L2.TANK_TAUNT_CARD, L2.TANK_TAUNT_CARD_TIP, nil, cls("WARRIOR")).dimBy = MissOff
-        kit.ToggleRow(page, "bearGrowlCard", L2.TANK_GROWL_CARD, L2.TANK_GROWL_CARD_TIP, nil, cls("DRUID")).dimBy = MissOff
+        -- A tank's card: without the talents for it none ever comes.
+        kit.ToggleRow(page, "warriorTauntCard", L2.TANK_TAUNT_CARD, L2.TANK_TAUNT_CARD_TIP, nil, function()
+            return Class() == "WARRIOR" and (ns.Tanks.WarriorProfile() or Db().warriorTauntCard == false)
+        end).dimBy = MissOff
+        kit.Needs(kit.ToggleRow(page, "bearGrowlCard", L2.TANK_GROWL_CARD, L2.TANK_GROWL_CARD_TIP, nil, cls("DRUID")), Spell("growl")).dimBy = MissOff
 
         -- Pauses in PvP, for every class (off by default).
         kit.Section(page, L2.SEC_PVP)

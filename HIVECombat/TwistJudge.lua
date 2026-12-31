@@ -80,8 +80,7 @@ S.Want(EVENTS)
 local st = { seal = nil, sealEnds = nil, stored = 0, judged = false, linger = false, whole = nil, state = nil, why = "-" }
 TJ.state = st
 
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
+local Num = S.Num
 
 -- The pattern's two sides for Judgement: the seal to judge with, the one not to, and how many copies of that one the
 -- switch back waits for; last how many of the first the switch away does. Nil where the pattern has neither Command nor Righteousness beside Fury.
@@ -243,7 +242,7 @@ end
 local function Picture(parent)
     local t = parent:CreateTexture(nil, "ARTWORK")
     t:SetTexCoord(C.ZOOM, 1 - C.ZOOM, C.ZOOM, 1 - C.ZOOM)
-    if ns.UI then ns.UI.Unsnap(t) end
+    ns.UI.Unsnap(t)
     return t
 end
 local function Show(t, icon) if icon then t:SetTexture(icon) end end
@@ -322,7 +321,7 @@ function TJ.Place()
     local good = Sides(ns.db)
     if good and not rawget(ground, "gap") then ground.gap = T.GapFace(ground, good) end
     local gap = rawget(ground, "gap")
-    if gap then gap.ready.glow(ns.db.twistGlow, ns.db.twistGlowColor) end
+    if gap then gap.ready.glow(T.GlowKind(), ns.db.twistGlowColor) end
     -- What Judgement says over the tile, there while its ground is.
     ground.judge = rawget(ground, "judge") or T.JudgeFace(ground, host)
     local _, _, at = Sides(ns.db)
@@ -358,6 +357,50 @@ function TJ.Sample(tile, state, mode)
     T.PaintJudgeFace(tile.judge, mode, Icon())
     tile.judge:Show()
     return tile.judge
+end
+
+-- The twist card with all it says, one word at a time: a face for each, made as it is first shown.
+S.Words("seals", {
+    { face = "build", palette = "wait", state = function() return T.ShortName(T.SealByKey(ns.db.twistA)) end,
+        "Keep hitting with this seal. The marks count your stored copies.",
+        "Schlag mit diesem Siegel weiter. Die Striche zählen deine gespeicherten Kopien." },
+    { face = "judge", palette = "twist", state = "JUDGE", when = function() return ns.db.twistJudge ~= false and Sides(ns.db) ~= nil end,
+        "All copies are stored. Judge first, then switch.", "Alle Kopien sind gespeichert. Erst richten, dann wechseln." },
+    { usual = true, face = "ready", palette = "twist", state = "TWIST", "Switch to the seal in the picture. The number shows how long your copies still last.",
+        "Wechsle auf das Siegel im Bild. Die Zahl zeigt, wie lange deine Kopien noch halten." },
+    { face = "swing", palette = "wait", state = function() return T.ShortName(T.SealByKey(ns.db.twistB)) end, when = function() return (ns.db.twistAtB or 3) > 1 end,
+        "You've switched and stay on this seal. Its own copies count from zero.",
+        "Du hast gewechselt und bleibst auf diesem Siegel. Seine Kopien zählen ab null." },
+    { face = "swing", palette = "swing", state = "SWING", when = function() return (ns.db.twistAtB or 3) <= 1 end, "You've switched. Your next hit sets off the stored copies.",
+        "Du hast gewechselt. Dein nächster Treffer löst die gespeicherten Kopien aus." },
+})
+function TJ.WordSample(parent)
+    local f = CreateFrame("Frame", nil, parent)
+    local faces, said = {}, nil
+    local function Face(d)
+        -- Staying on the other seal looks different from a single blow with it (T.Sample): one face for each.
+        local key = d.face == "swing" and (ns.db.twistAtB or 3) > 1 and "stay" or d.face
+        local face = faces[key]
+        if face then face:RefreshTile() else
+            face = T.Sample(f, d.face == "judge" and "ready" or d.face, { reusable = true })
+            face:SetPoint("CENTER")
+            faces[key] = face
+        end
+        if d.face == "judge" then TJ.Sample(face, "ready", "judge") end   -- over the tile that is ready, as in a fight
+        if face.SetGlow then face:SetGlow(T.GlowKind(), ns.db.twistGlowColor) end
+        return face
+    end
+    function f.Refresh()
+        local at = Face(said or S.WORDS.seals[3])
+        for _, face in pairs(faces) do face:SetShown(face == at) end
+        f.at = at
+        f:SetSize(at:GetWidth(), at:GetHeight())
+    end
+    function f.Say(d) said = d; f.Refresh() end
+    -- What stands beside the card: the seal's display and Vengeance.
+    function f.Extent() return f.at.Extent() end
+    f.Refresh()
+    return f
 end
 
 -- ---------------------------------------------------------------------------------------------

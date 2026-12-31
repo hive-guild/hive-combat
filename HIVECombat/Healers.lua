@@ -151,13 +151,7 @@ local CLASS_SPEC = {
 }
 H.CLASS_SPEC = CLASS_SPEC
 
-local function Db() return ns.db or {} end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
-local function TF(v)
-    if v == true then return "T" elseif v == false then return "F" end
-    return "?"
-end
+local Db, Num, TF = S.Db, S.Num, S.TF
 local function MyClass()
     if S.inCombat and S.class then return S.class end
     return ns.PlayerClass() or S.class
@@ -220,25 +214,31 @@ function H.SpecOn(class)
 end
 -- Reminder selection and the Paladin seal profile use the build even without a tile.
 local function SpecOn(class) return ns.ClassDisplaysOn() and H.SpecOn(class) end
+-- Whether a card is the player's own: another healer's in the guide is an example.
+local function Mine(key)
+    local spec = MySpec()
+    return spec ~= nil and spec.key == key and SpecOn()
+end
+-- All that these cards know. A build with nothing of it never gets to see one.
+local KNOWS = {
+    PRIEST = function() return S.Talent("innerFocus") ~= false or S.Talent("powerInfusion") ~= false end,
+    DRUID = function() return S.Talent("omenOfClarity") ~= false or S.Knows("innervate") ~= false end,
+    SHAMAN = function() return S.Talent("riptide") ~= false or S.Talent("manaTideTotem") ~= false end,
+}
+-- The spec whose card stays silent for this player (CLASS_SPEC's key), or nil.
+function H.Mute()
+    local knows = KNOWS[MyClass()]
+    return knows and SpecOn() and not knows() and MySpec().key or nil
+end
 
 -- CRITICAL: check ONLY the sub-feature for the player's own class so e.g. a Paladin is never evaluated on Resto Shaman.
 function m.State()
     return SpecState(MySpec(), true)
 end
 
-local said = {}
-local function Say(key, value)
-    if said[key] == value then return end
-    said[key] = value
-    S.Note(m, key .. "=" .. tostring(value))
-end
-H.said = said
-
-local errors = 0
-local function Fail(err)
-    errors = errors + 1
-    if ns.NoteError then ns.NoteError("healers", err) else S.lastError = "healers: " .. tostring(err) end
-end
+local journal = S.Journal(m)
+local Say, Fail = journal.Say, journal.Fail
+H.said = journal.said
 
 local function InFeralForm()
     local get = _G.GetShapeshiftForm
@@ -328,28 +328,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Native HELPFUL|PLAYER proc/self-buff overlay (Infusion of Light 437063 / Clearcasting 16870 / Power Infusion 10060).
 -- ---------------------------------------------------------------------------------------------
--- Each native signal owns the highlight of its own picture.
-local function GateGlow(t, owner, b, field)
-    local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
-    host:SetAllPoints(field)
-    host:SetFrameLevel(math.max(field:GetFrameLevel(), owner:GetFrameLevel()) + 3)
-    local button = b and b.AddAuraShownAnimation and b or nil
-    local _, pick = S.CardGlow(host, button, field)
-    local kind, color = S.GlowKind(), S.GlowColor()
-    pick(kind, color)
-    t.gateGlows = t.gateGlows or {}
-    t.gateGlows[#t.gateGlows + 1] = pick
-    t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
-    return host
-end
 
-local function SyncGateGlows(t)
-    if not (t and t.gateGlows) or S.Locked() then return end
-    local kind, color = S.GlowKind(), S.GlowColor()
-    if t.gateGlowKind == kind and t.gateGlowColor == color then return end   -- no string per tick
-    for _, pick in ipairs(t.gateGlows) do pcall(pick, kind, color) end
-    t.gateGlowKind, t.gateGlowColor, t.gateGlowKey = kind, color, kind .. color
-end
 
 -- A native timer takes priority over a cooldown in the same square.
 -- Spent spells remain visible on the normal layer until they are ready.
@@ -387,7 +366,7 @@ end
 
 local procRetry = false
 local oocCc = S.OocPlaque({
-    group = "HealDruidCCOOC", rankKey = "clearcastingBuff", word = "FREE HEAL", palette = "swing", level = 12,
+    group = "HealDruidCCOOC", rankKey = "clearcastingBuff", word = "FREE CAST", palette = "swing", level = 12,
     onRetry = function() if H.Update then H.Update(ns.Now()) end end,
 })
 H.oocCc = oocCc
@@ -395,9 +374,9 @@ H.oocCc = oocCc
 local function AttachProc(t, cfg)
     if not (cfg and cfg.procGroup) then return end
     if t.procBuilt or t.procFailed then return end
-    if S.Locked() or (S.AurasClosed and S.AurasClosed()) then
+    if S.Locked() or S.AurasClosed() then
         t.procPending = true
-        if not S.Locked() and not procRetry and ns.After then
+        if not S.Locked() and not procRetry then
             procRetry = true
             ns.After(1, function()
                 procRetry = false
@@ -434,7 +413,7 @@ local function AttachProc(t, cfg)
                     { over = "picture", picture = spell })
                 st.procTime, st.procBar = okTime, okBar
                 -- The game locks this aura button in combat. Mutable cooldowns belong on our own cue frames.
-                GateGlow(t, face, b, t.main)
+                S.GateGlow(t, face, b, t.main, math.max(t.main:GetFrameLevel(), face:GetFrameLevel()) + 3)
             end,
         })
         if added == false then error("group refused") end
@@ -456,15 +435,16 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- One anchor for the card and the independent cue.
 -- ---------------------------------------------------------------------------------------------
+-- needs: the talent of the buff whose time stands at the card's side.
 local SPEC_CFG = {
-    healPaladin = { timed = true, procGroup = "HealInfusion", procRank = "infusionOfLightBuff", procWord = "HOLY LIGHT", procPicture = C.HOLY_LIGHT },
-    healShaman = { timed = true, manaWord = "MANA TIDE", manaSpell = "manaTideTotem" },
+    healPaladin = { timed = true, needs = "infusionOfLight", procGroup = "HealInfusion", procRank = "infusionOfLightBuff", procWord = "HOLY LIGHT", procPicture = C.HOLY_LIGHT },
+    healShaman = { timed = true, needs = "riptide", manaWord = "MANA TIDE", manaSpell = "manaTideTotem" },
     healDruid = {
-        procGroup = "HealDruidCC", procRank = "clearcastingBuff", procWord = "FREE HEAL",
+        needs = "omenOfClarity", procGroup = "HealDruidCC", procRank = "clearcastingBuff", procWord = "FREE CAST",
         manaWord = "INNERVATE", manaSpell = "innervate",
     },
     healPriest = {
-        procGroup = "HealPriestPI", procRank = "powerInfusion", procWord = "PI +20%",
+        needs = "powerInfusion", procGroup = "HealPriestPI", procRank = "powerInfusion", procWord = "PI +20%",
         manaWord = "INNER FOCUS", manaSpell = "innerFocus",
     },
 }
@@ -525,13 +505,7 @@ local function BuildTile(root, key, isSample)
     end
     if cfg.timed then S.FieldRun(t.main); S.FieldTime(t.main) end
 
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "twist", "swing" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
+    S.HeadPlates(t, parent, { "wait", "twist", "swing" })
 
     if cfg.manaWord then ManaCard(t, cfg) end
 
@@ -562,13 +536,6 @@ local function BuildTile(root, key, isSample)
 end
 H.BuildTile = BuildTile
 
-local function Relay(t)
-    if t.Lay and t.layKind ~= S.GlowKind() and not S.Locked() then
-        local w = t.Lay()
-        if t.anchor then t.anchor.w = w end
-    end
-end
-
 -- A window's time in the middle of the picture and what is left of it as the line at its foot, in the window's signal
 -- (tone). The time anew only when its figure changes (UI.TimeText: whole from 10 on, a tenth under it).
 local function SetTimer(t, left, dur, tone)
@@ -584,12 +551,14 @@ local function SetTimer(t, left, dur, tone)
     end
 end
 
-local function ShowSpell(f, spell, sample)
+-- lit: a sample's, which has no cooldown to ask for; nil in a fight.
+local function ShowSpell(f, spell, lit)
     if not f then return end
     local old = rawget(f, "activeSpell")
-    if spell and (sample or S.Knows(spell) == true) then
-        S.CardSpell(f, spell, not sample, true)
-        S.Lit(f, sample or S.Castable(spell))
+    if spell and (lit ~= nil or S.Knows(spell) == true) then
+        S.CardSpell(f, spell, lit == nil, true)
+        if lit == nil then lit = S.Castable(spell) end
+        S.Lit(f, lit)
         if not old then S.Visible(f, true) end
         f.activeSpell = spell
     elseif old then
@@ -598,12 +567,29 @@ local function ShowSpell(f, spell, sample)
     end
 end
 
+-- The spec's own spell for a card that waits: the first of the list that is learned.
+local function Learned(list, last)
+    for i = 1, #list do if S.Has(list[i]) then return list[i] end end
+    return last
+end
+local DRUID_MAIN, PRIEST_MAIN = { "wildGrowth", "swiftmend" }, { "penance", "prayerOfMending", "powerInfusion" }
+
+-- Whether an example has the time of a buff at its side: on the player's own card only where the build has it.
+local function SideRuns(t, d) return d.sideTime ~= nil and (not Mine(t.specKey) or S.Has(SPEC_CFG[t.specKey].needs)) end
+
 local function Companions(t, d)
     local key, sample = t.specKey, d.sample
     if sample then
-        -- The other end of the sample row already has the running timer.
-        ShowSpell(t.mainCD, not S.CARD.ROW and d.beside, true)
-        ShowSpell(t.tideCD, nil)
+        -- A row has one other end: the running timer goes first there.
+        -- On one's own page as one's own build has it.
+        local mine, beside = Mine(key), d.beside
+        if mine and beside then
+            if key == "healDruid" then beside = Learned(DRUID_MAIN) elseif key == "healPriest" then beside = Learned(PRIEST_MAIN)
+            elseif not S.Has(beside) and (beside == "lightsVigil" or S.Knows(beside) == false) then beside = nil end
+        end
+        local tide = d.tide and (not mine or S.Has("manaTideTotem")) and "manaTideTotem"
+        ShowSpell(t.mainCD, not (S.CARD.ROW and SideRuns(t, d)) and (beside or S.CARD.ROW and tide), not d.rests)
+        ShowSpell(t.tideCD, tide, true)
         ShowSpell(t.infusionCD, nil)
         return
     end
@@ -629,20 +615,7 @@ local function Companions(t, d)
 end
 
 local function Paint(t, d)
-    local K = S.Kit()
-    local kind = d.palette or "wait"
-    if t.kind ~= kind then
-        for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind = kind
-        t.word = nil
-    end
-    if t.word ~= d.state or t.wordSpell ~= d.spell then
-        local p = t.plates[kind]
-        p.text.hpFull = nil
-        p.text:SetText(S.HeadWord(d.state, d.spell))
-        if K and K.FitPlaque then K.FitPlaque(p.text) end
-        t.word, t.wordSpell = d.state, d.spell
-    end
+    S.HeadSay(t, d.state, d.palette, d.spell)
     -- A window's own time stands in the picture instead of the spell's cooldown.
     local window = (d.timer or 0) > 0
     S.CardSpell(t.main, d.spell, false)
@@ -656,23 +629,18 @@ local function Paint(t, d)
         S.SetTime(t.hot, hot and d.timer or nil)
         S.SetRun(t.hot, hot and d.timer / d.dur or nil, "run")
     end
-    if d.sample and not t.preview and not S.Locked() then
-        local cfg = SPEC_CFG[t.specKey]
+    local cfg = SPEC_CFG[t.specKey]
+    local running = SideRuns(t, d)
+    if running and not t.preview then
         local side = Side(t, t.cue, cfg.procPicture or cfg.procRank or "riptide")
         S.SetTime(side, d.sideTime)
         S.SetRun(side, d.sideTime / 15, "run")
         t.preview = side
     end
-    if t.preview then S.Visible(t.preview, d.sample == true) end
-    Relay(t)
-    SyncGateGlows(t)
-    local glowKind, color = S.GlowKind(), S.GlowColor()
-    if t.glowPrev ~= d.glow or t.glowPrevK ~= glowKind or t.glowPrevC ~= color then
-        t.glow = d.glow and glowKind or "none"
-        t.main.glow(t.glow, color)
-        if t.manaCard then t.manaCard.main.glow(glowKind, color) end
-        t.glowPrev, t.glowPrevK, t.glowPrevC = d.glow, glowKind, color
-    end
+    if t.preview then S.Visible(t.preview, running) end
+    S.CardRelay(t)
+    S.SyncGateGlows(t)
+    if S.GlowOn(t, d.glow) and t.manaCard then t.manaCard.main.glow(t.glowKind, t.glowColor) end
     SetTimer(t, d.timer, d.dur, d.tone)
 end
 H.Paint = Paint
@@ -687,9 +655,11 @@ local anchors = {
     healPriest  = S.Anchor("healPriestTile",  L.HEAL_PRI_NAME, 0, -242, C.W, C.H),
 }
 anchors.healPaladin.module, anchors.healPaladin.enabled = m, function() return MyClass() == "PALADIN" and SpecOn("PALADIN") end
-anchors.healShaman.module,  anchors.healShaman.enabled  = m, function() return MyClass() == "SHAMAN"  and SpecOn("SHAMAN") end
-anchors.healDruid.module,   anchors.healDruid.enabled   = m, function() return MyClass() == "DRUID"   and SpecOn("DRUID") end
-anchors.healPriest.module,  anchors.healPriest.enabled  = m, function() return MyClass() == "PRIEST"  and SpecOn("PRIEST") end
+anchors.healShaman.module,  anchors.healShaman.enabled  = m, function() return MyClass() == "SHAMAN"  and SpecOn("SHAMAN") and not H.Mute() end
+anchors.healDruid.module,   anchors.healDruid.enabled   = m, function() return MyClass() == "DRUID"   and SpecOn("DRUID") and not H.Mute() end
+anchors.healPriest.module,  anchors.healPriest.enabled  = m, function() return MyClass() == "PRIEST"  and SpecOn("PRIEST") and not H.Mute() end
+-- Nothing stands there until something is due (the status page, Options.lua). A paladin has Holy Shock from the start.
+for _, key in ipairs({ "healShaman", "healDruid", "healPriest" }) do anchors[key].waits = function() return true end end
 H.anchors = anchors
 
 local tiles = {}
@@ -759,8 +729,10 @@ local function DecidePaladin(now)
     if left <= 0 then st.vigilUntil = nil end
     -- Holy Shock has 10 s of its own (20930, category 892), also after one on another target: gold only when it can be
     -- pressed (S.Castable). The window runs on calmly until then.
-    local ready = S.Castable("holyShock")
-    local wait = ready and "ready" or (S.Ready("holyShock") == "ready" and "oom" or "cd")
+    -- Infusion of Light comes before Holy Shock on the way to 60: the card waits with the spell it is for then.
+    local known = S.Knows("holyShock") ~= false
+    local ready = known and S.Castable("holyShock")
+    local wait = ready and "ready" or not known and "unlearned" or (S.Ready("holyShock") == "ready" and "oom" or "cd")
     if left > 0 then
         if ready then Set("SHOCK", "twist", "holyShock", true, true, "vigil:active")
         else Set("VIGIL", "wait", "lightsVigil", false, false, "vigil:shock " .. wait) end
@@ -769,7 +741,7 @@ local function DecidePaladin(now)
         -- The Holy Shock on it takes no cooldown: Light's Vigil goes first.
         Set("VIGIL", "twist", "lightsVigil", true, true, "vigil:ready")
     else
-        Set(ready and "SHOCK" or "WAIT", "wait", "holyShock", ready, false, "shock:" .. wait)
+        Set(ready and "SHOCK" or "WAIT", "wait", known and "holyShock" or C.HOLY_LIGHT, ready, false, "shock:" .. wait)
     end
     return dec
 end
@@ -798,13 +770,6 @@ local function DecideShaman(now)
     return dec
 end
 
--- The spec's own spell for a card that waits: the first of the list that is learned.
-local function Learned(list, last)
-    for i = 1, #list do if S.Has(list[i]) then return list[i] end end
-    return last
-end
-local DRUID_MAIN, PRIEST_MAIN = { "wildGrowth", "swiftmend" }, { "penance", "prayerOfMending", "powerInfusion" }
-
 local function DecideDruid()
     local ready = S.Knows("innervate") ~= false and S.Castable("innervate")
     Set("WAIT", "wait", Learned(DRUID_MAIN, "innervate"), false, false, ready and "innervate:ready" or "innervate:cd")
@@ -823,7 +788,7 @@ end
 local SAMPLES = {
     healPaladin = {
         state = "SHOCK", palette = "twist", spell = "holyShock", lit = true, glow = true,
-        timer = 22.4, dur = C.VIGIL_DUR, tone = "now", sideTime = 8, beside = "lightsVigil",
+        timer = 22.4, dur = C.VIGIL_DUR, tone = "now", sideTime = 8, beside = "lightsVigil", rests = true,
     },
     healShaman = { state = "MANA TIDE", palette = "twist", spell = "manaTideTotem", lit = true, glow = true, sideTime = 11 },
     healDruid = { state = "INNERVATE", palette = "twist", spell = "innervate", lit = true, glow = true, sideTime = 12, beside = "wildGrowth" },
@@ -881,11 +846,11 @@ local function Update(now, preOn)
     if t.procWrap then S.Visible(t.procWrap, false); S.Visible(t.procSide, false) end
     ApplyManaGate(t, false, false, 0.50)
     if unlocked[key] and on then
-        Paint(t, SAMPLES[key])
+        Paint(t, S.Example(key, SAMPLES[key]))
         S.Visible(t.frame, true)
     else
         S.Visible(t.frame, false)
-        Relay(t)
+        S.CardRelay(t)
     end
     SyncDruidOoc(t, key, on, feral)
 end
@@ -1140,23 +1105,7 @@ function m.OnProfile()
     Update(ns.Now())
 end
 
-local function Vis(f)
-    if not f then return "-" end
-    local okS, shown = pcall(f.IsShown, f)
-    local okA, alpha = pcall(f.GetAlpha, f)
-    if not (okS and Plain(shown)) then return "?" end
-    if shown ~= true then return "F" end
-    if okA and Plain(alpha) and type(alpha) == "number" then return alpha > 0 and "T" or "F" end
-    return "T"
-end
-local function Box(t, why)
-    if not t then return "-" end
-    if t.procBuilt then return "built" end
-    if t.procFailed then return "failed:" .. tostring(why):sub(1, 24) end
-    if t.procPending then return "pending" end
-    return "none"
-end
-local function Coord(v) return type(v) == "number" and ("%.0f"):format(v) or "-" end
+local Vis, Coord = S.Vis, S.Coord
 
 local function SpellWord(key)
     if S.Knows(key) ~= true then return "unk" end
@@ -1191,7 +1140,7 @@ function m.Check(_, add)
             t.timerKey and shown and (rawget(shown, "text") or shown:GetText()) or "-", tostring(t.timerTone or "-"),
             tostring(t.glow or "none")))
         add(("cue=%s proc=%s mana=%s gateGlow=%d"):format(key == "healPaladin" and "light" or "mana",
-            Box(t, st.procWhy), t.manaReadyWrap and "built" or "none",
+            S.BuiltWord(t, "proc", st.procWhy), t.manaReadyWrap and "built" or "none",
             t.gateGlows and #t.gateGlows or 0))
         if t.procBuilt then add("sideTimer=" .. TF(st.sideTime) .. " sideBar=" .. TF(st.sideBar)) end
         local function SideKey(f) return f and rawget(f, "activeSpell") or "-" end
@@ -1205,7 +1154,7 @@ function m.Check(_, add)
         if key == "healPaladin" then
             local left = st.vigilUntil and math.max(0, st.vigilUntil - ns.Now()) or 0
             add(("vigil=%.1fs hs=%s lv=%s pend=%s proc=%s"):format(left, SpellWord("holyShock"),
-                SpellWord("lightsVigil"), TF(st.vigilShock ~= nil), Box(t, st.procWhy)))
+                SpellWord("lightsVigil"), TF(st.vigilShock ~= nil), S.BuiltWord(t, "proc", st.procWhy)))
             add(("procTimer=%s%s"):format(TF(st.procTime), TF(st.procBar)))
         elseif key == "healShaman" then
             local left = st.riptideUntil and math.max(0, st.riptideUntil - ns.Now()) or 0
@@ -1213,15 +1162,15 @@ function m.Check(_, add)
                 SpellWord("manaTideTotem"), tostring(st.manaWhy)))
         elseif key == "healDruid" then
             add(("feral=%s inn=%s oom=%s proc=%s mana=%s"):format(TF(InFeralForm()), SpellWord("innervate"),
-                TF(S.Talent("omenOfClarity")), Box(t, st.procWhy), tostring(st.manaWhy)))
+                TF(S.Talent("omenOfClarity")), S.BuiltWord(t, "proc", st.procWhy), tostring(st.manaWhy)))
             add(("ccTimer=%s%s oocCc=%s/%s"):format(TF(st.procTime), TF(st.procBar), oocCc.Status(), tostring(oocCc.arm or "idle")))
         elseif key == "healPriest" then
             add(("if=%s/%s pi=%s/%s sf=%s mana=%s"):format(TF(S.Talent("innerFocus")), SpellWord("innerFocus"),
                 TF(S.Talent("powerInfusion")), SpellWord("powerInfusion"), TF(S.Talent("shadowform")), tostring(st.manaWhy)))
-            add(("piProc=%s piTimer=%s%s"):format(Box(t, st.procWhy), TF(st.procTime), TF(st.procBar)))
+            add(("piProc=%s piTimer=%s%s"):format(S.BuiltWord(t, "proc", st.procWhy), TF(st.procTime), TF(st.procBar)))
         end
     end
-    if errors > 0 then add("errors=" .. errors) end
+    if journal.errors > 0 then add("errors=" .. journal.errors) end
 end
 
 -- Supports H.Sample(key, parent) as well as H.Sample(parent) (picks current class).
@@ -1231,25 +1180,52 @@ function H.Sample(key, parent)
         local spec = MySpec()
         key = spec and spec.key or "healPaladin"
     end
-    local cfg = SPEC_CFG[key]
-    if not cfg then return nil end
-    local K = S.Kit()
-    if not K then return nil end
-    local f = CreateFrame("Frame", nil, parent)
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetSize(C.W, C.H)
-    holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-    local t = BuildTile(holder, key, true)
-    if not t then return nil end
-    local function Refresh()
-        t.glowPrevK, t.layKind = nil, nil
-        Paint(t, SAMPLES[key])
-        f:SetSize(t.width, C.H)
-    end
-    Refresh()
-    f.tile, f.Refresh = t, Refresh
-    return f
+    if not SPEC_CFG[key] then return nil end
+    return S.CardSample(parent, function(holder) return BuildTile(holder, key, true) end,
+        function(t, d) Paint(t, d or SAMPLES[key]) end, C.W, C.H, function() return Mine(key) end)
 end
+-- What stands at the card's sides meanwhile (Companions, Paint): beside: a spell at its left, rests: it is not ready; time: the
+-- buff that runs at its right. A buff that is the card's own word stands at no side.
+local function Beside(d, beside, rests, time) d.sample, d.beside, d.rests, d.sideTime = true, beside, rests, time; return d end
+local function Own() return SpecOn() end
+local Build = S.WordsOf(Own)
+local function NoVigil() return SpecOn() and not S.Has("lightsVigil") end
+S.Words("healPaladin", {
+    Beside({ state = "VIGIL", palette = "twist", spell = "lightsVigil", lit = true, glow = true, when = Build("lightsVigil"),
+        "Light's Vigil first.", "Erst Wacht des Lichts." }, "holyShock", false, 8),
+    Beside({ usual = true, state = "SHOCK", palette = "twist", spell = "holyShock", lit = true, glow = true, timer = 22.4, dur = C.VIGIL_DUR, tone = "now",
+        when = Build("lightsVigil"), "Then Holy Shock while Light's Vigil is running. The number shows how long.",
+        "Dann Heiliger Schock, solange Wacht des Lichts läuft. Die Zahl zeigt, wie lange noch." }, "lightsVigil", true, 8),
+    Beside({ state = "SHOCK", palette = "wait", spell = "holyShock", lit = true, when = Build("lightsVigil"), "Holy Shock is ready, but Light's Vigil isn't.",
+        "Heiliger Schock ist bereit, Wacht des Lichts aber nicht." }, "lightsVigil", true),
+    Beside({ state = "SHOCK", palette = "wait", spell = "holyShock", lit = true, when = NoVigil, "Holy Shock is ready.", "Heiliger Schock ist bereit." }),
+    Beside({ state = "HOLY LIGHT", palette = "swing", spell = C.HOLY_LIGHT, lit = true, glow = true, timer = 8, dur = 15,
+        when = Build("infusionOfLight"), "Infusion of Light is up for your Holy Light.",
+        "Lichtinfusion ist bereit für dein Heiliges Licht." }, "holyShock", true),
+}, Own)
+S.Words("healShaman", {
+    Beside({ state = "CH +50%", palette = "swing", spell = "chainHeal", lit = true, glow = true, timer = 9, dur = C.RIPTIDE_DUR, tone = "run", tide = true,
+        when = Build("riptide"), "Chain Heal still lands on your Riptide target in time.", "Kettenheilung trifft dein Springflut-Ziel noch rechtzeitig." }, "riptide"),
+    Beside({ state = "RIPTIDE", palette = "wait", spell = "riptide", lit = true, timer = 1.6, dur = C.RIPTIDE_DUR, tone = "run", tide = true,
+        when = Build("riptide"), "Riptide is still running, but Chain Heal would land too late.", "Springflut läuft noch, aber Kettenheilung käme zu spät." }),
+    Beside({ usual = true, state = "MANA TIDE", palette = "twist", spell = "manaTideTotem", lit = true, glow = true, when = Build("manaTideTotem"),
+        "You're low on mana and Mana Tide is ready.",
+        "Dein Mana ist knapp, und Manaflut ist bereit." }, nil, nil, 11),
+}, Own)
+S.Words("healDruid", {
+    Beside({ state = "FREE CAST", palette = "swing", spell = "clearcastingBuff", lit = true, glow = true, timer = 12, dur = 15,
+        when = Build("omenOfClarity"), "Clearcasting. Your next heal costs no mana.",
+        "Freizaubern. Deine nächste Heilung kostet kein Mana." }),
+    Beside({ usual = true, state = "INNERVATE", palette = "twist", spell = "innervate", lit = true, glow = true, "You're low on mana and Innervate is ready.",
+        "Dein Mana ist knapp, und Anregen ist bereit." }, "wildGrowth", false, 12),
+}, Own)
+S.Words("healPriest", {
+    Beside({ usual = true, state = "INNER FOCUS", palette = "twist", spell = "innerFocus", lit = true, glow = true, when = Build("innerFocus"),
+        "You're low on mana and Inner Focus is ready.",
+        "Dein Mana ist knapp, und Innerer Fokus ist bereit." }, "penance", false, 9),
+    Beside({ state = "PI +20%", palette = "swing", spell = "powerInfusion", lit = true, glow = true, timer = 9, dur = 15, tone = "run",
+        when = Build("powerInfusion"), "Power Infusion is on you. The number shows how long.", "Seele der Macht liegt auf dir. Die Zahl zeigt, wie lange noch." }),
+}, Own)
 
 S.Page({
     key = "healPaladin", group = "paladin", name = L.HEAL_PAL_PAGE, module = m, order = 35, icon = S.SPEC_ICON.healPaladin,

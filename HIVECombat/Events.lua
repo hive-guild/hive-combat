@@ -310,13 +310,7 @@ end
 
 -- Safe class token helper; keeps archive-overlay tests working even when an older Core.lua is loaded.
 local function PlayerClass()
-    if ns.PlayerClass then return ns.PlayerClass() end
-    local fn = _G.UnitClass
-    if type(fn) ~= "function" then return nil end
-    local ok, _, class = pcall(fn, "player")
-    if not ok or not Plain(class) or type(class) ~= "string" then return nil end
-    if class ~= "" then return class end
-    return nil
+    return ns.PlayerClass()
 end
 
 -- Whether an extra attack is most likely Windfury: the totem needs a group with a shaman, the
@@ -426,7 +420,7 @@ do
     -- Spearing Strike 1310222, Mutilate 399956, Primal Bite 407995, Lacerate 1328617, Strider Kick 1317257,
     -- and Shank 1329283/1329549 (since Forever hotfix push 114281; wowsims/forever PR #1273:
     -- triggers Windfury Totem like a main-hand melee ability). Shield Slam (23922) and Shield Bash (72)
-    -- were removed as Windfury Totem triggers by a November 2026 hotfix (#3).
+    -- were removed as Windfury Totem triggers by a November 2026 hotfix.
     local TOTEM_TRIGGER_IDS = {
         -- Paladin
         5569, 35395, 20271,
@@ -2766,6 +2760,22 @@ function ns.LogEventOff(event)
     return Plain(v) and v ~= true
 end
 
+-- Whether what this character has cards for is left out by the filter that is read: misses, extra attacks. A warrior's Overpower
+-- goes by the misses of his swings as well.
+function ns.LogGaps(db)
+    return ns.LogEventOff("SPELL_MISSED") and ns.MissCardsOn(db) and ns.Specs.LinesIndependentWanted("miss")
+        or (ns.LogEventOff("SWING_MISSED") or ns.LogEventOff("SPELL_MISSED")) and ns.Plates.OverpowerWanted() == true
+        or ns.LogEventOff("SPELL_EXTRA_ATTACKS") and ns.ExtraAttacks.Wanted() or false
+end
+-- The name of the player's own filter where it is gone and only the game's own reset brings it back (the hint in the game says so).
+local HintWanted
+function ns.LogFilterGone()
+    local want, reset = HintWanted()
+    if not (want and reset) or ns.LogFilterRepairable() then return nil end
+    local name = _G.QUICKBUTTON_NAME_MY_ACTIONS
+    return Plain(name) and type(name) == "string" and name ~= "" and name or ns.L.LOG_HINT_MINE
+end
+
 function ns.LogColorsPending()
     if not ns.db then return false end
     local f = MyActions()
@@ -2822,7 +2832,7 @@ function ns.MyActionsWhy()
     local _, why = MyActions()
     return why
 end
-local function HintWanted()
+function HintWanted()
     if not entered or not ns.db or not ns.LogWanted() then return false, false end
     local status = ns.LogStatus()
     local step = ns.LogStep()
@@ -3033,9 +3043,6 @@ local function RefreshHint()
     local okStatus, status = pcall(ns.LogStatus)
     if not want and okStatus and status == nil then hintDismissed = false end
     want = want and not hintDismissed
-    -- The card is the kit's banner (UI.Banner). UI.lua can be missing after an update without a restart of the game:
-    -- no card until then and no fault logged; the log itself is set back at logout as ever.
-    if not logHint and not resetHint and not (ns.UI and ns.UI.Banner and ns.UI.Button) then return end
     if not logHint and not resetHint and not want then return end
     -- Only the label can change in combat for the secure one-click button.
     local title = want and (ns.ProcCardsOn() and ns.L.LOG_HINT_TITLE
@@ -3165,9 +3172,7 @@ end
 -- was seen. Where another language puts the amount before the target, the target's raid marker
 -- would move the field into the amount, and the check would not tell.
 local function LineLocaleWhy()
-    if ns.LocaleLinesWhy then return ns.LocaleLinesWhy() end
-    local locale = _G.GetLocale and _G.GetLocale()
-    if locale ~= "enUS" and locale ~= "enGB" then return "locale" end
+    return ns.LocaleLinesWhy()
 end
 
 -- nil when an amount can be shown from a line, or why not. These are runtime guards,
@@ -3669,8 +3674,8 @@ local function OnCombatState(entering)
     inCombat = entering
     ns.inCombat = entering
     if entering then
-        if ns.ForgetClass then ns.ForgetClass() end
-        if ns.ForgetKnown then ns.ForgetKnown() end
+        ns.ForgetClass()
+        ns.ForgetKnown()
     end
     ForgetShamanCache()
     weaponAPI.serial = weaponAPI.serial + 1
@@ -3839,7 +3844,7 @@ local function CheckHouseFont()
     end
 end
 
--- Lua 5.1 allows a function 60 upvalues and this file's main chunk 200 locals (#14, luac5.1 -l -l): OnEvent's
+-- Lua 5.1 allows a function 60 upvalues and this file's main chunk 200 locals (luac5.1 -l -l): OnEvent's
 -- longest branches are functions of their own, kept with it in one block so the main chunk gains no local.
 local OnEvent
 do
@@ -3978,8 +3983,8 @@ do
         entered = true
         ClearSpellNameMisses()
         ForgetShamanCache()
-        if ns.ForgetClass then ns.ForgetClass() end
-        if ns.ForgetKnown then ns.ForgetKnown() end
+        ns.ForgetClass()
+        ns.ForgetKnown()
         gear.clear, gear.checked, gear.changedAt, gear.sig, eyeKnown = nil, nil, ns.Now(), nil, nil
         gear.seq, gear.rTries, gear.tTries, gear.pending = gear.seq + 1, 0, 0, false
         cdTold = {}
@@ -4009,9 +4014,11 @@ do
         if ns.RegisterOptions then
             local ok, err = pcall(ns.RegisterOptions)
             if not ok then ns.lastError = ns.ErrorText(err); ns.NoteError("options", err) end
-        elseif (not ns.UI or not ns.Modules) and not ns.uiMissingNoted then
-            ns.uiMissingNoted = true
-            if ns.L and ns.L.RESTART_AFTER_UPDATE then ns.Print(ns.L.RESTART_AFTER_UPDATE) end
+        end
+        -- A /reload after an update loads no file that is new. Said once, and only until WoW is started again.
+        if not (ns.UI and ns.Modules and ns.Share) and not ns.restartNoted then
+            ns.restartNoted = true
+            ns.Print(ns.L.RESTART_AFTER_UPDATE)
         end
         -- The addon's own font stands a moment after a fresh start of the game (Media.lua,
         -- HouseFont): asked for until it does, so that nothing waits for a /reload.
@@ -4340,14 +4347,14 @@ do
         elseif event == "PLAYER_REGEN_ENABLED" then
             OnCombatState(false)
             if ns.RestoreKeybindCapture then pcall(ns.RestoreKeybindCapture) end
-            if ns.UI and ns.UI.Unlock and ns.UI.Unlock.RestoreKeyboard then pcall(ns.UI.Unlock.RestoreKeyboard) end
+            pcall(ns.UI.Unlock.RestoreKeyboard)
             ReadBuffs()
             LogColorsPopup()
             ns.RefreshLogHint()
         elseif event == "PLAYER_ENTERING_WORLD" then
             OnEnterWorld()
         elseif event == "PLAYER_TALENT_UPDATE" or event == "TRAIT_CONFIG_UPDATED" or event == "ACTIVE_COMBAT_CONFIG_CHANGED" then
-            if ns.ForgetKnown then ns.ForgetKnown() end
+            ns.ForgetKnown()
             D.OnWrathKnown(nil, true)
             eyeKnown = nil
             ReadWrath()
@@ -4745,7 +4752,7 @@ function ns.ApplyEvents(scan)
     Register("LOADING_SCREEN_ENABLED")
     Register("LOADING_SCREEN_DISABLED")
     local db = ns.db
-    if ns.ForgetClass then ns.ForgetClass() end
+    ns.ForgetClass()
     ForgetShamanCache()
     local class = PlayerClass()
     check.class = class
@@ -4943,7 +4950,9 @@ function HC.Head(add)
         "holyCues=" .. (db.holyCues and "on" or "off") })
     HC.Wrap(out, "menu", { "text=" .. (db.largeText and "large" or "normal"),
         "layout=" .. (db.layoutV3 and "1.0" or "legacy"), "undo=" .. (ns.CanRestoreLayout() and "yes" or "no"),
-        "motion=" .. (db.softMotion and "on" or "off"), ns.Modules and ns.Modules.Check() or "modules=restart" })
+        "motion=" .. (db.softMotion and "on" or "off"), ns.Modules and ns.Modules.Check() or "modules=restart",
+        ns.Share and ns.Share.Word() or "share=restart",
+        "movedIn=" .. (ns.Specs and ns.Specs.MovedIn and CheckText(ns.Specs.MovedIn(), 60) or "?") })
     -- Which modules of the class run, which do not (their reasons stand in the spec block, "SP <key>:").
     local S = ns.Specs
     if S and S.MyModules then
@@ -4986,7 +4995,7 @@ function HC.Head(add)
     end
     local cvar = _G.C_CVar and _G.C_CVar.GetCVarBool
     local fct = cvar and HC.Call(cvar, "enableFloatingCombatText")
-    local ch = ns.SoundChannel and ns.SoundChannel() or "Master"
+    local ch = ns.SoundChannel()
     local chCvar = ch == "SFX" and "Sound_EnableSFX"
         or ch == "Music" and "Sound_EnableMusic"
         or ch == "Ambience" and "Sound_EnableAmbience"
@@ -5008,7 +5017,7 @@ function HC.Head(add)
     if Plain(undone) and type(undone) == "string" and undone ~= "" then coreParts[#coreParts + 1] = "logUndone=" .. undone end
     coreParts[#coreParts + 1] = "fct=" .. (fct == true and "T" or (fct == false and "F" or "?"))
     coreParts[#coreParts + 1] = "snd=" .. snd
-    local customSnd = ns.GetCustomSounds and #ns.GetCustomSounds() or 0
+    local customSnd = #ns.GetCustomSounds()
     if customSnd > 0 then coreParts[#coreParts + 1] = "customSnd=" .. customSnd end
     coreParts[#coreParts + 1] = "dm=" .. (LogWatch.dmSummary or (_G.C_DamageMeter and "none" or "off"))
     HC.Wrap(out, "core", coreParts)
@@ -5129,7 +5138,7 @@ function CheckReport()
         add("Lines set: " .. CheckText(text, 69))
     end
     local fighting = inCombat or (Plain(c.active) and c.active == true)
-    local okPush, push = pcall(function() return ns.PushWhy and ns.PushWhy(ns.LinePx()) or nil end)
+    local okPush, push = pcall(function() return ns.PushWhy(ns.LinePx()) or nil end)
     local pushWhy = not okPush and "check failed" or (not ns.PushWhy and "unavailable"
         or (not Plain(push) and "unknown" or (push == nil and "ok" or CheckWhy(push))))
     add((fighting and "In combat" or "Last fight") .. ": melee=" .. CheckN(c.swings) .. " extra=" .. CheckN(c.extras)
@@ -5305,11 +5314,11 @@ SlashCmdList.HIVECOMBAT = function(msg)
             local okT = ns.Trinkets.SetQuickBind(want, true)
             if want then
                 if okC and okT then
-                    if ns.Print then ns.Print(L.KB_BOTH_ON or L.CONS_KB_ON) end
+                    ns.Print(L.KB_BOTH_ON or L.CONS_KB_ON)
                 elseif okT then
-                    if ns.Print then ns.Print(L.TRK_KB_ON or L.CONS_KB_ON) end
+                    ns.Print(L.TRK_KB_ON or L.CONS_KB_ON)
                 elseif okC then
-                    if ns.Print then ns.Print(L.CONS_KB_ON) end
+                    ns.Print(L.CONS_KB_ON)
                 elseif ns.Print then
                     ns.Print(L.TRK_KB_COMBAT or L.IN_COMBAT)
                 end
@@ -5323,7 +5332,7 @@ SlashCmdList.HIVECOMBAT = function(msg)
         end
     elseif cmd == "unlock" or cmd == "lock" or cmd == "move" then
         local want = cmd == "unlock" or (cmd == "move" and not ns.unlocked)
-        local locked = ns.UI and ns.UI.CombatLocked and ns.UI.CombatLocked()
+        local locked = ns.UI.CombatLocked()
             or (InCombatLockdown and InCombatLockdown() == true)
         if want and locked then
             ns.Print(L.UNLOCK_COMBAT)

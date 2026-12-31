@@ -64,7 +64,7 @@ ns.EndgameProcs = EP
 
 -- The signet (UI.Signet): 34 in HUD, key outside, emerald line inside,
 -- 3px foot running down between the side lines, seconds 16 in the middle.
-local SIGNET = ns.UI and ns.UI.SIGNET or { HUD = 34, TIME = 16 }
+local SIGNET = ns.UI.SIGNET
 local C = {
     SIG = SIGNET.HUD,  -- a signet's side
     SECS = SIGNET.TIME,   -- the seconds, in the middle of the signet (16 px at 34 px signet)
@@ -270,8 +270,8 @@ local m = S.Module({
 EP.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
-local function Class() return S.class or (ns.PlayerClass and ns.PlayerClass()) or nil end
+local Db = S.Db
+local function Class() return S.class or ns.PlayerClass() end
 
 local BUILD_TRIES = 3
 local RETRY_FAST = 10
@@ -300,8 +300,7 @@ local st = {
 EP.state = st
 
 local function AurasClosed()
-    if S.AurasClosed then return S.AurasClosed() end
-    return S.Locked()
+    return S.AurasClosed()
 end
 
 local function ShortErr(err)
@@ -698,7 +697,7 @@ local function CustomProcTitle(itemID)
         i = i + 1
     end
     if cut < #name then name = name:sub(1, cut):gsub("%s+$", "") end
-    return (ns.Upper and ns.Upper(name)) or name:upper()
+    return ns.Upper(name)
 end
 
 local function RebuildDamageProcs()
@@ -1403,7 +1402,7 @@ end
 
 local function BuildSignetGlow(parent)
     local UI = ns.UI
-    local gold = UI.SIGNAL and UI.SIGNAL.now and UI.SIGNAL.now.line or { 1.000, 0.812, 0.329 }
+    local gold = UI.SIGNAL.now.line
     local g = CreateFrame("Frame", nil, parent)
     g:SetAllPoints(parent)
     g:EnableMouse(false)

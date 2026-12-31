@@ -1283,6 +1283,12 @@ local function SharedPath(mediaType, name)
     return nil
 end
 
+-- The name of a sound another addon brought and that is gone with it; nil for all others.
+function ns.SoundGone(key)
+    local name = type(key) == "string" and key:match("^lsm:(.+)$")
+    return name and not SharedPath("sound", name) and name or nil
+end
+
 -- Plays the sound a key names; false when there is nothing to play.
 -- Through the channel chosen on the Sounds page (Core.lua, ns.SoundChannel), whose game slider sets the volume.
 function ns.PlaySoundKey(key)

@@ -18,7 +18,7 @@ local C = {
     -- The chip is the notice (UI.Notice) in sky ("guard": a resource), as wide as Combat Guard's pills
     -- under it (one column).
     MANA_W = 156,
-    MANA_H = (ns.UI and ns.UI.NOTICE and ns.UI.NOTICE.H) or 24,
+    MANA_H = ns.UI.NOTICE.H,
     MANA_TONE = "guard",
     EXEC_W = 62,
     GEMS = { 8008, 8007, 5513, 5514 }, -- Mana Ruby, Citrine, Jade, Agate
@@ -71,11 +71,9 @@ local m = S.Module({
 R.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
-local function Class() return S.class or (ns.PlayerClass and ns.PlayerClass()) or nil end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
-local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
+local Db = S.Db
+local function Class() return S.class or ns.PlayerClass() end
+local Num, TF = S.Num, S.TF
 
 local function ManaClassSupported(class)
     return MANA_CLASSES[class or Class() or ""] == true
@@ -290,8 +288,8 @@ local function PlaceManaGate()
     if S.Locked() then mana.pendingPlace = true; return end
     mana.pendingPlace = false
     mana.gate:ClearAllPoints()
-    if ManaUsesStack() and S.WarnStackTop then
-        if S.PlaceWarnStack then S.PlaceWarnStack() end
+    if ManaUsesStack() then
+        S.PlaceWarnStack()
         local top = S.WarnStackTop()
         if top then
             mana.gate:SetSize(mana.w or C.MANA_W, C.MANA_H)
@@ -349,13 +347,6 @@ local function SampleManaForClass(class)
 end
 
 local function UpdateMana(powerOnly)
-    -- The chip is the kit's notice (UI.Notice). UI.lua can be missing after an update without a restart of the game:
-    -- no chip until then, its reason in /hc check.
-    if not (ns.UI and ns.UI.Notice) then
-        HideMana("no UI.lua (restart)")
-        st.cachedCue = nil
-        return
-    end
     if mana.unlocked and ManaProfile() then
         EnsureManaFrame()
         local word, tex = SampleManaForClass(Class())
@@ -428,7 +419,7 @@ end
 manaAnchor.OnMove = function()
     PlaceManaGate()
 end
-if S.OnHintAnchorMove then S.OnHintAnchorMove(PlaceManaGate) end
+S.OnHintAnchorMove(PlaceManaGate)
 
 function R.RefreshFonts()
     if mana.text then ns.SetFont(mana.text, ns.UI.NOTICE.WORD, "") end
@@ -491,7 +482,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             SyncDriver()
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
-        if not S.Locked() and ManaProfile() and ns.UI and ns.UI.Notice then EnsureManaFrame() end
+        if not S.Locked() and ManaProfile() then EnsureManaFrame() end
         PlaceManaGate()
         UpdateMana()
         SyncDriver()
@@ -511,7 +502,7 @@ function m.OnCombat(_, entering)
 end
 
 function m.OnProfile()
-    if not S.Locked() and ManaProfile() and ns.UI and ns.UI.Notice then EnsureManaFrame() end
+    if not S.Locked() and ManaProfile() then EnsureManaFrame() end
     PlaceManaGate()
     UpdateMana()
     SyncDriver()
@@ -590,7 +581,7 @@ function R.Sample(parent)
         label:SetText("EXEC")
         eTag.signet, eTag.icon, eTag.word = sig, sig.icon, label
     elseif K then
-        eTag = K.Plate(f, K.PLAQUES.warn, "EXEC", C.EXEC_W, S.TILE.MARK_H or 16, S.TILE.MARK_SIZE or 11)
+        eTag = K.Plate(f, K.PLAQUES.warn, "EXEC", C.EXEC_W, S.TILE.MARK_H, S.TILE.MARK_SIZE)
     end
 
     local function UpdateSize(sigSz)
@@ -612,7 +603,9 @@ function R.Sample(parent)
         local class = Class()
         local word, tex = SampleManaForClass(class)
         cNotice:SetNotice(word, nil, C.MANA_TONE, tex)
-        chip:SetAlpha(Db().raidMana == false and 0.4 or 1)
+        -- Dimmed where no fight shows it: switched off, paused, or without its spell.
+        local on = ns.ClassDisplaysOn()
+        chip:SetAlpha(on and Db().raidMana ~= false and R.ManaWanted() and 1 or 0.4)
         local sigSz = initSz
         if eTag and eTag.word then
             local ew = (p and p.ExecWord and p.ExecWord(class)) or "EXEC"
@@ -626,9 +619,9 @@ function R.Sample(parent)
             else
                 eTag.word:SetText(ew)
                 S.DecoratePlaque(eTag, eTag.word, eIcon)
-                if K and K.FitPlaque then K.FitPlaque(eTag.word) end
+                K.FitPlaque(eTag.word)
             end
-            eTag:SetAlpha(Db().plateExecute == false and 0.4 or 1)
+            eTag:SetAlpha(on and Db().plateExecute ~= false and p and p.Exec.HasSpell() and 1 or 0.4)
         end
         UpdateSize(sigSz)
     end
@@ -670,6 +663,7 @@ function R.ItemProcSample(parent)
         end
         for i = 1, sizing and 1 or 3 do
             local g = f.groups[i]
+            g.plate:Fit()
             ns.AnchorMessage(g.card, 1, g.plate, g.compact)
             g.card:SetScale(ns.MessageScale())
             ns.FillMessage(g.card, "spec", {
@@ -678,7 +672,7 @@ function R.ItemProcSample(parent)
             })
             -- The plate and its card, around the plate's middle.
             local x0, y0, x1, y1 = WK.CardBox(g.card, 1, g.compact)
-            local pw, ph = WK.WIN.PLATE_W / 2, WK.WIN.PLATE_H / 2
+            local pw, ph = g.plate:GetWidth() / 2, WK.WIN.PLATE_H / 2
             g.x0, g.y0, g.x1, g.y1 = math.min(x0, -pw), math.min(y0, -ph), math.max(x1, pw), math.max(y1, ph)
         end
         -- Cards over the plates: one row, the target in the middle. Else the target above the other two.
@@ -760,7 +754,7 @@ S.Page({
         if not ep then return end
         if L2.DP_TRINKET_OPT and ep.GetCustomDamageProcs then
             kit.ToggleRow(page, "trinketDamageProcs", L2.DP_TRINKET_OPT, L2.DP_TRINKET_TIP).dimBy = "enabled"
-            if not (UI and kit.Button and kit.Place) then return end
+            if not (kit.Button and kit.Place) then return end
             ns.WinKit.OnVisit(page, function()
                 local function dpDim()
                     local db = ns.db or ns.DEFAULTS
@@ -938,11 +932,13 @@ S.Page({
             ns.Hunter.BuildSharedSections(page, kit, kit.ClassIs("HUNTER"))
         end
         kit.Section(page, L2.RAID_SEC_MANA, ManaClassSupported)
-        kit.ToggleRow(page, "raidMana", L2.RAID_MANA, L2.RAID_MANA_TIP, L2.RAID_MANA_HINT, ManaClassSupported)
+        kit.Needs(kit.ToggleRow(page, "raidMana", L2.RAID_MANA, L2.RAID_MANA_TIP, L2.RAID_MANA_HINT, ManaClassSupported),
+            { when = function() return Class() == "SHAMAN" end, "manaTideTotem" })
         kit.SliderRow(page, "raidManaAt", L2.RAID_MANA_AT, L2.RAID_MANA_AT_TIP, 0.10, 0.80, 0.05,
             kit.Percent, true, nil, ManaClassSupported).dimBy = "raidMana"
         kit.Section(page, L2.RAID_SEC_EXEC, ExecClassSupported)
-        kit.ToggleRow(page, "plateExecute", L2.PLATE_EXEC, L2.PLATE_EXEC_TIP, L2.PLATE_EXEC_HINT, ExecClassSupported)
+        kit.Needs(kit.ToggleRow(page, "plateExecute", L2.PLATE_EXEC, L2.PLATE_EXEC_TIP, L2.PLATE_EXEC_HINT, ExecClassSupported),
+            { when = function() return Class() == "PRIEST" end, "earlyDemise" })
     end,
     sample = R.Sample,
 })

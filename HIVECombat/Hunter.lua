@@ -240,7 +240,7 @@ local C = {
     W = S.CARD.W, H = S.CARD.H, ICON = S.CARD.W, PLATE_W = S.CARD.W,
     -- MARK / NO STING as chips: 18 high, the word 12; MARK_W / STING_W the least widths, the
     -- least while the client has no width for the word yet (NativeChip).
-    MARK_W = 54, STING_W = 78, CHIP_GAP = 4, MARK_H = S.TILE.MARK_H or 18, MARK_SIZE = S.TILE.MARK_SIZE or 12,
+    MARK_W = 54, STING_W = 78, CHIP_GAP = 4, MARK_H = S.TILE.MARK_H, MARK_SIZE = S.TILE.MARK_SIZE,
     HAWK_DUR = 18.0,       -- Summon Hawk duration (wowsims/forever a73af71451, max 2 hawks, 6 s shared CD with Arcane Shot)
     HAWK_FLIGHT = 1.0,     -- ~1 s dive travel time before the 18 s hawk guardian lands
     HAWK_MAX = 2,
@@ -256,11 +256,10 @@ local C = {
     ASPECT_Y = 32,         -- Slot 2 above specHint.TOPLEFT (4 + 28; clears CombatGuard Slot 1 VIPER ON +4..+28 by 4 px)
     PET_LOW_Y = 60,        -- Slot 3 above specHint.TOPLEFT (4 + 2 * 28; clears Slot 2 CHEETAH/PACK +32..+56 by 4 px)
 }
--- The weave card's colours (tokens: "run" for a clean trip, the cards' one ember for a late one), with
--- this file's values where UI.lua is missing until the game restarts.
-local UIK = ns.UI or {}
-local GREEN = UIK.SIGNAL and UIK.SIGNAL.run.line or { 0.227, 0.816, 0.471 }
-local EMBER = UIK.COLOR and UIK.COLOR.cardEmber or S.WARN.edge
+-- The weave card's colours: "run" for a clean trip, the cards' one ember for a late one.
+local UIK = ns.UI
+local GREEN = UIK.SIGNAL.run.line
+local EMBER = UIK.COLOR.cardEmber
 local MELEE_KEYS = { "raptorStrike", "mongooseBite", "striderKick" }
 local TRAP_KEYS = { "immolationTrap", "explosiveTrap", "freezingTrap", "frostTrap" }
 
@@ -278,8 +277,8 @@ local TRACK_KEYS = {}
 for _, c in pairs(CREATURE) do TRACK_KEYS[#TRACK_KEYS + 1] = c.key end
 table.sort(TRACK_KEYS)
 S.WatchKnown(unpack(TRACK_KEYS))
-S.WatchKnown("raptorStrike", "aimedShot", "arcaneShot", "multiShot", "summonHawk", "sniperShot", "immolationTrap", "explosiveTrap", "serpentSting",
-    "callPet", "tameBeast")
+S.WatchKnown("raptorStrike", "mongooseBite", "aimedShot", "arcaneShot", "multiShot", "summonHawk", "sniperShot", "immolationTrap", "explosiveTrap",
+    "serpentSting", "callPet", "tameBeast")
 
 -- Readiness of the melee spells, Normal-weave ranged shots, BM/MM spec shots, and shared-cooldown fire traps.
 S.Watch("raptorStrike", 6)
@@ -308,9 +307,7 @@ local function Bool(f, ...)
     if ok and Plain(v) and type(v) == "boolean" then return v end
     return nil
 end
-local function Db() return ns.db end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
+local Db, Num = S.Db, S.Num
 local function Guid(v) return Plain(v) and type(v) == "string" and v or nil end
 
 -- Seconds as the client's language writes them: "+0.9 s", in German "+0,9 s".
@@ -319,10 +316,7 @@ local function Secs(v, signed)
     return (text:gsub("%.", L.NUMBER_DOT or ".", 1))
 end
 local function Short(v) return ((("%.1f"):format(v)):gsub("%.", L.NUMBER_DOT or ".", 1)) end
-local function TF(v)
-    if v == true then return "T" elseif v == false then return "F" end
-    return "?"
-end
+local TF = S.TF
 
 -- ---------------------------------------------------------------------------------------------
 -- The target: a living enemy, read plain or not at all (nil).
@@ -430,7 +424,7 @@ local function WeaveWhy()
     end
     return false, "noTalent:striderKick+exposePrey"
 end
-local function WeaveOn() return (WeaveWhy()) end
+local function WeaveOn() return S.Active(m) and (WeaveWhy()) end
 H.WeaveOn, H.WeaveWhy = WeaveOn, WeaveWhy
 
 -- Ranged Survival has Expose Prey but no melee talent. Keep the Survival
@@ -442,20 +436,9 @@ function H.TurretOn()
         and (not S.Has("sniperShot") or db.hunterSniper == "off")
 end
 
--- ---------------------------------------------------------------------------------------------
--- /hc check: a note on each change only (not every tick), and the driver's errors where the report shows them.
--- ---------------------------------------------------------------------------------------------
-local said = {}
-local function Say(key, value)
-    if said[key] == value then return end
-    said[key] = value
-    S.Note(m, key .. "=" .. tostring(value))
-end
-H.said = said
-local function Fail(err)
-    if ns.NoteError then ns.NoteError("hunter", err) else S.lastError = "hunter: " .. tostring(err) end
-end
-
+local journal = S.Journal(m)
+local Say, Fail = journal.Say, journal.Fail
+H.said = journal.said
 -- ---------------------------------------------------------------------------------------------
 -- The weave tile: the rhythm, the trips, the card.
 -- ---------------------------------------------------------------------------------------------
@@ -469,7 +452,7 @@ H.W = W
 do
     local R = {}
     local WINDOW = 0.035
-    local color = UIK.ClassColor and UIK.ClassColor("HUNTER") or GREEN
+    local color = UIK.ClassColor("HUNTER") or GREEN
     function W.RaptorWanted()
         return Db() and Db().hunterRaptorCard ~= false and ns.ClassDisplaysOn()
             and ns.ProcCardsOn() and S.Knows("raptorStrike") == true
@@ -985,6 +968,12 @@ function W.TrapSpell()
     return nil
 end
 
+-- Whether the card has a field for the trap: as set, and in the hunter's own once one is learned.
+function W.TrapField(preview)
+    local v = Db().hunterTrap
+    return v ~= "off" and v ~= false and (W.TrapSpell() ~= nil or preview == true and not (WeaveOn() or H.TurretOn()))
+end
+
 function W.TrapReady()
     if not W.TrapOn() then return false, nil end
     local key = W.TrapSpell()
@@ -1299,7 +1288,7 @@ H.Decide = W.Decide
 -- The compact view uses the same decision and keeps the single large icon.
 local PLAQUE = { SHOOT = "wait", WEAVE = "twist", HIT = "twist", HAWK = "twist", STING = "twist", TRAP = "twist", STAY = "wait",
     ARCANE = "twist", AIMED = "twist",
-    BACK = "swing" }
+    BACK = "swing", BITE = "twist" }
 
 local function Clock(parent, point, icon)
     local f = S.Field(parent, S.CARD.FIELD, icon)
@@ -1334,13 +1323,7 @@ local function BuildTile(parent)
     S.FieldRun(t.raptor, "run")
     t.hand, t.auto = Clock(t.main, "BOTTOMLEFT"), Clock(t.main, "BOTTOMRIGHT", "autoShot")
     HandIcon(t)
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "twist", "swing" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "SHOOT")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
+    S.HeadPlates(t, parent, { "wait", "twist", "swing" })
     function t.Split(split)
         t.split = split
         t.shot = t.split and t.auto or t.main
@@ -1356,7 +1339,7 @@ local function BuildTile(parent)
         t.view = db.hunterWeaveView or "three"
         t.turret = H.TurretOn()
         t.details = not t.turret and t.view ~= "compact"
-        t.hasTrap = t.details and db.hunterTrap ~= "off" and db.hunterTrap ~= false and (t.preview or W.TrapSpell() ~= nil)
+        t.hasTrap = t.details and W.TrapField(t.preview)
         t.Split(t.details and t.view == "four")
         t.raptor:SetShown(t.details)
         t.trap:SetShown(t.hasTrap)
@@ -1366,7 +1349,7 @@ local function BuildTile(parent)
         -- Leave the unused space transparent when the trap is disabled or not learned yet.
         for _, blank in ipairs(parent.hpBlanks) do blank:Hide() end
         t.layKind = S.GlowKind()
-        t.glowPrevK = nil
+        t.glowOn = nil
         if t.anchor then t.anchor.w = t.width end
         return t.width
     end
@@ -1384,14 +1367,14 @@ end
 local function FixedFields(t, d, center)
     local sample = d.sample
     S.CardSpell(t.raptor, "raptorStrike", not sample, true)
-    S.Lit(t.raptor, sample or d.raptorReady == true)
+    S.Lit(t.raptor, d.raptorReady == true or sample and d.raptorReady ~= false)
     if t.hasTrap then
-        S.CardSpell(t.trap, d.trapKey or "immolationTrap", not sample, true)
+        S.CardSpell(t.trap, d.trapKey or sample and W.TrapSpell() or "immolationTrap", not sample, true)
         S.Lit(t.trap, d.trapReady == true)
-        S.SetTime(t.trap, sample and 8.4 or nil)
+        S.SetTime(t.trap, sample and not d.trapReady and 8.4 or nil)
     end
     local tone = d.state == "WEAVE" and "now" or (d.state == "BACK" and "run" or "wait")
-    local shot = sample and d.seconds or d.shotLeft
+    local shot = d.shotLeft
     local hand, period = sample and 0.7 or d.handLeft, sample and 2.8 or W.meleeDur
     if t.split then
         RunClock(t.hand, hand, period, "run")
@@ -1422,7 +1405,7 @@ local function Paint(t, d, now)
     local trap = d.state == "TRAP"
     -- A full melee build has no next shot during its opener and its instants.
     -- In a weave the shot never leaves its place, even on a missed global.
-    local melee = d.sample and d.spell ~= "autoShot" or not d.sample and W.Mode() == "melee"
+    local melee = W.Mode() == "melee"
     local split = t.details and t.view == "four" and not melee
     if t.split ~= split then t.Split(split) end
     local center = d.spell
@@ -1452,12 +1435,12 @@ local function Paint(t, d, now)
         t.runTone = d.seconds and tone or nil
     end
     local which = t.details and (raptor and t.raptor or trap and t.trap) or t.main
-    local glow = d.glow and not bite
-    if t.glowPrev ~= glow or t.glowPrevK ~= glowKind or t.glowPrevC ~= glowColor or t.focus ~= which then
+    local glow = d.glow and not bite or false
+    if t.glowOn ~= glow or t.glowKind ~= glowKind or t.glowColor ~= glowColor or t.focus ~= which then
         if t.focus and t.focus ~= which then t.focus.glow("none") end
         t.glow = glow and glowKind or "none"
         which.glow(t.glow, glowColor)
-        t.glowPrev, t.glowPrevK, t.glowPrevC, t.focus = glow, glowKind, glowColor, which
+        t.glowOn, t.glowKind, t.glowColor, t.focus = glow, glowKind, glowColor, which
     end
     t.painted = now
 end
@@ -1492,10 +1475,8 @@ function W.Sweep()
     end
 end
 
-local SAMPLE = { state = "WEAVE", spell = "autoShot", glow = true, seconds = 2.5, period = 2.6, sample = true }
+local SAMPLE = { state = "WEAVE", spell = "autoShot", glow = true, seconds = 2.5, period = 2.6, shotLeft = 2.5, shotDur = 2.6, sample = true }
 local SAMPLE_RANGED = { state = "ARCANE", spell = "arcaneShot", glow = true, shotLeft = 1.8, shotDur = 2.6, sample = true }
-local SAMPLE_HAWK = { state = "HAWK", spell = "summonHawk", glow = true, sample = true }
-local SAMPLE_KICK = { state = "HIT", spell = "striderKick", glow = true, sample = true }
 
 function W.UpdateTrapHint(show)
     if show then
@@ -1558,9 +1539,7 @@ function W.UpdateTile(now, preEnemy, hasPreEnemy)
     end
     if not t then return end
     if unlocked and on then
-        local melee = W.Mode() == "melee"
-        Paint(t, t.turret and SAMPLE_RANGED or melee and W.HasMeleeHawk() and SAMPLE_HAWK
-            or (melee and S.Has("striderKick") and SAMPLE_KICK) or SAMPLE, now)
+        Paint(t, S.Example("hunter", t.turret and SAMPLE_RANGED or SAMPLE), now)
         if not t.frame:IsShown() then t.frame:Show() end
     else
         if t.frame:IsShown() then t.frame:Hide() end
@@ -1757,13 +1736,7 @@ do
         t.window, t.mate = hawk and "summonHawk" or "sniperShot", hawk and "arcaneShot" or "aimedShot"
         S.CardOnly(t, { own = { [t.window] = true }, keep = t.window, mate = t.mate })
         S.CardSides(t, t.window, t.mate)
-        t.plates = {}
-        for _, kind in ipairs({ "wait", "twist", "swing" }) do
-            local plate, text = S.Head(parent, K.PLAQUES[kind], "")
-            plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-            plate:Hide()
-            t.plates[kind] = { plate = plate, text = text }
-        end
+        S.HeadPlates(t, parent, { "wait", "twist", "swing" })
         t.windowField = t.flankL or t.main
         t.marks = S.CardMarks(t.windowField, pipCount)
         t.marks.On(false)
@@ -1775,20 +1748,9 @@ do
 
     -- The window keeps the left field, even when the next shot changes.
     function BM.PaintSpecTile(t, word, palette, spell, glow, count, seconds, sample, decision)
-        local K = S.Kit()
         local kind = palette or "wait"
-        if t.kind ~= kind then
-            for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-            t.kind = kind
-            t.word = nil
-        end
-        if t.word ~= word then
-            local p = t.plates[kind]
-            p.text.hpFull = nil
-            p.text:SetText(S.HeadWord(word, spell))
-            if K and K.FitPlaque then K.FitPlaque(p.text) end
-            t.word = word
-        end
+        S.HeadSay(t, word, kind, spell)
+        t.card.hpCools = sample and decision and decision.cools or nil
         t.marks.On(count ~= nil)
         t.marksOn = count
         t.marks:FillMarks(count or 0, "run")
@@ -1800,19 +1762,11 @@ do
         S.SideSpells(t, t.window, right, not sample and not shared and seconds == nil, not sample)
         if t.flankL then
             S.Lit(t.flankL, sample or (decision and decision.leftLit) == true)
-            S.Lit(t.flankR, sample or (decision and decision.rightLit) == true)
+            S.Lit(t.flankR, sample and not (decision and decision.rests) or (decision and decision.rightLit) == true)
         end
         S.Lit(t.main, kind ~= "wait")
-        local glowKind, glowColor = S.GlowKind(), S.GlowColor()
-        if t.Lay and t.layKind ~= glowKind and not S.Locked() then
-            local w = t.Lay()
-            if t.anchor then t.anchor.w = w end
-        end
-        if t.glowPrev ~= glow or t.glowPrevK ~= glowKind or t.glowPrevC ~= glowColor then
-            t.glow = glow and glowKind or "none"
-            t.main.glow(t.glow, glowColor)
-            t.glowPrev, t.glowPrevK, t.glowPrevC = glow, glowKind, glowColor
-        end
+        S.CardRelay(t)
+        S.GlowOn(t, glow)
         S.SetTime(t.windowField, seconds)
     end
 
@@ -1879,7 +1833,8 @@ do
         end
         if not t then return end
         if BM.unlocked and on then
-            BM.PaintSpecTile(t, "HAWK", "twist", "summonHawk", true, 1, 2.4, true)
+            local d = S.Example("hunterBM", S.WORDS.hunterBM[1])
+            BM.PaintSpecTile(t, d.state, d.palette, d.spell, true, d.count, d.left, true, d)
             if not t.frame:IsShown() then t.frame:Show() end
         else
             if t.frame:IsShown() then t.frame:Hide() end
@@ -1905,7 +1860,8 @@ do
         end
         if not t then return end
         if MM.unlocked and on then
-            BM.PaintSpecTile(t, "AIMED", "twist", "aimedShot", true, 2, 6.5, true)
+            local d = S.Example("hunterMM", S.WORDS.hunterMM[3])
+            BM.PaintSpecTile(t, d.state, d.palette, d.spell, true, d.count, d.left, true, d)
             if not t.frame:IsShown() then t.frame:Show() end
         else
             if t.frame:IsShown() then t.frame:Hide() end
@@ -2264,7 +2220,7 @@ do
         P.Probe11()
         if exists == nil then S.Note(m, "NO PET silent: pet unread"); return end
         if exists and not dead then return end
-        local inInst = S.InGroupInstance and S.InGroupInstance() == true
+        local inInst = S.InGroupInstance() == true
         S.Hint("hunterPet", "NO PET", dead and "dead" or nil, false, not inInst and C.HINT_SECONDS or nil, nil, 883)
         P.shown = "none"
         P.noPetKind = dead and "dead" or "none"
@@ -2286,7 +2242,7 @@ do
     function P.SyncNoPetOOC()
         if S.inCombat then return end
         local db = Db()
-        local inInst = S.InGroupInstance and S.InGroupInstance() == true
+        local inInst = S.InGroupInstance() == true
         local want = S.Active(m) and inInst and db and db.hunterNoPet and Hears("pet")
             and S.Talent("loneWolf") == false and P.CanHave() == true and not S.PlayerDead()
         if not want then
@@ -2364,17 +2320,17 @@ do
 
     function PL.Place()
         if S.Locked() or not PL.wrap then return end
-        if S.PlaceWarnStack then S.PlaceWarnStack() end
-        local top = S.WarnStackTop and S.WarnStackTop()
+        S.PlaceWarnStack()
+        local top = S.WarnStackTop()
         local gap = (S.HINT and S.HINT.GAP) or 4
         PL.wrap:ClearAllPoints()
         if top then
             PL.wrap:SetScale(1)
             PL.wrap:SetPoint("BOTTOMLEFT", top, "TOPLEFT", 0, gap)
         else
-            local hintA = S.HintAnchor and S.HintAnchor() or S.anchors.specHint
+            local hintA = S.HintAnchor() or S.anchors.specHint
             local host = hintA and S.AnchorFrame(hintA)
-            local scale = (hintA and S.AnchorScale and S.AnchorScale(hintA)) or (ns.WarningScale and ns.WarningScale()) or 1
+            local scale = (hintA and S.AnchorScale(hintA)) or ns.WarningScale()
             PL.wrap:SetScale(scale)
             if host then
                 PL.wrap:SetPoint("BOTTOMLEFT", host, "TOPLEFT", 0, C.PET_LOW_Y)
@@ -2383,12 +2339,12 @@ do
             end
         end
     end
-    if S.OnHintAnchorMove then S.OnHintAnchorMove(PL.Place) end
+    S.OnHintAnchorMove(PL.Place)
 
     function PL.RefreshFonts()
         if S.Locked() or not PL.notice then return end
         local UI = ns.UI
-        local N = UI and UI.NOTICE
+        local N = UI.NOTICE
         if not (N and ns.SetFont) then return end
         if PL.notice.text then pcall(ns.SetFont, PL.notice.text, N.WORD, "") end
         if PL.notice.sub then pcall(ns.SetFont, PL.notice.sub, N.SUB, "") end
@@ -2405,27 +2361,23 @@ do
         PL.pending = false
         local UI = ns.UI
         local ok, err = pcall(function()
-            local stackRoot = S.WarnStackRoot and S.WarnStackRoot()
+            local stackRoot = S.WarnStackRoot()
             local wrap = CreateFrame("Frame", nil, stackRoot or UIParent, "DisableUntrustedLayoutScriptsTemplate")
             wrap:SetFrameStrata("MEDIUM")
-            wrap:SetScale(stackRoot and 1 or ((ns.WarningScale and ns.WarningScale()) or 1))
+            wrap:SetScale(stackRoot and 1 or ns.WarningScale())
             wrap:SetAlpha(0)
             wrap:Show()
             local n
-            if UI and UI.Notice then
-                n = UI.Notice(wrap, { pop = false, urgent = true })
-                local w = n:SetNotice("PET LOW", L.HUNTER_PET_LOW_SUB, "miss", S.SpellTexture and S.SpellTexture(136) or nil)
-                n:SetWidth(w)
-                n:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
-                wrap:SetSize(w, UI.NOTICE.H)
-            else
-                wrap:SetSize(134, 24)
-            end
+            n = UI.Notice(wrap, { pop = false, urgent = true })
+            local w = n:SetNotice("PET LOW", L.HUNTER_PET_LOW_SUB, "miss", S.SpellTexture and S.SpellTexture(136) or nil)
+            n:SetWidth(w)
+            n:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, 0)
+            wrap:SetSize(w, UI.NOTICE.H)
             PL.wrap, PL.notice = wrap, n
             PL.Place()
         end)
         if not ok then
-            PL.failed, PL.why = true, ns.ErrorText and ns.ErrorText(err) or tostring(err):sub(1, 24)
+            PL.failed, PL.why = true, ns.ErrorText(err):sub(1, 24)
             return
         end
         PL.why = "built"
@@ -2664,20 +2616,20 @@ do
     function T.PlaceAspect()
         local a = T.aspect
         if S.Locked() or not (a and a.wrap) then return end
-        if S.PlaceWarnStack then S.PlaceWarnStack() end
-        if a.stacked and S.RelinkWarnStack then
+        S.PlaceWarnStack()
+        if a.stacked then
             a.wrap:SetScale(1)
             S.RelinkWarnStack()
             return
         end
-        local hintAnc = S.HintAnchor and S.HintAnchor() or S.anchors.specHint
+        local hintAnc = S.HintAnchor() or S.anchors.specHint
         local host = hintAnc and S.AnchorFrame(hintAnc)
         if not host then return end
-        a.wrap:SetScale((hintAnc and S.AnchorScale and S.AnchorScale(hintAnc)) or (ns.WarningScale and ns.WarningScale()) or 1)
+        a.wrap:SetScale((hintAnc and S.AnchorScale(hintAnc)) or ns.WarningScale())
         a.wrap:ClearAllPoints()
         a.wrap:SetPoint("BOTTOMLEFT", host, "TOPLEFT", 0, C.ASPECT_Y)
     end
-    if S.OnHintAnchorMove then S.OnHintAnchorMove(T.PlaceAspect) end
+    S.OnHintAnchorMove(T.PlaceAspect)
 
     -- Combat aspect warning: native HELPFUL|PLAYER AuraContainer for Aspect of the Cheetah (5118)
     -- and Aspect of the Pack (13159), chained in S.WarnStack so absent aspects take 0 px.
@@ -2694,9 +2646,9 @@ do
         local axis = util and util.FlowLayoutAxis and util.FlowLayoutAxis.Horizontal
         local flow = util and util.FlowDirection
         local ok, err = pcall(function()
-            local stackRoot = S.WarnStackRoot and S.WarnStackRoot()
-            local pillH = UI and UI.NOTICE and UI.NOTICE.H or 24
-            local pillW = UI and UI.NOTICE and UI.NOTICE.MIN_W or 134
+            local stackRoot = S.WarnStackRoot()
+            local pillH = UI.NOTICE.H
+            local pillW = UI.NOTICE.MIN_W
             local elemH = (S.WARN_STEP or (pillH + 4)) + 1
             local useFlow = (axis ~= nil and flow ~= nil and flow.Right ~= nil and flow.Down ~= nil)
             local wrap = CreateFrame("Frame", nil, stackRoot or UIParent, "DisableUntrustedLayoutScriptsTemplate")
@@ -2722,19 +2674,14 @@ do
                     initializeFrame = function(b)
                         b:SetSize(useFlow and pillW or 1, useFlow and elemH or 1)
                         b:EnableMouse(false)
-                        if UI and UI.Notice then
-                            local n = UI.Notice(b)
-                            local nw = n:SetNotice(label, nil, "miss", S.SpellTexture and S.SpellTexture(id) or nil)
-                            n:SetSize(nw, pillH)
-                            n:SetPoint("TOPLEFT", useFlow and b or wrap, "TOPLEFT", 0, 0)
-                            S.BindAuraMotion(b, n)
-                            a.notices = a.notices or {}
-                            a.notices[label] = n
-                            return
-                        end
-                        local plate = K.Plate(b, K.PLAQUES.warn, label, 134, 20, 12)
-                        S.DecoratePlaque(plate, plate.word, id)
-                        plate:SetPoint("TOPLEFT", useFlow and b or wrap, "TOPLEFT", 0, 0)
+                        local n = UI.Notice(b)
+                        local nw = n:SetNotice(label, nil, "miss", S.SpellTexture and S.SpellTexture(id) or nil)
+                        n:SetSize(nw, pillH)
+                        n:SetPoint("TOPLEFT", useFlow and b or wrap, "TOPLEFT", 0, 0)
+                        S.BindAuraMotion(b, n)
+                        a.notices = a.notices or {}
+                        a.notices[label] = n
+                        return
                     end,
                 })
             end
@@ -2742,7 +2689,7 @@ do
             if addGroup("Pack", 13159, "PACK ON") == false then error("pack refused") end
             box:Show()
             a.wrap, a.box, a.stacked = wrap, box, useFlow == true
-            if a.stacked and S.RegisterWarnNode then
+            if a.stacked then
                 S.RegisterWarnNode("hunter_aspect", {
                     order = 35,
                     mode = "present",
@@ -2755,7 +2702,7 @@ do
             T.PlaceAspect()
         end)
         if not ok then
-            a.failed, a.why = true, ns.ErrorText and ns.ErrorText(err) or tostring(err):sub(1, 32)
+            a.failed, a.why = true, ns.ErrorText(err):sub(1, 32)
             S.RetryAura(a, function() if a.failed and not a.built then a.failed = false; T.BuildAspect() end end)
             return
         end
@@ -2769,7 +2716,7 @@ do
         -- Keep the prepared aspect row below PET LOW even through a global mute.
         local want = enabled and db.combatWarnings ~= false and S.inCombat
         if want and not a.built and not a.failed then T.BuildAspect() end
-        if a.stacked and S.SetWarnNodeActive and not S.Locked() then
+        if a.stacked and not S.Locked() then
             S.SetWarnNodeActive("hunter_aspect", enabled)
         end
         if a.wrap then S.Visible(a.wrap, want) end
@@ -2787,7 +2734,7 @@ do
                 icon:SetPoint("TOPLEFT", 1, -1)
                 icon:SetPoint("BOTTOMRIGHT", -1, 1)
                 icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-                if ns.UI and ns.UI.Unsnap then ns.UI.Unsnap(key); ns.UI.Unsnap(icon) end
+                ns.UI.Unsnap(key); ns.UI.Unsnap(icon)
                 cell.icon = icon
                 cell:SetAlpha(0)
                 cell:Show()
@@ -3661,7 +3608,7 @@ end
 -- The pages (Survival, Beast Mastery, Marksmanship).
 -- ---------------------------------------------------------------------------------------------
 do
-    local function Sample(parent, guide)
+    local function Sample(parent)
         local K = S.Kit()
         if not K then return nil end
         local f = CreateFrame("Frame", nil, parent)
@@ -3671,79 +3618,106 @@ do
         local t = BuildTile(holder)
         if not t then return nil end
         t.preview = true
-        -- The guide places both reminders separately. In the strip they stand on either side of the card.
-        local mark, pet
-        if not guide then
-            mark = S.SampleTags(f, { { "MARK", C.MARK_W - 21, "huntersMark" } })
-            pet = S.SampleHint(f, "PET OUT", nil, "miss", 883)
-        end
+        local said
         local function Refresh()
             t.Lay()
-            Paint(t, t.turret and SAMPLE_RANGED or SAMPLE, 0)
-            local extra = 0
-            if mark then
-                local gap = 12
-                mark:ClearAllPoints()
-                mark:SetPoint("LEFT", holder, "RIGHT", gap, 0)
-                pet:ClearAllPoints()
-                pet:SetPoint("RIGHT", holder, "LEFT", -gap, 0)
-                extra = gap + math.max(mark:GetWidth(), pet:GetWidth())
-            end
-            f:SetSize(t.width + 2 * extra, C.H)
+            local d = said and said.when() and said or t.turret and SAMPLE_RANGED or SAMPLE
+            if d.unlessHawk then d.seconds = not W.HasMeleeHawk() and d.shotLeft or nil end
+            Paint(t, d, 0)
+            f:SetSize(t.width, C.H)
         end
         Refresh()
-        f.tile, f.Refresh, f.mark, f.pet = t, Refresh, mark, pet
+        f.tile, f.Refresh = t, Refresh
+        function f.Say(d) said = d; Refresh() end
         return f
     end
     H.Sample = Sample
 
-    local function HawkSample(parent)
-        local f = CreateFrame("Frame", nil, parent)
-        local holder = CreateFrame("Frame", nil, f)
-        holder:SetSize(C.W, C.H)
-        holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-        local t = BM.BuildSpecTile(holder, C.HAWK_MAX)
-        if not t then return nil end
-        local function Refresh()
-            t.glowPrevK = nil
-            BM.PaintSpecTile(t, "HAWK", "twist", "summonHawk", true, 1, 2.4, true)
-            f:SetSize(t.width, C.H)
+    local function SpecTile(charges, key, first, mine)
+        return function(parent)
+            return S.CardSample(parent, function(holder) return BM.BuildSpecTile(holder, charges) end, function(t, d)
+                d = d or S.WORDS[key][first]
+                BM.PaintSpecTile(t, d.state, d.palette, d.spell, true, d.count, d.left, true, d)
+            end, C.W, C.H, mine)
         end
-        Refresh()
-        f.tile, f.Refresh = t, Refresh
-        return f
     end
-
-    local function SniperSample(parent)
-        local f = CreateFrame("Frame", nil, parent)
-        local holder = CreateFrame("Frame", nil, f)
-        holder:SetSize(C.W, C.H)
-        holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-        local t = BM.BuildSpecTile(holder, C.SNIPER_CHARGES)
-        if not t then return nil end
-        local function Refresh()
-            t.glowPrevK = nil
-            BM.PaintSpecTile(t, "AIMED", "twist", "aimedShot", true, 2, 6.5, true)
-            f:SetSize(t.width, C.H)
-        end
-        Refresh()
-        f.tile, f.Refresh = t, Refresh
-        return f
+    local HawkSample, SniperSample = SpecTile(C.HAWK_MAX, "hunterBM", 1, BM.On), SpecTile(C.SNIPER_CHARGES, "hunterMM", 3, MM.On)
+    -- rests: the shot at the card's right is not ready.
+    local function Shot(state, spell, count, left, en, de, rests, usual, cools)
+        return { usual = usual, state = state, palette = "twist", spell = spell, count = count, left = left, rests = rests, cools = cools, en, de }
     end
-
-    function H.SpecKey()
-        if WeaveOn() or H.TurretOn() then return "hunter" end
-        if BM.On() then return "hunterBM" end
-        if MM.On() then return "hunterMM" end
-        return "hunter"
+    S.Words("hunterBM", {
+        Shot("HAWK", "summonHawk", 1, 2.4, "Call another hawk. One is missing or about to leave.",
+            "Ruf den nächsten Falken. Einer fehlt oder verschwindet gleich.", nil, true),
+        Shot("ARCANE", "arcaneShot", 2, 9, "Arcane Shot is ready. Your older hawk's time runs beside it.",
+            "Arkaner Schuss ist bereit. Daneben läuft die Zeit deines älteren Falken."),
+        Shot("AIMED", "aimedShot", 2, 9, "Aimed Shot is ready.", "Gezielter Schuss ist bereit.", true, nil, "summonHawk"),
+    }, BM.On)
+    S.Words("hunterMM", {
+        Shot("SNIPER", "sniperShot", nil, nil, "Sniper Shot is ready.", "Scharfschützenschuss ist bereit.", true, nil, "aimedShot"),
+        Shot("ARCANE", "arcaneShot", 3, 8, "Arcane Shot is ready. Beside it: the time and shots left at Sniper range.",
+            "Arkaner Schuss ist bereit. Daneben: Zeit und Schüsse, die mit Sniper-Reichweite bleiben.", nil, nil, "sniperShot"),
+        Shot("AIMED", "aimedShot", 2, 6.5, "Aimed Shot is ready.", "Gezielter Schuss ist bereit.", nil, true, "sniperShot"),
+    }, MM.On)
+    -- Survival is played in three ways, each with its own words: going in between two shots, from range, or in melee.
+    local function Way() return H.TurretOn() and "range" or W.Mode() == "melee" and "melee" or "weave" end
+    local function When(way, trap)
+        return function() return Way() == way and (not trap or W.TrapField(true)) end
     end
-
-    function H.TileSample(parent)
-        if WeaveOn() or H.TurretOn() then return Sample(parent) end
-        if BM.On() then return HawkSample(parent) end
-        if MM.On() then return SniperSample(parent) end
-        return Sample(parent)
+    local Weave, Range, Melee = When("weave"), When("range"), When("melee")
+    local function Compact() return Db().hunterWeaveView == "compact" end
+    -- Each a decision as W.Decide makes it. left: the time to the next shot, which runs on under every word; it is the card's
+    -- own (seconds) while no button is due.
+    local function At(left, d)
+        d.sample, d.shotLeft, d.shotDur = true, left, 2.6
+        if d.palette ~= "twist" or d.state == "WEAVE" then d.seconds, d.period = left, 2.6 end
+        return d
     end
+    -- The strike a melee build has most of.
+    local function Strike(spell, kick)
+        return { state = "HIT", palette = "twist", spell = spell, glow = true, sample = true, when = function() return Melee() and S.Has("striderKick") == kick end,
+            "A strike is ready.", "Ein Schlag ist bereit." }
+    end
+    S.Words("hunter", {
+        At(1.4, { state = "SHOOT", palette = "wait", spell = "autoShot", when = Weave,
+            "Stay at range. The number counts down to your next Auto Shot.", "Bleib auf Abstand. Die Zahl läuft bis zu deinem nächsten Auto Shot." }),
+        At(2.5, { usual = true, state = "WEAVE", palette = "twist", spell = "autoShot", glow = true, when = Weave,
+            "Your shot is out. Run in now.", "Dein Schuss ist raus. Lauf jetzt rein." }),
+        At(1.6, { state = "HIT", palette = "twist", spell = "raptorStrike", glow = true, when = Weave,
+            "You're close enough. Hit with Raptor Strike.", "Du bist nah genug. Schlag mit Raptorstoß zu." }),
+        -- The compact card has the Bite's picture and says HIT, the others keep the shot's and say BITE (Paint).
+        At(1.6, { state = "HIT", palette = "twist", spell = "mongooseBite", glow = true, when = Weave,
+            word = function() return Compact() and "HIT" or "BITE" end,
+            "Mongoose Bite is ready. Use it before you run back out.", "Mungobiss ist bereit. Nutz ihn, bevor du wieder rausläufst." }),
+        At(1.4, { state = "TRAP", palette = "twist", spell = "immolationTrap", glow = true, raptorReady = false, trapReady = true,
+            when = When("weave", true), "No strike is ready. There's time to drop your trap.", "Kein Schlag ist bereit. Zeit, deine Falle zu legen." }),
+        At(1.8, { state = "STAY", palette = "wait", spell = "autoShot", raptorReady = false, when = Weave,
+            "Stay in. Your next strike is almost ready.", "Bleib dran. Dein nächster Schlag ist gleich bereit." }),
+        At(0.9, { state = "BACK", palette = "swing", spell = "autoShot", raptorReady = false, when = Weave,
+            "Get back out before the next Auto Shot.", "Lauf zurück, bevor der nächste Auto Shot kommt." }),
+        At(1.4, { state = "SHOOT", palette = "wait", spell = "autoShot", when = Range,
+            "Nothing else is ready. The number counts down to your next Auto Shot.",
+            "Sonst ist nichts bereit. Die Zahl läuft bis zu deinem nächsten Auto Shot." }),
+        At(1.8, { usual = true, state = "ARCANE", palette = "twist", spell = "arcaneShot", glow = true, when = function() return Range() and not Compact() end,
+            "Arcane Shot is ready. Beside it: the time to your next Auto Shot.", "Arkaner Schuss ist bereit. Daneben: die Zeit bis zu deinem nächsten Auto Shot." }),
+        At(1.8, { usual = true, state = "ARCANE", palette = "twist", spell = "arcaneShot", glow = true, when = function() return Range() and Compact() end,
+            "Arcane Shot is ready.", "Arkaner Schuss ist bereit." }),   -- the compact card has nothing beside it
+        At(2.2, { state = "AIMED", palette = "twist", spell = "aimedShot", glow = true, when = Range,
+            "Aimed Shot is ready, and you're standing still.", "Gezielter Schuss ist bereit, und du stehst still." }),
+        At(1.4, { state = "SHOOT", palette = "wait", spell = "autoShot", unlessHawk = true, when = Melee,
+            "You're out of reach. Auto Shot goes on until you're back in.", "Du bist zu weit weg. Auto Shot läuft, bis du wieder dran bist." }),
+        Strike("striderKick", true), Strike("raptorStrike", false),
+        { state = "HAWK", palette = "twist", spell = "summonHawk", glow = true, sample = true,
+            when = function() return Melee() and (not WeaveOn() or W.HasMeleeHawk()) end, "Your hawk is ready. Call it.",
+            "Dein Falke ist bereit. Ruf ihn." },
+        { state = "TRAP", palette = "twist", spell = "immolationTrap", glow = true, raptorReady = false, trapReady = true, sample = true,
+            when = When("melee", true),
+            "No strike is ready. Drop your trap.", "Kein Schlag ist bereit. Leg deine Falle." },
+        { state = "STAY", palette = "wait", spell = "raptorStrike", lit = false, raptorReady = false, sample = true, when = Melee,
+            "Everything is on cooldown. Stay on your target.", "Alles hat noch Abklingzeit. Bleib an deinem Ziel." },
+        { state = "STING", palette = "twist", spell = "serpentSting", glow = true, sample = true, when = Melee,
+            "Put Serpent Sting on your target before you run in.", "Setz Schlangenbiss auf dein Ziel, bevor du reinläufst." },
+    }, function() return WeaveOn() or H.TurretOn() end)
 
     -- What every hunter spec shares, on each of the three pages alike (Hunter's Mark, Serpent Sting, the pet with the
     -- aspect warning, Tracking): Mark.Wanted, Sting.Wanted, P and T ask no spec.

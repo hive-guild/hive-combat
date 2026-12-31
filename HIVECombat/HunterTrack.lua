@@ -116,19 +116,18 @@ local BAR_W = 7 * CELL_W + 2 * PAD
 local BAR_H = CELL_H + 2 * PAD + 14          -- extra 14 px header strip
 local HEAD_SIZE = 12                         -- No text under 12
 
--- tokens (UI.COLOR / UI.SIGNAL), with this file's values where UI.lua is missing until the game restarts:
--- the material of a banner (key line, obsidian, the rule's hairline), the active tracking in "run", the target's
+-- The tokens (UI.COLOR / UI.SIGNAL): the material of a banner (key line, obsidian, the rule's hairline), the active tracking in "run", the target's
 -- type in "now", a slot not learned drained and darkened as a waiting field.
-local UIK = ns.UI or {}
-local COLOR = UIK.COLOR or {}
-local INK = S.INK   -- UI.COLOR.ink and .dim, their fallback in Specs.lua
-local RULE = COLOR.rule or { 0.153, 0.180, 0.224 }
+local UIK = ns.UI
+local COLOR = UIK.COLOR
+local INK = S.INK
+local RULE = COLOR.rule
 local DIM = S.DIM
-local MUTED = COLOR.muted or { 0.455, 0.494, 0.557 }
-local GOLD = UIK.SIGNAL and UIK.SIGNAL.now.line or { 1.000, 0.812, 0.329 }
-local GREEN = UIK.SIGNAL and UIK.SIGNAL.run.line or { 0.227, 0.816, 0.471 }
-local INK_ALPHA = UIK.INK_ALPHA and UIK.INK_ALPHA.banner or 0.94
-local WAIT_SHADE = S.TILE and S.TILE.WAIT_SHADE or 0.56
+local MUTED = COLOR.muted
+local GOLD = UIK.SIGNAL.now.line
+local GREEN = UIK.SIGNAL.run.line
+local INK_ALPHA = UIK.INK_ALPHA.banner
+local WAIT_SHADE = S.TILE.WAIT_SHADE
 
 local st = {
     encounterID = nil,
@@ -329,7 +328,7 @@ local function BuildPicker()
             if GameTooltip then
                 local name = S.SpellName(S.Rank(self.key) or S.RANKS[self.key][1]) or c.word
                 GameTooltip:SetOwner(self, "ANCHOR_TOP", 0, 4)
-                ns.TipTitle(GameTooltip, name)
+                ns.UI.TipTitle(GameTooltip, name)
                 GameTooltip:Show()
             end
         end)

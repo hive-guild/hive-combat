@@ -42,7 +42,7 @@ local C = {
     TAG_W = 92,
     IMMO_W = 100,
     SF_W = 80,
-    TAG_H = S.TILE.TAG_H or 18,
+    TAG_H = S.TILE.TAG_H,
 }
 
 S.Text({
@@ -162,78 +162,17 @@ local m = S.Module({
 W.module = m
 S.Want(EVENTS)
 
-local function Db() return ns.db or {} end
----@secret-guard v accessible
-local function Num(v) return Plain(v) and type(v) == "number" end
-local function TF(v)
-    if v == true then return "T" elseif v == false then return "F" end
-    return "?"
-end
+local Db, Num, TF = S.Db, S.Num, S.TF
 
 -- ---------------------------------------------------------------------------------------------
 -- /hc check's words (a copy of the report tells why a tile showed or not). Words, counts and
 -- settings only: no amount, no name, no protected value; what the game draws in its containers (BOLT, SOUL FIRE,
 -- the brand's charges, the chips) is never read back.
 -- ---------------------------------------------------------------------------------------------
-local function SpellWord(key, noCooldown)
-    local known = S.Knows(key)
-    if known ~= true then return known == false and "unknown" or "known?" end
-    local ready = not noCooldown and S.Ready(key) or nil
-    if ready == "cooling" then return "cd" end
-    local usable, noPower = S.Usable(key)
-    if usable == false then return noPower and "nopower" or "unusable" end
-    if S.InRange(key) == false then return "range" end
-    if usable == nil then return "usable?" end
-    if noCooldown or ready == "ready" then return "ready" end
-    return "cd?"
-end
+local SpellWord, Seen, Where = S.CastWord, S.Seen, S.PlaceWord
 
-local function Seen(f)
-    if not f then return "none" end
-    if not f:IsShown() then return "hidden" end
-    local get = f.GetAlpha
-    local a = type(get) == "function" and get(f) or nil
-    if a == nil then return "shown" end
-    if not Plain(a) then return "native" end
-    return a > 0 and "shown" or "a0"
-end
-
-local function Opts(add, defaults)
-    local db, diff = ns.db or {}, {}
-    for k, v in pairs(defaults) do
-        local now = db[k]
-        if now ~= nil and now ~= v then diff[#diff + 1] = k .. "=" .. tostring(now) end
-    end
-    table.sort(diff)
-    if #diff == 0 then add("opts=default") return end
-    add("opts:")
-    for _, d in ipairs(diff) do add(d) end
-end
-
-local function Where(a)
-    local db = ns.db or {}
-    local x, y = db[a.key .. "X"], db[a.key .. "Y"]
-    local moved = x ~= ns.DEFAULTS[a.key .. "X"] or y ~= ns.DEFAULTS[a.key .. "Y"]
-    return ("%s(%s,%s) w=%s%s"):format(moved and "moved" or "default", tostring(x), tostring(y),
-        tostring(a.w), a.pending and " pending" or "")
-end
-
-local saidA, saidB = {}, {}
--- Each fight notes its first decisions anew (OnCombat).
-local function Unsay() saidA, saidB = {}, {} end
-local function Say(slot, a, b)
-    if saidA[slot] == a and saidB[slot] == b then return end
-    saidA[slot], saidB[slot] = a, b
-    S.Note(m, slot .. " " .. tostring(a) .. (b ~= nil and (" " .. tostring(b)) or ""))
-end
-
-local errors = 0
-local function Fail(err)
-    errors = errors + 1
-    if not (type(ns.NoteError) == "function" and pcall(ns.NoteError, m.key, err)) then
-        S.lastError = m.key .. ": " .. tostring(err)
-    end
-end
+local journal = S.Journal(m)
+local Say, Unsay, Fail = journal.Say, journal.Unsay, journal.Fail
 
 function W.AffOn()
     local v = Db().wlAff
@@ -253,9 +192,12 @@ function W.DestroOn()
     if v == "off" then return false end
     return S.Has("conflagrate") or S.Has("baneOfHavoc")
 end
-local function AffOn() return ns.ClassDisplaysEnabled() and W.AffOn() end
-local function DemoOn() return ns.ClassDisplaysEnabled() and W.DemoOn() end
-local function DestroOn() return ns.ClassDisplaysEnabled() and W.DestroOn() end
+local function AffOn() return S.Stands(m) and W.AffOn() end
+local function DemoOn() return S.Stands(m) and W.DemoOn() end
+local function DestroOn() return S.Stands(m) and W.DestroOn() end
+-- Bane of Havoc without Conflagrate: the card waits for Shadowburn then, and without that one too it names Shadow Bolt.
+local function NoConflag() return DestroOn() and S.Knows("conflagrate") == false end
+local function NoBurn() return DestroOn() and S.Knows("shadowburn") == false end
 
 local TargetEnemy = S.TargetEnemy
 
@@ -322,76 +264,22 @@ local function BaseTile(parent, which)
     local t = { parent = parent }
     S.CardOnly(t, PAIR[which])
     if which == "destro" then S.CardSides(t, "conflagrate", "shadowburn") end
-    t.plates = {}
-    for _, kind in ipairs({ "wait", "twist", "swing", "run" }) do
-        local plate, text = S.Head(parent, K.PLAQUES[kind], "")
-        plate:SetFrameLevel(parent:GetFrameLevel() + 6)
-        plate:Hide()
-        t.plates[kind] = { plate = plate, text = text }
-    end
+    S.HeadPlates(t, parent, { "wait", "twist", "swing", "run" })
     -- The tiles hold the game's aura containers: laid out of a fight only (Relay asks).
     function t.Lay() return (S.CardLay(t)) end
     return t
 end
 
--- Laid anew only where the highlight's kind changed, and out of a fight.
-local function Relay(t)
-    if t.layKind ~= S.GlowKind() and not S.Locked() then
-        local w = t.Lay()
-        if t.anchor then t.anchor.w = w end
-    end
-end
 
--- The highlight inside the game's face (BOLT, SOUL FIRE), so that it comes and goes with the word; its kind picked anew
--- out of a fight only (SyncGateGlows).
-local function GateGlow(t, owner, b)
-    local host = CreateFrame("Frame", nil, owner, "DisableUntrustedLayoutScriptsTemplate")
-    host:SetAllPoints(t.main)
-    host:SetFrameLevel(owner:GetFrameLevel() + 1)
-    local _, pick = S.CardGlow(host, b and b.AddAuraShownAnimation and b or nil, t.main)
-    local kind, color = S.GlowKind(), S.GlowColor()
-    pick(kind, color)
-    t.gateGlows = t.gateGlows or {}
-    t.gateGlows[#t.gateGlows + 1] = pick
-    t.gateGlowKind, t.gateGlowColor = kind, color
-end
-
-local function SyncGateGlows(t)
-    if not t.gateGlows or S.Locked() then return end
-    local kind, color = S.GlowKind(), S.GlowColor()
-    if t.gateGlowKind == kind and t.gateGlowColor == color then return end
-    for _, pick in ipairs(t.gateGlows) do pcall(pick, kind, color) end
-    t.gateGlowKind, t.gateGlowColor = kind, color
-end
-
-local function SetPlaque(t, word, kind, spell)
-    local K = S.Kit()
-    if t.kind ~= kind then
-        for k, p in pairs(t.plates) do p.plate:SetShown(k == kind) end
-        t.kind, t.word = kind, nil
-    end
-    if t.word ~= word or t.wordSpell ~= spell then
-        local text = t.plates[kind].text
-        text.hpFull = nil
-        text:SetText(S.HeadWord(word, spell))
-        if K and K.FitPlaque then K.FitPlaque(text) end
-        t.word, t.wordSpell = word, spell
-    end
-end
 
 -- The word, its spell's picture (lit or waiting; sweep false: without its cooldown) and whether it is highlighted.
 local function Paint(t, word, kind, spell, lit, glow, sweep)
-    SetPlaque(t, word, kind, spell)
+    S.HeadSay(t, word, kind, spell)
     S.CardSpell(t.main, spell, sweep)
     S.Lit(t.main, lit)
-    Relay(t)
-    SyncGateGlows(t)
-    local glowKind, color = S.GlowKind(), S.GlowColor()
-    if t.glowOn ~= glow or t.glowKind ~= glowKind or t.glowColor ~= color then
-        t.glow = glow and glowKind or "none"
-        t.main.glow(t.glow, color)
-        t.glowOn, t.glowKind, t.glowColor = glow, glowKind, color
-    end
+    S.CardRelay(t)
+    S.SyncGateGlows(t)
+    S.GlowOn(t, glow)
 end
 
 -- A buff of the player's own drawn natively over the card, its word and its spell's picture (Nightfall's BOLT,
@@ -429,7 +317,7 @@ local function AttachBuffOverlay(t, o)
                 face:SetFrameLevel(wrap:GetFrameLevel() + 1)
                 S.HeadFill(face, K.PLAQUES.twist, o.word, "picture")
                 S.HeadPicture(face, o.spell)
-                GateGlow(t, face, b)
+                S.GateGlow(t, face, b, t.main, face:GetFrameLevel() + 1)
             end,
         })
         if added == false then error("group refused") end
@@ -688,6 +576,14 @@ end
 -- Wrack channels: it runs, with its time and foot line rather than a highlight (nothing to press while it runs; BOLT
 -- brings its own). Between two of them Wrack waits for the DoTs.
 local function PaintAff(t, now, isPreview)
+    -- An example before Wrack is learned: Nightfall's bolt.
+    local own = isPreview and S.Example("wlAff")
+    if own then
+        S.SetTime(t.main, nil); S.SetRun(t.main, nil)
+        local due = own.palette ~= "wait"
+        Paint(t, own.state, own.palette, own.spell, due, due, false)
+        return
+    end
     local left = isPreview and 3.4 or ChannelLeft("wrack", now)
     local dur = isPreview and C.WRACK_DUR or st.chanDur
     local running = left > 0
@@ -704,14 +600,18 @@ local function PaintDemo(t, isPreview, enemy)
     if enemy == nil then enemy = TargetEnemy() == true end
     local spReady = isPreview or (enemy and S.Knows("searingPain") == true and S.Usable("searingPain") == true
         and S.InRange("searingPain") == true and not S.Moving("searingPain"))
-    Paint(t, "BRAND", "wait", "searingPain", spReady, false, false)
+    -- An example before Searing Pain is learned: Decimation's bolt.
+    local own = isPreview and S.Example("wlDemo")
+    if own and not own.own then Paint(t, own.state, own.palette, own.spell, true, true, false)
+    else own = nil; Paint(t, "BRAND", "wait", "searingPain", spReady, false, false) end
     if t.brandTime then
         local armed = not isPreview and spReady and DemoBrandWanted() and not st.castingPain and S.CastRemaining() == 0
         S.Visible(t.brandTime, armed)
         st.brandTime = armed and "armed" or "held"
     end
     -- The preview's charges as the game draws them in a fight; there its own stand down.
-    if isPreview or rawget(t.main, "hpCount") then S.SetCount(t.main, isPreview and 3 or nil) end
+    local charges = isPreview and not own and (S.Has("demonicBrand") or not DemoOn()) and 3 or nil
+    if charges or rawget(t.main, "hpCount") then S.SetCount(t.main, charges) end
 end
 
 -- SOUL FIRE only while Soul Fire can be cast (6 s with both points of Decimation, so twice within its 10 s buff,
@@ -757,7 +657,7 @@ local function PetWarningOn()
 end
 local function UpdateDemoPet()
     local want = PetWarningOn() and S.Active(m)
-        and (S.inCombat or (S.InGroupInstance and S.InGroupInstance() == true and not S.PlayerDead()))
+        and (S.inCombat or (S.InGroupInstance() == true and not S.PlayerDead()))
     if not want then
         if st.petShown or S.Hinting("wlDemoPet") then S.Unhint("wlDemoPet") end
         st.petShown = nil
@@ -785,8 +685,12 @@ W.UpdateDemoPet = UpdateDemoPet
 
 local function PaintDestro(t, isPreview, preEnemy)
     local enemy = preEnemy ~= nil and (preEnemy == true) or (TargetEnemy() == true)
-    local conReady = isPreview or (enemy and S.Knows("conflagrate") == true and S.Castable("conflagrate") and S.InRange("conflagrate") == true)
-    local sbUp = not isPreview and (enemy and S.Knows("shadowburn") == true and S.Castable("shadowburn") and S.InRange("shadowburn") == true)
+    -- One's own example tells Conflagrate as a fight does, only once it is learned, and Shadowburn before that.
+    local own = isPreview and S.Example("wlDestro")
+    local conReady
+    if isPreview then conReady = not own and not NoConflag()
+    else conReady = enemy and S.Knows("conflagrate") == true and S.Castable("conflagrate") and S.InRange("conflagrate") == true end
+    local sbUp = own and own.spell == "shadowburn" or not isPreview and (enemy and S.Knows("shadowburn") == true and S.Castable("shadowburn") and S.InRange("shadowburn") == true)
     -- Without Shadow and Flame every Shadowburn spends a Soul Shard. Keep its clock, but no standing advice.
     local sbReady = sbUp and S.Has("shadowAndFlame")
     if not isPreview then
@@ -796,7 +700,7 @@ local function PaintDestro(t, isPreview, preEnemy)
     end
     if conReady then Paint(t, "CONFLAG", "twist", "conflagrate", true, true, not isPreview)
     elseif sbReady then Paint(t, "SHADOWBURN", "twist", "shadowburn", true, true)
-    else Paint(t, "WAIT", "wait", "conflagrate", false, false) end
+    else Paint(t, "WAIT", "wait", not NoConflag() and "conflagrate" or NoBurn() and "shadowBolt" or "shadowburn", false, false) end
     S.SideSpells(t, "conflagrate", "shadowburn", not isPreview, not isPreview)
     if t.flankL then
         S.Lit(t.flankL, conReady)
@@ -929,7 +833,7 @@ Update = function(now)
     UpdateChips(enemy, conReady, sbReady)
     if not S.Locked() then
         -- A highlight kind changed: the tiles laid anew out of a fight (Paint does not in one).
-        for _, t in pairs(tiles) do Relay(t) end
+        for _, t in pairs(tiles) do S.CardRelay(t) end
     end
 end
 W.Update = Update
@@ -1018,7 +922,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         RefreshTargetAuras()
         if live then Update(now) end
     elseif event == "UNIT_PET" then
-        if S.inCombat or (S.InGroupInstance and S.InGroupInstance() == true) or st.petShown then UpdateDemoPet() end
+        if S.inCombat or S.InGroupInstance() == true or st.petShown then UpdateDemoPet() end
     elseif event == "ZONE_CHANGED_NEW_AREA" or event == "LOADING_SCREEN_DISABLED"
         or event == "PLAYER_MOUNT_DISPLAY_CHANGED"
         or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
@@ -1148,49 +1052,71 @@ function m.Check(_, add)
     add("demo=" .. Where(demoAnchor))
     add("destro=" .. Where(destroAnchor))
     add("glow=" .. S.GlowKind())
-    Opts(add, m.defaults)
-    if errors > 0 then add("errors=" .. errors) end
+    S.OptsLine(add, m.defaults)
+    if journal.errors > 0 then add("errors=" .. journal.errors) end
 end
 
 -- ---------------------------------------------------------------------------------------------
 -- Spec option pages (Affliction, Demonology, Destruction) and stage previews.
 -- ---------------------------------------------------------------------------------------------
-local function Sample(paint, which)
+local function Sample(paint, which, mine)
     return function(parent)
-        local f = CreateFrame("Frame", nil, parent)
-        local holder = CreateFrame("Frame", nil, f)
-        holder:SetSize(S.CARD.W, C.H)
-        holder:SetPoint("LEFT", f, "LEFT", 0, 0)
-        local t = BaseTile(holder, which)
-        if not t then return nil end
-        local function Refresh()
-            t.glowKind, t.layKind = nil, nil
+        return S.CardSample(parent, function(holder) return BaseTile(holder, which) end, function(t, d)
+            t.card.hpCools = d and d.cools
             paint(t)
-            f:SetSize(t.width, C.H)
-        end
-        Refresh()
-        f.tile, f.Refresh = t, Refresh
-        return f
+            if not d or d.own then return end
+            local lit = d.palette ~= "wait"
+            Paint(t, d.state, d.palette, d.spell, lit, lit, false)
+            if t.flankL then
+                S.Lit(t.flankL, d.spell == "conflagrate")
+                S.Lit(t.flankR, d.spell == "shadowburn")
+            end
+            S.SetTime(t.main, nil)
+            S.SetRun(t.main, nil)
+            if rawget(t.main, "hpCount") then S.SetCount(t.main, nil) end
+        end, S.CARD.W, C.H, mine)
     end
 end
-local AffSample = Sample(function(t) PaintAff(t, ns.Now(), true) end, "aff")
-local DemoSample = Sample(function(t) PaintDemo(t, true) end, "demo")
-local DestroSample = Sample(function(t) PaintDestro(t, true) end, "destro")
-
--- The page of the spec the player plays, by the same choice as the sample (Intro.lua, Specs.lua S.TilePage).
-function W.SpecKey()
-    if W.AffOn() then return "wlAff" end
-    if W.DemoOn() then return "wlDemo" end
-    if W.DestroOn() then return "wlDestro" end
-    return "wlAff"
-end
-
-function W.Sample(parent)
-    if W.AffOn() then return AffSample(parent) end
-    if W.DemoOn() then return DemoSample(parent) end
-    if W.DestroOn() then return DestroSample(parent) end
-    return AffSample(parent)
-end
+local AffSample = Sample(function(t) PaintAff(t, ns.Now(), true) end, "aff", AffOn)
+local DemoSample = Sample(function(t) PaintDemo(t, true) end, "demo", DemoOn)
+local DestroSample = Sample(function(t) PaintDestro(t, true) end, "destro", DestroOn)
+-- own: the page's own sample shows that word already.
+local Aff, Demo, Destro = S.WordsOf(AffOn), S.WordsOf(DemoOn), S.WordsOf(DestroOn)
+-- Nightfall comes before Wrack is learned: its Shadow Bolt is what the card waits for then.
+local function NoWrack() return AffOn() and not S.Has("wrack") and S.Has("nightfall") end
+local function Neither() return AffOn() and not S.Has("wrack") and not S.Has("nightfall") end
+S.Words("wlAff", {
+    { usual = true, state = "WRACK", palette = "run", spell = "wrack", own = true, when = Aff("wrack"), "Wrack is channeling. The number shows how long.",
+        "Du kanalisierst Wrack. Die Zahl zeigt, wie lange noch." },
+    { state = "DOTS", palette = "wait", spell = "wrack", when = Aff("wrack"), "Wrack isn't channeling. Renew your DoTs, then start it again.",
+        "Gerade läuft kein Wrack. Erneuere deine DoTs, dann kanalisier es wieder." },
+    { state = "DOTS", palette = "wait", spell = "shadowBolt", when = NoWrack, "Renew your DoTs until Nightfall procs.",
+        "Erneuere deine DoTs, bis Einbruch der Nacht auslöst." },
+    { state = "BOLT", palette = "twist", spell = "shadowBolt", when = Aff("nightfall"), "Nightfall procced. Shadow Bolt is instant.",
+        "Einbruch der Nacht hat ausgelöst. Schattenblitz geht sofort." },
+    { state = "DOTS", palette = "wait", spell = "shadowBolt", when = Neither, "Nothing is due. Renew your DoTs.",
+        "Gerade ist nichts fällig. Erneuere deine DoTs." },
+}, AffOn)
+S.Words("wlDemo", {
+    { usual = true, state = "BRAND", palette = "wait", spell = "searingPain", own = true, when = Demo("demonicBrand"),
+        "Demonic Brand's charges on your target. Refresh them with Searing Pain.",
+        "Die Ladungen von Demonic Brand am Ziel. Sengender Schmerz erneuert sie." },
+    { state = "SOUL FIRE", palette = "twist", spell = "soulFire", when = Demo("decimation"),
+        "Decimation procced. Cast Soul Fire.", "Dezimierung hat ausgelöst. Wirke Seelenfeuer." },
+    { state = "BRAND", palette = "wait", spell = "searingPain", own = true, when = function() return DemoOn() and not S.Has("demonicBrand") end,
+        "Nothing is due. Searing Pain is ready.", "Gerade ist nichts fällig. Sengender Schmerz ist bereit." },
+}, DemoOn)
+S.Words("wlDestro", {
+    { usual = true, state = "CONFLAG", palette = "twist", spell = "conflagrate", own = true, when = Destro("conflagrate"), "Conflagrate is ready.", "Feuersbrunst ist bereit." },
+    -- Without Shadow and Flame every Shadowburn spends a Soul Shard, and the card does not advise it.
+    { state = "SHADOWBURN", palette = "twist", spell = "shadowburn", cools = "conflagrate", when = Destro("shadowAndFlame", function() return not NoBurn() end),
+        "Shadowburn is ready.", "Schattenbrand ist bereit." },
+    { state = "WAIT", palette = "wait", spell = "shadowburn", own = true, when = function() return NoConflag() and not NoBurn() and not S.Has("shadowAndFlame") end,
+        "Shadowburn with its cooldown. It costs a Soul Shard, so the tile leaves it to you.",
+        "Schattenbrand mit seiner Abklingzeit. Er kostet einen Seelensplitter, deshalb überlässt ihn die Kachel dir." },
+    { state = "WAIT", palette = "wait", spell = "shadowBolt", own = true, when = function() return NoConflag() and NoBurn() end,
+        "Nothing is due. Keep casting Shadow Bolt.", "Gerade ist nichts fällig. Wirk weiter Schattenblitz." },
+}, DestroOn)
 
 S.Page({
     key = "wlAff", group = "warlock", name = L.WL_PAGE_AFF, module = m, order = 80, icon = S.SPEC_ICON.wlAff,

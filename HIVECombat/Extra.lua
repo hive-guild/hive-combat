@@ -70,7 +70,7 @@ local MELEE = { WARRIOR = true, PALADIN = true, ROGUE = true, SHAMAN = true, DRU
 -- The classes' colours (RAID_CLASS_COLORS as the game gives them); grey for a card of no known source.
 local CLASS_COLOR = { WARRIOR = { 0.78, 0.61, 0.43 }, PALADIN = { 0.96, 0.55, 0.73 }, ROGUE = { 1.00, 0.96, 0.41 },
     SHAMAN = { 0.00, 0.44, 0.87 }, DRUID = { 1.00, 0.49, 0.04 }, HUNTER = { 0.67, 0.83, 0.45 } }
-local NEUTRAL = (ns.UI and ns.UI.COLOR.neutral) or { 0.70, 0.72, 0.76 }
+local NEUTRAL = ns.UI.COLOR.neutral
 X.CLASS_COLOR, X.NEUTRAL = CLASS_COLOR, NEUTRAL
 
 S.Text({
@@ -97,7 +97,7 @@ local m = S.Module({
 X.module = m
 S.Want(m.events)
 
-local function Db() return ns.db end
+local Db = S.Db
 local function On()
     local db = Db()
     return ns.ProcCardsOn(db) and db.xaShow ~= false
@@ -690,7 +690,7 @@ local function RunDecide(p)
     if not ok then
         local text = "extra decide: " .. tostring(err)
         X.error = text:sub(1, 60)
-        if ns.NoteError then ns.NoteError("extra decide", err) else S.lastError = text end
+        ns.NoteError("extra decide", err)
     end
 end
 
@@ -899,7 +899,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- /hc check: the sources as they stand (T/F/?), what Windfury's coverage is, the last decision.
 -- ---------------------------------------------------------------------------------------------
-local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
+local TF = S.TF
 -- Called for an inactive module too (a caster: Specs.lua, S.CheckLines): no frame needed, the reason first.
 function m.Check(_, add)
     if not S.Active(m) then add("active=no why=class"); return end

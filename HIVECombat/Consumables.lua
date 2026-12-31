@@ -49,7 +49,7 @@ local C = {
     DEFAULT_Y = -36,
     AUTO_FLOOR = -58,
     CENTER_CLEARANCE = 164,
-    PILL_H = (ns.UI and ns.UI.NOTICE and ns.UI.NOTICE.H) or 24,
+    PILL_H = ns.UI.NOTICE.H,
     PILL_GAP = 4,
     MAX_COMBAT_PILLS = 4,
     MAX_HINTS = 2,          -- named out of combat, the last one counts the rest
@@ -90,8 +90,8 @@ S.Text({
     CONS_SHOW_RAID = { "Raid", "Raid" },
     CONS_PILLS = { "Missing Buffs", "Fehlende Buffs" },
     CONS_PILLS_TIP = {
-        "Missing or expiring required buffs, like NO FLASK. In combat only items in your bags, up to 4.",
-        "Pflichtbuffs, die fehlen oder bald auslaufen, etwa NO FLASK. Im Kampf nur, was du dabeihast, höchstens 4.",
+        "Missing or expiring required buffs, like NO FOOD. In combat only what you have and can still use, up to 4.",
+        "Pflichtbuffs, die fehlen oder bald auslaufen, etwa NO FOOD. Im Kampf nur, was du dabeihast und noch nehmen kannst, höchstens 4.",
     },
     CONS_WARN_MIN = { "Warn below", "Warnen unter" },
     CONS_WARN_MIN_TIP = { "", "" },
@@ -297,7 +297,7 @@ local function Num(v) return Plain(v) and type(v) == "number" end
 local function Bool(v) return Plain(v) and type(v) == "boolean" end
 ---@secret-guard v accessible
 local function Str(v) return Plain(v) and type(v) == "string" end
-local function TF(v) return v == true and "T" or (v == false and "F" or "?") end
+local TF = S.TF
 
 local function Wanted()
     return Db().consumables == true and not ns.WarningsOnly()
@@ -336,6 +336,7 @@ local function WarnSecs()
     if v < 1 then v = 1 elseif v > 15 then v = 15 end
     return v * 60
 end
+CS.WarnSecs = WarnSecs
 local function GlobalScope()
     local v = Db().consumableScope
     if v == "raid" or v == "both" or v == "party" or v == "off" then return v end
@@ -471,7 +472,7 @@ local function LearnedMap(create)
 end
 
 local function PlayerClass()
-    return S.class or (ns.PlayerClass and ns.PlayerClass()) or nil
+    return S.class or ns.PlayerClass()
 end
 
 local function SpecValidForClass(specKey, cls)
@@ -1024,11 +1025,11 @@ CS.TAB_SHORT = {
 
 local function SpecIcon(specKey)
     local UI = ns.UI
-    if specKey and specKey ~= "default" and UI and UI.SPEC_ICON and UI.SPEC_ICON[specKey] then
+    if specKey and specKey ~= "default" and UI.SPEC_ICON[specKey] then
         return "Interface\\Icons\\" .. UI.SPEC_ICON[specKey]
     end
     local cls = PlayerClass()
-    if cls and UI and UI.CLASS_ICON and UI.CLASS_ICON[cls] then
+    if cls and UI.CLASS_ICON[cls] then
         return "Interface\\Icons\\" .. UI.CLASS_ICON[cls]
     end
     return C.ICON_FALLBACK
@@ -1852,6 +1853,20 @@ local function SlotChecksHere(slot, instKind)
 end
 CS.SlotChecksHere = SlotChecksHere
 
+-- What is taken sitting down, food and Sunfruit Juice, is not missed in a fight. Before and after one it is, as all else.
+local function Seated(slot)
+    local _, meta = ResolveKind(slot.id)
+    return meta and meta.seated or select(2, BuffIdSet(slot.id, slot.mode)) == "food"
+end
+-- The first buff the player's own bar asks for, as an example of its warnings (Specs.lua, their place when unlocked): word and
+-- picture. fight: the first that it asks for in a fight as well.
+function CS.Example(fight)
+    if not Enabled() or Db().consumableWarnPills == false then return end
+    for _, slot in ipairs(CS.GetSlots()) do
+        if (SlotChecksHere(slot, "raid") or SlotChecksHere(slot, "party")) and not (fight and Seated(slot)) then return MissWord(slot.id), IconSpec(slot.id) end
+    end
+end
+
 local function BarVisibleInContext(instKind, slotCount)
     if st.unlocked or st.quickBind or (st.cursorItem and not S.inCombat) then
         return true
@@ -2047,15 +2062,7 @@ end
 
 local function AurasSecret()
     if S.inCombat then return true end
-    if S.AurasClosed then
-        if S.AurasClosed() then return true end
-    else
-        local cs = _G.C_Secrets
-        if cs and type(cs.ShouldAurasBeSecret) == "function" then
-            local ok, sec = pcall(cs.ShouldAurasBeSecret)
-            if ok and Bool(sec) then return sec end
-        end
-    end
+    if S.AurasClosed() then return true end
     local cu = _G.C_UnitAuras
     if cu and type(cu.ShouldAurasBeSecret) == "function" then
         local ok, sec = pcall(cu.ShouldAurasBeSecret)
@@ -2238,10 +2245,18 @@ anchor.OnPin = function(sx, sy, dragged)
     end
 end
 
+-- What the frame it hangs on leaves free beside it at the edge of the screen: one slot in the size the player chose, for it wraps.
+-- Rows sorted by hand keep their shape and get smaller, down to half size.
+function anchor.Least()
+    local scale, w, h = ns.ConsumableScale(), anchor.slotW or anchor.w, anchor.slotH or anchor.h
+    if anchor.sorted then scale, w, h = math.min(scale, ns.GlobalScale() / 2), anchor.w, anchor.h end
+    return w * scale + 8, h * scale + 8   -- with the rim U.DockRoom keeps free
+end
+
 -- Refit a magnetically docked bar whenever its parent moves, scales or changes width.
 anchor.OnDockParent = function()
     local db = Db()
-    local u = ns.UI and ns.UI.Unlock
+    local u = ns.UI.Unlock
     if not (Enabled() and db.layoutV3 and ns.LayoutDocked(anchor.key)) then return end
     if st.inDockRefit or (u and u.dragging) then return end
     if S.Locked() then st.pendingRebuild = true; return end
@@ -2254,7 +2269,7 @@ anchor.OnDockParent = function()
     st.inDockRefit = true
     local ok, err = pcall(RebuildBar)
     st.inDockRefit = false
-    if not ok and ns.NoteError then ns.NoteError("consumablesDockRefit", err) end
+    if not ok then ns.NoteError("consumablesDockRefit", err) end
 end
 
 -- Leave room for tank cooldowns and the shaman's reminder column. Both the
@@ -2860,7 +2875,7 @@ local function EnsureNativeSlotAuras(btn, slot, meta)
         return
     end
     ClearNativeSlot(btn)
-    if S.AurasClosed and S.AurasClosed() then
+    if S.AurasClosed() then
         st.aurasClosed = true
         return
     end
@@ -2979,7 +2994,7 @@ local function ReservedWarnSlots()
         if ok and Num(n) and n > cgSlots then cgSlots = n end
     end
     local slots = cgSlots
-    local cls = S.class or (ns.PlayerClass and ns.PlayerClass()) or nil
+    local cls = S.class or ns.PlayerClass()
     local db = Db()
     -- Paladin TAUNTS (Twist.lua:1592-1629) sits directly above CombatGuard's native Paladin slots.
     if cls == "PALADIN" and ns.Twist and ns.Twist.TauntGuardWanted and ns.Twist.TauntGuardWanted() then
@@ -2987,7 +3002,7 @@ local function ReservedWarnSlots()
     end
     -- Hunter CHEETAH ON / PACK ON (Hunter.lua) sits on slot 2 (+32 px), PET LOW on slot 3 (+60 px).
     if cls == "HUNTER" and db.combatWarnings ~= false then
-        local lw = S.Talent and S.Talent("loneWolf") == true
+        local lw = S.Talent("loneWolf") == true
         if db.hunterPetLow ~= false and not lw then
             slots = math.max(slots, 3)
         elseif db.hunterAspectWarn ~= false then
@@ -2997,7 +3012,7 @@ local function ReservedWarnSlots()
     -- RaidAssist mana chip (RaidAssist.lua:161): use real S.AnchorPlace coordinates against specHint.
     local ra = ns.RaidAssist
     local ma = ra and ra.manaAnchor
-    local hintA = S.HintAnchor and S.HintAnchor()
+    local hintA = S.HintAnchor()
     if ma and hintA and S.AnchorPlace and ma.enabled and ma.enabled() then
         local mx, my = S.AnchorPlace(ma)
         local hx, hy = S.AnchorPlace(hintA)
@@ -3022,17 +3037,17 @@ end
 -- satisfied buffs and inactive slots collapse natively to 0 px in combat with zero gap above S.Hint.
 PlaceWarnHost = function()
     if S.Locked() then return end
-    if S.PlaceWarnStack then S.PlaceWarnStack() end
+    S.PlaceWarnStack()
     if not ui.warnHost then return end
-    local stackRoot = S.WarnStackRoot and S.WarnStackRoot()
+    local stackRoot = S.WarnStackRoot()
     ui.warnHost:ClearAllPoints()
     if stackRoot then
         ui.warnHost:SetScale(1)
         ui.warnHost:SetPoint("TOPLEFT", stackRoot, "TOPLEFT", 0, 0)
     else
-        local hintA = S.HintAnchor and S.HintAnchor()
+        local hintA = S.HintAnchor()
         local hintF = hintA and S.AnchorFrame(hintA)
-        local sc = (hintA and S.AnchorScale and S.AnchorScale(hintA)) or (ns.WarningScale and ns.WarningScale()) or 1
+        local sc = (hintA and S.AnchorScale(hintA)) or ns.WarningScale()
         ui.warnHost:SetScale(sc)
         if hintF then
             ui.warnHost:SetPoint("TOPLEFT", hintF, "TOPLEFT", 0, 0)
@@ -3040,10 +3055,10 @@ PlaceWarnHost = function()
             ui.warnHost:SetPoint("CENTER", UIParent, "CENTER", 343, -67)
         end
     end
-    if S.RelinkWarnStack then S.RelinkWarnStack() end
+    S.RelinkWarnStack()
     for _, p in pairs(ui.warnPills) do RefreshClip(p.wrap) end
 end
-if S.OnHintAnchorMove then S.OnHintAnchorMove(PlaceWarnHost) end
+S.OnHintAnchorMove(PlaceWarnHost)
 if ns.RaidAssist and ns.RaidAssist.manaAnchor then
     local ma = ns.RaidAssist.manaAnchor
     local prevManaMove = ma.OnMove
@@ -3075,19 +3090,17 @@ local function EnsureNativeWarnPill(slot, pillIdx)
     if S.Locked() then st.pendingRebuild = true; return end
     local ids, kind, idKey = BuffIdSet(slot.id, slot.mode)
     if not ids or kind == "weapon" then return end
-    if S.AurasClosed and S.AurasClosed() then st.aurasClosed = true; return end
-    local stackRoot = S.WarnStackRoot and S.WarnStackRoot()
+    if S.AurasClosed() then st.aurasClosed = true; return end
+    local stackRoot = S.WarnStackRoot()
     if not ui.warnHost then
         ui.warnHost = CreateFrame("Frame", "HIVECombatConsWarnHost", stackRoot or UIParent)
         ui.warnHost:SetSize(1, 1)
         ui.warnHost:SetFrameStrata("MEDIUM")
         ui.warnHost:Show()
         ui.warnHost:SetAlpha(0)
-        if ns.UI and ns.UI.Notice then
-            local meas = ns.UI.Notice(ui.warnHost, { pop = false })
-            meas:Hide()
-            ui.measure = meas
-        end
+        local meas = ns.UI.Notice(ui.warnHost, { pop = false })
+        meas:Hide()
+        ui.measure = meas
         PlaceWarnHost()
     end
     local step = S.WARN_STEP or (C.PILL_H + C.PILL_GAP)
@@ -3101,21 +3114,19 @@ local function EnsureNativeWarnPill(slot, pillIdx)
         if existing.notice then
             existing.notice:SetNotice(word, nil, "miss", tex)
         end
-        if S.RegisterWarnNode then
-            S.RegisterWarnNode(nodeKey, {
-                order = 50 + pillIdx,
-                mode = "missing",
-                container = existing.box,
-                clip = existing.wrap,
-                pill = existing.pill,
-                active = true,
-                deferRelink = true,
-            })
-        end
+        S.RegisterWarnNode(nodeKey, {
+            order = 50 + pillIdx,
+            mode = "missing",
+            container = existing.box,
+            clip = existing.wrap,
+            pill = existing.pill,
+            active = true,
+            deferRelink = true,
+        })
         RefreshClip(existing.wrap)
         return
     elseif existing then
-        if S.UnregisterWarnNode then S.UnregisterWarnNode(nodeKey, true) end
+        S.UnregisterWarnNode(nodeKey, true)
         S.Visible(existing.wrap, false)
         if existing.box then pcall(function() existing.box:Hide() end) end
         pcall(function() existing.wrap:Hide() end)
@@ -3163,17 +3174,15 @@ local function EnsureNativeWarnPill(slot, pillIdx)
         pill:Show()
         RefreshClip(wrap)
         ui.warnPills[slot.id] = { wrap = wrap, box = c, pill = pill, notice = n, id = slot.id, idKey = idKey, pillW = pillW }
-        if S.RegisterWarnNode then
-            S.RegisterWarnNode(nodeKey, {
-                order = 50 + pillIdx,
-                mode = "missing",
-                container = c,
-                clip = wrap,
-                pill = pill,
-                active = true,
-                deferRelink = true,
-            })
-        end
+        S.RegisterWarnNode(nodeKey, {
+            order = 50 + pillIdx,
+            mode = "missing",
+            container = c,
+            clip = wrap,
+            pill = pill,
+            active = true,
+            deferRelink = true,
+        })
     end)
 end
 
@@ -3356,13 +3365,11 @@ local function EnsureBar()
     ui.bar:SetPoint("TOPLEFT", af, "TOPLEFT", 0, 0)
     ui.band = ux.BuildSteppedBand(ui.bar)
     ui.dropBtn = BuildDropButton(ui.bar)
-    if ns.UI.WatchScale then
-        ns.UI.WatchScale(function()
-            if Enabled() and Db().layoutV3 then
-                RebuildBar()
-            end
-        end)
-    end
+    ns.UI.WatchScale(function()
+        if Enabled() and Db().layoutV3 then
+            RebuildBar()
+        end
+    end)
     return ui.bar
 end
 
@@ -4117,7 +4124,7 @@ function ux.SetQuickBind(on, fromKey, initialIdx)
         if #slots == 0 then return false, "empty" end
         ux.CancelDrag()
         if ns.PrepareQuickBind then ns.PrepareQuickBind() end
-        if ns.unlocked and ns.SetUnlocked then ns.SetUnlocked(false) end
+        if ns.unlocked then ns.SetUnlocked(false) end
         st.quickBind = true
         st.kbHoverIdx = (initialIdx and slots[initialIdx]) and initialIdx or nil
         ux.EnsureQuickBindUI()
@@ -4167,7 +4174,7 @@ function ux.SetQuickBind(on, fromKey, initialIdx)
             end
             if c.EnableKeyboard then pcall(c.EnableKeyboard, c, false) end
             if c.SetPropagateKeyboardInput then
-                if fromKey == true and ns.After then
+                if fromKey == true then
                     ns.After(0, function()
                         if not st.quickBind and not S.Locked() and ui.kbCatcher then
                             pcall(ui.kbCatcher.SetPropagateKeyboardInput, ui.kbCatcher, true)
@@ -4192,16 +4199,14 @@ function CS.IsQuickBind() return st.quickBind == true end
 function CS.ToggleQuickBind()
     if st.quickBind then
         ns.EndQuickBind()
-        if ns.Print then ns.Print(L.CONS_KB_OFF) end
+        ns.Print(L.CONS_KB_OFF)
         return true
     end
     local ok, why = ux.SetQuickBind(true, false)
-    if ns.Print then
-        if ok then ns.Print(L.CONS_KB_ON)
-        elseif why == "combat" then ns.Print(L.CONS_KB_COMBAT)
-        elseif why == "disabled" then ns.Print(L.CONS_KB_DISABLED)
-        elseif why == "empty" then ns.Print(L.CONS_KB_EMPTY) end
-    end
+    if ok then ns.Print(L.CONS_KB_ON)
+    elseif why == "combat" then ns.Print(L.CONS_KB_COMBAT)
+    elseif why == "disabled" then ns.Print(L.CONS_KB_DISABLED)
+    elseif why == "empty" then ns.Print(L.CONS_KB_EMPTY) end
     return ok, why
 end
 
@@ -4221,7 +4226,7 @@ function ux.FitBounds(layout, scale)
         bounds.width, bounds.height = w - 8, h - 8
         bounds.dx = 2 * math.abs(ns.TwistUnits(db.consumablesX or 0))
         bounds.dy = 2 * math.abs(ns.TwistUnits(db.consumablesY or 0))
-        local u = ns.UI and ns.UI.Unlock
+        local u = ns.UI.Unlock
         if u and u.DockRoom then
             local dw, dh = u.DockRoom(anchor.key, w, h)
             if dw then
@@ -4425,7 +4430,7 @@ function ux.LayoutBar(bar, slots)
     local requested = ns.ConsumableScale()
     local bounds = ux.FitBounds(layout, requested)
     do
-        local u = ns.UI and ns.UI.Unlock
+        local u = ns.UI.Unlock
         local w, h = UIParent:GetWidth(), UIParent:GetHeight()
         if u and u.DockRoom and ns.LayoutDocked(anchor.key) and Num(w) and w >= 480 and Num(h) and h >= 320 then
             st.dockRoomW, st.dockRoomH = u.DockRoom(anchor.key, w, h)
@@ -4552,6 +4557,7 @@ function ux.LayoutBar(bar, slots)
 
     local barW = C.PAD * 2 + cols * sz + math.max(0, cols - 1) * C.GAP
     local barH = rowTops[rows + 1]
+    anchor.sorted, anchor.slotW, anchor.slotH = maxR >= 2, 2 * C.PAD + sz, rowTops[2]
     st.layoutInfo = {
         layout = layout, maxR = maxR, sz = sz, cellH = cellH, flow = flow, style = style, iconSize = iconSize,
         barW = barW, barH = barH, align = align, visRows = visRows, rowTops = rowTops, timedRows = timedRows,
@@ -4575,7 +4581,7 @@ function ux.LayoutBar(bar, slots)
         anchor.w, anchor.h = barW, barH
         if anchor.frame then anchor.frame:SetSize(barW, barH) end
         S.PlaceAnchor(anchor)
-        local u = ns.UI and ns.UI.Unlock
+        local u = ns.UI.Unlock
         if u and not u.dragging and not st.inDockRefit and ns.LayoutDocked(anchor.key) then
             local dock = Db().anchorDocks[anchor.key]
             u.PropagateDocks(dock and dock.target or anchor.key)
@@ -4616,7 +4622,7 @@ function ux.UpdateFitLabel()
     if fitted ~= st.shownFit then
         st.shownFit = fitted
         if CS.RefreshScaleLabel then CS.RefreshScaleLabel() end
-        if ns.unlocked and ns.UI.Unlock then ns.UI.Unlock.RefreshToolbar() end
+        if ns.unlocked then ns.UI.Unlock.RefreshToolbar() end
     end
 end
 
@@ -4685,6 +4691,7 @@ RebuildBar = function()
             btn.icon:SetTexture(tex)
             btn:Show()
 
+            btn._seated = Seated(entry)
             if kind ~= "weapon" then
                 EnsureNativeSlotAuras(btn, entry, meta)
                 if entry.mode == "req" and SlotChecksHere(entry, st.instKind) then
@@ -4693,8 +4700,8 @@ RebuildBar = function()
                     local isZero = st.counts[entry.id] == 0
                     st.pillZeroState[entry.id] = isZero
                     -- Skip parked 0-stock slots so they never eat a native combat pill slot or leave an empty gap.
-                    if not isZero and #pillCandidates < C.MAX_COMBAT_PILLS then
-                        local nomDur = (meta and Num(meta.dur) and meta.dur) or (kind == "food" and 900 or 3600)
+                    if not isZero and not btn._seated and #pillCandidates < C.MAX_COMBAT_PILLS then
+                        local nomDur = (meta and Num(meta.dur) and meta.dur) or 3600
                         pillCandidates[#pillCandidates + 1] = { entry = entry, dur = nomDur, idx = i }
                         activeIds[entry.id] = true
                     end
@@ -4717,7 +4724,7 @@ RebuildBar = function()
         if not slotIdSet[id] then st.pillZeroState[id] = nil end
     end
 
-    -- Place shortest-duration buffs (e.g. Food 15m) at the bottom and long flasks (2h) at the top
+    -- Place shortest-duration buffs (e.g. an elixir's 10 min) at the bottom and long flasks (2h) at the top
     -- in S.WarnStack so satisfied buffs collapse to 0 px in combat and missing ones hug specHint.
     local configured = Enabled() and Db().consumableWarnPills ~= false
     local pillsAllowed = configured and Db().combatWarnings ~= false
@@ -4739,10 +4746,10 @@ RebuildBar = function()
         -- a global mute, still respecting stock, scope and the four-item limit.
         local keep = configured and activeIds[id] == true and (pillsAllowed or p.capped == false)
         p.capped = not keep
-        if S.SetWarnNodeActive then S.SetWarnNodeActive("cons_" .. tostring(id), keep, true) end
+        S.SetWarnNodeActive("cons_" .. tostring(id), keep, true)
         if not keep or not pillsAllowed then S.Visible(p.wrap, false) end
     end
-    if S.RelinkWarnStack then S.RelinkWarnStack() end
+    S.RelinkWarnStack()
 
     st.barSlots = slots
     ApplySlotBindings(slots)
@@ -4773,7 +4780,7 @@ ClearOldHints = function(keep)
         if not keep[id] then
             local prev = st.hintSig[id]
             if prev then prev.word = nil end
-            if S.Unhint then S.Unhint(HintKey(id)) else S.Hint(HintKey(id), nil) end
+            S.Unhint(HintKey(id))
             st.lastMissIds[id] = nil
         end
     end
@@ -5009,7 +5016,7 @@ function ux.ShowHints(ctx)
 end
 
 function ux.FireExpireSound(ctx, slotId)
-    if not st.soundFired[slotId] and Db().sndConsumable and Db().sndConsumable ~= "none" and ns.PlaySoundKey then
+    if not st.soundFired[slotId] and Db().sndConsumable and Db().sndConsumable ~= "none" then
         st.soundFired[slotId] = true
         if not ctx.playedSound then
             ctx.playedSound = true
@@ -5101,7 +5108,7 @@ function ux.UpdateCombatSlot(ctx, slot, btn, count, checksHere, hasStock)
     local hasNative = rawget(btn, "_runBox") ~= nil
     CS.PaintFace(btn, "ready", "", 0, count, ctx.style)
     S.Visible(btn.nativeRunWrap, hasNative)
-    local armMiss = hasNative and checksHere and hasStock and ctx.alive
+    local armMiss = hasNative and checksHere and hasStock and ctx.alive and not (ctx.inCombat and btn._seated)
     S.Visible(btn.nativeMissWrap, armMiss)
     local p = ui.warnPills[slot.id]
     if p then
@@ -5139,7 +5146,7 @@ end
 UpdateAll = function(fromTick)
     local en = Enabled()
     local locked = S.Locked()
-    if st._eventsWanted ~= en and S.RegisterWanted and not locked then
+    if st._eventsWanted ~= en and not locked then
         st._eventsWanted = en
         S.RegisterWanted()
     end
@@ -5154,13 +5161,13 @@ UpdateAll = function(fromTick)
             end
         end
         if ui.warnHost then S.Visible(ui.warnHost, false) end
-        if not locked and S.SetWarnNodeActive then
+        if not locked then
             for id, p in pairs(ui.warnPills) do
                 p.capped = true
                 S.SetWarnNodeActive("cons_" .. tostring(id), false, true)
                 S.Visible(p.wrap, false)
             end
-            if S.RelinkWarnStack then S.RelinkWarnStack() end
+            S.RelinkWarnStack()
         end
         ClearOldHints(EMPTY)
         if st.driver and st.driver:IsShown() then st.driver:Hide() end
@@ -5583,7 +5590,7 @@ local function SyncOption(inCombat)
     if not inCombat and not S.Locked() then
         RebuildBar()
         PlaceWarnHost()
-        if toggled and ns.unlocked and S.SetUnlocked then
+        if toggled and ns.unlocked then
             pcall(S.SetUnlocked, true)
         end
     else

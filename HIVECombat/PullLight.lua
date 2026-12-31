@@ -201,7 +201,7 @@ local NO_MANA = { WARRIOR = true, ROGUE = true, DEATHKNIGHT = true }
 local HEAL_CLASSES = { PRIEST = true, DRUID = true, SHAMAN = true, PALADIN = true }
 local TICK_SHOWN, TICK_HIDDEN, TICK_BLINK = 0.2, 1.0, 0.1
 
-local function Db() return ns.db or {} end
+local Db = S.Db
 
 local m = S.Module({
     key = "pull",
@@ -261,7 +261,7 @@ end
 -- pulls); in a fight a stance or form proves nothing (a damage dealer's Shield Wall).
 local tankSeen = false
 local function RighteousFury()
-    local name = S.Name and S.Name("righteousFury")
+    local name = S.Name("righteousFury")
     local get = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
     if not name or S.Locked() then return nil end
     local ok, aura = Call(get, "player", name, "HELPFUL")
@@ -789,7 +789,7 @@ do
         elseif class == "PALADIN" then
             if S.Has("holyShield") then return "dps" end
             if S.Has("lightsVigil") then return "healer" end
-            if ns.PaladinRetDps and ns.PaladinRetDps() then return "dps" end
+            if ns.PaladinRetDps() then return "dps" end
             if S.Has("infusionOfLight") or S.Has("holyShock") then return "healer" end
         elseif class == "SHAMAN" then
             local dps = S.Has("lightningMastery") or S.Has("elementalFocus") or S.Has("maelstromWeapon") or S.Has("stormstrike")
@@ -2048,12 +2048,12 @@ local function Layout()
         if Style() == "list" and ns.LayoutAuto("pullLightX", "pullLightY", anchor.key) then
             local _, y = S.AnchorPlace(anchor)
             local floorY = -8
-            local warnTop = S.WarnColumnTop and S.WarnColumnTop(anchor)
+            local warnTop = S.WarnColumnTop(anchor)
             if warnTop then floorY = math.max(floorY, warnTop + 8) end
             list.room = math.max(0, y + h / 2 - floorY / scale)
         end
         FitRoster()
-        if S.SyncWarnBudget then S.SyncWarnBudget() end
+        S.SyncWarnBudget()
         for _, c in ipairs(light.copies.yellow) do
             if c.warn then PlaceWarn(c.warn, light.frame, light.style, light.warnW) end
         end
@@ -2340,9 +2340,9 @@ end)
 
 -- A fault in the driver or a timer, kept for /hc check (Events.lua's ns.NoteError where there).
 function PL.Fault(where, err)
-    local text = "pull " .. where .. ": " .. (ns.ErrorText and ns.ErrorText(err) or tostring(err))
+    local text = "pull " .. where .. ": " .. ns.ErrorText(err)
     PL.error = text:sub(1, 60)
-    if ns.NoteError then ns.NoteError("pull " .. where, err) else S.lastError = text end
+    ns.NoteError("pull " .. where, err)
 end
 
 local GROUP_EVENTS = { "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }
@@ -2485,7 +2485,7 @@ function m.Check(_, add)
     local changed = {}
     for k, v in pairs(m.defaults) do if db[k] ~= nil and db[k] ~= v then changed[#changed + 1] = k:gsub("^pull", "") .. "=" .. tostring(db[k]) end end
     if db.sndPull ~= nil and db.sndPull ~= ns.DEFAULTS.sndPull then
-        local snd = ns.SafeSoundCheck and ns.SafeSoundCheck(db.sndPull) or tostring(db.sndPull)
+        local snd = ns.SafeSoundCheck(db.sndPull)
         changed[#changed + 1] = "sound=" .. snd
     end
     table.sort(changed)
