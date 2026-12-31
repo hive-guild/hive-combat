@@ -26,7 +26,6 @@ PL.maxListHeight = LIST_ROWS * (ROW_H + ROW_GAP) - ROW_GAP + 2 * LIST_PAD
 local LIST_ICON, BADGE, NAME_X = 20, 12, 41
 local ICON_X, BADGE_X, BAR_Y, BAR_W = 2, 32, 20, 123
 local PILL_H, PILL_SIZE, PILL_PAD, PILL_GAP = 16, 12, 10, 4
-local BAR_TEX = sh.SHAPES .. "bar"
 
 -- ---------------------------------------------------------------------------------------------
 -- The list: the healers (and who has no role yet), the game's mana bar under each name.
@@ -149,7 +148,7 @@ local function Row(i)
     r.far1, r.far2 = far1, far2
     local bar = CreateFrame("StatusBar", nil, r)
     bar:SetAllPoints(r.track)
-    bar:SetStatusBarTexture(BAR_TEX)
+    if bar:SetStatusBarTexture(UI.SHAPE.bar) == false then bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8") end
     local guard = SIG.guard.line
     bar:SetStatusBarColor(guard[1], guard[2], guard[3], 1)
     bar:SetMinMaxValues(0, 1)
@@ -318,8 +317,7 @@ local function BuildSampleRow(panel, top, entry)
         role = entry.role, unknown = entry.unknown, class = entry.class,
     }
     Paint(r, preview)
-    local fill = r:CreateTexture(nil, "ARTWORK", nil, 1)
-    fill:SetTexture(BAR_TEX)
+    local fill = UI.Shape(r, "ARTWORK", UI.SHAPE.bar, 1)
     local guard = SIG.guard.line
     fill:SetVertexColor(guard[1], guard[2], guard[3], 1)
     fill:SetPoint("TOPLEFT", r.track, "TOPLEFT", 0, 0)
@@ -352,4 +350,4 @@ end
 -- For the light (PullLight.lua: Rebuild, the tick) and the options page's sample (PullLightPage.lua).
 PL.FillList, PL.UpdateRows, PL.BuildSampleRow = FillList, UpdateRows, BuildSampleRow
 sh.SAMPLE, sh.ClassIconPath = SAMPLE, ClassIconPath
-sh.LIST_ICON, sh.BADGE, sh.NAME_X, sh.BAR_TEX = LIST_ICON, BADGE, NAME_X, BAR_TEX
+sh.LIST_ICON, sh.BADGE, sh.NAME_X = LIST_ICON, BADGE, NAME_X

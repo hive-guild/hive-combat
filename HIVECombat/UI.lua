@@ -116,6 +116,9 @@ UI.WORDMARK = WORDMARK
 local SHAPE = {
     dungeon  = SHAPE_DIR .. "scholomance.tga",
     circle   = SHAPE_DIR .. "circle.tga",
+    ring     = SHAPE_DIR .. "ring.tga",
+    housing  = SHAPE_DIR .. "housing.tga",
+    bar      = SHAPE_DIR .. "bar.tga",
     switch   = SHAPE_DIR .. "switch.tga",
     sheen    = SHAPE_DIR .. "sheen.tga",
     divider  = SHAPE_DIR .. "divider.tga",
@@ -332,15 +335,22 @@ local function PaintBorder(edges, color, alpha)
 end
 UI.PaintBorder = PaintBorder
 
--- One small accent per control. Position and underline still convey selection
--- without colour, and hovering another choice never moves the underline.
+-- A missing texture can draw green regardless of its tint. Use the game's circle as
+-- a texture so PanelEnds can still crop each corner to its own quarter.
+function UI.SetShape(tex, path)
+    if tex:SetTexture(path) ~= false then return end
+    if path == SHAPE.circle and tex:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask") ~= false then
+        tex.hpCircleMask = true
+        return
+    end
+    -- Keep signals tintable and omit unavailable decoration.
+    local tintable = path == SHAPE.switch or path == SHAPE.circle or path == SHAPE.bar
+    Paint(tex, COLOR.white, tintable and 1 or 0)
+end
+
 function UI.Shape(parent, layer, path, sublevel)
     local tex = UI.Unsnap(parent:CreateTexture(nil, layer, nil, sublevel or 0))
-    if tex:SetTexture(path) == false then
-        -- A newly installed texture can be unavailable until the next client start.
-        local control = path == SHAPE.switch or path == SHAPE.circle
-        Paint(tex, COLOR.white, control and 1 or 0)
-    end
+    UI.SetShape(tex, path)
     return tex
 end
 
@@ -397,7 +407,7 @@ end
 function UI.SetupChoice(b, pageTab)
     b.pageTab = pageTab == true
     if pageTab then
-        b.fill:SetTexture(SHAPE.sheen)
+        UI.SetShape(b.fill, SHAPE.sheen)
         b.fill:SetTexCoord(0, 1, 1, 0)
     end
     local mark = Fill(b, "ARTWORK", COLOR.lit, 1, 1)
@@ -773,7 +783,9 @@ end
 -- round: without its ground, for the round button on the minimap.
 function UI.SetBrandIcon(tex, round)
     UI.Unsnap(tex)
-    if not (round and BrandTexture(tex, "minimap")) then BrandTexture(tex, "icon") end
+    if not (round and BrandTexture(tex, "minimap")) and not BrandTexture(tex, "icon") then
+        tex:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+    end
     tex:SetTexCoord(0, 1, 0, 1)
 end
 
@@ -1218,11 +1230,10 @@ end
 function UI.Divider(parent, color, alpha, sublevel)
     local c = color or COLOR.line
     local a = alpha ~= nil and alpha or (c[4] or 1)
-    local t = sublevel ~= nil and parent:CreateTexture(nil, "ARTWORK", nil, sublevel) or parent:CreateTexture(nil, "ARTWORK")
-    t:SetTexture(SHAPE.divider)
+    local t = UI.Shape(parent, "ARTWORK", SHAPE.divider, sublevel)
     t:SetVertexColor(c[1], c[2], c[3], a)
     t:SetHeight(1)
-    return UI.Unsnap(t)
+    return t
 end
 
 -- Combat frames stay clipped to the sample area. The photo sits on the
@@ -1251,10 +1262,9 @@ end
 
 -- Subtle inner icon depth shadow + top catchlight using Media/Shapes/vignette.tga (sits over icon ARTWORK, under OVERLAY text/chips).
 function UI.IconVignette(parent, anchor, sublevel)
-    local v = parent:CreateTexture(nil, "ARTWORK", nil, sublevel ~= nil and sublevel or 1)
-    v:SetTexture(SHAPE.vignette)
+    local v = UI.Shape(parent, "ARTWORK", SHAPE.vignette, sublevel or 1)
     v:SetAllPoints(anchor or parent)
-    return UI.Unsnap(v)
+    return v
 end
 
 -- The material: the key line all round, the obsidian ink inside it (alpha by kind: UI.INK_ALPHA), optionally the
@@ -1280,13 +1290,11 @@ function UI.Slab(frame, opts)
         slab.rule = rule
     end
     if opts.sheen then
-        local sheen = frame:CreateTexture(nil, "BACKGROUND", nil, sub + 3)
-        sheen:SetTexture(SHAPE.sheen)
+        local sheen = UI.Shape(frame, "BACKGROUND", SHAPE.sheen, sub + 3)
         sheen:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
         sheen:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
         local sa = type(opts.sheen) == "number" and opts.sheen or (opts.sheenAlpha or 1)
         sheen:SetVertexColor(1, 1, 1, sa)
-        UI.Unsnap(sheen)
         slab.sheen = sheen
     end
     local edgeTone
@@ -1300,8 +1308,7 @@ function UI.Slab(frame, opts)
     end
     local glowAlpha = opts.edgeGlowAlpha or 1
     if opts.edgeGlow then
-        local glow = frame:CreateTexture(nil, "BACKGROUND", nil, sub + 4)
-        glow:SetTexture(SHAPE.glowEdge)
+        local glow = UI.Shape(frame, "BACKGROUND", SHAPE.glowEdge, sub + 4)
         local gw = opts.edgeGlowW or (type(opts.edgeGlow) == "number" and opts.edgeGlow) or 48
         if slab.edge then
             glow:SetPoint("TOPLEFT", slab.edge, "TOPRIGHT", 0, 0)
@@ -1311,7 +1318,6 @@ function UI.Slab(frame, opts)
             glow:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
         end
         glow:SetWidth(gw)
-        UI.Unsnap(glow)
         if edgeTone then
             glow:SetVertexColor(edgeTone.line[1], edgeTone.line[2], edgeTone.line[3], glowAlpha)
         else

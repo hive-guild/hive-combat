@@ -2047,8 +2047,15 @@ local function ReadyDot(on)
     dot:SetSize(C.DOT, C.DOT)
     dot:SetPoint("BOTTOMLEFT", on, "BOTTOMLEFT", C.DOT_AT, C.DOT_AT)
     local t = dot:CreateTexture(nil, "OVERLAY")
-    t:SetTexture("Interface\\AddOns\\HIVECombat\\Media\\Shapes\\ready")
-    t:SetAllPoints()
+    if t:SetTexture("Interface\\AddOns\\HIVECombat\\Media\\Shapes\\ready") == false then
+        ns.UI.SetShape(t, ns.UI.SHAPE.circle)
+        local green = ns.UI.SIGNAL.run.line
+        t:SetVertexColor(green[1], green[2], green[3])
+        t:SetSize(8, 8)
+        t:SetPoint("CENTER")
+    else
+        t:SetAllPoints()
+    end
     ns.UI.Unsnap(t)
     dot:Hide()
     return dot

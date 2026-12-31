@@ -19,7 +19,6 @@ local ORDER, STATE_COLOR, SAMPLE, ROASTS, german = sh.ORDER, sh.STATE_COLOR, sh.
 local LIST_GAP, LIST_PAD = sh.LIST_GAP, sh.LIST_PAD
 local ROW_W, ROW_H, ROW_GAP = sh.ROW_W, sh.ROW_H, sh.ROW_GAP
 local CARD_W, CARD_H = sh.CARD_W, sh.CARD_H
-local DISC = sh.SHAPES .. "circle"
 local UI = ns.UI
 
 S.Text({
@@ -42,8 +41,7 @@ local function DrawIcon(parent, size)
     local gap = math.floor((size - 2 - 3 * lamp) / 4)
     local left = x + math.floor((w - lamp) / 2)
     for i, s in ipairs(ORDER) do
-        local dot = f:CreateTexture(nil, "ARTWORK")
-        dot:SetTexture(DISC)
+        local dot = UI.Shape(f, "ARTWORK", UI.SHAPE.circle)
         local k = s == "green" and 1 or 0.85
         local c = STATE_COLOR[s]
         dot:SetVertexColor(c[1] * k, c[2] * k, c[3] * k, 1)
@@ -157,7 +155,7 @@ S.Page({
                 local rowsH = #SAMPLE * (ROW_H + ROW_GAP) - ROW_GAP + 2 * LIST_PAD
                 panel:SetSize(ROW_W + 2 * LIST_PAD, rowsH)
                 -- The live list's material (PullLight.lua, Build): key, ink 0.94, the rule.
-                UI.Slab(panel, { alpha = 0.94, rule = true, sheen = true })
+                UI.Slab(panel, { alpha = 0.94, rule = true })
                 for n, e in ipairs(SAMPLE) do
                     local top = LIST_PAD + (n - 1) * (ROW_H + ROW_GAP)
                     PL.BuildSampleRow(panel, top, e)

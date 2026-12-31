@@ -73,8 +73,7 @@ local AMOUNT = { 1.00, 0.95, 0.84 }        -- the cards' amount colour (Display.
 -- German healer's name never runs into the head. Opaque (copies over each other look as one).
 local CARD_W, CARD_H = 360, 46
 local CARD_HOLD, BLINK_FOR = 4.5, 3.0
--- The mini light in the banner's slot: the housing 20 x 32 at 7/1 of the slot, lamps 8 (bezel 12,
--- bloom 14) at whole middles 17 / 7, 17, 27.
+-- The mini light in the banner's slot: the housing 20 x 32 at 7/1 of the slot, lamps 8 at 17 / 7, 17, 27.
 local MINI_X, MINI_Y, MINI_W, MINI_H, MINI_CX, MINI_CY, MINI_STEP = 7, 1, 20, 32, 17, 7, 10
 -- A pull: an own attack this long before the fight began. A swing may also come this long after (its event can
 -- follow the fight's), a spell only a moment after (a taunt as another's pull lands is no pull of one's own).
@@ -88,8 +87,7 @@ PL.ticket = ticket
 
 local function MiniLight(box)
     -- The card's icon: a small light, red lit, in the banner's slot (its key behind it).
-    local housing = box:CreateTexture(nil, "BACKGROUND", nil, 1)
-    housing:SetTexture(sh.HOUSING)
+    local housing = UI.Shape(box, "BACKGROUND", UI.SHAPE.housing, 1)
     housing:SetPoint("TOPLEFT", box, "TOPLEFT", MINI_X, -MINI_Y)
     housing:SetSize(MINI_W, MINI_H)
     for i, s in ipairs(ORDER) do

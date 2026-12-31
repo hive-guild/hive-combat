@@ -144,8 +144,6 @@ S.Text({
 -- ---------------------------------------------------------------------------------------------
 -- Measures, colours, levels.
 -- ---------------------------------------------------------------------------------------------
-local SHAPES = "Interface\\AddOns\\HIVECombat\\Media\\Shapes\\"
-local HOUSING, CIRCLE = SHAPES .. "housing", SHAPES .. "circle"
 -- The Signal design: the tokens of UI.lua, no palette of the light's own. A lamp and its edge
 -- in the signal's line, its word in the signal's text: PULL runs (emerald), SLOW is amber ("only just": not
 -- TWIST's gold, which means "press now"), STOP is ember. The tables are UI.SIGNAL's own: read, never written.
@@ -1343,19 +1341,15 @@ end
 -- Layers: an unlit disc on BORDER under the fight's shade (BORDER 7); a lit one on ARTWORK over it.
 local function Lamp(f, cx, cy, size, color, lit)
     local layer = lit and "ARTWORK" or "BORDER"
-    local keyRing = f:CreateTexture(nil, layer, nil, 0)
-    keyRing:SetTexture(CIRCLE)
+    local keyRing = UI.Shape(f, layer, UI.SHAPE.circle, 0)
     keyRing:SetVertexColor(0, 0, 0, 1)
     keyRing:SetSize(size + 2, size + 2)
     keyRing:SetPoint("CENTER", f, "TOPLEFT", cx, -cy)
-    UI.Unsnap(keyRing)
-    local disc = f:CreateTexture(nil, layer, nil, 1)
-    disc:SetTexture(CIRCLE)
+    local disc = UI.Shape(f, layer, UI.SHAPE.circle, 1)
     local k = lit and 1 or UNLIT
     disc:SetVertexColor(color[1] * k, color[2] * k, color[3] * k, 1)
     disc:SetSize(size, size)
     disc:SetPoint("CENTER", keyRing, "CENTER", 0, 0)
-    UI.Unsnap(disc)
     -- The layer it was drawn on, for /hc check's and the tests' look at the dim (the client keeps no such field).
     disc.hpLayer = layer
     return disc
@@ -2500,6 +2494,7 @@ function m.Check(_, add)
         .. (PL.why and PL.why ~= why and (" tick=" .. tostring(PL.why)) or ""))
     add("group=" .. TF(Grouped()) .. " instance=" .. tostring(InstanceKind()) .. " tanking=" .. TF(Tanking())
         .. " bigRaid=" .. TF(BigRaid()))
+    if light.base and light.base.lit.hpCircleMask == true then add("circle.tga unavailable: native mask") end
     -- Not wanted and not standing: the reason above says it all; the card's last decision still counts.
     if not (want or shownNow) then
         if PL.decided then
@@ -2608,8 +2603,8 @@ PL.share = {
     Db = Db, Locked = Locked, Call = Call, Read = Read, Saved = Saved,
     Present = Present, Usable = Usable, ManaUnder = ManaUnder, Gate = Gate, GateBool = GateBool,
     Solid = Solid, Text = Text, Box = Box, Lamp = Lamp, ClassColor = ClassColor,
-    SHAPES = SHAPES, STATE_COLOR = STATE_COLOR, STATE_TEXT = STATE_TEXT, LOOK = LOOK, DIM = DIM, ORDER = ORDER,
-    TAGS = TAGS, MANA = MANA, HOUSING = HOUSING,
+    STATE_COLOR = STATE_COLOR, STATE_TEXT = STATE_TEXT, LOOK = LOOK, DIM = DIM, ORDER = ORDER,
+    TAGS = TAGS, MANA = MANA,
     PAD = PAD, LAMP = LAMP, GAP = GAP, LIST_GAP = LIST_GAP, LIST_PAD = LIST_PAD, ROW_W = ROW_W, ROW_H = ROW_H,
     ROW_GAP = ROW_GAP,
 }

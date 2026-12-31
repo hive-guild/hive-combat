@@ -835,7 +835,7 @@ local function NewMessage(parent)
         -- Updating while the game is open can leave new textures unindexed.
         f.cardFade:SetColorTexture(1, 1, 1, 1)
         f.cardRule:SetColorTexture(1, 1, 1, 1)
-        if shape and shape.sheen then f.cardSheen:SetTexture(shape.sheen) end
+        if shape and shape.sheen then UI.SetShape(f.cardSheen, shape.sheen) end
     end
     f.cardEdge = f:CreateTexture(nil, "BORDER")
     f.cardEdge:SetColorTexture(1, 1, 1, 1)

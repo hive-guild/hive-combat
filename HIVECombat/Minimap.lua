@@ -189,13 +189,17 @@ local function Build()
     button:SetFrameLevel(map:GetFrameLevel() + 8)
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:RegisterForDrag("LeftButton")
-    local plate = button:CreateTexture(nil, "BACKGROUND")
-    plate:SetTexture(SHAPES .. "circle")
+    local function Shape(layer, name)
+        if ns.UI then return ns.UI.Shape(button, layer, ns.UI.SHAPE[name]) end
+        local tex = button:CreateTexture(nil, layer)
+        if tex:SetTexture(SHAPES .. name) == false then tex:SetColorTexture(0, 0, 0, 0) end
+        return tex
+    end
+    local plate = Shape("BACKGROUND", "circle")
     plate:SetAllPoints()
     plate:SetVertexColor(VOID[1], VOID[2], VOID[3], 0.96)
     button.plate = plate
-    local ring = button:CreateTexture(nil, "BORDER")
-    ring:SetTexture(SHAPES .. "ring")
+    local ring = Shape("BORDER", "ring")
     ring:SetAllPoints()
     ring:SetVertexColor(EDGE[1], EDGE[2], EDGE[3], 1)
     button.ring = ring
@@ -206,7 +210,8 @@ local function Build()
     local function Picture(round)
         if shown == round then return end
         shown = round
-        if ns.UI and ns.UI.SetBrandIcon then ns.UI.SetBrandIcon(icon, round) else icon:SetTexture(ICON) end
+        if ns.UI and ns.UI.SetBrandIcon then ns.UI.SetBrandIcon(icon, round)
+        elseif icon:SetTexture(ICON) == false then icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark") end
     end
     function button:Fit()
         local size = math.min(self:GetWidth() or 0, self:GetHeight() or 0)

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.11.5
+
+- If WoW can't load the lamp graphic, the **Pull Light** now uses a built-in circle so **SLOW** stays yellow and **STOP** stays red.
+- To clear green squares after updating, type `/reload`. If you're updating from 1.10.0 or earlier, restart WoW once.
+
+---
+
+- Kann WoW die Lampengrafik nicht laden, nutzt die **Pull-Ampel** jetzt einen Kreis aus dem Spiel. So bleibt **SLOW** gelb und **STOP** rot.
+- Siehst du nach dem Update grüne Kästchen, gib `/reload` ein. Wenn du von 1.10.0 oder älter kommst, starte WoW einmal neu.
+
 ## 1.11.4
 
 - Shaman: **RE-DROP TOTEM** and **TOTEM OUT OF RANGE** now tell you who is out of range, you or another melee.
