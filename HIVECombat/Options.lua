@@ -1046,7 +1046,7 @@ end
 
 WK.missed = { interruptCard = true, protTauntCard = true, warriorTauntCard = true, bearGrowlCard = true }
 WK.routine = { enabled = true, abilityCard = true, holyCues = true, windfury = true, twist = true, seals = true,
-    combatTimer = true, pullOpener = true, realLoot = true, raidMana = true,
+    combatTimer = true, pullOpener = true, realLoot = true, lootFeed = true, raidMana = true,
     consumables = true, trinketMenu = true, rdOn = true, endgameProcs = true, tankCDTimers = true,
     combatPotions = true, fearWard = true, xaShow = true, trinketDamageProcs = true }
 function WK.PauseReason(row, dim)
@@ -1162,6 +1162,7 @@ function WK.MeasureRow(item, dim, needs, previous, said, single, off, whole)
     local needed = main + (wide and descH + 4 or 0)
     local minimum = descH > 0 and WIN.HINT_H or WIN.ROW_H + (single and 8 or 0)
     local height = math.max(minimum, 4 * math.ceil((needed + ((descH > 0 or stacked) and 16 or 8)) / 4))
+    if item.low and height == WIN.ROW_H then height = math.min(height, 38) end
     local top = math.floor((height - needed) / 2)
     local textTop = top + (stacked and 0 or math.floor((main - block) / 2))
     local inputY = top + (stacked and (main - inputH / 2) or main / 2)
@@ -1733,7 +1734,7 @@ local function Bind(key, atTarget, panel)
         if (key == "globalScale" or key == "scale" or key == "twistScale" or key == "gearProcScale"
             or key == "tankCdScale" or key == "warningScale" or key == "bannerScale"
             or key == "combatTimerScale" or key == "combatTimerStyle" or key == "combatTimerTenths"
-            or key == "consumableScale" or key == "trinketScale" or key == "rdBarScale" or key == "pullScale" or key == "realScale") then
+            or key == "consumableScale" or key == "trinketScale" or key == "rdBarScale" or key == "pullScale" or key == "realScale" or key == "lootFeedScale") then
             if ns.PlaceAnchor then pcall(ns.PlaceAnchor) end
             ns.UI.Unlock.ReflowDocks()
             if ns.unlocked then pcall(ns.UI.Unlock.RefreshToolbar) end
@@ -1943,7 +1944,7 @@ local function Seconds(v) return (("%.1f s"):format(v):gsub("%.", L.NUMBER_DOT o
 WK.scaleForPage = {
     look = "twistScale", scale = "scale", combatGuard = "warningScale", combatTimer = "combatTimerScale",
     pull = "pullScale", pullOpener = "bannerScale", raidDebuffs = "rdBarScale", consumables = "consumableScale",
-    trinkets = "trinketScale", raidAssist = "gearProcScale", realLoot = "realScale",
+    trinkets = "trinketScale", raidAssist = "gearProcScale", realLoot = "realScale", lootFeed = "lootFeedScale",
 }
 
 -- A page's title in the title face, the switch of its module right behind it, its tabs at the right end or,
@@ -5036,13 +5037,15 @@ local function BuildScalePage(scalePage)
     end
     SliderRow(scalePage, "gearProcScale", L.MOD_GEAR, L.GEAR_PROC_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
     SliderRow(scalePage, "realScale", L.MOD_REAL, L.REAL_SCALE_TIP, 0.5, 2.0, 0.05, Percent, true)
+    SliderRow(scalePage, "lootFeedScale", L.MOD_LOOT, "", 0.5, 2.0, 0.05, Percent, true)
     -- A size of a module that is off is dimmed as the module is in the sidebar.
     local owner = { twistScale = "classDisplays", scale = "procModule", gearProcScale = "gearTimers", warningScale = "combatWarnings",
         pullScale = "pullLight", bannerScale = "pullOpener", combatTimerScale = "combatTimer", consumableScale = "consumables",
-        rdBarScale = "rdOn", trinketScale = "trinketMenu", realScale = "realLoot" }
+        rdBarScale = "rdOn", trinketScale = "trinketMenu", realScale = "realLoot", lootFeedScale = "lootFeed" }
     for _, item in ipairs(scalePage.items) do
         local def = ns.Modules.byKey[owner[rawget(item.frame, "setting") or ""] or ""]
         if def then item.frame.dimBy = function() return not ns.Modules.On(def) end end
+        item.low = true   -- up to nine rows in a column: with large text they stand 38 high, so that the page needs no scrolling
     end
 end
 

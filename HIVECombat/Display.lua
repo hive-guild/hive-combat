@@ -259,6 +259,7 @@ function ns.HouseFontRefresh()
     if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
     if ns.PullLight and ns.PullLight.root and ns.PullLight.Rebuild then pcall(ns.PullLight.Rebuild) end
     if ns.RealLoot and ns.RealLoot.RefreshFonts then pcall(ns.RealLoot.RefreshFonts) end
+    if ns.LootFeed and ns.LootFeed.RefreshFonts then pcall(ns.LootFeed.RefreshFonts) end
     if ns.Plates and ns.Plates.RefreshFonts then pcall(ns.Plates.RefreshFonts) end
     if ns.RaidAssist and ns.RaidAssist.RefreshFonts then pcall(ns.RaidAssist.RefreshFonts) end
     if ns.CombatGuard and ns.CombatGuard.RefreshFonts then pcall(ns.CombatGuard.RefreshFonts) end

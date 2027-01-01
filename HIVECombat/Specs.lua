@@ -3024,6 +3024,8 @@ function S.Resize(key)
         ns.RaidDebuffs.Apply()
     elseif key == "gearProcScale" then
         S.PlaceAnchor(S.anchors.endgameProc)
+    elseif key == "lootFeedScale" then
+        S.PlaceAnchor(S.anchors.lootFeed)
     elseif key == "dotScale" then
         S.PlaceAnchor(S.anchors.multiDotList)
     elseif key == "scale" or key == "pullScale" or key == "bannerScale" or key == "realScale"
@@ -3624,7 +3626,7 @@ local function Filtered(a)
         or (ns.WarningsOnly() and (a.key == "pullOpener" or a.key == "realLoot"))
 end
 
-local previewPhase = { pullLight = "before", pullOpener = "before", realLoot = "after" }
+local previewPhase = { pullLight = "before", pullOpener = "before", realLoot = "after", lootFeed = "after" }
 -- Show the selected phase at the real anchors for 6 s. Only an empty phase returns false: the
 -- menu can give feedback there without mistaking a lockdown or unlocked frames for empty settings.
 function S.Preview(phase)
@@ -5260,6 +5262,7 @@ S.FEATURES = {
     interrupts = { { "cards", "interruptCard" } },
     pull = { { "light", "pullLight" } },
     realLoot = { { "reminder", "realLoot" } },
+    lootFeed = { { "lines", "lootFeed" } },
     combatGuard = { { "guard", "combatGuard" } },
     endgameProcs = { { "procs", "endgameProcs" }, { "potions", "combatPotions" }, { "ward", "fearWard" } },
     pullOpener = { { "opener", "pullOpener" } },

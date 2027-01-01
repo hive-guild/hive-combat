@@ -38,6 +38,9 @@ local TEXTS = {
     MOD_REAL         = { "Undermine Reals", "Undermine Reals" },
     MOD_REAL_DESC    = { "A coin after bosses that still owe you a Real today.", "Eine Münze nach Bossen, die dir heute noch einen Real schulden." },
 
+    MOD_LOOT         = { "Loot", "Beute" },
+    MOD_LOOT_DESC    = { "What you just looted and what a vendor pays for it.", "Was du gerade gelootet hast und was ein Händler dafür zahlt." },
+
     MOD_ON           = { "On", "An" },
     MOD_OFF          = { "Off", "Aus" },
     MOD_PAUSED       = { "Paused", "Pausiert" },
@@ -90,6 +93,8 @@ local list = {
         terms = "procs potions & buffs ausrüstung gear equipment tränke & buffs trank raid assist raid tools" },
     { key = "realLoot", page = "realLoot", group = 3, title = "REAL", icon = "coins",
         terms = "undermine real reals reel reels coin münze loot beute" },
+    { key = "lootFeed", page = "lootFeed", group = 3, title = "LOOT", icon = "bag",
+        terms = "loot beute feed gold händler vendor preis price münzen coins items toast" },
 }
 M.list, M.byKey, M.byPage = list, {}, {}
 for _, def in ipairs(list) do

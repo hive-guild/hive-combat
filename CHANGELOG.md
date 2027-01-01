@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.0
+
+- New under Items: **Loot** shows what you just looted and what a vendor pays for it. Hover a line for the item's tooltip. While it is on, the game's loot pop-ups and the loot feeds of EllesmereUI and Naowh Forever stay hidden. Off by default.
+
+---
+
+- Neu unter Items: **Beute** zeigt, was du gerade gelootet hast und was ein Händler dafür zahlt. Mit der Maus auf einer Zeile siehst du den Tooltip des Items. Solange sie an ist, bleiben die Beute-Einblendungen des Spiels und die Anzeigen von EllesmereUI und Naowh Forever ausgeblendet. Ab Werk aus.
+
 ## 1.12.2
 
 - Freely placed displays now grow and shrink around their center. Docked displays stay together.

@@ -1106,7 +1106,7 @@ do
     -- The sidebar's symbols, the set HIVE Guild Tools uses (Lucide), in a texture of their own.
     local navNames = {
         "blades", "alert", "card", "ban", "timer", "hourglass", "light", "skull",
-        "food", "gem", "potion", "coins", "layout", "sound", "fine", "book",
+        "food", "gem", "potion", "coins", "layout", "sound", "fine", "book", "bag",
     }
     local navVariants = { 14, 15, 16, 17, 18, 20, 22, 24, 27, 30, 32 }
     local navIndex, navTiles = {}, {}
@@ -1148,7 +1148,7 @@ do
             for _, candidate in ipairs(variants) do
                 if math.abs(side - candidate) <= math.abs(side - native) then native = candidate end
             end
-            local tile, height = (nav and navTiles or tiles)[native], nav and 512 or 1024
+            local tile, height = (nav and navTiles or tiles)[native], 1024
             local left = 1 + id % tile.cols * tile.pitch
             local top = tile.top + math.floor(id / tile.cols) * tile.pitch
             tex:SetTexCoord(left / 256, (left + native) / 256, top / height, (top + native) / height)
@@ -1249,6 +1249,7 @@ UI.SCENES = {
     hyjal      = { file = SCENE_DIR .. "hyjal.blp",      x = 0.40, y = 0.6, dim = 0.24 },
     library    = { file = SCENE_DIR .. "library.blp",    x = 0.60, y = 1,   dim = 0.9 },
     maraudon   = { file = SCENE_DIR .. "maraudon.blp",   x = 0.50, y = 0.4, dim = 0.32 },
+    orgbank    = { file = SCENE_DIR .. "orgbank.blp",    x = 0.50, y = 0,   dim = 0.6 },
     stratholme = { file = SCENE_DIR .. "stratholme.blp", x = 0.60, y = 0.3, dim = 0.85 },
     study      = { file = SCENE_DIR .. "study.blp",      x = 0.60, y = 0.6, dim = 0.85 },
     ungoro     = { file = SCENE_DIR .. "ungoro.blp",     x = 0.45, y = 0.9, dim = 0.4 },
@@ -1267,7 +1268,7 @@ UI.SCENE_OF = {
     abilityCard = "hyjal", classExtras = "ashenvale",
     messages = "gahzrilla", itemProcs = "devilsaur", combatGuard = "stratholme", combatTimer = "ashenvale",
     pull = "valdrus", pullOpener = "valdrus", raidDebuffs = "gharalis",
-    consumables = "library", trinkets = "study", raidAssist = "ungoro", realLoot = "maraudon",
+    consumables = "library", trinkets = "study", raidAssist = "ungoro", realLoot = "maraudon", lootFeed = "orgbank",
     look = "balnazzar", placement = "gharalis", scale = "devilsaur",
 }
 -- Its picture on a texture of the given size: cut, never stretched.
