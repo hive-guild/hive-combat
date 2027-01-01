@@ -2345,7 +2345,14 @@ local function UntouchedPos(kx, ky, key)
     if ns.LayoutAuto(kx, ky, key) then return true end
     local db = ns.db
     if not (db and ns.FRESH and not ns.LayoutDocked(key)) then return false end
-    return ns.FRESH[kx] ~= nil and db[kx] == ns.FRESH[kx] and db[ky] == ns.FRESH[ky]
+    local x, y = ns.FRESH[kx], ns.FRESH[ky]
+    if not (x and y and db[kx] and db[ky]) then return false end
+    if db[kx] == x and db[ky] == y then return true end
+    -- A size edit changes the saved units of a fresh position. It must
+    -- still leave room for the Ability Card, also after a setup import.
+    local a = S.anchors[key]
+    local size = ns.GlobalScale() * (db[a and a.scaleKey or "twistScale"] or 1)
+    return math.abs(db[kx] * size - x) < .005 and math.abs(db[ky] * size - y) < .005
 end
 
 -- What was put somewhere by hand is drawn wholly on the screen, with all that hangs on it, wherever its numbers say: bigger than it
@@ -2792,8 +2799,8 @@ S.AnchorPlace = AnchorPlace
 -- chosen scale on a free part of the screen. Solve for the same centre
 -- when saving the anchor and when reading its scale back after a reload.
 local centreFrames = { combatTimer = true, realLoot = true, pullLight = true, pullOpener = true }
-local function FreeScale(a, sx, sy)
-    local scale = ns.ElementScale(a.scaleKey)
+local function FreeScale(a, sx, sy, requested)
+    local scale = requested or ns.ElementScale(a.scaleKey)
     if not S.FitsItself(a.key) then return scale end   -- with another one beside it: they make room together (S.KeepIn)
     local w, h = UIParent:GetWidth(), UIParent:GetHeight()
     if not (Plain(w) and type(w) == "number" and w >= 480 and Plain(h) and type(h) == "number" and h >= 320) then return scale end
@@ -2813,6 +2820,86 @@ end
 -- Whether a frame is drawn as small as it takes to be on the screen where it stands: the four of the middle while they stand alone,
 -- and the item bar with its rows, also beside another one.
 function S.FitsItself(key) return key == "consumables" or centreFrames[key] == true and not ns.LayoutDocked(key) end
+
+-- Only interactive size edits keep the existing screen centres. A setup or
+-- full reset already carries coordinates in the units of its own scales.
+function S.SetHUDScale(key, value)
+    local db = ns.db
+    local old = db[key]
+    if old == value then return end
+    if not key:match("Scale$") then return ns.SetOption(key, value) end
+    local all, ratio = key == "globalScale", old / value
+    local tiles = all or key == "twistScale"
+    local function placed(t, x, y)
+        if not (t[x] and t[y]) or t.layoutV3 and t[x] == ns.DEFAULTS[x] and t[y] == ns.DEFAULTS[y] then return false end
+        -- With an Ability Card the start layout reserves space for the
+        -- extra row. A reset can select it at any combination of sizes.
+        if t[x] == ns.FRESH[x] and t[y] == ns.FRESH[y] and ns.AbilityCard then
+            if (x == "tx" or x == "holySpellsDockX") and ns.AbilityCard.IsEnabled("PALADIN") then return false end
+            if (x == "specHintX" or x == "endgameProcX") and ns.AbilityCard.IsEnabled() then return false end
+        end
+        return true
+    end
+    local function resize(t)
+        local function keep(x, y, a, factor)
+            if not placed(t, x, y) then return end
+            local by = factor or ratio
+            if a and a.ResizeRatio and t == db and db.layoutV3 then
+                by = a.ResizeRatio(ratio)
+            elseif a and centreFrames[a.key] and t == db and db.layoutV3 then
+                -- A free timer near the edge may fit at less than the requested size.
+                local was = FreeScale(a)
+                local want = ns.ElementScale(a.scaleKey) / ratio
+                by = was / FreeScale(a, t[x] * was, t[y] * was, want)
+            end
+            t[x], t[y] = t[x] * by, t[y] * by
+            if ns.FRESH[x] and ns.FRESH[y] and math.abs(t[x] - ns.FRESH[x]) < 1e-8 and math.abs(t[y] - ns.FRESH[y]) < 1e-8 then
+                t[x], t[y] = ns.FRESH[x], ns.FRESH[y]
+            end
+        end
+        local column = t == db and ns.ShamanColumnScale
+        local was = column and (tiles or key == "warningScale") and column()
+        local px, py = t.tx, t.ty
+        local auto = t == db and not placed(t, "tx", "ty") and (tiles or key == "warningScale")
+        if auto then px, py = S.MainPlace("PALADIN", true) end
+        if tiles then
+            for class in pairs(S.MAIN_TILES) do
+                local x, y = S.MainKeys(class)
+                keep(x, y)
+            end
+        end
+        for name, a in pairs(S.anchors) do
+            local affected = all or key == (a.scaleKey or "twistScale")
+            if affected and not S.IsMainTile(name) then keep(name .. "X", name .. "Y", a) end
+        end
+        if t == db then ns.SetOption(key, value) end
+        if was or all or key == "warningScale" then
+            local by = was and was / column() or ratio
+            keep("remX", "remY", nil, by)
+            keep("coverX", "coverY", nil, by)
+            keep("shieldX", "shieldY", nil, by)
+        end
+        local tx, ty = t.tx, t.ty
+        if auto then tx, ty = S.MainPlace("PALADIN", true) end
+        for name in pairs(S.REL_TILES) do
+            local a = S.anchors[name]
+            local affected = a and (all or key == (a.scaleKey or "twistScale"))
+            if a and (tiles or affected) and px and py then
+                local x, y = name .. "DX", name .. "DY"
+                -- The two Protection fields use offsets from the Paladin.
+                -- LOW MANA has its own size, independent of the tile.
+                if placed(t, x, y) or a.scaleKey and t[x] and t[y] and placed(t, "tx", "ty") then
+                    local ox, oy = S.RelativeOrigin(a, px, py)
+                    local nx, ny = S.RelativeOrigin(a, tx, ty)
+                    local by = affected and ratio or 1
+                    t[x], t[y] = (ox + t[x]) * by - nx, (oy + t[y]) * by - ny
+                end
+            end
+        end
+    end
+    resize(db)
+    if ns.CanRestoreLayout() then resize(db.layoutBackup) end
+end
 
 -- Moving an automatic warning out of the column restores its chosen size.
 -- Convert the destination with that size, even before writing either axis.

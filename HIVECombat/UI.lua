@@ -573,10 +573,9 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Tooltips, buttons, header chrome & safe dragging
 -- ---------------------------------------------------------------------------------------------
--- Controls use the menu accent. General and minimap titles keep their gold.
+-- Tooltip headings share one gold, independent of the menu hover colour.
 UI.TIP = {
     title = COLOR.goldText,
-    control = COLOR.menuHover,
     text  = COLOR.text,
     hint  = COLOR.dim,
     warn  = SIGNAL.miss.text,
@@ -612,7 +611,7 @@ local function ShowTip(owner, title, tip, paused)
     if not ((tip or paused) and tt) then return end
     tt:SetOwner(owner, "ANCHOR_RIGHT", 6, 0)
     if tt.ClearLines then tt:ClearLines() end
-    UI.TipTitle(tt, title, "control")
+    UI.TipTitle(tt, title)
     if paused then UI.TipLine(tt, paused, "warn") end
     if tip and tip ~= "" then UI.TipLine(tt, tip) end
     tt:Show()
@@ -639,7 +638,7 @@ function UI.ShowItemTip(owner, title, fill, lines)
     if fill then ok, shown = pcall(fill, tt) end
     if not (ok and ns.Plain(shown) and shown == true) then
         if tt.ClearLines then tt:ClearLines() end
-        UI.TipTitle(tt, title, "control")
+        UI.TipTitle(tt, title)
     end
     for i = 1, math.min(UI.ITEM_TIP_LINES, #lines) do UI.TipLine(tt, lines[i][1], lines[i][2]) end
     tt:Show()
@@ -3327,7 +3326,7 @@ do
         if not (item and item.scaleKey and ns.db) then return end
         local cur = tonumber(ns.db[item.scaleKey]) or 1
         local nextVal = math.floor(math.max(0.5, math.min(2.0, cur + delta)) * 20 + 0.5) / 20
-        ns.SetOption(item.scaleKey, nextVal)
+        ns.Specs.SetHUDScale(item.scaleKey, nextVal)
         if ns.PlaceAnchor then pcall(ns.PlaceAnchor) end
         if ns.Specs and ns.Specs.OnOption then pcall(ns.Specs.OnOption, item.scaleKey) end
         if ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
@@ -3335,7 +3334,7 @@ do
         if ns.MeleeRange and ns.MeleeRange.Place then pcall(ns.MeleeRange.Place) end
         if ns.Reminders and ns.Reminders.Refresh then pcall(ns.Reminders.Refresh) end
         if ns.OptionsChanged then pcall(ns.OptionsChanged) end
-        U.PropagateDocks(item.key)
+        U.ReflowDocks()
         U.RefreshToolbar()
     end
 
@@ -3586,6 +3585,7 @@ do
         local item = Current(key)
         if not (item and ns.db) then return false end
         Unlink(key)
+        if item.scaleKey then ns.Specs.SetHUDScale(item.scaleKey, ns.FreshOf(item.scaleKey)) end
         if type(item.resetPos) == "function" then
             pcall(item.resetPos)
         else

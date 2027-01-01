@@ -1040,6 +1040,8 @@ function H.RemScale()
     return H.FitRemScale(scale, H.RemRoom())
 end
 
+ns.ShamanColumnScale = H.RemScale
+
 function ns.ShamanColumnWidth()
     if not ns.LayoutAuto("remX", "remY", "shamanReminders") then return end
     local width, edge = H.RemRoom()

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.12.2
+
+- Freely placed displays now grow and shrink around their center. Docked displays stay together.
+- Gold headings make tooltips easier to scan in the settings.
+
+---
+
+- Beim Vergrößern und Verkleinern bleibt die Mitte frei platzierter Anzeigen an ihrem Platz. Angedockte Anzeigen bleiben zusammen.
+- In den Einstellungen heben sich die Überschriften der Tooltips jetzt in Gold vom übrigen Text ab.
+
 ## 1.12.1
 
 - Class tiles are 5% smaller. The new 100% matches the old 95%. Tiles you moved stay in place.

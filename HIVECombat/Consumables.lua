@@ -2226,6 +2226,14 @@ local anchor = S.Anchor("consumables", L.CONS_ANCHOR, C.DEFAULT_X, C.DEFAULT_Y, 
 anchor.module = m
 anchor.scaleKey = "consumableScale"
 anchor.enabled = function() return Enabled() end
+-- The bar can wrap or fit at a different scale on either side of a
+-- resize. Keep its actual centre until the new rows have been measured.
+function anchor.ResizeRatio(ratio)
+    if not Enabled() or ns.LayoutDocked(anchor.key) then return ratio end
+    st.resizing = true
+    return ratio * S.AnchorScale(anchor) / ns.ConsumableScale()
+end
+
 anchor.OnPin = function(sx, sy, dragged)
     local info, db = st.layoutInfo, Db()
     if not (info and db.layoutV3 and (info.flow or anchor.scaleCap)) then return end
@@ -4234,6 +4242,12 @@ function ux.FitBounds(layout, scale)
                 return bounds
             end
         end
+        if st.resizing and bounds.dx * scale < bounds.width and bounds.dy * scale < bounds.height then
+            -- Reserve the fixed screen offset before fitting the buttons.
+            bounds.width, bounds.height = bounds.width - bounds.dx * scale, bounds.height - bounds.dy * scale
+            bounds.dx, bounds.dy = 0, 0
+            bounds.resizing = true
+        end
         if db.consumablesWrap ~= layout then return bounds end
     end
     local top = h / 2 - math.min(144, h / 4)
@@ -4577,6 +4591,11 @@ function ux.LayoutBar(bar, slots)
             gridCap, area = ux.ScaleLimit(barW, barH, bounds)
             if gridCap < requested then cap = gridCap end
         end
+        if bounds and bounds.resizing and cap and cap > 0 and cap < requested then
+            local db = Db()
+            db.consumablesX, db.consumablesY = db.consumablesX * requested / cap, db.consumablesY * requested / cap
+        end
+        st.resizing = nil
         anchor.scaleCap, anchor.fitArea = cap, area
         anchor.w, anchor.h = barW, barH
         if anchor.frame then anchor.frame:SetSize(barW, barH) end
@@ -4653,7 +4672,7 @@ RebuildBar = function()
         if st.quickBind then ux.SetQuickBind(false, false) end
         ApplySlotBindings(nil)
         st.barSlots = nil
-        anchor.scaleCap, anchor.fitArea = nil, nil
+        anchor.scaleCap, anchor.fitArea, st.resizing = nil, nil, nil
         st.layoutInfo = nil
         st.noDropBandRects = nil
         if ui.bar then ui.bar:Hide() end

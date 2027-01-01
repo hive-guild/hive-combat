@@ -1698,7 +1698,7 @@ local function Bind(key, atTarget, panel)
         return ns.db[key]
     end
     local function set(value)
-        ns.SetOption(key, value)
+        if panel and panel.key == "scale" then ns.Specs.SetHUDScale(key, value) else ns.SetOption(key, value) end
         if WK.TWINS[key] then ns.SetOption(WK.TWINS[key], value)
         elseif WK.missed[key] and value == true and ns.db and ns.db.missCards == false then ns.SetOption("missCards", true) end
         local live = panel and panel:IsVisible() and not CombatLocked()
