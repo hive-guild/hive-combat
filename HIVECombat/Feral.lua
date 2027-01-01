@@ -189,41 +189,41 @@ FL.state = st
 -- ---------------------------------------------------------------------------------------------
 -- Dual native UnitPowerPercent step curves: Energy <= cap AND Mana >= min.
 -- ---------------------------------------------------------------------------------------------
-local energyCurve, energyCap, manaCurve, manaFloor
+local energyCurve, energyCap, manaCurve, manaFloor, highEnergy, lowMana
+local function Threshold(at, low, high)
+    local c = _G.C_CurveUtil.CreateCurve()
+    c:SetType(_G.Enum.LuaCurveType.Step)
+    c:AddPoint(0, at > 0 and low or high)
+    if at > 0 and at < 1 then c:AddPoint(at, high) end
+    c:AddPoint(1, high)
+    return c
+end
 local function StepCurves(eCap, mMin)
     local util = _G.C_CurveUtil
     local step = _G.Enum and _G.Enum.LuaCurveType and _G.Enum.LuaCurveType.Step
     if not (util and type(util.CreateCurve) == "function" and step) then return nil, nil, "no C_CurveUtil" end
-    if not (energyCurve and energyCap == eCap) then
-        local ok, cv = pcall(function()
-            local c = util.CreateCurve()
-            c:SetType(step)
-            c:AddPoint(0, 1)
-            c:AddPoint(eCap, 1)
-            c:AddPoint(math.min(1, eCap + 0.001), 0)
-            c:AddPoint(1, 0)
-            return c
-        end)
-        if not ok then return nil, nil, "energy curve refused" end
-        energyCurve, energyCap = cv, eCap
+    if energyCap ~= eCap then
+        local at = math.min(1, eCap + 0.001)
+        local ok, cv = pcall(Threshold, at, 1, 0)
+        local other, inverse = pcall(Threshold, at, 0, 1)
+        if not (ok and other) then return nil, nil, "energy curve refused" end
+        energyCurve, highEnergy, energyCap = cv, inverse, eCap
     end
-    if not (manaCurve and manaFloor == mMin) then
-        local ok, cv = pcall(function()
-            local c = util.CreateCurve()
-            c:SetType(step)
-            c:AddPoint(0, mMin <= 0 and 1 or 0)
-            if mMin > 0 then c:AddPoint(mMin, 1) end
-            c:AddPoint(1, 1)
-            return c
-        end)
-        if not ok then return nil, nil, "mana curve refused" end
-        manaCurve, manaFloor = cv, mMin
+    if manaFloor ~= mMin then
+        local ok, cv = pcall(Threshold, mMin, 0, 1)
+        local other, inverse = pcall(Threshold, mMin, 1, 0)
+        if not (ok and other) then return nil, nil, "mana curve refused" end
+        manaCurve, lowMana, manaFloor = cv, inverse, mMin
     end
     return energyCurve, manaCurve
 end
 
 local function HideShift(t, why)
-    if t._shiftZero ~= true then t.shiftReadyWrap:SetAlpha(0); t._shiftZero = true end
+    if t._shiftZero ~= true then
+        t.shiftReadyWrap:SetAlpha(0)
+        if t.shredLow then t.shredLow:SetAlpha(1); t.shredHigh:SetAlpha(0) end
+        t._shiftZero = true
+    end
     st.shiftWhy = why
     if S.inCombat then Say("shift", why) end
 end
@@ -246,6 +246,17 @@ local function ApplyShiftGates(t, preCat, preReady)
     if not (okE and okM) then return HideShift(t, "power refused") end
     if not (pcall(t.shiftEnergyWrap.SetAlpha, t.shiftEnergyWrap, eVal) and pcall(t.shiftManaWrap.SetAlpha, t.shiftManaWrap, mVal)) then
         return HideShift(t, "alpha refused")
+    end
+    -- With SHIFT ready, a free SHRED may light the card in exactly two
+    -- disjoint cases: low mana, or enough mana with energy above the cap.
+    if t.shredLow and t.gateGlowKind == "proc" then
+        local okL, low = pcall(get, "player", power.Mana or 0, false, lowMana)
+        local okH, high = pcall(get, "player", power.Energy or 3, false, highEnergy)
+        if okL and okH then
+            pcall(t.shredLow.SetAlpha, t.shredLow, low)
+            pcall(t.shredMana.SetAlpha, t.shredMana, mVal)
+            pcall(t.shredHigh.SetAlpha, t.shredHigh, high)
+        end
     end
     t._shiftZero = false
     t.shiftReadyWrap:SetAlpha(1)
@@ -290,6 +301,7 @@ local function AttachClearcasting(t)
         S.PlacePlaque(wrap, t.parent)
         wrap:SetSize(S.CARD.W, S.CARD.HEAD)
         wrap:SetFrameLevel(t.parent:GetFrameLevel() + 8)
+        wrap:SetAlpha(0)
         wrap:Show()
         local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
         box:SetSize(1, 1)
@@ -302,13 +314,20 @@ local function AttachClearcasting(t)
             initializeFrame = function(b)
                 b:SetSize(1, 1)
                 b:EnableMouse(false)
-                local face, okTime, okBar = S.BindTimedPlaque(b, wrap, "SHRED", "twist", { over = "picture", picture = "shred" })
+                local _, okTime, okBar = S.BindTimedPlaque(b, wrap, "SHRED", "twist", { over = "picture", picture = "shred" })
                 st.oomTime, st.oomBar = okTime, okBar
-                S.GateGlow(t, face, b, t.main, t.main:GetFrameLevel() + 3)
             end,
         })
         if added == false then error("group refused") end
         box:Show()
+        if not S.CARD.ROW then
+            local mana = CreateFrame("Frame", nil, wrap)
+            mana:SetAllPoints(wrap)
+            local low = S.AuraGlow(t, wrap, ids)
+            local high = S.AuraGlow(t, mana, ids)
+            low:SetAlpha(1)
+            t.shredLow, t.shredMana, t.shredHigh = low, mana, high
+        end
         t.oomWrap, t.oomBox = wrap, box
     end)
     if not ok then

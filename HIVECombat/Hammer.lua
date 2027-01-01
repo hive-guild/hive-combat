@@ -312,14 +312,13 @@ local function Face(tile, spell)
     end
     -- Over the sweep, so that a cooling spell's rim would never lie under it (only a ready one is lit).
     local kit = ns.Twist and ns.Twist.Kit
-    if kit and kit.Glow then
+    if kit and kit.Rim then
         local holder = CreateFrame("Frame", nil, tile)
-        holder:SetAllPoints(tile)
+        holder:SetAllPoints(tile.icon)
         holder:SetFrameLevel((cooldown and cooldown:GetFrameLevel() or tile:GetFrameLevel()) + 1)
-        local s = Size()
-        local _, pick = kit.Glow(holder, nil, s, s, nil, true)
-        pick("none", "gold")
-        tile.rim = pick
+        tile.rim = kit.Rim(holder, 1, 0)
+        tile.rim.Paint(ns.Twist.GLOW_COLORS.gold)
+        tile.rim.Show(false)
     end
     tile:Hide()
 end
@@ -333,7 +332,7 @@ local function PhysicalHeight()
     return false
 end
 
-local function Inset(tile, physical)
+local function EdgeWidth(tile, physical)
     local inset = 1
     local okE, effective = pcall(tile.GetEffectiveScale, tile)
     if physical == nil then physical = PhysicalHeight() end
@@ -346,11 +345,20 @@ local function Inset(tile, physical)
             if inset < 1 then inset = 1 end
         end
     end
+    return inset
+end
+local function Inset(tile, inset)
     if tile.hpInset ~= inset then
         tile.hpInset = inset
         tile.icon:ClearAllPoints()
         tile.icon:SetPoint("TOPLEFT", inset, -inset)
         tile.icon:SetPoint("BOTTOMRIGHT", -inset, inset)
+        if tile.rim then
+            -- The gold sits just inside the black edge. Keep both at least one pixel wide.
+            for i = 1, 4 do
+                if i <= 2 then tile.rim[i]:SetHeight(inset) else tile.rim[i]:SetWidth(inset) end
+            end
+        end
     end
 end
 
@@ -363,7 +371,7 @@ local function Look(tile, ready)
     local v = ready and 1 or WAIT_SHADE
     tile.icon:SetVertexColor(v, v, v)
     tile.icon:SetAlpha(1)
-    if tile.rim then tile.rim(ready and "rim" or "none", "gold") end
+    if tile.rim then tile.rim.Show(ready) end
     tile.hpReady, tile.hpShade, tile.hpLit = ready, v, (ready and tile.rim) and "rim" or "none"
 end
 
@@ -725,7 +733,9 @@ end
 
 -- Reusable buffers for MaskedSpell and Refresh to keep cooldown/target ticks allocation-free.
 local maskState, maskOom, maskRank, maskNow, maskForce, maskAllSwept
+local maskInset
 local function PrepareMaskedFace(face)
+    Inset(face, maskInset)
     local ready = maskState == "ready" and not maskOom
     if face.hpReady ~= ready then
         Look(face, ready)
@@ -750,7 +760,7 @@ local planBuf, slotOfBuf, sureBuf, maskedBuf, leftBuf, rightBuf = {}, {}, {}, {}
 
 -- The two public cells have the same artwork. Only the native viewport knows
 -- which one, if either, is visible to the player. Each spell owns its own sweep.
-local function MaskedSpell(spell, kind, rank, state, oom, now, force, s, side, offset, yOff, scale, freeAnchor, rowMx, rowMy, rowLift)
+local function MaskedSpell(spell, kind, rank, state, oom, now, force, s, side, offset, yOff, scale, freeAnchor, rowMx, rowMy, rowLift, physical)
     if not state then return false end
     if not (C_Spell and type(C_Spell.GetSpellCooldownDuration) == "function") then return false end
     if spell.mask == nil then
@@ -765,7 +775,8 @@ local function MaskedSpell(spell, kind, rank, state, oom, now, force, s, side, o
     local view = spell.mask
     if not view then return false end
     local rMx, rMy, rLift, moved = Place(view.frame, s, side, offset, yOff, scale, freeAnchor, rowMx, rowMy, rowLift, view)
-    if not moved and not force and view.fed and view.revision == targetRevision and view.w == s and view.h == s
+    maskInset = EdgeWidth(view.frame, physical)
+    if not moved and not force and view.inset == maskInset and view.fed and view.revision == targetRevision and view.w == s and view.h == s
         and spell._maskState == state and spell._maskOom == oom and spell._maskRank == rank
         and (state == "ready" or spell._maskAllSwept == true) then
         return true, rMx, rMy, rLift
@@ -776,6 +787,7 @@ local function MaskedSpell(spell, kind, rank, state, oom, now, force, s, side, o
     local allSwept = maskAllSwept
     maskState, maskOom, maskRank, maskNow, maskForce, maskAllSwept = nil, nil, nil, nil, nil, nil
     if drawn then
+        view.inset = maskInset
         spell._maskState, spell._maskOom, spell._maskRank, spell._maskAllSwept = state, oom, rank, allSwept
     else
         spell._maskState = nil
@@ -947,8 +959,9 @@ function Refresh(update, fresh)
         if show and not tile then tile = Build(spell) end
         if masked then
             local side, offset, yOff = SlotPos(slotOf[i] or (slotIdx + 1), visibleTotal, s, dockMode)
+            if physH == nil then physH = PhysicalHeight() end
             local ok, drawn, rMx, rMy, rLift = pcall(MaskedSpell, spell, kind, rank, state, oom, now, scope ~= nil,
-                s, side, offset, yOff, scale, freeAnchor, rowMx, rowMy, rowLift)
+                s, side, offset, yOff, scale, freeAnchor, rowMx, rowMy, rowLift, physH)
             if ok and rMx ~= nil then hasRowPlace, rowMx, rowMy, rowLift = true, rMx, rMy, rLift end
             spell.native = ok and (drawn and "drawn" or "hidden") or ("refused:" .. tostring(drawn):sub(1, 20))
             if ok and drawn then
@@ -994,7 +1007,7 @@ function Refresh(update, fresh)
                 end
                 Place(tile, s, side, offset, yOff, scale, freeAnchor, rowMx, rowMy, rowLift)
                 if physH == nil then physH = PhysicalHeight() end
-                Inset(tile, physH)
+                Inset(tile, EdgeWidth(tile, physH))
                 local slot = slotOf[i] or slotIdx
                 banded = banded + 1
                 if not firstSlot or slot < firstSlot then firstSlot, bandFirst = slot, tile end
@@ -1174,7 +1187,7 @@ function M.Refit(group)
         local tile = rawget(group, SPELLS[i].key)
         if type(tile) == "table" and rawget(tile, "icon") then
             if physH == nil then physH = PhysicalHeight() end
-            Inset(tile, physH)
+            Inset(tile, EdgeWidth(tile, physH))
         end
     end
 end
@@ -1197,7 +1210,7 @@ function M.Sample(parent)
             Face(tile, spell)
             tile:SetSize(s, s)
             tile:SetPoint("LEFT", group, "LEFT", x, 0)
-            Inset(tile)
+            Inset(tile, EdgeWidth(tile))
             local ready = spell.key ~= "exorcism"
             Look(tile, ready)
             if not ready and tile.cooldown then pcall(tile.cooldown.SetCooldown, tile.cooldown, GetTime() - 5, 15) end

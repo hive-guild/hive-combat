@@ -301,12 +301,12 @@ local function BuildMaelstromGate(t, groupName, wordText, ids)
                 face:SetAllPoints(gate)
                 S.HeadFill(face, K.PLAQUES.twist, wordText, "picture")
                 S.HeadPicture(face, "lightningBolt")
-                S.GateGlow(t, face, b, t.main, face:GetFrameLevel() + 1)
                 b:SetApplicationBar(gate, { minApplications = 5, maxApplications = 5 })
             end
         end,
     })
     if added == false then error("group refused") end
+    S.StackGlow(t, wrap, ids, 5)
     box:Show()
     return wrap, box
 end
@@ -491,11 +491,8 @@ local function BuildFlameGate(t, ids)
     face:SetSize(S.CARD.W, S.CARD.HEAD)
     S.HeadFill(face, S.Kit().PLAQUES.twist, "SHOCK", "picture")
     S.HeadPicture(face, "flameShock")
-    local at = CreateFrame("Frame", nil, face, "DisableUntrustedLayoutScriptsTemplate")
-    at:SetPoint("TOPLEFT", face, "TOPLEFT", 0, 0)
-    at:SetSize(S.CARD.W, S.CARD.H)
-    at.hpW, at.hpF = S.CARD.W, S.CARD.FIELD
-    S.GateGlow(t, face, nil, at, face:GetFrameLevel() + 1, { hpCard = at })   -- round the head, which moves
+    -- Flame Shock being castable already lights the card (Decide). A second
+    -- animation here would shine over both the base and a five-stack BOLT.
     t.flameWin, t.flameGate, t.flameHead = win, box, face
 end
 

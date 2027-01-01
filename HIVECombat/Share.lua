@@ -123,7 +123,9 @@ local SIZE = { [""] = false, r = false, rem = "warningScale", cover = "warningSc
 local function Unit(name, of)
     local a = ns.Specs.anchors[name]
     local key = a and a.scaleKey or SIZE[name]
-    return key == false and 1 or of("globalScale") * of(key or "twistScale")
+    if key == false then return 1 end
+    key = key or "twistScale"
+    return of("globalScale") * of(key) * (key == "twistScale" and ns.TILE_BASE or 1)
 end
 
 -- What a setup of this class may set. The second list: rows of the menu that do not show now.
@@ -272,7 +274,12 @@ end
 local function Stamp()
     local set, lists = Collect()
     local out, docked = {}, Docked(lists.anchorDocks)
-    for key in pairs(set) do if docked[Frame(key)] then set[key] = nil end end
+    -- Keep the signature of a setup taken before the tile resize.
+    ns.ResizeTilePlaces(set, "export")
+    for key, v in pairs(set) do
+        if type(v) == "number" then v = math.floor(v * 1000 + 0.5) / 1000; set[key] = v end
+        if v == ns.DEFAULTS[key] or docked[Frame(key)] then set[key] = nil end
+    end
     local function Add(name, v)
         if type(v) == "table" then for key, e in pairs(v) do Add(name .. "." .. tostring(key), e) end
         else out[#out + 1] = name .. "=" .. tostring(v) end
@@ -285,6 +292,7 @@ end
 function Share.Code()
     local E = _G.C_EncodingUtil
     local set, lists, kept = Collect()
+    ns.ResizeTilePlaces(set, "export")
     local ok, code = pcall(function()
         return E.EncodeBase64(E.CompressString(E.SerializeCBOR({ c = ns.PlayerClass(), s = set, t = lists, k = kept })))
     end)
@@ -348,7 +356,8 @@ local function Stay(set, places)
         if a.relClass then
             local x, y = ns.Specs.MainKeys(a.relClass)
             local was, will, mainX, mainY = Unit(name, Was), Unit(name, Will), ns.Specs.MainPlace(a.relClass, true)
-            local toX, toY = Later(a.relClass, x, y)
+            mainX, mainY = ns.Specs.RelativeOrigin(a, mainX, mainY)
+            local toX, toY = ns.Specs.RelativeOrigin(a, Later(a.relClass, x, y))
             local told, new = set[dx] ~= nil and set[dy] ~= nil, was ~= will or toX ~= mainX or toY ~= mainY
             local off = told and (new or set[dx] ~= db[dx] or set[dy] ~= db[dy])
                 and (math.abs(toX + set[dx]) * will > half.x or math.abs(toY + set[dy]) * will > half.y)
@@ -470,6 +479,7 @@ function Share.Read(text)
     end)
     if not (ok and type(data) == "table" and type(data.s) == "table" and type(data.c) == "string"
         and L["NAV_" .. data.c:upper()]) then return nil, "broken" end
+    ns.ResizeTilePlaces(data.s, "import")
     return CountRest(Fit(data))
 end
 

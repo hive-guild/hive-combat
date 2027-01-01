@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.12.1
+
+- Class tiles are 5% smaller. The new 100% matches the old 95%. Tiles you moved stay in place.
+- Retribution's **Proc Glow** stops as soon as you switch seals, even while you wait for your first Command stack.
+- The gold border around ready Holy spells stays visible on all four sides at smaller sizes.
+- A Frost Mage's **SNAP** no longer shines through **FROST** at two charges of Fingers of Frost.
+- Fire Mages, Enhancement Shamans, Feral Cats and Shadow Priests now see just one glow when two spells are ready on the same card.
+
+---
+
+- Klassenkacheln sind 5 % kleiner. Die neuen 100 % entsprechen den bisherigen 95 %. Selbst verschobene Kacheln bleiben an ihrem Platz.
+- Beim Vergelter erlischt der **Proc Glow** sofort beim Siegelwechsel, auch wenn du noch auf den ersten Command-Stack wartest.
+- Der goldene Rand um bereite Heiligzauber bleibt auch bei kleineren Kacheln auf allen vier Seiten sichtbar.
+- Beim Frostmagier leuchtet **SNAP** mit zwei Ladungen **Fingers of Frost** nicht mehr hinter **FROST** durch.
+- Bei Feuermagiern, Verstärker-Schamanen, Katzen und Schattenpriestern leuchtet die Kachel nur einmal, wenn zwei Fähigkeiten gleichzeitig bereit sind.
+
 ## 1.12.0
 
 - Class tiles have a bigger word, and every timer now sits inside its own field.

@@ -212,14 +212,15 @@ local function JoinLeft(cell, frame, on, level)
 end
 -- The frame round a field, inside its black line. thick: 2 unless given.
 M.RIM = 2
-local function Rim(frame, thick)
+local function Rim(frame, thick, inset)
+    local offset = inset or 1
     local n, rim = thick or M.RIM, {}
     for i, side in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
         local line = frame:CreateTexture(nil, "BORDER")
         line:SetTexture("Interface\\Buttons\\WHITE8X8")
         ns.UI.Unsnap(line)
         for _, point in ipairs(side) do
-            line:SetPoint(point, frame, point, point:find("LEFT") and 1 or -1, point:find("TOP") and -1 or 1)
+            line:SetPoint(point, frame, point, point:find("LEFT") and offset or -offset, point:find("TOP") and -offset or offset)
         end
         if i <= 2 then line:SetHeight(n) else line:SetWidth(n) end
         rim[i] = line
@@ -794,22 +795,29 @@ local function Dress(pieces, seal)
 end
 
 -- When it is time: the face in gold, and the highlight chosen. tile: what the face lies on, for the glow behind it.
-local function ReadyFace(parent, button, style, open, tile)
+local function ReadyFace(parent, live, style, open, tile)
     local face, text, frame, sign = DueFace(parent, "twist", style, open)
     local hug = style.hug
-    local spot = CreateFrame("Frame", nil, parent)
-    spot:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", hug[1], hug[2])
-    spot:SetSize(hug[3], hug[4])
-    spot:SetFrameLevel(face:GetFrameLevel() + 1)
-    local top, pick = Glow(spot, button, hug[3], hug[4], M.RIM, nil, tile and not style.right and tile:GetFrameLevel() - 1 or nil)
-    sign:SetFrameLevel(math.max(sign:GetFrameLevel(), top:GetFrameLevel() + 1))
-    frame:SetFrameLevel(sign:GetFrameLevel() + 1)
+    -- The old Echo lasts until the next blow. Only the original seal may light the outside
+    -- of the tile, where neither SWING nor the new seal's empty count can cover it.
+    local pick
+    local function Bind(source)
+        local spot = CreateFrame("Frame", nil, source or parent)
+        spot:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", hug[1], hug[2])
+        spot:SetSize(hug[3], hug[4])
+        spot:SetFrameLevel(face:GetFrameLevel() + 1)
+        local top
+        top, pick = Glow(spot, source, hug[3], hug[4], M.RIM, nil, tile and not style.right and tile:GetFrameLevel() - 1 or nil)
+        sign:SetFrameLevel(math.max(sign:GetFrameLevel(), top:GetFrameLevel() + 1))
+        frame:SetFrameLevel(sign:GetFrameLevel() + 1)
+    end
+    if not live then Bind() end
     -- Only the game's own glow reaches out of its field.
     local function Choose(kind, color)
-        pick(kind == "proc" and kind or "none", color)
+        if pick then pick(kind == "proc" and kind or "none", color) end
         frame.Light(kind, T.GLOW_COLORS[color] or T.GLOW_COLORS.gold)
     end
-    return { body = face, icon = rawget(face, "icon"), full = rawget(face, "full"), badge = text, glow = Choose, plate = sign, top = frame }
+    return { body = face, icon = rawget(face, "icon"), full = rawget(face, "full"), badge = text, glow = Choose, bind = Bind, plate = sign, top = frame }
 end
 
 -- A seal's name: kept to be fitted again whenever it is set (FitPlaque).
@@ -1041,7 +1049,7 @@ local function BuildRule(index, style, look)
             -- The ready face is its child and shows with it.
             ready.gate = CreateFrame("StatusBar", nil, button)
             ready.gate:SetAllPoints(button)
-            local face = ReadyFace(ready.gate, button, style, nil, root)
+            local face = ReadyFace(ready.gate, true, style, nil, root)
             ready.icon, ready.full, ready.badge, ready.light = face.icon, face.full, face.badge, face.glow
             -- A row keeps the copies' seconds on the seal they are of, at its left end.
             if not style.right then
@@ -1078,6 +1086,15 @@ local function BuildRule(index, style, look)
                     end,
                 })
                 ready.armed = armed
+                armed:AddAuraSlot("Source", "HELPFUL", {
+                    candidateFilters = { includeSpellIDs = {} },
+                    initializeFrame = function(source)
+                        source:SetAllPoints(armed)
+                        source:EnableMouse(false)
+                        face.bind(source)
+                    end,
+                })
+                ready.source = true
             end)
         end,
     })
@@ -1107,12 +1124,13 @@ end
 -- copies: the slot keeps its old filter where the new one is refused, and the container parses by it
 -- as it is enabled (Blizzard_CustomAuraContainer.lua:470-478, Blizzard_AuraContainerSlots.lua:298;
 -- else twist off and on brings the old filter back).
-local function Listen(rule, name, container, slot, filters, key)
+local function Listen(rule, name, container, slot, filters, key, source)
     if rule.done[name] == key then return end
     rule.done[name .. ":on"] = nil
     Step(rule, name, key, function()
         container:SetEnabled(false)
         container:SetAuraSlotCandidateFilters(slot, filters)
+        if source then container:SetAuraSlotCandidateFilters("Source", { includeSpellIDs = SealIDs(source) }) end
         container:SetUnit("player")
     end)
 end
@@ -1146,7 +1164,8 @@ local function ApplyRule(rule, from, to, at, enabled, toAt)
     Step(rule, "icon", to.key, function()
         Dress({ ready.icon, ready.armedIcon, rule.base.target }, to)
     end)
-    if armed then Listen(rule, "armed", armed, "Seal", { includeSpellIDs = SealIDs(to) }, to.key) end
+    local pair = from.key .. ":" .. to.key
+    if armed then Listen(rule, "armed", armed, "Seal", { includeSpellIDs = SealIDs(to) }, pair, ready.source and from) end
     Step(rule, "marks", at, function()
         LayMarks(rule.base.bar, at)
         if ready.full then LayMarks(ready.full, at) end
@@ -1187,7 +1206,7 @@ local function ApplyRule(rule, from, to, at, enabled, toAt)
     -- button and can always be switched.
     local done = rule.done
     local baseStale = rule.base.name and done.nameFor ~= from.key
-    local readyStale = done.icon ~= to.key or (armed and done.armed ~= to.key) or done.at ~= at
+    local readyStale = done.icon ~= to.key or (armed and done.armed ~= pair) or done.at ~= at
         or done.marks ~= at or done.baseAt ~= at or (ready.fresh and done.staysFor ~= stays)
     -- Every container of the half listening to the echo of the seal set now, or none of it shows.
     for _, part in ipairs({ "base", "ready" }) do
@@ -1674,7 +1693,7 @@ function T.Sample(parent, state, opts)
             end
         end
         f.SetGlow = function(_, kind, color)
-            ready.glow(kind, color)
+            ready.glow(armed and "none" or kind, color)
             if armed then armed.Light(kind) end
         end
         f:SetGlow(T.GlowKind(), db.twistGlowColor)

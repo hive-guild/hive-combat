@@ -2299,7 +2299,8 @@ function S.AdoptMain(class)
         if rel[1] == class then
             local x, y = db[key .. "X"], db[key .. "Y"]
             if type(x) == "number" and type(y) == "number" and (x ~= ns.DEFAULTS[key .. "X"] or y ~= ns.DEFAULTS[key .. "Y"]) then
-                db[key .. "DX"], db[key .. "DY"] = x - bx, y - by
+                local ax, ay = S.RelativeOrigin(S.anchors[key], bx, by)
+                db[key .. "DX"], db[key .. "DY"] = x - ax, y - ay
             end
         end
     end
@@ -2511,6 +2512,13 @@ end
 
 -- Where an anchor's middle stands, in saved units (x, y) and the extra drop in the tiles' units.
 local AnchorPlace
+-- LOW MANA uses the warning scale. Its origin stays in the original
+-- units even when the main tile is drawn at a different base size.
+function S.RelativeOrigin(a, x, y)
+    if a and a.scaleKey then return x * ns.TILE_BASE, y * ns.TILE_BASE end
+    return x, y
+end
+
 function S.SavedPlace(a)
     local db = ns.db or {}
     local mc = MainClassOf(a)
@@ -2519,7 +2527,7 @@ function S.SavedPlace(a)
         return x, y, S.PlaceDrop(a)
     end
     if a.relClass then
-        local x, y = S.MainPlace(a.relClass)
+        local x, y = S.RelativeOrigin(a, S.MainPlace(a.relClass))
         local dx = db[a.key .. "DX"] or 0
         local rel = S.REL_TILES[a.key]
         if rel and rel[4] and dx == rel[2] and S.SideDockMode("protAurasDock") == "left" then dx = rel[4] end
@@ -3301,7 +3309,7 @@ function S.DockItem(key)
             ns.SetOption(kx, x)
             ns.SetOption(ky, y + S.PlaceDrop(a) * ns.TWIST_BASE)
         elseif a.relClass then
-            local mx, my = S.MainPlace(a.relClass)
+            local mx, my = S.RelativeOrigin(a, S.MainPlace(a.relClass))
             ns.SetOption(a.key .. "DX", x - mx)
             ns.SetOption(a.key .. "DY", y - my)
         else
@@ -6145,6 +6153,7 @@ do
         t.glowOn, t.glowKind, t.glowColor = on, kind, color
         t.glow = on and kind or "none"
         t.main.glow(t.glow, color)
+        if t.stackGlow then S.Visible(t.stackGlow, t.glow ~= "proc") end
         return true
     end
     -- A card as a picture of itself, for a page's example, the guide and the welcome: build(holder) makes it, paint(t, d) puts
@@ -6182,6 +6191,42 @@ do
         t.gateGlows = t.gateGlows or {}
         t.gateGlows[#t.gateGlows + 1] = pick
         t.gateGlowKind, t.gateGlowColor = kind, color
+    end
+    -- An instant cast can cover another ready spell. Its picture always follows the
+    -- native stack gate. Its outer light is needed only when the base is dark.
+    -- Mirror the threshold under our own wrapper so combat changes only its alpha.
+    function S.AuraGlow(t, parent, ids, stacks)
+        if D.ROW then return end   -- the picture already owns the row's brackets
+        local wrap = CreateFrame("Frame", nil, parent)
+        wrap:SetAllPoints(parent)
+        wrap:SetAlpha(0)
+        local box = CreateFrame("AuraContainer", nil, wrap, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+        box:SetSize(1, 1)
+        box:SetPoint("TOPLEFT")
+        if box:SetUnit("player") == false then error("unit refused") end
+        local added = box:AddAuraGroup("StackGlow", "HELPFUL|PLAYER", {
+            maxFrameCount = 1, candidateFilters = { includeSpellIDs = ids },
+            layout = { elementWidth = 1, elementHeight = 1, elementSpacing = 0 },
+            initializeFrame = function(button)
+                button:SetSize(1, 1)
+                button:EnableMouse(false)
+                if not stacks then
+                    S.GateGlow(t, button, button, t.main, parent:GetFrameLevel() + 3)
+                    return
+                end
+                local gate = CreateFrame("StatusBar", nil, button)
+                gate:SetAllPoints(wrap)
+                button:SetApplicationBar(gate, { minApplications = stacks, maxApplications = stacks })
+                S.GateGlow(t, gate, button, t.main, parent:GetFrameLevel() + 3)
+            end,
+        })
+        if added == false then error("group refused") end
+        box:Show()
+        return wrap
+    end
+    function S.StackGlow(t, parent, ids, stacks)
+        t.stackGlow = S.AuraGlow(t, parent, ids, stacks)
+        if t.stackGlow then t.stackGlow:SetAlpha(t.glow == "proc" and 0 or 1) end
     end
     -- Their kind and colour as chosen now, picked out of a fight only.
     function S.SyncGateGlows(t)
@@ -6453,6 +6498,8 @@ do
                     Draw(other, rest)
                 end
             end
+            -- A waiting or informational head covers the old brackets without lighting new ones.
+            if rawget(face, "hpHollow") then return at end
             local rim = RowBrackets(face, at)
             rim.row, rim.over, rim.now, rim.host, rim.color = true, true, true, {}, { 1, 1, 1 }
             rims[at] = rim

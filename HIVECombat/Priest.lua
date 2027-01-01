@@ -263,6 +263,7 @@ local function HideDeath(t, why)
     if t._deathState ~= "zero" then
         t.deathReadyWrap:SetAlpha(0)
         t.deathDangerWrap:SetAlpha(0)
+        if t.sacGlow then t.sacGlow:SetAlpha(1) end
         t._deathState = "zero"
     end
     st.hpWhy = why
@@ -283,6 +284,7 @@ local function ApplyDeathGuard(t, now, d)
             t.deathReadyWrap:SetAlpha(1)
             t.deathSafeWrap:SetAlpha(1)
             t.deathDangerWrap:SetAlpha(0)
+            if t.sacGlow then t.sacGlow:SetAlpha(0) end
             t._deathState = "always"
         end
         st.hpWhy = "always"
@@ -300,6 +302,8 @@ local function ApplyDeathGuard(t, now, d)
     t._deathState = "curve"
     t.deathReadyWrap:SetAlpha(1)
     pcall(t.deathDangerWrap.SetAlpha, t.deathDangerWrap, loVal)
+    -- Only where DEATH stays hidden may the underlying SACRIFICE light the same card.
+    if t.sacGlow then pcall(t.sacGlow.SetAlpha, t.sacGlow, loVal) end
     -- Armed: the game shows DEATH above the threshold and LOW HP at or below it (the health never read here).
     st.hpWhy = "on"
     Say("swd", "armed(native)")
@@ -434,6 +438,7 @@ local function HeadGlow(t, owner)
     local _, pick = S.CardGlow(host, nil, t.main)
     t.headGlows = t.headGlows or {}
     t.headGlows[#t.headGlows + 1] = pick
+    return host
 end
 
 local function SyncHeadGlows(t)
@@ -503,7 +508,7 @@ local function BuildTile(parent, isSample)
             t.sacBadge = badge
         else
             S.HeadPicture(sacHp, "darkSacrifice")
-            HeadGlow(t, sacHp)
+            t.sacGlow = HeadGlow(t, sacHp)
         end
         t.sacReadyWrap, t.sacManaWrap, t.sacHpWrap = sacReady, sacMana, sacHp
 
@@ -694,6 +699,7 @@ end
 -- Out of a fight none of the game's heads stands over the card.
 local function HideHeads(t)
     t._deathState, t._sacZero = "zero", true
+    if t.sacGlow then t.sacGlow:SetAlpha(1) end
     t.deathReadyWrap:SetAlpha(0)
     t.deathDangerWrap:SetAlpha(0)
     t.sacReadyWrap:SetAlpha(0)

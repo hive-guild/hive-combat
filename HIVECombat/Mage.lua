@@ -481,7 +481,7 @@ local function Relay(t)
 end
 
 -- The word, its spell's picture (lit or waiting; sweep false: without its cooldown) and whether it is highlighted.
-local function Paint(t, word, palette, spell, lit, glow, sweep)
+local function Paint(t, word, palette, spell, lit, glow, sweep, mayCover)
     S.HeadSay(t, word, palette, spell)
     S.CardSpell(t.main, spell, sweep)
     S.Lit(t.main, lit)
@@ -490,6 +490,8 @@ local function Paint(t, word, palette, spell, lit, glow, sweep)
     -- A native PYRO can take over while Fire Blast is still ready. Only
     -- an inset highlight can be covered by the game's head in that case.
     if S.CARD.ROW and kind == "proc" and t.huWrap and spell == "fireBlast" then kind = "corners" end
+    -- At two charges the native FROST head must also cover SNAP's highlight.
+    if mayCover and kind == "proc" then kind = S.CARD.ROW and "corners" or "rim" end
     S.GlowOn(t, glow, kind)
 end
 
@@ -638,9 +640,9 @@ local function AttachPyro(t)
     Attach(t, "hu", "huWhy", function()
         local wrap = Wrap(t, 14, true)
         t.huBox = Auras(wrap, "player", "HELPFUL|PLAYER", "HeatingUp3", "heatingUpBuff", function(b)
-            local _, face = Gate(b, wrap, 1, 3, 3, "twist", "PYRO 1.5s", "pyroblast")
-            if face then S.GateGlow(t, face, b, t.main, face:GetFrameLevel() + 1) end
+            Gate(b, wrap, 1, 3, 3, "twist", "PYRO 1.5s", "pyroblast")
         end)
+        S.StackGlow(t, wrap, Ids("heatingUpBuff"), 3)
         t.huWrap = wrap
     end)
 end
@@ -1366,7 +1368,8 @@ local function PaintFrost(t, enemy)
     st.lanceReady, st.coneArmed, st.snapOn = lanceReady, coneArmed, snapOn
     local right = barrierWanted and "iceBarrier" or "coneOfCold"
     -- The lowest of all: whatever the game draws stands over it.
-    if snapOn then Paint(t, "SNAP", "twist", "coldSnap", true, true)
+    if snapOn then
+        Paint(t, "SNAP", "twist", "coldSnap", true, true, nil, lanceReady and fofMode == "shatter" and t.fofCoverGate)
     else Paint(t, "FROST", "wait", S.CARD.ROW and right or "frostbolt", false, false, false) end
     FrostSides(t, right, true, lanceReady, barrierReady or (not barrierWanted and S.Castable("coneOfCold")))
     local barrierMode = db.mageBarrierMode == "frigid" and "frigid" or "shield"

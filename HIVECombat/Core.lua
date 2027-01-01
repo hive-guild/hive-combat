@@ -10,7 +10,7 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.12.0"
+ns.VERSION = "1.12.1"
 -- The class tiles as a row: known before their files run, since the client loads the settings first (the TOC's
 -- LoadSavedVariablesFirst). Another choice stands after a reload.
 ns.tileRow = type(_G.HIVECombatDB) == "table" and _G.HIVECombatDB.tileLayout == "row"
@@ -195,7 +195,7 @@ ns.DEFAULTS = {
     -- The tile's look (Twist.STYLES): the card ("panel"), the only one since 1.5.2.
     twistStyle = "panel",
     tileSideDock = "balanced", -- "balanced" | "left" | "right" | "free" (class tile auxiliary placement, Specs.lua)
-    v = 24,              -- the settings' own version: what InitDB has already carried over
+    v = 25,              -- the settings' own version: what InitDB has already carried over
     sealChip = true,     -- the seal that is up, with its time, at the tile; a warning in a fight without one
     hammer = true,       -- Hammer of Wrath beside the tile while the target is low enough (Hammer.lua)
     exorcism = true,
@@ -256,16 +256,23 @@ ns.INTERNAL_KEYS = { pullResume = true, introSeen = true, introShown = true, int
     totemBuff = true, minimapAngle = true, layoutV2 = true, scaleV2 = true, introV2 = true, rowHint = true,
     combatTimerSavedStart = true, combatTimerSavedWall = true }
 
+-- A tile is drawn at 95% of its old size. Places are in local frame units,
+-- stored to the same precision as shared setups.
+ns.TILE_BASE = 0.95
+local function TileOffset(v)
+    return math.floor(v / ns.TILE_BASE * 1000 + 0.5) / 1000
+end
+
 -- What a new installation starts with where that is not the default above (or a module's): a set of places and choices
 -- that has been played with. Kept apart, because an earlier profile holds every default as its own and what still stands
 -- at one follows the automatic row (ns.LayoutAuto): changed above, it would move on everyone's screen. Going back to the
 -- defaults and "default positions" take these too (ns.FreshOf).
 ns.FRESH = {
     critScale = 1.2, softMotion = true, sndSeal2 = "own:Chime2", sndSeal3 = "own:Saber",
-    x = 206, y = 32, rx = 0, ry = 2, tx = 0, ty = -140,
+    x = 206, y = 32, rx = 0, ry = 2, tx = 0, ty = TileOffset(-140),
     specHintX = 335, specHintY = -150, endgameProcX = 160, endgameProcY = -96,
     coverStyle = "compact",
-    holySpellsDockLink = "free", holySpellsDockX = -156, holySpellsDockY = -184,
+    holySpellsDockLink = "free", holySpellsDockX = TileOffset(-156), holySpellsDockY = TileOffset(-184),
     trinketMenu = true, trinketBg = false, trinketsX = -269, trinketsY = -309,
     pullLight = "off", pullLightX = -469, pullLightY = 191,
     -- Off, and as they stand once switched on.
@@ -277,6 +284,44 @@ function ns.FreshOf(key)
     local v = ns.FRESH[key]
     if v == nil then return ns.DEFAULTS[key] end
     return v
+end
+
+-- Keep the screen centres of placed tiles and free side fields. Untouched
+-- defaults still follow the automatic layout. Shared codes omit default axes.
+function ns.ResizeTilePlaces(places, mode)
+    if type(places) ~= "table" then return end
+    local S = ns.Specs
+    local function Keep(kx, ky)
+        local x, y = places[kx], places[ky]
+        if x == nil and y == nil then return end
+        local dx, dy = ns.DEFAULTS[kx], ns.DEFAULTS[ky]
+        if x == nil then x = dx end
+        if y == nil then y = dy end
+        -- An HC1 code omits an automatic place altogether. An explicit
+        -- pair can land on the old default at the new size.
+        if type(x) ~= "number" or type(y) ~= "number" or (mode ~= "import" and x == dx and y == dy) then return end
+        -- HC1 always uses the original units. Keep full precision on the
+        -- way out so a round trip loses nothing at the third decimal.
+        if mode == "export" then
+            places[kx], places[ky] = x * ns.TILE_BASE, y * ns.TILE_BASE
+        else
+            -- Match the precision of the old setup signature on upgrade.
+            if not mode then
+                x, y = math.floor(x * 1000 + 0.5) / 1000, math.floor(y * 1000 + 0.5) / 1000
+            end
+            places[kx], places[ky] = TileOffset(x), TileOffset(y)
+        end
+    end
+    Keep("tx", "ty")
+    for class in pairs(S and S.MAIN_TILES or {}) do
+        if class ~= "PALADIN" then Keep(S.MainKeys(class)) end
+    end
+    for key, a in pairs(S and S.anchors or {}) do
+        if not a.scaleKey then
+            Keep(key .. "X", key .. "Y")
+            if a.relClass then Keep(key .. "DX", key .. "DY") end
+        end
+    end
 end
 
 local TRACE_MAX = 3000
@@ -649,6 +694,14 @@ local function Upgrade(db)
             end
         end
     end
+    if had and had < 25 then
+        ns.ResizeTilePlaces(db)
+        ns.ResizeTilePlaces(db.layoutBackup)
+        if type(db.setupBackup) == "table" then
+            ns.ResizeTilePlaces(db.setupBackup.set)
+            ns.ResizeTilePlaces(db.setupBackup.put)
+        end
+    end
     -- 0.82.0: offer the interactive onboarding tour once to existing profiles
     -- from before 0.82.0 while keeping every saved setting intact; once seen or skipped, never again.
     if had and db.introV2 ~= true then
@@ -667,11 +720,7 @@ local function Upgrade(db)
 end
 
 -- All controls use the same setter; no import bookkeeping is needed.
--- What 100 % of the tile's size stands for: 1.0, for legibility and sharpness in game.
--- With a pixel-perfect UI (one UI unit one screen pixel, as EllesmereUI sets it) every edge and
--- figure of a tile then falls on whole pixels; at 0.9 ("10 % smaller", used before) each fell between two and
--- was drawn soft. The setting and what is saved stay. Saved places (tx/ty, coverX/coverY, <key>X/Y) are screen
--- offsets: TwistUnits turns one into the frames' units, TwistSaved a frame's offset back, so nothing moves on screen.
+-- Keep saved coordinates in their original units, including those of non-tile anchors.
 ns.TWIST_BASE = 1.0
 function ns.GlobalScale()
     local db = ns.db
@@ -683,10 +732,10 @@ function ns.ElementScale(key)
     local db = ns.db
     local elem = (key and db and tonumber(db[key])) or 1
     if elem < 0.5 then elem = 0.5 elseif elem > 2.5 then elem = 2.5 end
-    return ns.GlobalScale() * elem
+    return ns.GlobalScale() * elem * (key == "twistScale" and ns.TILE_BASE or 1)
 end
 function ns.TwistScale()
-    return ns.ElementScale("twistScale") * ns.TWIST_BASE
+    return ns.ElementScale("twistScale")
 end
 function ns.WarningScale()
     return ns.ElementScale("warningScale")

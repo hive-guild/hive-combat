@@ -321,7 +321,11 @@ function TJ.Place()
     local good = Sides(ns.db)
     if good and not rawget(ground, "gap") then ground.gap = T.GapFace(ground, good) end
     local gap = rawget(ground, "gap")
-    if gap then gap.ready.glow(T.GlowKind(), ns.db.twistGlowColor) end
+    -- A missed blow leaves SWING over the gap. It can cover only an inset highlight.
+    if gap then
+        local kind = T.GlowKind()
+        gap.ready.glow(kind == "proc" and "rim" or kind, ns.db.twistGlowColor)
+    end
     -- What Judgement says over the tile, there while its ground is.
     ground.judge = rawget(ground, "judge") or T.JudgeFace(ground, host)
     local _, _, at = Sides(ns.db)
