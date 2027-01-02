@@ -38,17 +38,25 @@ ns.MinimapButton = M
 local button
 local placed = "never"   -- the last placing's outcome, for /hc check
 
+local function CoreReady()
+    return ns.UI ~= nil and ns.Modules ~= nil and ns.Specs ~= nil
+end
+
 local function Open()
-    if ns.ToggleOptions then
-        ns.ToggleOptions()
-    elseif (not ns.UI or not ns.Modules) and not ns.legacyPresent and ns.Print and L.RESTART_AFTER_UPDATE then
+    if not CoreReady() and not ns.legacyPresent and ns.Print and L.RESTART_AFTER_UPDATE then
         ns.Print(L.RESTART_AFTER_UPDATE)
+    elseif ns.ToggleOptions then
+        ns.ToggleOptions()
     end
 end
 
 local function OnClick(_, btn)
     if ns.legacyPresent then
         if ns.ShowLegacyNotice then ns.ShowLegacyNotice() end
+        return
+    end
+    if not CoreReady() then
+        if ns.Print and L.RESTART_AFTER_UPDATE then ns.Print(L.RESTART_AFTER_UPDATE) end
         return
     end
     if btn == "RightButton" then

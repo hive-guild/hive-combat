@@ -292,6 +292,8 @@ local L = {
     STATUS_LOG_PENDING = "A /reload brings in your last change.",
     STATUS_LOG_GAPS = "Active, but this filter leaves out misses or extra attacks, so their cards stay silent. "
         .. "Check them again in the combat log settings.",
+    STATUS_LOG_LOCALE = "Proc numbers currently support English, German and Spanish clients only. "
+        .. "Class tiles and warnings still work.",
     STATUS_LAST_CARD = "Last card %s ago.",
     STATUS_UNREAD = "HIVE can't tell right now.",
     STATUS_PLATES = "Enemy Nameplates",
@@ -313,8 +315,8 @@ local L = {
     COMBAT_HINT_HINT = "",
     TOTEM_HINT = "No Windfury Totem",
     TOTEM_HINT_HINT = "",
-    TOTEM_HINT_TIP = "Also when a melee is out of range. Any shaman's totem counts, and another Air totem keeps it "
-        .. "quiet.",
+    TOTEM_HINT_TIP = "Also when a melee is out of range. Any shaman's totem counts; another Air totem only keeps "
+        .. "it quiet with another shaman in the group.",
     IMBUE_HINT = "No Weapon Imbue",
     IMBUE_HINT_HINT = "",
     IMBUE_HINT_TIP = "In combat, and in dungeons and raids before the pull.",
@@ -817,6 +819,8 @@ if GetLocale() == "deDE" then
     L.STATUS_LOG_PENDING = "Ein /reload übernimmt deine letzte Änderung."
     L.STATUS_LOG_GAPS = "Aktiv, aber dieser Filter lässt Fehlschläge oder Extra-Angriffe weg, deshalb bleiben ihre Karten "
         .. "stumm. Hak sie in den Kampflog-Optionen wieder an."
+    L.STATUS_LOG_LOCALE = "Proc-Zahlen unterstützen derzeit nur englische, deutsche und spanische Clients. "
+        .. "Klassenkacheln und Warnungen laufen normal weiter."
     L.STATUS_LAST_CARD = "Letzte Karte vor %s."
     L.STATUS_UNREAD = "Das kann HIVE gerade nicht erkennen."
     L.STATUS_PLATES = "Gegnerische Namensplaketten"
@@ -838,8 +842,8 @@ if GetLocale() == "deDE" then
     L.COMBAT_HINT_HINT = ""
     L.TOTEM_HINT = "Kein Windfury Totem"
     L.TOTEM_HINT_HINT = ""
-    L.TOTEM_HINT_TIP = "Auch wenn ein Nahkämpfer außer Reichweite steht. Jedes Schamanen-Totem zählt, ein anderes "
-        .. "Lufttotem von dir hält es still."
+    L.TOTEM_HINT_TIP = "Auch wenn ein Nahkämpfer außer Reichweite steht. Das Totem eines anderen Schamanen zählt mit; "
+        .. "ein anderes Lufttotem hält die Warnung nur mit einem zweiten Schamanen still."
     L.WF_FAR_SELF = "Du bist zu weit weg"
     L.WF_FAR_MELEE = "Nahkämpfer zu weit weg"
     L.WF_WHO_SELF = "Du"

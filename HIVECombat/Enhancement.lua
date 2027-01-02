@@ -1003,7 +1003,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             if st.pendingCard then st.pendingCard.competing = true end
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
-        S.CooldownEvent(a1, a2, a3, a4)
+        if S.CooldownEvent(a1, a2, a3, a4) == false then return end
         if TileOn() then Sweeps() end
     elseif not ns.ClassDisplaysEnabled() and not (ns.ProcCardsOn() and m.lines()) then
         return

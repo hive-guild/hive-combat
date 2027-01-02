@@ -229,7 +229,7 @@ end
 -- The spec of an example, by the example's name (Options.lua, the stage).
 local function SpecOf(key) return key == "seals" and "ret" or key == "enhancement" and "enh" or key end
 -- Whether the Ability Card stands in the place of that spec's tile: it leaves the twist tile alone, while that is on.
-local function CardInstead(spec) return (spec ~= "ret" or not ns.TwistOn()) and ns.AbilityCard.Chosen(Class()) end
+local function CardInstead(spec) return (spec ~= "ret" or not ns.TwistOn()) and ns.AbilityCard ~= nil and ns.AbilityCard.Chosen(Class()) end
 
 -- Whether its tile rests by the player's choice: switched off, paused with all of the class's displays, or with the Ability
 -- Card in its place. Protection's two are dimmed one by one (Prot.lua), and the Ability Card itself on its page (AbilityCard.lua).
@@ -268,8 +268,9 @@ local WORDS_KEY = { ret = "seals", enh = "enhancement" }   -- S.WORDS, where the
 -- anything it speaks of stays away as well.
 function I.TooEarly(key)
     local spec, S = SpecOf(key), ns.Specs
+    if not S then return false end
     local info = SPEC_TILE_MAP[spec]
-    if ns.Healers.Mute() == spec then return true end
+    if ns.Healers and ns.Healers.Mute() == spec then return true end
     if not info or info.page ~= S.PlayerPage() then return false end
     for _, db in ipairs({ I.AsOn(key) or Db(), ns.DEFAULTS }) do
         local ok, tile = I.Ask(db, S.PageTile, info.page)
@@ -299,8 +300,8 @@ local function TileOn(key)
     if not ns.ClassDisplaysOn(Db()) then return false end
     if key == "abilityCard" then return true end
     if key == "ret" then return ns.TwistOn() end
-    if key == "retShock" then return ns.RetShock.TileOn() end
-    return ns.Specs.PageTile(SPEC_TILE_MAP[key].page) ~= nil
+    if key == "retShock" then return ns.RetShock ~= nil and ns.RetShock.TileOn() end
+    return ns.Specs ~= nil and ns.Specs.PageTile(SPEC_TILE_MAP[key].page) ~= nil
 end
 
 local CLASS_NAV_KEY = {
@@ -593,7 +594,7 @@ end
 -- Once for a profile from before 1.8.0, in the chat and never in a fight: the row is back, and where it is chosen.
 function I.RowHint()
     local db = ns.db
-    if not db or db.rowHint or InCombatLockdown() then return end
+    if not db or not ns.Specs or db.rowHint or InCombatLockdown() then return end
     if db.tileLayout ~= "row" then
         if not ns.ClassDisplaysOn() then return end   -- told once the tiles are on
         ns.Print(L.ROW_HINT)
@@ -603,7 +604,7 @@ end
 
 function I.LayoutNotice()
     local db, UI = ns.db, ns.UI
-    if not (db and db.layoutNotice and ns.CanRestoreLayout()) or InCombatLockdown()
+    if not (db and ns.Specs and db.layoutNotice and ns.CanRestoreLayout()) or InCombatLockdown()
         or (_G.HIVECombatWindow and _G.HIVECombatWindow:IsShown())
         or (ns.CheckWindow and ns.CheckWindow.IsShown and ns.CheckWindow.IsShown())
         or I.IsShown() or ns.unlocked or ST.placing or ST.reloading then return end
@@ -842,7 +843,7 @@ end
 
 function I.Show(resume, targetPage, quick)
     if InCombatLockdown() then return false end
-    if not ns.db then return false end
+    if not (ns.db and ns.Specs) then return false end
     if ns.unlocked then ns.SetUnlocked(false) end
     ST.browsing, ST.deferred = false, false
     if ns.CheckWindow and ns.CheckWindow.Hide then ns.CheckWindow.Hide() end
@@ -942,7 +943,7 @@ end
 
 local function Due()
     local db = ns.db
-    if not db or InCombatLockdown() or I.IsShown() or ST.placing or ST.browsing then return end
+    if not (db and ns.Specs) or InCombatLockdown() or I.IsShown() or ST.placing or ST.browsing then return end
     if db.introSeen and not ST.interrupted then return end
     local savedPage = tonumber(db.introPage) or 0
     local stepResume = savedPage >= CLASS and savedPage <= CLASS_LAST and "class" or nil
@@ -980,6 +981,7 @@ function I.OnWindowClosed()
 end
 
 function I.OnEvent(_, event)
+    if not ns.Specs then return end
     if event == "PLAYER_ENTERING_WORLD" then
         -- The teardown guard only applies until we enter the world again.
         ST.reloading = false

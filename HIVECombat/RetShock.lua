@@ -244,11 +244,12 @@ local function VengeanceConfigured()
     end
     return S.Has("vengeance") or db.retShock == "on"
 end
+local function VengeanceOwnedByCard()
+    return not ns.TwistOn() and (S.UnifiedCardOwns("retShockTile") or S.UnifiedCardOwns("protShield"))
+end
 local function VengeanceWanted()
     if not (ns.ClassDisplaysOn() and VengeanceConfigured()) then return false end
-    if not ns.TwistOn() and (S.UnifiedCardOwns("retShockTile") or S.UnifiedCardOwns("protShield")) then
-        return false
-    end
+    if VengeanceOwnedByCard() then return false end
     return true
 end
 RS.VengeanceWanted, RS.VengeanceConfigured = VengeanceWanted, VengeanceConfigured
@@ -348,7 +349,7 @@ local function SoloSealGap()
 end
 
 local function VengeanceHost(forUnlock)
-    if TileOn() then
+    if TileOn() and not S.UnifiedCardOwns("retShockTile") then
         local f = (tile and tile.frame) or S.AnchorFrame(anchor)
         return f, "retShock", S.CardRoom(), true
     end
@@ -358,7 +359,7 @@ local function VengeanceHost(forUnlock)
         local gap = (ns.Twist and ns.Twist.SideGap and ns.Twist.SideGap()) or S.GlowRoom(C.ICON, C.H)
         return f, "twist", gap, true
     end
-    if ns.Prot and ns.Prot.VengeanceDock then
+    if ns.Prot and ns.Prot.VengeanceDock and not S.UnifiedCardOwns("protShield") then
         local pf, pgap, _, strike = ns.Prot.VengeanceDock(forUnlock)
         if pf then return pf, "prot", pgap, false, strike end
     end
@@ -570,20 +571,22 @@ local function SyncVengeance(show)
     if not S.Locked() and ns.Prot and ns.Prot.SyncVengeanceHost then
         pcall(ns.Prot.SyncVengeanceHost)
     end
-    local configured = VengeanceConfigured()
-    local hosted = configured and ns.Prot and ns.Prot.VengeanceHosted and ns.Prot.VengeanceHosted() == true
-    local enabled = configured and not hosted
-    local visible = enabled and ns.ClassDisplaysOn()
+    local active = VengeanceConfigured() and not VengeanceOwnedByCard()
+    local hosted = active and ns.Prot and ns.Prot.VengeanceHosted and ns.Prot.VengeanceHosted() == true
+    local enabled = active and not hosted
+    local visible = VengeanceWanted() and not hosted
     if visible and not veng.built and not veng.failed then
         AttachVengeance()
     end
     if hosted then
         veng.pending = false
         veng.hostKind = "prot(flow)"
+    elseif not active then
+        veng.pending = false
     end
     if not veng.wrap then return end
     if not S.Locked() then
-        if not hosted then PlaceVengeance() end
+        if enabled then PlaceVengeance() end
         if veng.enabled ~= enabled then
             local ok = pcall(function()
                 veng.box:SetEnabled(enabled)
@@ -800,7 +803,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         return
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if TileOn() then
-            S.CooldownEvent(a1, a2, a3, a4)
+            if S.CooldownEvent(a1, a2, a3, a4) == false then return end
             if S.inCombat then Update() end
         end
     elseif event == "PLAYER_DEAD" then

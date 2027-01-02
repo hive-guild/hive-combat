@@ -703,11 +703,27 @@ local function WholeFormatter()
     local su = _G.C_StringUtil
     if not (su and type(su.CreateNumericRuleFormatter) == "function") then return nil end
     local ok, fmt = pcall(su.CreateNumericRuleFormatter)
-    if ok and fmt and pcall(fmt.SetBreakpoints, fmt, { { threshold = 0, step = 1, format = "%d" } }) then
-        st.wholeFmt = fmt
+    if ok and fmt then
+        -- Whole seconds under a minute, compact minutes/hours above so 3-digit seconds never crowd icons.
+        local okRules = pcall(fmt.SetBreakpoints, fmt, {
+            { threshold = 0, step = 1, format = "%d" },
+            { threshold = 60, components = { { div = 60, step = 1 } }, format = "%dm" },
+            { threshold = 3600, components = { { div = 3600, step = 1 } }, format = "%dh" },
+        }) or pcall(fmt.SetBreakpoints, fmt, { { threshold = 0, step = 1, format = "%d" } })
+        if okRules then st.wholeFmt = fmt end
     end
     return st.wholeFmt or nil
 end
+
+local function FormatWholeSeconds(secs)
+    if secs >= 3600 then
+        return ("%dh"):format(math.floor(secs / 3600 + 0.5))
+    elseif secs >= 60 then
+        return ("%dm"):format(math.floor(secs / 60 + 0.5))
+    end
+    return ("%d"):format(math.floor(secs + 0.5))
+end
+RD.FormatSeconds = FormatWholeSeconds
 
 local function DurationSig()
     local db = Db()
@@ -1707,7 +1723,7 @@ function RD.Sample(parent)
                         cell.secs:SetPoint("CENTER", cell.over, "CENTER", 0, drop)
                     end
                     local secNum = isWarn and math.max(1, math.min(tonumber(preset.secs) or 4, warnAt - 1)) or tonumber(preset.secs) or 18
-                    cell.secs:SetText(tostring(secNum))
+                    cell.secs:SetText(FormatWholeSeconds(secNum))
                     if isWarn and warnOn then
                         local col = (secNum < 3) and missTxt or amberTxt
                         cell.secs:SetTextColor(col[1], col[2], col[3])

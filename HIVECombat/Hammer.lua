@@ -301,7 +301,7 @@ local function Face(tile, spell)
     tile.icon:SetPoint("TOPLEFT", 1, -1)
     tile.icon:SetPoint("BOTTOMRIGHT", -1, 1)
     tile.icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-    ns.Specs.Picture(tile.icon, spell.ranks[1])
+    if ns.Specs and ns.Specs.Picture then ns.Specs.Picture(tile.icon, spell.ranks[1]) end
     Unsnapped(tile.icon)
     local UI = ns.UI
     local cooldown
@@ -1239,7 +1239,7 @@ local function PlaceUnlockSample()
     holder:SetScale(ns.TwistScale())
     holder:ClearAllPoints()
     local a = ns.Prot and ns.Prot.holyAnchor
-    if a and ns.Specs.SideDockMode(a) == "free" then
+    if a and ns.Specs and ns.Specs.SideDockMode and ns.Specs.SideDockMode(a) == "free" then
         holder:SetPoint("CENTER", ns.Specs.AnchorFrame(a), "CENTER", 0, 0)
     else
         local mx, my, lift = M.RowPlace()
@@ -1824,31 +1824,44 @@ do
     end
     ns.UI.Unlock.makers.meleeRange = BuildPill
 
-    local rDue, rSlow, rPending = 0, false, 0
-    local function OnRangeTimer()
-        rPending = rPending > 0 and (rPending - 1) or 0
-        if not rTicking then return end
-        local now = ns.Now()
-        if now + 0.001 < rDue then
-            if rPending == 0 then
-                rPending = 1
-                ns.After(math.max(0.01, rDue - now), OnRangeTimer)
+    local rDriver, rAcc, rStep = nil, 0, RANGE_TICK
+    local function EnsureRangeDriver()
+        if rDriver then return rDriver end
+        local d = CreateFrame("Frame", "HIVECombatMeleeRangeDriver")
+        d:Hide()
+        d:SetScript("OnUpdate", function(self, elapsed)
+            if not rTicking then
+                self:Hide()
+                return
             end
-            return
-        end
+            rAcc = rAcc + (tonumber(elapsed) or 0)
+            if rAcc < rStep then return end
+            rAcc = 0
+            local ok, err = pcall(R.Update, true)
+            if not ok then M.Fault("range", err) end
+        end)
+        rDriver = d
+        R.driver = d
+        return d
+    end
+    local function StopRangeTick()
         rTicking = false
-        local ok, err = pcall(R.Update, true)
-        if not ok then M.Fault("range", err) end
+        rAcc = 0
+        if rDriver and rDriver:IsShown() then rDriver:Hide() end
     end
     local function RangeTick(slow)
-        slow = slow == true
-        if rTicking and (slow or not rSlow) then return end
+        local step = slow == true and 1.0 or RANGE_TICK
+        local d = EnsureRangeDriver()
+        if rTicking and rStep == step and d:IsShown() then return end
         rTicking = true
-        rSlow = slow
-        local delay = slow and 1.0 or RANGE_TICK
-        rDue = ns.Now() + delay
-        rPending = rPending + 1
-        ns.After(delay, OnRangeTimer)
+        if rStep ~= step then
+            rStep = step
+            if rAcc >= step then rAcc = step end
+        end
+        if not d:IsShown() then
+            rAcc = 0
+            d:Show()
+        end
     end
 
     function R.Update(poll)
@@ -1897,6 +1910,8 @@ do
             -- (an actual melee swing via R.OnSwing immediately wakes the fast 0.15s loop).
             local slow = (db and db.meleeRange == "auto") and not swungInCombat and not R.MeleeSpec(class)
             RangeTick(slow)
+        else
+            StopRangeTick()
         end
     end
 

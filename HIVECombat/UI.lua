@@ -2919,14 +2919,15 @@ do
     U.Current = Current
 
     local function Magnet(key)
-        local docks = Db().anchorDocks
-        local dock = type(docks) == "table" and docks[ns.Specs.DockName(key)]
+        local docks, S = Db().anchorDocks, ns.Specs
+        local dock = S and type(docks) == "table" and docks[S.DockName(key)]
         if type(dock) == "table" and dock.target then return dock end
     end
 
     -- The frame at the head of what a name hangs in; nil in a circle.
     local function Head(name)
         local docks, S = Db().anchorDocks, ns.Specs
+        if not S then return name end
         for _ = 1, 24 do
             local d = docks[name]
             if type(d) ~= "table" or type(d.target) ~= "string" or not S.DockedFrame(d.target) then return name end
@@ -2942,6 +2943,7 @@ do
     -- where it is seen: beside a frame that stays there itself (stay).
     local function Unlink(key, stay)
         local docks, S = Db().anchorDocks, ns.Specs
+        if not S then return end
         local name = S.DockName(key)
         if type(docks) ~= "table" or not docks[name] then return end
         local head = Head(name)
@@ -2961,6 +2963,7 @@ do
 
     local function SaveDock(key, dock)
         local db, S = Db(), ns.Specs
+        if not S then return end
         Unlink(key)
         if not dock then return end
         local target = U.items[dock.target]
@@ -2986,14 +2989,14 @@ do
             local ok2, x2 = pcall(a.sideSecond.GetCenter, a.sideSecond)
             if ok2 and PlainNum(x2) then x = (x + x2) / 2 end
         end
-        local scale = ns.Specs.AnchorScale(a)
+        local scale = ns.Specs and ns.Specs.AnchorScale(a) or 1
         return x * scale - px, y * scale - py
     end
 
     local function ChangeLink(a, attach, x, y, dock)
         if not ns.unlocked or not a or not a.side or not Current(a.key) or CombatLocked() then return end
         local S = ns.Specs
-        if S.inCombat or not ns.db or (a.noHost and a.noHost()) then return end
+        if not S or S.inCombat or not ns.db or (a.noHost and a.noHost()) then return end
         if attach then
             ns.SetOption(a.linkKey, S.SideDockMode() == "free" and "main" or "auto")
             -- The free anchor goes away. Keep its former children where they
@@ -3030,14 +3033,15 @@ do
             U.RefreshToolbar()
             return
         end
-        ChangeLink(ns.Specs.anchors[key], not item.linked)
+        if ns.Specs and ns.Specs.anchors then ChangeLink(ns.Specs.anchors[key], not item.linked) end
     end
 
     -- Cycle check before writing a parent dock so A -> B -> A is impossible. A class's tiles have one place, and what is counted from
     -- it (relClass) goes along with it.
     local function WouldCycle(childKey, targetKey)
-        if not childKey or not targetKey then return true end
-        local S, docks = ns.Specs, Db().anchorDocks
+        local S = ns.Specs
+        if not childKey or not targetKey or not S then return true end
+        local docks = Db().anchorDocks
         local seen, cur = { [S.DockName(childKey)] = true }, S.DockName(targetKey)
         for _ = 1, 24 do
             if not cur then return false end
@@ -3327,7 +3331,7 @@ do
         if not (item and item.scaleKey and ns.db) then return end
         local cur = tonumber(ns.db[item.scaleKey]) or 1
         local nextVal = math.floor(math.max(0.5, math.min(2.0, cur + delta)) * 20 + 0.5) / 20
-        ns.Specs.SetHUDScale(item.scaleKey, nextVal)
+        if ns.Specs and ns.Specs.SetHUDScale then ns.Specs.SetHUDScale(item.scaleKey, nextVal) else ns.SetOption(item.scaleKey, nextVal) end
         if ns.PlaceAnchor then pcall(ns.PlaceAnchor) end
         if ns.Specs and ns.Specs.OnOption then pcall(ns.Specs.OnOption, item.scaleKey) end
         if ns.Twist and ns.Twist.Apply then pcall(ns.Twist.Apply) end
@@ -3343,7 +3347,7 @@ do
     -- gap and cross-axis offset instead of fitting around the old centre.
     function U.DockRoom(key, w, h)
         local d = Magnet(key)
-        if not d then return end
+        if not (d and ns.Specs) then return end
         local on = ns.Specs.DockedFrame(d.target)
         local item = on and DockItem(on)
         local x0, y0, x1, y1 = ItemRect(item)
@@ -3390,6 +3394,7 @@ do
     -- What hangs on a frame now, by the names in db.anchorDocks: the frame it hangs on and its own (S.DockedFrame), one after the other.
     local function Hanging(name, seen)
         local docks, S, out = Db().anchorDocks, ns.Specs, {}
+        if not S then return out end
         for child, d in pairs(type(docks) == "table" and docks or {}) do
             if type(d) == "table" and type(d.target) == "string" and not seen[child] and S.DockName(d.target) == name then
                 local on, key = S.DockedFrame(d.target), S.DockedFrame(child, d.tile)
@@ -3407,7 +3412,7 @@ do
     function U.Reach(name, l, r, t, b, fits, seen)
         local toL, toR, toT, toB = l, r, t, b
         if fits then toL, toR, toT, toB = 0, 0, 0, 0 end
-        if next(Db().anchorDocks or {}) == nil then return toL, toR, toT, toB end
+        if next(Db().anchorDocks or {}) == nil or not ns.Specs then return toL, toR, toT, toB end
         seen = seen or { [name] = true }
         local S, class = ns.Specs, ns.Specs.DockClass(name)
         for _, child in ipairs(Hanging(name, seen)) do
@@ -3449,6 +3454,7 @@ do
             LayTree(child.name, seen)
         end
         -- A tile that stands beside a class's place went along with it, and what hangs on that one follows.
+        if not ns.Specs then return end
         local class = ns.Specs.DockClass(name)
         for key, rel in pairs(class and ns.Specs.REL_TILES or {}) do
             if rel[1] == class and not seen[key] and not Magnet(key) then seen[key] = true; LayTree(key, seen) end
@@ -3457,7 +3463,7 @@ do
     -- Lays all anew that hangs together with a frame, from its head: that one makes room on the screen for the others.
     function U.PropagateDocks(key)
         local docks = Db().anchorDocks
-        if type(docks) ~= "table" or not next(docks) then return end
+        if not ns.Specs or type(docks) ~= "table" or not next(docks) then return end
         local name = ns.Specs.DockName(key)
         name = Head(name) or name
         ns.Specs.PlaceRoot(name)
@@ -3468,7 +3474,7 @@ do
     -- outside the placement editor. Reposition each tree from its root.
     function U.ReflowDocks()
         local docks = Db().anchorDocks
-        if U._reflowing then return end
+        if U._reflowing or not ns.Specs then return end
         U.docksPending = false
         if type(docks) ~= "table" or not next(docks) or U.dragging then return end
         if CombatLocked() then U.docksPending = true; return end
@@ -3586,7 +3592,7 @@ do
         local item = Current(key)
         if not (item and ns.db) then return false end
         Unlink(key)
-        if item.scaleKey then ns.Specs.SetHUDScale(item.scaleKey, ns.FreshOf(item.scaleKey)) end
+        if item.scaleKey and ns.Specs and ns.Specs.SetHUDScale then ns.Specs.SetHUDScale(item.scaleKey, ns.FreshOf(item.scaleKey)) end
         if type(item.resetPos) == "function" then
             pcall(item.resetPos)
         else
@@ -3741,7 +3747,7 @@ do
         local item = Current(U.activeKey)
         if not item then
             local class = ns.PlayerClass()
-            for _, k in ipairs(ns.Specs.MAIN_TILES[class] or {}) do
+            for _, k in ipairs(ns.Specs and ns.Specs.MAIN_TILES[class] or {}) do
                 item = Current(k)
                 if item then break end
             end
@@ -3759,7 +3765,7 @@ do
         end
 
         local key = item and item.key
-        local a = key and ns.Specs.anchors[key]
+        local a = key and ns.Specs and ns.Specs.anchors and ns.Specs.anchors[key]
         local side = a and a.side and not (a.noHost and a.noHost())
         local dock = item and not item.linked and Magnet(key)
         bar.attach = side and not (item.linked or dock)
@@ -4075,7 +4081,7 @@ do
         else
             U.EndDrag(true)
             for k, item in pairs(U.linked) do
-                local a = ns.Specs.anchors[k]
+                local a = ns.Specs and ns.Specs.anchors and ns.Specs.anchors[k]
                 if a and a.handles then
                     for _, h in pairs(a.handles) do h.mover:Hide() end
                 else

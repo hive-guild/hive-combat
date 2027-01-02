@@ -655,9 +655,9 @@ local function PetWarningOn()
     return db.combatWarnings ~= false and db.wlDemoNoPet ~= false
         and (S.Has("demonicBrand") or S.Has("demonicPact"))
 end
-local function UpdateDemoPet()
-    local want = PetWarningOn() and S.Active(m)
-        and (S.inCombat or (S.InGroupInstance() == true and not S.PlayerDead()))
+local function UpdateDemoPet(forceDead)
+    local want = PetWarningOn() and S.Active(m) and not (forceDead or S.PlayerDead())
+        and (S.inCombat or S.InGroupInstance() == true)
     if not want then
         if st.petShown or S.Hinting("wlDemoPet") then S.Unhint("wlDemoPet") end
         st.petShown = nil
@@ -716,9 +716,9 @@ local function UpdateChips(enemy, conReady, sbReady)
         local ch = affChips[def.key]
         local want = AffChipWanted(def)
         local knows = S.Knows(def.ranks) == true or (def.also ~= nil and S.Knows(def.also) == true)
-        local showLive, winShown = ch.Apply(want, enemy == true and knows)
+        local showLive, winShown, pvpPaused = ch.Apply(want, enemy == true and knows)
         ch.armWhy = showLive and "armed" or (not want and "off") or (not S.inCombat and "ooc")
-            or (not knows and "noSpell") or (not winShown and "fight") or "noTarget"
+            or (pvpPaused and "pvp") or (not knows and "noSpell") or (not winShown and "fight") or "noTarget"
         if ch.built then anyAffBuilt = true end
         if ch.pending then anyAffPend = true end
         if ch.failed and not affFail then affFail = ch.why end
@@ -727,28 +727,28 @@ local function UpdateChips(enemy, conReady, sbReady)
 
     local wantBrand = DemoBrandWanted()
     local liveBrand = enemy == true and S.Knows("searingPain") == true and not st.castingPain
-    local showBrand, brandShown = brandChip.Apply(wantBrand, liveBrand)
+    local showBrand, brandShown, brandPvp = brandChip.Apply(wantBrand, liveBrand)
     st.noBrandWhy = brandChip.why
     brandChip.armWhy = showBrand and "armed" or (not wantBrand and "off") or (not S.inCombat and "ooc")
-        or (S.Knows("searingPain") ~= true and "noSpell") or (not brandShown and "fight") or "noTarget"
+        or (brandPvp and "pvp") or (S.Knows("searingPain") ~= true and "noSpell") or (not brandShown and "fight") or "noTarget"
 
     local wantImmo = DestroImmoWanted()
     local liveImmo = enemy == true and S.Knows("immolate") == true
-    local showImmo, immoShown = immoChip.Apply(wantImmo, liveImmo)
+    local showImmo, immoShown, immoPvp = immoChip.Apply(wantImmo, liveImmo)
     st.destroDotsWhy = immoChip.why
     immoChip.armWhy = showImmo and "armed" or (not wantImmo and "off") or (not S.inCombat and "ooc")
-        or (S.Knows("immolate") ~= true and "noSpell") or (not immoShown and "fight") or "noTarget"
+        or (immoPvp and "pvp") or (S.Knows("immolate") ~= true and "noSpell") or (not immoShown and "fight") or "noTarget"
 
     local wantSF = DestroSFWanted()
-    local showS, sShown = sfShadowChip.Apply(wantSF, enemy == true and conReady == true)
-    local showF, fShown = sfFireChip.Apply(wantSF, enemy == true and sbReady == true)
+    local showS, sShown, sPvp = sfShadowChip.Apply(wantSF, enemy == true and conReady == true)
+    local showF, fShown, fPvp = sfFireChip.Apply(wantSF, enemy == true and sbReady == true)
     st.sfWhy = (sfShadowChip.built or sfFireChip.built) and "built"
         or (sfShadowChip.failed and sfShadowChip.why) or (sfFireChip.failed and sfFireChip.why)
         or ((sfShadowChip.pending or sfFireChip.pending) and "pending") or "none"
     sfShadowChip.armWhy = showS and "armed" or (not wantSF and "off") or (not S.inCombat and "ooc")
-        or (not sShown and "fight") or "idle"
+        or (sPvp and "pvp") or (not sShown and "fight") or "idle"
     sfFireChip.armWhy = showF and "armed" or (not wantSF and "off") or (not S.inCombat and "ooc")
-        or (not fShown and "fight") or "idle"
+        or (fPvp and "pvp") or (not fShown and "fight") or "idle"
 end
 
 local function RefreshTargetAuras()
@@ -915,7 +915,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             end
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
-        S.CooldownEvent(a1, a2, a3, a4)
+        if S.CooldownEvent(a1, a2, a3, a4) == false then return end
         Sweeps()
         if live then Update(now) end
     elseif event == "PLAYER_TARGET_CHANGED" and enabled then
@@ -932,6 +932,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         if event == "PLAYER_ENTERING_WORLD" then Drive(S.inCombat) end
         EnsureTiles()
         Update(now)
+        if event == "PLAYER_DEAD" then UpdateDemoPet(true) end
     end
 end
 

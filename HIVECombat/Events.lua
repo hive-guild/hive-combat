@@ -294,18 +294,11 @@ end
 -- Enum.ItemEnchantType.Imbue, oils and stones Temporary, and a weapon can carry one of each
 -- (EllesmereUI's EUI_UnitFrames_ForeverImbues.lua). What cannot be read counts as yes.
 local function MainHandImbued()
-    local slot = Enum and Enum.WeaponSlot and Enum.WeaponSlot.MainHand
     local imbue = Enum and Enum.ItemEnchantType and Enum.ItemEnchantType.Imbue
-    if not (slot and imbue and C_Item and C_Item.GetWeaponEnchantInfo) then return true end
-    local ok, list = pcall(C_Item.GetWeaponEnchantInfo, slot)
-    if not ok or not Plain(list) or type(list) ~= "table" then return true end
-    for i = 1, #list do
-        local e = list[i]
-        if not Plain(e) or type(e) ~= "table" then return true end
-        if not (Plain(e.hasEnchant) and Plain(e.enchantType)) then return true end
-        if e.hasEnchant and e.enchantType == imbue then return true end
-    end
-    return false
+    if not (imbue and ns.ReadWeaponEnchants) then return true end
+    local w = ns.ReadWeaponEnchants(nil, true)
+    if not w or w.legacy then return true end
+    return w.mh.imbue.has == true
 end
 
 -- Safe class token helper; keeps archive-overlay tests working even when an older Core.lua is loaded.
@@ -1515,9 +1508,7 @@ ns.specDigitsOn = false
 -- HIVE event colors identify each line kind only while the effective source
 -- union belongs to the player. Revalidate the public filter before using it.
 local eventColors
-local function PublicTable(value)
-    return Plain(value) and type(value) == "table"
-end
+local PublicTable = ns.PublicTable
 
 -- Blizzard_CombatLogProcessor:ApplyFilterSettings uses the FIRST event list for
 -- every subfilter. Empty flag tables disable a subfilter; absent tables do not.
@@ -1624,6 +1615,7 @@ end
 
 local function SameSetting(a, b)
     if not (Plain(a) and Plain(b)) or type(a) ~= type(b) then return false end
+    if type(a) == "number" then return math.abs(a - b) < 1e-4 end
     if type(a) ~= "table" then return a == b end
     for k, v in pairs(a) do if not SameSetting(v, b[k]) then return false end end
     for k in pairs(b) do if a[k] == nil then return false end end
@@ -2427,6 +2419,10 @@ end
 -- Every use checks values, table replacements and added filter/event keys;
 -- no elapsed-time cache or unobserved mutation can authorize publication.
 local LogWatch = {cache=nil, secret=_G.issecretvalue, cdAtId={}, dmSummary=nil}
+function LogWatch.InvalidateProof()
+    LogWatch.proofAt, LogWatch.proofRef = nil, nil
+    LogWatch.proofCur, LogWatch.proofSaved, LogWatch.proofIdx = nil, nil, nil
+end
 -- Fixed groups can compare named fields directly. Capture the same public
 -- values once, including nils. Variable filter rows and event maps still
 -- take the general path below. Both paths run on every check.
@@ -2630,6 +2626,17 @@ function LogWatch.ValidInner(w)
     end
     return true
 end
+local function QuickSameInner(w)
+    return w.sameHeader() and (not w.sameFilter or w.sameFilter()) and (not w.sameOther or w.sameOther())
+end
+function LogWatch.QuickSame(w)
+    if not w or w.unsafe then return false end
+    if LogWatch.secret then
+        local ok, valid = pcall(QuickSameInner, w)
+        return ok and valid == true
+    end
+    return QuickSameInner(w)
+end
 function LogWatch.Valid(w)
     if not w or w.unsafe then return false end
     local cl, ca = _G.C_CombatLog, _G.C_AddOns
@@ -2740,6 +2747,7 @@ function ns.LogProofValid(proof)
 end
 function ns.CaptureLogProof() return readProof end
 local function ReadLogSettings()
+    LogWatch.InvalidateProof()
     ns.lineTyped, eventColors, ns.swingMissLines, ns.spellMissLines = false, nil, false, false
     readCurrent = _G.Blizzard_CombatLog_CurrentSettings
     local w=LogWatch.Read()
@@ -2763,9 +2771,9 @@ end
 -- Whether what this character has cards for is left out by the filter that is read: misses, extra attacks. A warrior's Overpower
 -- goes by the misses of his swings as well.
 function ns.LogGaps(db)
-    return ns.LogEventOff("SPELL_MISSED") and ns.MissCardsOn(db) and ns.Specs.LinesIndependentWanted("miss")
-        or (ns.LogEventOff("SWING_MISSED") or ns.LogEventOff("SPELL_MISSED")) and ns.Plates.OverpowerWanted() == true
-        or ns.LogEventOff("SPELL_EXTRA_ATTACKS") and ns.ExtraAttacks.Wanted() or false
+    return ns.LogEventOff("SPELL_MISSED") and ns.MissCardsOn(db) and ns.Specs ~= nil and ns.Specs.LinesIndependentWanted("miss")
+        or (ns.LogEventOff("SWING_MISSED") or ns.LogEventOff("SPELL_MISSED")) and ns.Plates ~= nil and ns.Plates.OverpowerWanted() == true
+        or ns.LogEventOff("SPELL_EXTRA_ATTACKS") and ns.ExtraAttacks ~= nil and ns.ExtraAttacks.Wanted() or false
 end
 -- The name of the player's own filter where it is gone and only the game's own reset brings it back (the hint in the game says so).
 local HintWanted
@@ -3129,16 +3137,24 @@ local function RefreshHint()
     if not ok then ns.lastError = tostring(err); ns.NoteError("logHint", err); if logHint then logHint:Hide() end end
 end
 local function QueueHint()
+    LogWatch.InvalidateProof()
     if hintQueued then return end
     hintQueued = true
     ns.After(0, RefreshHint)
 end
 ns.RefreshLogHint = QueueHint
--- Told at once when the filter changes: the quick buttons, a unit's menu, and the chat settings
--- (they move or delete filters and then update the buttons). Hooks after the game's own code,
--- which runs as it would without them.
+-- Told at once when the filter changes: the quick buttons, a unit's menu, the chat settings,
+-- and passive observation of ApplyFilterSettings (never called by addon code).
 local function HookLogFilter()
-    if hintHooked or type(hooksecurefunc) ~= "function" then return end
+    if type(hooksecurefunc) ~= "function" then return end
+    if not LogWatch.applyHooked then
+        local cl = _G.C_CombatLog
+        if type(cl) == "table" and type(cl.ApplyFilterSettings) == "function" then
+            local ok = pcall(hooksecurefunc, cl, "ApplyFilterSettings", LogWatch.InvalidateProof)
+            if ok then LogWatch.applyHooked = true end
+        end
+    end
+    if hintHooked then return end
     if type(_G.Blizzard_CombatLog_QuickButton_OnClick) ~= "function" then return end
     hintHooked = true
     hooksecurefunc("Blizzard_CombatLog_QuickButton_OnClick", QueueHint)
@@ -3241,7 +3257,7 @@ function LogWatch.SpecLines()
     local S = ns.Specs
     local why = not SpecLinesWanted() and "setting" or LogWhy()
     ns.specDigitsOn = false
-    if not why and S.LinesNeedDigits() then
+    if not why and S and S.LinesNeedDigits() then
         local digitsWhy = DigitsWhy()
         ns.specDigitsOn = digitsWhy == nil
         if digitsWhy and not S.LinesIndependentWanted() then why = digitsWhy end
@@ -3672,6 +3688,7 @@ end
 
 local function OnCombatState(entering)
     inCombat = entering
+    LogWatch.InvalidateProof()
     ns.inCombat = entering
     if entering then
         ns.ForgetClass()
@@ -3980,6 +3997,7 @@ do
     end
     -- PLAYER_ENTERING_WORLD, on its own for the upvalue limit.
     local function OnEnterWorld()
+        LogWatch.InvalidateProof()
         entered = true
         ClearSpellNameMisses()
         ForgetShamanCache()
@@ -4016,7 +4034,7 @@ do
             if not ok then ns.lastError = ns.ErrorText(err); ns.NoteError("options", err) end
         end
         -- A /reload after an update loads no file that is new. Said once, and only until WoW is started again.
-        if not (ns.UI and ns.Modules and ns.Share) and not ns.restartNoted then
+        if not ns.RuntimeComplete() and not ns.restartNoted then
             ns.restartNoted = true
             ns.Print(ns.L.RESTART_AFTER_UPDATE)
         end
@@ -4041,8 +4059,27 @@ do
 
     local function CheckLogProof()
         if not inCombat then return end
+        local now = ns.Now()
         if readProof then
-            if ns.LogProofValid(readProof) then return end
+            if LogWatch.proofAt == now and LogWatch.proofRef == readProof then
+                local cur, saved = _G.Blizzard_CombatLog_CurrentSettings, _G.Blizzard_CombatLog_Filters
+                if Plain(cur) and cur == LogWatch.proofCur and Plain(saved) and saved == LogWatch.proofSaved then
+                    local idx = (type(saved) == "table" and Plain(saved.currentFilter)) and saved.currentFilter or nil
+                    if idx == LogWatch.proofIdx and LogWatch.QuickSame(readProof) then
+                        return
+                    end
+                end
+            end
+            if ns.LogProofValid(readProof) then
+                local cur, saved = _G.Blizzard_CombatLog_CurrentSettings, _G.Blizzard_CombatLog_Filters
+                if Plain(cur) and Plain(saved) then
+                    local idx = (type(saved) == "table" and Plain(saved.currentFilter)) and saved.currentFilter or nil
+                    LogWatch.proofAt, LogWatch.proofRef = now, readProof
+                    LogWatch.proofCur, LogWatch.proofSaved, LogWatch.proofIdx = cur, saved, idx
+                end
+                return
+            end
+            LogWatch.InvalidateProof()
         else
             if not ns.registered.COMBAT_LOG_MESSAGE then return end
             -- Skip probing LogStatus when no combat-log reader wants lines in this fight.
@@ -4052,12 +4089,30 @@ do
                 and noDp and not (ns.Specs and ns.Specs.linesWhy ~= "setting") then
                 return
             end
-            if ns.LogStatus() ~= nil then return end
+            if LogWatch.proofAt == now and LogWatch.proofRef == false then
+                local cur, saved = _G.Blizzard_CombatLog_CurrentSettings, _G.Blizzard_CombatLog_Filters
+                if Plain(cur) and cur == LogWatch.proofCur and Plain(saved) and saved == LogWatch.proofSaved then
+                    local idx = (type(saved) == "table" and Plain(saved.currentFilter)) and saved.currentFilter or nil
+                    if idx == LogWatch.proofIdx and LogWatch.QuickSame(LogWatch.cache) then
+                        return
+                    end
+                end
+            end
+            if ns.LogStatus() ~= nil then
+                local cur, saved = _G.Blizzard_CombatLog_CurrentSettings, _G.Blizzard_CombatLog_Filters
+                if Plain(cur) and Plain(saved) then
+                    local idx = (type(saved) == "table" and Plain(saved.currentFilter)) and saved.currentFilter or nil
+                    LogWatch.proofAt, LogWatch.proofRef = now, false
+                    LogWatch.proofCur, LogWatch.proofSaved, LogWatch.proofIdx = cur, saved, idx
+                end
+                return
+            end
+            LogWatch.InvalidateProof()
         end
         -- A changed proof discards old assignment contexts, while future
         -- independent proc confirmations still work with the log unavailable.
         D.Reset("log")
-        StartLines(ns.Now())
+        StartLines(now)
         if ns.HideLogMessages then ns.HideLogMessages() end
     end
 
@@ -4655,6 +4710,7 @@ function LogWatch.SaveEvents()
     LogWatch.eventSettings=saved
 end
 function ns.ApplyEvents(scan)
+    LogWatch.InvalidateProof()
     if not ns.db then return end
     if not ns.DEV then ns.db.trace = false end
     local saved = InCombatLockdown() and LogWatch.eventSettings
@@ -5281,29 +5337,44 @@ SlashCmdList.HIVECOMBAT = function(msg)
         return
     end
     local cmd, arg = (msg or ""):lower():match("^%s*(%S*)%s*(%S*)")
+    local coreReady = ns.UI ~= nil and ns.Modules ~= nil and ns.Specs ~= nil
     if cmd == "" then
-        if ns.ToggleOptions then ns.ToggleOptions()
+        if coreReady and ns.ToggleOptions then ns.ToggleOptions()
         elseif L.RESTART_AFTER_UPDATE then ns.Print(L.RESTART_AFTER_UPDATE) end
     elseif cmd == "guide" then
-        if ns.ShowClassGuide then ns.ShowClassGuide()
-        elseif ns.ToggleOptions then ns.ToggleOptions()
+        if coreReady and ns.ShowClassGuide then ns.ShowClassGuide()
+        elseif coreReady and ns.ToggleOptions then ns.ToggleOptions()
         elseif L.RESTART_AFTER_UPDATE then ns.Print(L.RESTART_AFTER_UPDATE) end
     elseif cmd == "check" then
         CheckReport()
     elseif cmd == "intro" then
-        if ns.Intro and ns.Intro.Show then ns.Intro.Show()
+        if coreReady and ns.Intro and ns.Intro.Show then ns.Intro.Show()
         elseif L.RESTART_AFTER_UPDATE then ns.Print(L.RESTART_AFTER_UPDATE) end
     elseif cmd == "preview" then
-        ns.Preview()
+        if not coreReady then
+            if L.RESTART_AFTER_UPDATE then ns.Print(L.RESTART_AFTER_UPDATE) end
+        else
+            ns.Preview()
+        end
     elseif ns.DEV and cmd == "test" then
-        ns.Preview(true)
+        if not coreReady then
+            if L.RESTART_AFTER_UPDATE then ns.Print(L.RESTART_AFTER_UPDATE) end
+        else
+            ns.Preview(true)
+        end
     elseif cmd == "tkb" then
-        if ns.Trinkets and ns.Trinkets.ToggleQuickBind then
+        if not coreReady then
+            if L.RESTART_AFTER_UPDATE then ns.Print(L.RESTART_AFTER_UPDATE) end
+        elseif ns.Trinkets and ns.Trinkets.ToggleQuickBind then
             ns.Trinkets.ToggleQuickBind()
         else
             Help()
         end
     elseif cmd == "kb" or cmd == "bind" then
+        if not coreReady then
+            if L.RESTART_AFTER_UPDATE then ns.Print(L.RESTART_AFTER_UPDATE) end
+            return
+        end
         local cOn = ns.Consumables and ns.Consumables.Enabled and ns.Consumables.Enabled()
         local tOn = ns.Trinkets and ns.Trinkets.Enabled and ns.Trinkets.Enabled()
         if tOn and not cOn and ns.Trinkets.ToggleQuickBind then
@@ -5331,6 +5402,10 @@ SlashCmdList.HIVECOMBAT = function(msg)
             Help()
         end
     elseif cmd == "unlock" or cmd == "lock" or cmd == "move" then
+        if not coreReady then
+            if L.RESTART_AFTER_UPDATE then ns.Print(L.RESTART_AFTER_UPDATE) end
+            return
+        end
         local want = cmd == "unlock" or (cmd == "move" and not ns.unlocked)
         local locked = ns.UI.CombatLocked()
             or (InCombatLockdown and InCombatLockdown() == true)

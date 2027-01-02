@@ -888,7 +888,7 @@ local function UpdateRend(on, stance, preEnemy)
         if enemy == nil then enemy = TargetEnemy() end
     end
     local liveReady = wantNow and enemy == true and not st.rendImmune
-    local showLive, winShown = rendChip.Apply(rendAny, liveReady)
+    local showLive, winShown, pvpPaused = rendChip.Apply(rendAny, liveReady)
     ApplyRendHpGate(showLive, RendClock(src, showLive))
     st.rendWhy = rendChip.why
     st.rendSrc = src
@@ -904,6 +904,8 @@ local function UpdateRend(on, stance, preEnemy)
         else reason = "option" end
     elseif not S.inCombat then
         reason = "ooc"
+    elseif pvpPaused then
+        reason = "pvp"
     elseif st.rendImmune then
         reason = "immune"
     elseif rendChip.win == nil then
@@ -1036,7 +1038,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if A.TileOn() then
-            S.CooldownEvent(a1, a2, a3, a4)
+            if S.CooldownEvent(a1, a2, a3, a4) == false then return end
             Sweeps()
         end
     elseif event == "UNIT_POWER_FREQUENT" then

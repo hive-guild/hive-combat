@@ -279,75 +279,46 @@ local function AurasSecret()
     return false
 end
 
-local function ReadSlotEnchant(slotEnum, wantType)
-    local item = _G.C_Item
-    if not (slotEnum and item and type(item.GetWeaponEnchantInfo) == "function") then return nil end
-    local ok, list = pcall(item.GetWeaponEnchantInfo, slotEnum)
-    if not (ok and Plain(list) and type(list) == "table") then return nil end
-    local permType = _G.Enum and _G.Enum.ItemEnchantType and _G.Enum.ItemEnchantType.Permanent
-    local found, bestMs, bestCh, bestId, bestIcon, bestType = false, -1, 0, nil, nil, nil
-    for i = 1, #list do
-        local e = list[i]
-        if not (Plain(e) and type(e) == "table" and Plain(e.hasEnchant)) then return nil end
-        if e.hasEnchant == true then
-            if e.enchantType ~= nil and not Plain(e.enchantType) then return nil end
-            local eType = e.enchantType
-            local match
-            if wantType ~= nil and eType ~= nil then
-                match = (eType == wantType)
-            else
-                match = not (permType and eType == permType)
-            end
-            if match then
-                local ms = Num(e.timeLeft) and e.timeLeft or 0
-                local ch = (Num(e.charges) and e.charges) or (Num(e.numCharges) and e.numCharges) or 0
-                local eid = (Num(e.enchantID) and e.enchantID > 0) and e.enchantID or nil
-                local icon = (Num(e.enchantIconID) and e.enchantIconID > 0) and e.enchantIconID or nil
-                if not found or ms > bestMs then
-                    found, bestMs, bestCh, bestId, bestIcon, bestType = true, ms, ch, eid, icon, eType
-                end
-            end
-        end
-    end
-    if found then return true, bestMs, bestCh, bestId, bestIcon, bestType end
-    return false, 0, 0, nil, nil, nil
-end
+-- Non-poison weapon enchants that can occupy the Imbue slot on a Rogue (Windfury/Flametongue Totem,
+-- Mage Scrolls of Imbue, and defensively Shadow/Frost Oil).
+local NON_POISON_IMBUES = {
+    [25] = true, [26] = true,
+    [124] = true, [285] = true, [543] = true, [1683] = true, [2637] = true,
+    [563] = true, [564] = true, [1783] = true, [2638] = true,
+    [8698] = true, [8700] = true, [8706] = true, [8707] = true, [8708] = true, [8709] = true, [8710] = true,
+    [8711] = true, [8712] = true, [8713] = true, [8714] = true, [8715] = true, [8716] = true, [8717] = true,
+    [8718] = true,
+}
 
-local enchantBuf = {}
-local function ReadWeaponEnchants(wantType)
-    local ws = _G.Enum and _G.Enum.WeaponSlot
-    if ws and ws.MainHand and _G.C_Item and type(_G.C_Item.GetWeaponEnchantInfo) == "function" then
-        local mh, mhMs, mhCh, mhId, mhIcon, mhType = ReadSlotEnchant(ws.MainHand, wantType)
-        if mh ~= nil then
-            local oh, ohMs, ohCh, ohId, ohIcon, ohType = false, 0, 0, nil, nil, nil
-            if ws.OffHand then
-                local rOh, rMs, rCh, rId, rIcon, rType = ReadSlotEnchant(ws.OffHand, wantType)
-                if rOh == nil then return nil end
-                oh, ohMs, ohCh, ohId, ohIcon, ohType = rOh, rMs, rCh, rId, rIcon, rType
+-- Known Rogue poison enchant IDs (also recognized if reported as Temporary alongside a totem imbue).
+local POISON_ENCHANTS = {
+    [7] = true, [8] = true, [22] = true, [23] = true, [35] = true,
+    [323] = true, [324] = true, [325] = true, [603] = true,
+    [623] = true, [624] = true, [625] = true, [626] = true, [627] = true,
+    [643] = true, [703] = true, [704] = true, [705] = true, [706] = true,
+    [2630] = true,
+}
+
+local function PickHandEnchant(h, legacy, imbueType)
+    local found, bestMs, bestCh = false, -1, 0
+    for i = 1, h.n do
+        local rec = h.list[i]
+        if rec and not (rec.id and NON_POISON_IMBUES[rec.id]) then
+            local match
+            if legacy or imbueType == nil then
+                match = true
+            elseif rec.kind == imbueType or rec.kind == nil then
+                match = true
+            elseif rec.id and POISON_ENCHANTS[rec.id] then
+                match = true
             end
-            enchantBuf.mh, enchantBuf.mhMs, enchantBuf.mhCh = mh, mhMs, mhCh
-            enchantBuf.mhId, enchantBuf.mhIcon, enchantBuf.mhType = mhId, mhIcon, mhType
-            enchantBuf.oh, enchantBuf.ohMs, enchantBuf.ohCh = oh, ohMs, ohCh
-            enchantBuf.ohId, enchantBuf.ohIcon, enchantBuf.ohType = ohId, ohIcon, ohType
-            return enchantBuf
+            if match and (not found or rec.ms > bestMs) then
+                found, bestMs, bestCh = true, rec.ms, rec.charges
+            end
         end
     end
-    local fn = _G.GetWeaponEnchantInfo
-    if type(fn) ~= "function" then return nil end
-    local ok, hasMH, mhMs, mhCh, mhId, hasOH, ohMs, ohCh, ohId = pcall(fn)
-    if not ok then return nil end
-    if not (Plain(hasMH) and Plain(hasOH)) then return nil end
-    enchantBuf.mh = hasMH == true
-    enchantBuf.mhMs = Num(mhMs) and mhMs or 0
-    enchantBuf.mhCh = Num(mhCh) and mhCh or 0
-    enchantBuf.mhId = (Num(mhId) and mhId > 0) and mhId or nil
-    enchantBuf.mhIcon, enchantBuf.mhType = nil, nil
-    enchantBuf.oh = hasOH == true
-    enchantBuf.ohMs = Num(ohMs) and ohMs or 0
-    enchantBuf.ohCh = Num(ohCh) and ohCh or 0
-    enchantBuf.ohId = (Num(ohId) and ohId > 0) and ohId or nil
-    enchantBuf.ohIcon, enchantBuf.ohType = nil, nil
-    return enchantBuf
+    if found then return true, bestMs, bestCh end
+    return false, 0, 0
 end
 
 local function ReadPetTaunt(class)
@@ -413,6 +384,7 @@ local st = {
     built = {},
     failed = {},
     pending = {},
+    retry = {},
 }
 CG.state = st
 
@@ -645,12 +617,32 @@ local function ViperCurve(at)
     return cv
 end
 
+local EnsureNativeHost, UpdateNative
+local function SchedulePillRetry(key)
+    local r = st.retry[key]
+    if not r then r = {}; st.retry[key] = r end
+    S.RetryAura(r, function()
+        if host.pills[key] then return end
+        st.failed[key] = nil
+        EnsureNativeHost()
+        UpdateNative()
+    end)
+end
+
 local function BuildNativePill(parent, def, idx)
     if host.pills[def.key] or st.failed[def.key] then return end
-    if S.Locked() then st.pending[def.key] = true; return end
+    if S.Locked() or S.AurasClosed() then
+        st.pending[def.key] = true
+        if not S.Locked() then SchedulePillRetry(def.key) end
+        return
+    end
     st.pending[def.key] = false
     local okA, whyA = S.EnsureAuraContainer()
-    if not okA then st.failed[def.key] = whyA; return end
+    if not okA then
+        st.failed[def.key] = whyA
+        SchedulePillRetry(def.key)
+        return
+    end
     local util = _G.AnchorUtil
     local axis = util and util.FlowLayoutAxis and util.FlowLayoutAxis.Horizontal
     local flow = util and util.FlowDirection
@@ -664,24 +656,25 @@ local function BuildNativePill(parent, def, idx)
     local step = S.WARN_STEP or (C.PILL_H + C.PILL_GAP)
     local elemH = step + 1
 
+    local wrap, box, pill, gate
     local ok, err = pcall(function()
         local textObj
 
         if def.mode == "missing" then
-            local wrap = CreateFrame("Frame", nil, parent, "DisableUntrustedLayoutScriptsTemplate")
+            wrap = CreateFrame("Frame", nil, parent, "DisableUntrustedLayoutScriptsTemplate")
             wrap:SetSize(pillW, C.PILL_H)
             wrap:SetClipsChildren(true)
             wrap:EnableMouse(false)
             wrap:Show()
             wrap:SetAlpha(0)
             local slideW = math.max(pillW + 24, 240)
-            local c = CreateFrame("AuraContainer", nil, parent, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-            if c:SetUnit("player") == false then error("unit refused") end
-            c:SetFlowLayoutAxis(axis)
-            c:SetFlowLayoutAnchorPoint("TOPLEFT")
-            c:SetFlowLayoutGrowthDirection(flow.Right, flow.Down)
-            c:SetSize(1, 1)
-            local added = c:AddAuraGroup("CG_" .. def.key, def.filter, {
+            box = CreateFrame("AuraContainer", nil, parent, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+            if box:SetUnit("player") == false then error("unit refused", 0) end
+            box:SetFlowLayoutAxis(axis)
+            box:SetFlowLayoutAnchorPoint("TOPLEFT")
+            box:SetFlowLayoutGrowthDirection(flow.Right, flow.Down)
+            box:SetSize(1, 1)
+            local added = box:AddAuraGroup("CG_" .. def.key, def.filter, {
                 maxFrameCount = 1,
                 candidateFilters = { includeSpellIDs = ids },
                 layout = { elementWidth = slideW, elementHeight = elemH, elementSpacing = -1 },
@@ -691,20 +684,20 @@ local function BuildNativePill(parent, def, idx)
                     b:EnableMouse(false)
                 end,
             })
-            if added == false then error("group refused") end
-            c:Show()
-            local pill = CreateFrame("Frame", nil, wrap, "DisableUntrustedLayoutScriptsTemplate")
+            if added == false then error("group refused", 0) end
+            box:Show()
+            pill = CreateFrame("Frame", nil, wrap, "DisableUntrustedLayoutScriptsTemplate")
             pill:SetSize(pillW, C.PILL_H)
             local n, _, _, t = BuildPillVisual(pill, def.word, def.icon, "miss", def.key)
             textObj = t
             pill:Show()
-            local rec = { wrap = wrap, box = c, pill = pill, notice = n, text = textObj, def = def, width = pillW }
+            local rec = { wrap = wrap, box = box, pill = pill, notice = n, text = textObj, def = def, width = pillW }
             if def.key == "paladinAura" then rec.divider = AuraDivider(n) end
             host.pills[def.key] = rec
             S.RegisterWarnNode("cg_" .. def.key, {
                 order = def.order or (30 + idx),
                 mode = "missing",
-                container = c,
+                container = box,
                 clip = wrap,
                 pill = pill,
                 side = rec.divider and rec,
@@ -715,17 +708,17 @@ local function BuildNativePill(parent, def, idx)
             -- Presence container (Hunter VIPER ON with mana-curve gate, or Paladin RIGHTEOUS FURY ON directly).
             local isViper = def.mode == "viper"
             local tone = isViper and "now" or "miss"
-            local wrap = CreateFrame("Frame", nil, parent, "DisableUntrustedLayoutScriptsTemplate")
+            wrap = CreateFrame("Frame", nil, parent, "DisableUntrustedLayoutScriptsTemplate")
             wrap:SetSize(1, 1)
             wrap:EnableMouse(false)
             wrap:Show()
             wrap:SetAlpha(0)
-            local gate = CreateFrame("Frame", nil, wrap, "DisableUntrustedLayoutScriptsTemplate")
+            gate = CreateFrame("Frame", nil, wrap, "DisableUntrustedLayoutScriptsTemplate")
             gate:SetAllPoints(wrap)
             gate:Show()
             gate:SetAlpha(isViper and 0 or 1)
-            local box = CreateFrame("AuraContainer", nil, gate, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
-            if box:SetUnit("player") == false then error("unit refused") end
+            box = CreateFrame("AuraContainer", nil, gate, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+            if box:SetUnit("player") == false then error("unit refused", 0) end
             box:SetFlowLayoutAxis(axis)
             box:SetFlowLayoutAnchorPoint("TOPLEFT")
             box:SetFlowLayoutGrowthDirection(flow.Right, flow.Down)
@@ -746,7 +739,7 @@ local function BuildNativePill(parent, def, idx)
                     S.BindAuraMotion(b, n, rec, "popped")
                 end,
             })
-            if added == false then error("group refused") end
+            if added == false then error("group refused", 0) end
             box:Show()
             host.pills[def.key] = rec
             S.RegisterWarnNode("cg_" .. def.key, {
@@ -760,10 +753,22 @@ local function BuildNativePill(parent, def, idx)
         end
     end)
     if not ok then
+        if box then
+            if type(box.SetEnabled) == "function" then pcall(box.SetEnabled, box, false) end
+            box:Hide()
+        end
+        if pill then pill:Hide() end
+        if gate then gate:Hide() end
+        if wrap then wrap:Hide() end
+        host.pills[def.key] = nil
         st.failed[def.key] = tostring(err):sub(1, 28)
+        SchedulePillRetry(def.key)
         return
     end
     st.built[def.key] = true
+    st.pending[def.key] = false
+    st.failed[def.key] = nil
+    if st.retry[def.key] then st.retry[def.key].auraTries = 0 end
 end
 
 local function NativeHostNeeded(defs)
@@ -775,7 +780,7 @@ local function NativeHostNeeded(defs)
     return false
 end
 
-local function EnsureNativeHost()
+EnsureNativeHost = function()
     local class = Class()
     local defs = NATIVE_DEFS[class or ""]
     if not NativeHostNeeded(defs) then return end
@@ -849,7 +854,7 @@ local function UpdateViperCurve(p, armed)
 end
 
 local activeKeysScratch = {}
-local function UpdateNative()
+UpdateNative = function()
     local class = Class()
     local defs = NATIVE_DEFS[class or ""]
     if not defs then
@@ -1017,16 +1022,18 @@ local function UpdateWeapons(fromTick)
         return
     end
     local et = _G.Enum and _G.Enum.ItemEnchantType
-    -- Rogues check poisons strictly via Imbue (so a sharpening stone never masks a missing poison).
-    local wantType = et and et.Imbue or nil
-    local info = ReadWeaponEnchants(wantType)
-    if not info then
+    -- Rogues check poisons via Imbue (excluding totem and scroll imbues) plus known poison IDs.
+    local imbueType = et and et.Imbue or nil
+    local raw = ns.ReadWeaponEnchants()
+    if not raw then
         ClearHint("cgWeapon")
         st.mh, st.oh, st.weaponWhy = nil, nil, "unread"
         return
     end
-    st.mh, st.oh = info.mh, info.oh
-    if info.mh or info.oh then st.hadTemp = true end
+    local mh, mhMs, mhCh = PickHandEnchant(raw.mh, raw.legacy, imbueType)
+    local oh, ohMs, ohCh = PickHandEnchant(raw.oh, raw.legacy, imbueType)
+    st.mh, st.oh = mh, oh
+    if mh or oh then st.hadTemp = true end
 
     if SlotIsWeapon(16, fromTick) == false then
         ClearHint("cgWeapon")
@@ -1040,8 +1047,8 @@ local function UpdateWeapons(fromTick)
     end
     RefreshCarried(class)
     local ohWeapon = SlotIsWeapon(17, fromTick) == true
-    local mhMiss = not info.mh
-    local ohMiss = ohWeapon and not info.oh
+    local mhMiss = not mh
+    local ohMiss = ohWeapon and not oh
     if S.inCombat then
         if mhMiss or ohMiss then
             if not st.bagItem then
@@ -1064,13 +1071,13 @@ local function UpdateWeapons(fromTick)
         else
             ClearHint("cgWeapon")
             st.weaponWhy = "ok"
-            local mhSafe = (info.mhMs == 0 or info.mhMs > 10000) and (info.mhCh == 0 or info.mhCh > 3)
-            local ohSafe = (not ohWeapon) or ((info.ohMs == 0 or info.ohMs > 10000) and (info.ohCh == 0 or info.ohCh > 3))
+            local mhSafe = (mhMs == 0 or mhMs > 10000) and (mhCh == 0 or mhCh > 3)
+            local ohSafe = (not ohWeapon) or ((ohMs == 0 or ohMs > 10000) and (ohCh == 0 or ohCh > 3))
             st.tickStep = (mhSafe and ohSafe) and 2.0 or C.TICK
         end
     else
-        local mhLow = info.mh and ((info.mhMs > 0 and info.mhMs < C.LOW_MS) or (info.mhCh > 0 and info.mhCh <= C.LOW_CHARGES))
-        local ohLow = ohWeapon and info.oh and ((info.ohMs > 0 and info.ohMs < C.LOW_MS) or (info.ohCh > 0 and info.ohCh <= C.LOW_CHARGES))
+        local mhLow = mh and ((mhMs > 0 and mhMs < C.LOW_MS) or (mhCh > 0 and mhCh <= C.LOW_CHARGES))
+        local ohLow = ohWeapon and oh and ((ohMs > 0 and ohMs < C.LOW_MS) or (ohCh > 0 and ohCh <= C.LOW_CHARGES))
         if mhMiss or ohMiss or mhLow or ohLow then
             if not st.bagItem then
                 ClearHint("cgWeapon")
@@ -1082,8 +1089,8 @@ local function UpdateWeapons(fromTick)
                 SetHint("cgWeapon", word, nil, "miss", C.ICON_POISON)
                 st.weaponWhy = "oocMiss"; Say("wpn", st.weaponWhy)
             else
-                local ch = (mhLow and info.mhCh > 0 and info.mhCh <= C.LOW_CHARGES and info.mhCh)
-                    or (ohLow and info.ohCh > 0 and info.ohCh <= C.LOW_CHARGES and info.ohCh)
+                local ch = (mhLow and mhCh > 0 and mhCh <= C.LOW_CHARGES and mhCh)
+                    or (ohLow and ohCh > 0 and ohCh <= C.LOW_CHARGES and ohCh)
                 local sub = ch and (ch .. " ch") or "<3m"
                 SetHint("cgWeapon", "POISON LOW", sub, "amber", C.ICON_POISON)
                 st.weaponWhy = "low:" .. sub; Say("wpn", st.weaponWhy)

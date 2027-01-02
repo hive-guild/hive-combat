@@ -840,29 +840,26 @@ end
 
 function H.MainHandImbued()
     if check.active then check.imbue = "no" end
-    local slot = Enum and Enum.WeaponSlot and Enum.WeaponSlot.MainHand
-    local imbue = Enum and Enum.ItemEnchantType and Enum.ItemEnchantType.Imbue
-    local item = _G.C_Item
-    if slot and imbue and item and type(item.GetWeaponEnchantInfo) == "function" then
-        local ok, list = pcall(item.GetWeaponEnchantInfo, slot)
-        if not (ok and Plain(list) and type(list) == "table") then return nil end
-        for i = 1, #list do
-            local e = list[i]
-            if not (Plain(e) and type(e) == "table") then return nil end
-            if not (Plain(e.hasEnchant) and Plain(e.enchantType)) then return nil end
-            if e.hasEnchant == true and e.enchantType == imbue then
+    local w = ns.ReadWeaponEnchants(nil, true)
+    if not w then return nil end
+    if not w.legacy then
+        local imbue = Enum and Enum.ItemEnchantType and Enum.ItemEnchantType.Imbue
+        if not imbue then
+            if not w.mh.has then
                 if check.active then check.imbue = "yes" end
-                -- Its time left in ms (Shaman-tracker #9), where it is a plain number; else none to tell.
-                local left = e.timeLeft
-                return true, (H.Num(left) and left > 0) and left / 1000 or nil
+                return false
             end
+            return nil
         end
         if check.active then check.imbue = "yes" end
+        if w.mh.imbue.has then
+            local left = w.mh.imbue.ms
+            return true, (left and left > 0) and left / 1000 or nil
+        end
         return false
     end
     -- The older call cannot tell an imbue from a stone: only "nothing on it" is an answer.
-    local ok, has = H.Call(_G.GetWeaponEnchantInfo)
-    if ok and Plain(has) and has == false then
+    if not w.mh.has then
         if check.active then check.imbue = "yes" end
         return false
     end

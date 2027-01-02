@@ -570,13 +570,14 @@ B.Tile = Tile
 local function UpdateDots(on, feral)
     local set = Chosen()
     local enemy = (on and set ~= nil and S.inCombat and not feral) and TargetEnemy() or nil
-    local anyArmed = false
+    local anyArmed, anyPvp = false, false
     for _, def in ipairs(DOT_DEFS) do
         local ch = dotChips[def.key]
         local want = on and set ~= nil and set[def.key] == true and S.Knows(def.ranks) ~= false
         local liveReady = (not feral) and enemy == true and S.Knows(def.ranks) == true
-        local showLive, winShown = ch.Apply(want, liveReady)
+        local showLive, winShown, pvpPaused = ch.Apply(want, liveReady)
         if showLive then anyArmed = true end
+        if pvpPaused then anyPvp = true end
         local reason
         if showLive then
             reason = "armed"
@@ -584,6 +585,8 @@ local function UpdateDots(on, feral)
             reason = (not on and "tileOff") or (set == nil and "option") or (not set[def.key] and "option") or "noSpell"
         elseif not S.inCombat then
             reason = "ooc"
+        elseif pvpPaused then
+            reason = "pvp"
         elseif feral then
             reason = "tileHidden"
         elseif S.Knows(def.ranks) ~= true then
@@ -602,7 +605,8 @@ local function UpdateDots(on, feral)
         or (dotChips.swarm.failed and dotChips.swarm.why)
         or ((dotChips.moonfire.pending or dotChips.swarm.pending) and "pending") or "none"
     if S.inCombat then
-        st.chipShow = (not on or feral) and "tileHidden" or (set == nil and "option") or (anyArmed and "armed" or "noTarget")
+        st.chipShow = (not on or feral) and "tileHidden" or (set == nil and "option")
+            or (anyArmed and "armed" or (anyPvp and "pvp" or "noTarget"))
         Say("chips", st.chipShow)
     end
 end

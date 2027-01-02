@@ -247,6 +247,13 @@ local function WatchingItems()
     return ns.GearTimersOn(db) or (ns.ProcCardsOn(db) and db.trinketDamageProcs ~= false)
 end
 
+local requestedCustomItems = {}
+local function WantsCustomItemInfo()
+    local db = ns.db
+    if db and type(db.customDamageProcs) == "table" and #db.customDamageProcs > 0 then return true end
+    return next(requestedCustomItems) ~= nil
+end
+
 local m = S.Module({
     key = "endgameProcs",
     classes = nil,
@@ -258,6 +265,9 @@ local m = S.Module({
     events = EVENTS,
     WantsEvent = function(_, event, class)
         if event == "UNIT_AURA" then return class == "SHAMAN" end
+        if event == "GET_ITEM_INFO_RECEIVED" then
+            return WatchingItems() and WantsCustomItemInfo()
+        end
         if not WatchingItems() then
             -- Casts can still be dealing damage when cards resume.
             if event == "UNIT_SPELLCAST_SUCCEEDED" then return true end
@@ -296,6 +306,8 @@ local st = {
     dualBuilt = false,  -- true once the native dual-Crusader glow detector stands
     dualFailed = nil,   -- why the dual-Crusader glow detector could not be built (exhausted/hard)
     dualErr = nil,      -- latest transient dual-Crusader error while retrying
+    requestedCustomItems = requestedCustomItems,
+    pendingItemInfoEvent = false,
 }
 EP.state = st
 
@@ -496,52 +508,33 @@ local SCHOOL_TRINKET_ITEMS = {
     [32] = { [273840] = true, [221307] = true }, -- Cursed Murloc Eye, Decay
     [36] = { [278990] = true }, -- Left Tusk of Umbrinoth
 }
-local requestedCustomItems = {}
 
-local tempWeaponSlots = {}
-local function ReadWeaponTempEnchants()
-    local ids, hasPoisonImbue = nil, false
-    local ws = _G.Enum and _G.Enum.WeaponSlot
-    local et = _G.Enum and _G.Enum.ItemEnchantType
-    local imbueType = et and et.Imbue
-    local ci = _G.C_Item
-    if ws and ci and type(ci.GetWeaponEnchantInfo) == "function" then
-        tempWeaponSlots[1], tempWeaponSlots[2] = ws.MainHand, ws.OffHand
-        for sIdx = 1, 2 do
-            local slotEnum = tempWeaponSlots[sIdx]
-            if slotEnum ~= nil then
-                local ok, list = pcall(ci.GetWeaponEnchantInfo, slotEnum)
-                if ok and Plain(list) and type(list) == "table" then
-                    for i = 1, #list do
-                        local e = list[i]
-                        if Plain(e) and type(e) == "table" and Plain(e.hasEnchant) and e.hasEnchant == true then
-                            local eid = Plain(e.enchantID) and type(e.enchantID) == "number" and e.enchantID > 0 and e.enchantID or nil
-                            if imbueType and Plain(e.enchantType) and e.enchantType == imbueType then
-                                if not (eid and NON_POISON_IMBUES[eid]) then
-                                    hasPoisonImbue = true
-                                end
-                            end
-                            if eid then
-                                if not ids then ids = {} end
-                                ids[eid] = true
-                            end
-                        end
-                    end
+local function ScanTempHand(h, imbueType, ids, hasPoisonImbue)
+    for i = 1, h.n do
+        local rec = h.list[i]
+        if rec then
+            local eid = rec.id
+            if imbueType and rec.kind == imbueType then
+                if not (eid and NON_POISON_IMBUES[eid]) then
+                    hasPoisonImbue = true
                 end
             end
-        end
-    elseif type(_G.GetWeaponEnchantInfo) == "function" then
-        local ok, hasMH, _, _, mhId, hasOH, _, _, ohId = pcall(_G.GetWeaponEnchantInfo)
-        if ok then
-            if Plain(hasMH) and hasMH and Plain(mhId) and type(mhId) == "number" and mhId > 0 then
-                ids = ids or {}; ids[mhId] = true
-            end
-            if Plain(hasOH) and hasOH and Plain(ohId) and type(ohId) == "number" and ohId > 0 then
-                ids = ids or {}; ids[ohId] = true
+            if eid then
+                if not ids then ids = {} end
+                ids[eid] = true
             end
         end
     end
     return ids, hasPoisonImbue
+end
+
+local function ReadWeaponTempEnchants()
+    local w = ns.ReadWeaponEnchants()
+    if not w then return nil, false end
+    local et = _G.Enum and _G.Enum.ItemEnchantType
+    local imbueType = et and et.Imbue
+    local ids, hasPoisonImbue = ScanTempHand(w.mh, imbueType, nil, false)
+    return ScanTempHand(w.oh, imbueType, ids, hasPoisonImbue)
 end
 
 -- Tracks Shaman Lightning Shield OOC (and live via cast events) so Nature trinkets fail closed while LS is active.
@@ -667,7 +660,16 @@ function EP.RequestCustomItem(itemID)
     if not itemID or requestedCustomItems[itemID] then return end
     local ci = _G.C_Item
     if ci and type(ci.RequestLoadItemDataByID) == "function" then
+        local had = next(requestedCustomItems) ~= nil
         requestedCustomItems[itemID] = true
+        if not had then
+            if S.Locked() then
+                S._evDirty = true
+                st.pendingItemInfoEvent = true
+            elseif S.RegisterWanted then
+                S.RegisterWanted()
+            end
+        end
         pcall(ci.RequestLoadItemDataByID, itemID)
     end
 end
@@ -1275,10 +1277,11 @@ function EP.OnCustomProcChange(fn) onCustomChange = fn end
 local function NotifyCustomChange()
     local wasDP = EP.DamageProcActive()
     ScanEnchants()
-    if EP.DamageProcActive() ~= wasDP then
-        if S.Locked() then
-            st.fwApplyPending = true
-        elseif ns.ApplyEvents then
+    if S.Locked() then
+        st.fwApplyPending = true
+    else
+        if S.RegisterWanted then S.RegisterWanted() end
+        if EP.DamageProcActive() ~= wasDP and ns.ApplyEvents then
             st.fwApplyPending = false
             pcall(ns.ApplyEvents)
         end
@@ -1316,6 +1319,7 @@ function EP.RemoveCustomDamageProc(itemID)
     for i = 1, #list do
         if list[i] and list[i].id == itemID then
             table.remove(list, i)
+            requestedCustomItems[itemID] = nil
             if #list == 0 then db.customDamageProcs = nil end
             NotifyCustomChange()
             return true
@@ -2057,48 +2061,33 @@ local function ReadSnapSlot(get, slot)
     return (ok and Plain(link) and link) or false
 end
 
-local function TempSnapTuple()
-    local hasPoison, t1, t2, tn = false, 0, 0, 0
-    local ws = _G.Enum and _G.Enum.WeaponSlot
-    local et = _G.Enum and _G.Enum.ItemEnchantType
-    local imbueType = et and et.Imbue
-    local ci = _G.C_Item
-    local function addEid(eid)
-        if eid == t1 or eid == t2 then return end
-        tn = tn + 1
-        if tn == 1 then t1 = eid
-        elseif tn == 2 then
-            if eid < t1 then t2 = t1; t1 = eid else t2 = eid end
-        end
-    end
-    if ws and ci and type(ci.GetWeaponEnchantInfo) == "function" then
-        tempWeaponSlots[1], tempWeaponSlots[2] = ws.MainHand, ws.OffHand
-        for sIdx = 1, 2 do
-            local slotEnum = tempWeaponSlots[sIdx]
-            if slotEnum ~= nil then
-                local ok, list = pcall(ci.GetWeaponEnchantInfo, slotEnum)
-                if ok and Plain(list) and type(list) == "table" then
-                    for i = 1, #list do
-                        local e = list[i]
-                        if Plain(e) and type(e) == "table" and Plain(e.hasEnchant) and e.hasEnchant == true then
-                            local eid = Plain(e.enchantID) and type(e.enchantID) == "number" and e.enchantID > 0 and e.enchantID or nil
-                            if imbueType and Plain(e.enchantType) and e.enchantType == imbueType then
-                                if not (eid and NON_POISON_IMBUES[eid]) then hasPoison = true end
-                            end
-                            if eid then addEid(eid) end
-                        end
-                    end
+local function ScanSnapHand(h, imbueType, hasPoison, tn, t1, t2)
+    for i = 1, h.n do
+        local rec = h.list[i]
+        if rec then
+            local eid = rec.id
+            if imbueType and rec.kind == imbueType then
+                if not (eid and NON_POISON_IMBUES[eid]) then hasPoison = true end
+            end
+            if eid and eid ~= t1 and eid ~= t2 then
+                tn = tn + 1
+                if tn == 1 then t1 = eid
+                elseif tn == 2 then
+                    if eid < t1 then t2 = t1; t1 = eid else t2 = eid end
                 end
             end
         end
-    elseif type(_G.GetWeaponEnchantInfo) == "function" then
-        local ok, hasMH, _, _, mhId, hasOH, _, _, ohId = pcall(_G.GetWeaponEnchantInfo)
-        if ok then
-            if Plain(hasMH) and hasMH and Plain(mhId) and type(mhId) == "number" and mhId > 0 then addEid(mhId) end
-            if Plain(hasOH) and hasOH and Plain(ohId) and type(ohId) == "number" and ohId > 0 then addEid(ohId) end
-        end
     end
     return hasPoison, tn, t1, t2
+end
+
+local function TempSnapTuple()
+    local w = ns.ReadWeaponEnchants()
+    if not w then return false, 0, 0, 0 end
+    local et = _G.Enum and _G.Enum.ItemEnchantType
+    local imbueType = et and et.Imbue
+    local hasPoison, tn, t1, t2 = ScanSnapHand(w.mh, imbueType, false, 0, 0, 0)
+    return ScanSnapHand(w.oh, imbueType, hasPoison, tn, t1, t2)
 end
 
 function m.OnEvent(_, event, a1, a2, a3)
@@ -2222,10 +2211,23 @@ function m.OnEvent(_, event, a1, a2, a3)
         return
     end
     if event == "GET_ITEM_INFO_RECEIVED" then
-        if Plain(a1) and type(a1) == "number" and Plain(a2) and a2 == true and type(onCustomChange) == "function" then
-            local custom = EP.GetCustomDamageProcs()
-            for i = 1, #custom do
-                if custom[i].id == a1 then pcall(onCustomChange); break end
+        if Plain(a1) and type(a1) == "number" then
+            if requestedCustomItems[a1] then
+                requestedCustomItems[a1] = nil
+                if not WantsCustomItemInfo() then
+                    if not S.Locked() and S.RegisterWanted then
+                        st.pendingItemInfoEvent = false
+                        S.RegisterWanted()
+                    elseif S.Locked() then
+                        st.pendingItemInfoEvent = true
+                    end
+                end
+            end
+            if Plain(a2) and a2 == true and type(onCustomChange) == "function" then
+                local custom = EP.GetCustomDamageProcs()
+                for i = 1, #custom do
+                    if custom[i].id == a1 then pcall(onCustomChange); break end
+                end
             end
         end
         return
@@ -2308,14 +2310,23 @@ function m.OnCombat(_, entering)
         for k in pairs(fw.channelFallback) do fw.channelFallback[k] = nil end
         ClearObservedProcs()
     end
-    if not WatchingItems() then PauseItems(); return end
+    if not WatchingItems() then
+        if not entering and st.pendingItemInfoEvent and not S.Locked() then
+            st.pendingItemInfoEvent = false
+            if S.RegisterWanted then S.RegisterWanted() end
+        end
+        PauseItems()
+        return
+    end
     if not entering then
         st.retryCount = 0
         local wasDP = EP.DamageProcActive()
         ScanEnchants()
-        if (EP.DamageProcActive() ~= wasDP or st.fwApplyPending) and not S.Locked() and ns.ApplyEvents then
+        if (EP.DamageProcActive() ~= wasDP or st.fwApplyPending or st.pendingItemInfoEvent) and not S.Locked() then
             st.fwApplyPending = false
-            pcall(ns.ApplyEvents)
+            st.pendingItemInfoEvent = false
+            if S.RegisterWanted then S.RegisterWanted() end
+            if ns.ApplyEvents then pcall(ns.ApplyEvents) end
         end
         EnsureFrames()
     end

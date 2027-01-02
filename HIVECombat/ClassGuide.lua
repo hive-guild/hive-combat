@@ -1,5 +1,5 @@
 local _, ns = ...
-if ns.legacyPresent then return end
+if ns.legacyPresent or not ns.Specs then return end
 local L = ns.L
 
 ns.Specs.Text({
@@ -490,7 +490,7 @@ local function BuildClasses()
             { key = "mageFire", scene = SCENES.mageFire, name = L.MAGE_PAGE_FIRE, icon = SI.mageFire, text = L.CLASS_GUIDE_MAGE_FIRE,
                 needs = "fireBlast heatingUp pyroblast missileBarrage arcaneMissiles improvedScorch scorch" },
             { key = "mageFrost", scene = SCENES.mageFrost, name = L.MAGE_PAGE_FROST, icon = SI.mageFrost, text = L.CLASS_GUIDE_MAGE_FROST,
-                needs = "frostbolt fingersOfFrost iceLance wintersChill coneOfCold iceBarrier", says = "SHATTER" },
+                needs = "fingersOfFrost iceLance wintersChill coneOfCold iceBarrier", says = "SHATTER" },
         } },
         { group = "warlock", shared = L.CLASS_GUIDE_WARLOCK_SHARED, specs = {
             { key = "wlAff", scene = SCENES.wlAff, name = L.WL_PAGE_AFF, icon = SI.wlAff, text = L.CLASS_GUIDE_WL_AFF,

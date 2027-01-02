@@ -2055,13 +2055,14 @@ do
         if not markChip.win then return end
         local why = Mark.WhyNow(now, preEnemy, hasPreEnemy)
         local live = why == nil
-        markChip.Apply(Mark.Wanted(), live)
+        local _, _, pvpPaused = markChip.Apply(Mark.Wanted(), live)
         SyncMarkFields()
-        if live then why = "armed" end
+        if pvpPaused then why = "pvp"
+        elseif live then why = "armed" end
         markChip.armWhy = why
         if why ~= Mark.state then
             Mark.state = why
-            if why == "armed" or why == "noboss" or why == "assist?" or why == "refresh" then
+            if why == "armed" or why == "pvp" or why == "noboss" or why == "assist?" or why == "refresh" then
                 S.Note(m, "mark " .. why)
             end
         end
@@ -2126,13 +2127,14 @@ do
         if not stingChip.win then return end
         local why = Sting.WhyNow(now, preEnemy, hasPreEnemy)
         local live = why == nil
-        stingChip.Apply((Sting.Wanted()) == true, live)
+        local _, _, pvpPaused = stingChip.Apply((Sting.Wanted()) == true, live)
         SyncStingFields()
-        if live then why = "armed" end
+        if pvpPaused then why = "pvp"
+        elseif live then why = "armed" end
         stingChip.armWhy = why
         if why ~= Sting.state then
             Sting.state = why
-            if why == "armed" or why == "assist?" or why == "refresh" or why == "noSpell" then
+            if why == "armed" or why == "pvp" or why == "assist?" or why == "refresh" or why == "noSpell" then
                 S.Note(m, "sting " .. why)
             end
         end
@@ -3176,7 +3178,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             if W.trip then W.trip.swung = true end
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
-        S.CooldownEvent(a1, a2, a3, a4)
+        if S.CooldownEvent(a1, a2, a3, a4) == false then return end
         W.Sweep()
         BM.SweepSpec()
     elseif event == "UNIT_PET" then

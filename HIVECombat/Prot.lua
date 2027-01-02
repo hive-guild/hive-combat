@@ -2278,7 +2278,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         if Plain(a1) and a1 == "player" and (Active() or ShieldOn() or CardTracksProt()) then OnBlock(a2, a3) end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if Active() or ShieldOn() or TauntOn() then
-            S.CooldownEvent(a1, a2, a3, a4)
+            if S.CooldownEvent(a1, a2, a3, a4) == false then return end
             Sweeps()
             Update()
         end

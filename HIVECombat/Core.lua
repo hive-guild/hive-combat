@@ -10,7 +10,7 @@ local ADDON, ns = ...
 ns.TITLE = "HIVE Combat"
 ns.SUBTITLE = "Proc alerts, rotation cues & reminders for melee, hunters, casters and healers"
 ns.BRAND_LABEL = "COMBAT" -- what stands beside the HIVE wordmark, after its gold stroke
-ns.VERSION = "1.13.0"
+ns.VERSION = "1.13.1"
 -- The class tiles as a row: known before their files run, since the client loads the settings first (the TOC's
 -- LoadSavedVariablesFirst). Another choice stands after a reload.
 ns.tileRow = type(_G.HIVECombatDB) == "table" and _G.HIVECombatDB.tileLayout == "row"
@@ -20,16 +20,188 @@ ns.tileRow = type(_G.HIVECombatDB) == "table" and _G.HIVECombatDB.tileLayout == 
 local addons = _G.C_AddOns
 ns.DEV = (addons and addons.DoesAddOnExist and addons.DoesAddOnExist("HIVECombatDev") == true) or false
 
+local type = type
 local issecret = _G.issecretvalue
--- True when the value may be compared, added or saved. Chosen once as the file loads: issecret is
--- read only then, and this is called on every event.
+local canaccess = _G.canaccessvalue
+-- True when the value may be compared, added or saved. Chosen once as the file loads: issecret and
+-- canaccess are read only then, and this is called on every event.
 if issecret then
     ---@secret-guard v accessible
-    function ns.Plain(v) return not issecret(v) end
+    function ns.Plain(v)
+        if issecret(v) then return false end
+        if canaccess and not canaccess(v) then return false end
+        if type(v) ~= "table" then return true end
+        local ist = _G.issecrettable
+        if ist and ist(v) then return false end
+        local cat = _G.canaccesstable
+        if cat and not cat(v) then return false end
+        return true
+    end
+elseif canaccess then
+    ---@secret-guard v accessible
+    function ns.Plain(v)
+        if not canaccess(v) then return false end
+        if type(v) ~= "table" then return true end
+        local ist = _G.issecrettable
+        if ist and ist(v) then return false end
+        local cat = _G.canaccesstable
+        if cat and not cat(v) then return false end
+        return true
+    end
 else
-    function ns.Plain() return true end
+    function ns.Plain(v)
+        if type(v) ~= "table" then return true end
+        local ist = _G.issecrettable
+        if ist and ist(v) then return false end
+        local cat = _G.canaccesstable
+        if cat and not cat(v) then return false end
+        return true
+    end
 end
 local Plain = ns.Plain
+
+-- True when v is a non-secret, accessible Lua table safe to index.
+---@secret-guard v accessible
+function ns.PublicTable(v)
+    if type(v) ~= "table" then return false end
+    if issecret and issecret(v) then return false end
+    if canaccess and not canaccess(v) then return false end
+    local ist = _G.issecrettable
+    if type(ist) == "function" then
+        local ok, sec = pcall(ist, v)
+        if not ok or sec then return false end
+    end
+    local cat = _G.canaccesstable
+    if type(cat) == "function" then
+        local ok, can = pcall(cat, v)
+        if not ok or not can then return false end
+    end
+    return true
+end
+local PublicTable = ns.PublicTable
+
+-- Reads active non-Permanent MainHand and OffHand weapon enchants (both Imbue and Temporary
+-- simultaneously). Returns nil when the API is absent, throws, or yields secret data.
+-- Reuses one scratch table by default; callers that retain snapshots must copy fields.
+do
+    ---@secret-guard v accessible
+    local function PlainNum(v)
+        return Plain(v) and type(v) == "number"
+    end
+
+    local function MakeKind()
+        return { has = false, ms = 0, charges = 0, id = nil, icon = nil, noId = false, noIdMs = 0 }
+    end
+
+    local function MakeHand()
+        return {
+            has = false, ms = 0, charges = 0, id = nil, icon = nil, kind = nil,
+            imbue = MakeKind(), temp = MakeKind(), byId = {}, list = {}, n = 0,
+        }
+    end
+
+    local function ResetKind(k)
+        k.has, k.ms, k.charges, k.id, k.icon, k.noId, k.noIdMs = false, 0, 0, nil, nil, false, 0
+    end
+
+    local function ResetHand(h)
+        h.has, h.ms, h.charges, h.id, h.icon, h.kind, h.n = false, 0, 0, nil, nil, nil, 0
+        ResetKind(h.imbue)
+        ResetKind(h.temp)
+        for k in pairs(h.byId) do h.byId[k] = nil end
+    end
+
+    local function RecordKind(dst, ms, ch, eid, icon)
+        if not dst.has or ms > dst.ms then
+            dst.has, dst.ms, dst.charges, dst.id, dst.icon = true, ms, ch, eid, icon
+        end
+        if not eid and (not dst.noId or ms > dst.noIdMs) then
+            dst.noId, dst.noIdMs = true, ms
+        end
+    end
+
+    local function ReadSlot(slotEnum, out)
+        local item = _G.C_Item
+        if not (slotEnum ~= nil and item and type(item.GetWeaponEnchantInfo) == "function") then return false end
+        local ok, list = pcall(item.GetWeaponEnchantInfo, slotEnum)
+        if not (ok and PublicTable(list)) then return false end
+        local et = _G.Enum and _G.Enum.ItemEnchantType
+        local permType = et and et.Permanent
+        local tempType = et and et.Temporary
+        local imbueType = et and et.Imbue
+        ResetHand(out)
+        for _, e in pairs(list) do
+            if not (PublicTable(e) and Plain(e.hasEnchant)) then return false end
+            if e.enchantType ~= nil and not Plain(e.enchantType) then return false end
+            if e.hasEnchant == true then
+                local eType = e.enchantType
+                if not (permType and eType == permType) then
+                    local ms = (PlainNum(e.timeLeft) and e.timeLeft > 0) and e.timeLeft or 0
+                    local ch = (PlainNum(e.charges) and e.charges) or (PlainNum(e.numCharges) and e.numCharges) or 0
+                    local eid = (PlainNum(e.enchantID) and e.enchantID > 0) and e.enchantID or nil
+                    local icon = (PlainNum(e.enchantIconID) and e.enchantIconID > 0) and e.enchantIconID or nil
+                    local idx = out.n + 1
+                    local rec = out.list[idx]
+                    if not rec then rec = {}; out.list[idx] = rec end
+                    rec.id, rec.ms, rec.charges, rec.icon, rec.kind = eid, ms, ch, icon, eType
+                    out.n = idx
+                    if eid and (out.byId[eid] == nil or ms > out.byId[eid]) then
+                        out.byId[eid] = ms
+                    end
+                    if not out.has or ms > out.ms then
+                        out.has, out.ms, out.charges, out.id, out.icon, out.kind = true, ms, ch, eid, icon, eType
+                    end
+                    if imbueType and eType == imbueType then
+                        RecordKind(out.imbue, ms, ch, eid, icon)
+                    elseif not tempType or eType == tempType or eType == nil then
+                        RecordKind(out.temp, ms, ch, eid, icon)
+                    end
+                end
+            end
+        end
+        return true
+    end
+
+    local enchantBuf = { mh = MakeHand(), oh = MakeHand(), legacy = false }
+    function ns.ReadWeaponEnchants(out, mainOnly)
+        local buf = out or enchantBuf
+        if not buf.mh then buf.mh = MakeHand() end
+        if not buf.oh then buf.oh = MakeHand() end
+        local ws = _G.Enum and _G.Enum.WeaponSlot
+        if ws and ws.MainHand ~= nil and _G.C_Item and type(_G.C_Item.GetWeaponEnchantInfo) == "function" then
+            if not ReadSlot(ws.MainHand, buf.mh) then return nil end
+            ResetHand(buf.oh)
+            if not mainOnly and ws.OffHand ~= nil then
+                if not ReadSlot(ws.OffHand, buf.oh) then return nil end
+            end
+            buf.legacy = false
+            return buf
+        end
+        local fn = _G.GetWeaponEnchantInfo
+        if type(fn) ~= "function" then return nil end
+        local ok, hasMH, mhMs, mhCh, mhId, hasOH, ohMs, ohCh, ohId = pcall(fn)
+        if not (ok and Plain(hasMH) and (mainOnly or Plain(hasOH))) then return nil end
+        ResetHand(buf.mh)
+        ResetHand(buf.oh)
+        local function FillLegacy(hand, has, rawMs, rawCh, rawId)
+            if has ~= true then return end
+            local ms = (PlainNum(rawMs) and rawMs > 0) and rawMs or 0
+            local ch = PlainNum(rawCh) and rawCh or 0
+            local eid = (PlainNum(rawId) and rawId > 0) and rawId or nil
+            local rec = hand.list[1]
+            if not rec then rec = {}; hand.list[1] = rec end
+            rec.id, rec.ms, rec.charges, rec.icon, rec.kind = eid, ms, ch, nil, nil
+            hand.n = 1
+            if eid then hand.byId[eid] = ms end
+            hand.has, hand.ms, hand.charges, hand.id, hand.icon, hand.kind = true, ms, ch, eid, nil, nil
+            RecordKind(hand.temp, ms, ch, eid, nil)
+        end
+        FillLegacy(buf.mh, hasMH, mhMs, mhCh, mhId)
+        if not mainOnly then FillLegacy(buf.oh, hasOH, ohMs, ohCh, ohId) end
+        buf.legacy = true
+        return buf
+    end
+end
 
 -- Either spellbook API may confirm a learned rank. Return nil when neither
 -- provides a readable boolean answer. Cached during combat lockdown (spells/talents cannot
@@ -1007,15 +1179,24 @@ local function DocksByPlace(docks, cards)
     if ns.Specs then docks.abilityCardTile = nil end
 end
 
+-- True once all required runtime files (including TOC additions) loaded in this session.
+-- A /reload after updating without restarting WoW leaves new TOC files unloaded.
+function ns.RuntimeComplete()
+    return ns.UI ~= nil and ns.Modules ~= nil and ns.Share ~= nil and ns.Specs ~= nil
+end
+
 -- Called after our SavedVariables have loaded. Only this addon's table is used, even
 -- when empty. Existing settings and restoration backups remain in that same table.
 function ns.InitDB()
     local db = _G.HIVECombatDB
     if type(db) ~= "table" then db = {} end
+    -- In a full addon session (ns.L loaded), an incomplete /reload missed newly added TOC files:
+    -- skip upgrades, unknown-key pruning and dock migration so saved settings stay untouched until restart.
+    local complete = ns.L == nil or ns.RuntimeComplete()
     -- Absence of the layout choice distinguishes a pre-1.0 profile from someone who
     -- explicitly went back to the old layout. Never replace an existing restore point.
-    local port = next(db) ~= nil and (tonumber(db.v) or 1) < 17 and db.layoutV3 == nil and db.layoutBackup == nil
-    Upgrade(db)
+    local port = complete and next(db) ~= nil and (tonumber(db.v) or 1) < 17 and db.layoutV3 == nil and db.layoutBackup == nil
+    if complete then Upgrade(db) end
     if type(db.meleeRange) == "boolean" then db.meleeRange = db.meleeRange and "on" or "off" end
     if db.meleeRange ~= "on" and db.meleeRange ~= "off" then db.meleeRange = "auto" end
     -- Consistent Auto / On / Off tile modes (0.62.0): migrate saved booleans before the type-check loop.
@@ -1045,15 +1226,18 @@ function ns.InitDB()
     -- Retire the unpublished import markers. They can never authorize an import again.
     db.importPending, db.importChoices = nil, nil
     -- Settings this version does not know (an earlier prototype's, the combat log's old choice) are dropped.
-    for k in pairs(db) do
-        -- pullRoles / real* / tileOrder / anchorDocks / chipAutoDrop / consumable* / trinket* / customDamageProcs / customSounds / abilityCard*: kept across restarts.
-        if ns.DEFAULTS[k] == nil and k ~= "traceLines" and k ~= "tracePos" and k ~= "pullRoles"
-            and k ~= "realDaily" and k ~= "realLearned" and k ~= "realPending" and k ~= "tileOrder"
-            and k ~= "anchorDocks" and k ~= "chipAutoDrop" and k ~= "consumableSlots" and k ~= "consumableLearned"
-            and k ~= "trinketProfiles" and k ~= "trinketLearned"
-            and k ~= "customDamageProcs" and k ~= "customSounds"
-            and k ~= "abilityCardPick" and k ~= "abilityCardByClass"
-            and k ~= "layoutBackup" and k ~= "barBackup" and k ~= "setupBackup" then db[k] = nil end
+    -- Skip pruning and dock migration when a /reload missed newly added TOC files so saved settings stay intact.
+    if complete then
+        for k in pairs(db) do
+            -- pullRoles / real* / tileOrder / anchorDocks / chipAutoDrop / consumable* / trinket* / customDamageProcs / customSounds / abilityCard*: kept across restarts.
+            if ns.DEFAULTS[k] == nil and k ~= "traceLines" and k ~= "tracePos" and k ~= "pullRoles"
+                and k ~= "realDaily" and k ~= "realLearned" and k ~= "realPending" and k ~= "tileOrder"
+                and k ~= "anchorDocks" and k ~= "chipAutoDrop" and k ~= "consumableSlots" and k ~= "consumableLearned"
+                and k ~= "trinketProfiles" and k ~= "trinketLearned"
+                and k ~= "customDamageProcs" and k ~= "customSounds"
+                and k ~= "abilityCardPick" and k ~= "abilityCardByClass"
+                and k ~= "layoutBackup" and k ~= "barBackup" and k ~= "setupBackup" then db[k] = nil end
+        end
     end
     if db.layoutBackup ~= nil and type(db.layoutBackup) ~= "table" then db.layoutBackup = nil end
     if db.setupBackup ~= nil and type(db.setupBackup) ~= "table" then db.setupBackup = nil end
@@ -1068,8 +1252,10 @@ function ns.InitDB()
     if db.customSounds ~= nil and type(db.customSounds) ~= "table" then db.customSounds = nil end
     if db.abilityCardPick ~= nil and type(db.abilityCardPick) ~= "table" then db.abilityCardPick = nil end
     if db.abilityCardByClass ~= nil and type(db.abilityCardByClass) ~= "table" then db.abilityCardByClass = nil end
-    DocksByPlace(db.anchorDocks, db.abilityCardByClass)
-    if db.layoutBackup then DocksByPlace(db.layoutBackup.anchorDocks, db.abilityCardByClass) end
+    if complete then
+        DocksByPlace(db.anchorDocks, db.abilityCardByClass)
+        if db.layoutBackup then DocksByPlace(db.layoutBackup.anchorDocks, db.abilityCardByClass) end
+    end
     -- What is the author's alone is off in a release, whatever an earlier version saved.
     if not ns.DEV then
         db.trace = false
@@ -1311,7 +1497,7 @@ end
 -- endpoint on upgrade would change the gap between them.
 function ns.LayoutDocked(key)
     local docks, S = ns.db and ns.db.anchorDocks, ns.Specs
-    if not (key and type(docks) == "table") then return false end
+    if not (key and S and type(docks) == "table") then return false end
     local name = S.DockName(key)
     if docks[name] then return true end
     for _, dock in pairs(docks) do
@@ -1361,7 +1547,7 @@ do
     local function ApplyPositions()
         if ns.Intro and ns.Intro.DismissLayout then ns.Intro.DismissLayout() end
         ns.PlaceAnchor()
-        ns.Specs.OnOption()
+        if ns.Specs and ns.Specs.OnOption then ns.Specs.OnOption() end
         if ns.Twist then ns.Twist.Apply() end
         if ns.Reminders then ns.Reminders.Refresh() end
         if ns.MeleeRange and ns.MeleeRange.Place then ns.MeleeRange.Place() end

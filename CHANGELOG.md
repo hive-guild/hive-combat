@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.13.1
+
+- Lower CPU and memory use in and out of combat: queued trinkets in the bank no longer rescan your bags every half second, unrelated cooldowns skip unnecessary tile and trinket redraws, **Out of Melee** runs without spawning timers, and **Layout → Share** reads and applies setups faster.
+- Entering combat while unlocked or in **Preview** no longer triggers a blocked-action error, and the **Undermine Reals** reminder now waits until combat ends before resizing or shifting docked frames.
+- **Loot** now sits cleanly above bars, loads icons and item quality for unlinked drops, keeps your sample visible while unlocked, and keeps third-party loot feeds hidden during combat loot too.
+- Compact **Consumables** timers (`45s`, `2:05`, `12m`, `2h`) and long **Raid Debuffs** (`45`, `3m`, `1h`) now fit cleanly inside their icons in combat.
+- **Consumables** and **Undermine Reals** now keep per-character lists separate across WoW Forever sub-realms and carry existing lists over automatically.
+- **Ability Card** in **Row** layout now renders stacks, side-slot timers and duration bars cleanly.
+- Paladin: **Vengeance** no longer shows twice when owned by **Ability Card**, and **Windfury Totem** hits during multi-target **Consecration** now show a card reliably.
+- Rogue: **Deadly Poison** stays detected alongside **Windfury Totem** on your main hand so **Death Mark** cards do not fire off poison ticks.
+- Frost Mage: **Cold Snap** now clears the cooldown display for **Cone of Cold** and **Ice Barrier** right away.
+- Demonology Warlock: **NO PET** stays quiet while you are dead in combat too.
+- Restoration Druid: **Wild Growth** tracks its 6-second cooldown, and healer and tank previews in settings show each spec cleanly when browsing from another class.
+- **Everything OK?** no longer keeps showing **Reload Now** after a reload due to colour rounding, keeps your original combat-log colour backup intact, and flags unsupported client languages for combat-log numbers instead of showing green.
+- Class buff warnings (**NO AURA**, **NO SHADOWFORM**, **NO BATTLE SHOUT** and friends) now retry cleanly after a loading screen instead of staying off until `/reload`.
+
+---
+
+- Weniger CPU-Last und Speicherverbrauch im Kampf und außerhalb: Trinkets auf der Prioritätsliste, die auf der Bank liegen, durchsuchen nicht mehr jede halbe Sekunde deine Taschen, fremde Abklingzeiten sparen überflüssige Kachel- und Trinket-Updates, **Out of Melee** kommt ohne laufende Timer aus, und **Layout → Teilen** liest und übernimmt Setups schneller.
+- Ein Kampfbeginn im Entsperren-Modus oder in der **Vorschau** löst keine geblockte Blizzard-Aktion mehr aus, und **Undermine Reals** wartet jetzt bis zum Kampfende, bevor Rahmengröße oder angedockte Felder angepasst werden.
+- **Beute** liegt jetzt sauber über Leisten, lädt Symbole und Qualität auch bei unverlinkten Drops, hält dein Beispiel beim Entsperren sichtbar und blendet fremde Beute-Feeds auch bei Kampfbeute aus.
+- Kompakte Timer der **Verbrauchsgüter** (`45s`, `2:05`, `12m`, `2h`) und lange **Raid-Debuffs** (`45`, `3m`, `1h`) passen im Kampf jetzt sauber in ihre Symbole.
+- **Verbrauchsgüter** und **Undermine Reals** trennen Charakterlisten jetzt sauber zwischen WoW-Forever-Subrealms und übernehmen bestehende Listen automatisch.
+- Die **Eigene Kachel** im **Zeilen**-Layout zeigt Stacks, seitliche Timer und Laufzeitbalken jetzt ohne Überlappung.
+- Paladin: **Rache** erscheint nicht mehr doppelt neben der **Eigenen Kachel**, und **Windfury-Totem**-Treffer während mehrzieliger **Weihe** bekommen wieder zuverlässig eine Karte.
+- Schurke: **Tödliches Gift** bleibt auch neben **Windfury Totem** auf der Haupthand erkannt, damit **Death Mark** nicht fälschlich auf Giftticks auslöst.
+- Frostmagier: **Kälteeinbruch** setzt die Abklingzeitanzeige für **Kältekegel** und **Eisbarriere** sofort zurück.
+- Dämonologie-Hexenmeister: **NO PET** bleibt jetzt auch still, solange du im Kampf tot bist.
+- Wiederherstellungs-Druide: **Wildwuchs** rechnet jetzt mit 6 Sekunden Abklingzeit, und Heiler- sowie Tank-Vorschauen im Menü zeigen jede Spezialisierung auch von einer anderen Klasse aus sauber an.
+- **Läuft alles?** zeigt nach einem `/reload` wegen Farbrundung kein dauerhaftes **Jetzt neu laden** mehr, lässt deine ursprüngliche Kampflog-Farbsicherung unberührt und weist bei nicht unterstützten Clientsprachen für Kampflog-Zahlen auf die Grenze hin, statt Grün zu zeigen.
+- Klassen-Buff-Warnungen (**NO AURA**, **NO SHADOWFORM**, **NO BATTLE SHOUT** und Co.) versuchen nach einem Ladebildschirm sauber neu, statt bis zum nächsten `/reload` aus zu bleiben.
+
 ## 1.13.0
 
 - New under Items: **Loot** shows what you just looted and what a vendor pays for it. Hover a line for the item's tooltip. While it is on, the game's loot pop-ups and the loot feeds of EllesmereUI and Naowh Forever stay hidden. Off by default.

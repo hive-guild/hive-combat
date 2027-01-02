@@ -176,6 +176,7 @@ end
 -- Which sides of a field have cut corners: a field at an end of a row is square where the row goes on.
 local function Ends(cell, left, right)
     if ns.tileRow then return end
+    cell.ground:ClearAllPoints()
     cell.ground:SetPoint("TOPLEFT", left and 2 or 0, 0)
     cell.ground:SetPoint("BOTTOMRIGHT", right and -2 or 0, 0)
     cell.dots[1]:SetShown(left); cell.dots[3]:SetShown(left)
@@ -187,17 +188,29 @@ end
 local function Join(cell, on)
     if ns.tileRow then return end   -- nothing of a row runs on into its neighbour
     local x = on and 1 or 0
+    cell.ground:ClearAllPoints()
+    cell.ground:SetPoint("TOPLEFT", 2, 0)
     cell.ground:SetPoint("BOTTOMRIGHT", x - 2, 0)
+    cell.sides:ClearAllPoints()
+    cell.sides:SetPoint("TOPLEFT", 0, -2)
     cell.sides:SetPoint("BOTTOMRIGHT", x, 2)
-    for _, part in ipairs(cell.open) do part:SetPoint("BOTTOMRIGHT", x - 1, 1) end
+    for _, part in ipairs(cell.open) do
+        part:ClearAllPoints()
+        part:SetPoint("TOPLEFT", 1, -1)
+        part:SetPoint("BOTTOMRIGHT", x - 1, 1)
+    end
+    cell.dots[2]:ClearAllPoints()
     cell.dots[2]:SetPoint("TOPRIGHT", x - 1, -1)
+    cell.dots[4]:ClearAllPoints()
     cell.dots[4]:SetPoint("BOTTOMRIGHT", x - 1, 1)
 end
 -- A field with its neighbour at its left, which stands whenever it does: its frame reaches over that one's line (the
 -- caller's to place), and it fills the steps that one's corners leave, at the top only where both are as high (level).
 local function JoinLeft(cell, frame, on, level)
     if ns.tileRow then return end
+    cell.ground:ClearAllPoints()
     cell.ground:SetPoint("TOPLEFT", on and 0 or 2, 0)
+    cell.ground:SetPoint("BOTTOMRIGHT", -2, 0)
     cell.dots[1]:SetShown(not on)
     cell.dots[3]:SetShown(not on)
     if not cell.foot then
@@ -791,6 +804,7 @@ local function DueFace(parent, kind, style, open)
 end
 -- A seal's picture on the pieces that show it. They can hang in the game's own frames: asked again out of a fight only.
 local function Dress(pieces, seal)
+    if not (ns.Specs and ns.Specs.Picture) then return end
     for _, piece in pairs(pieces) do ns.Specs.Picture(piece, seal.seal, nil, true) end
 end
 
@@ -1917,7 +1931,7 @@ function T.DockItem()
             if not (type(scale) == "number" and scale > 0) then scale = 1 end
             ns.SetOption("tx", ns.TwistSaved(sx, scale))
             ns.SetOption("ty", ns.TwistSaved(sy, scale))
-            ns.Specs.MoveMains("PALADIN")
+            if ns.Specs and ns.Specs.MoveMains then ns.Specs.MoveMains("PALADIN") end
             if mover and mover:IsShown() then
                 mover:ClearAllPoints()
                 mover:SetPoint("CENTER", UIParent, "CENTER", T.MainPlace())
@@ -1929,7 +1943,7 @@ function T.DockItem()
             ns.SetOption("tx", ns.FreshOf("tx"))
             ns.SetOption("ty", ns.FreshOf("ty"))
             ns.SetOption("twistScale", ns.FreshOf("twistScale"))
-            ns.Specs.MoveMains("PALADIN")
+            if ns.Specs and ns.Specs.MoveMains then ns.Specs.MoveMains("PALADIN") end
         end,
     }
 end
@@ -2418,9 +2432,12 @@ end
 function T.Beside(key)
     local at = check.TwistArmed() and "@twist" or check.AbilityCardOn() and "abilityCardTile" or check.RetShockOn() and "retShockTile" or nil
     local left, right, top = 0, 0, 0
-    if key == at then left, top = T.SealLeftWidth(), check.SealChipOn() and T.SealTopHeight() or 0 end
+    if key == at then
+        local hostW = key == "abilityCardTile" and ns.AbilityCard and ns.AbilityCard.Size and (ns.AbilityCard.Size("PALADIN")) or nil
+        left, top = T.SealLeftWidth(), check.SealChipOn() and T.SealTopHeight(hostW) or 0
+    end
     if key == "@twist" and ns.RetShock and ns.RetShock.TwistDocked() then right = T.RowGap() + T.Fields().v
-    elseif key == "retShockTile" then right = T.RowGap() + ns.Specs.CARD.FIELD end
+    elseif key == "retShockTile" and ns.RetShock and ns.RetShock.CardDocked() and ns.Specs then right = T.RowGap() + ns.Specs.CARD.FIELD end
     return left, right, top
 end
 

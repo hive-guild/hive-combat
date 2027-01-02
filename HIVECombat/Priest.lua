@@ -645,7 +645,7 @@ local function UpdateDots(on, preEnemy, hasPreEnemy)
         enemy = hasPreEnemy and preEnemy or TargetEnemy()
     end
     local livePain = enemy == true and S.Knows("shadowWordPain") == true
-    local showPain, painWinShown = painChip.Apply(wantPain, livePain)
+    local showPain, painWinShown, painPvp = painChip.Apply(wantPain, livePain)
     st.painWhy = painChip.why
     local painReason
     if showPain then
@@ -654,6 +654,8 @@ local function UpdateDots(on, preEnemy, hasPreEnemy)
         painReason = (db.priestPain ~= true and "off") or (S.Knows("shadowWordPain") == false and "unlearned") or "tileOff"
     elseif not S.inCombat then
         painReason = "ooc"
+    elseif painPvp then
+        painReason = "pvp"
     elseif S.Knows("shadowWordPain") ~= true then
         painReason = "unlearned"
     elseif painChip.win == nil then
@@ -667,7 +669,7 @@ local function UpdateDots(on, preEnemy, hasPreEnemy)
     painChip.armWhy = painReason
 
     local canPlague = enemy == true and S.Knows("devouringPlague") == true and S.Castable("devouringPlague")
-    local showPlague, plagueWinShown = plagueChip.Apply(wantPlague, canPlague)
+    local showPlague, plagueWinShown, plaguePvp = plagueChip.Apply(wantPlague, canPlague)
     local plagueReason
     if showPlague then
         plagueReason = "on"
@@ -675,6 +677,8 @@ local function UpdateDots(on, preEnemy, hasPreEnemy)
         plagueReason = (db.priestPlague == false and "off") or (S.Knows("devouringPlague") == false and "unlearned") or "tileOff"
     elseif not S.inCombat then
         plagueReason = "ooc"
+    elseif plaguePvp then
+        plagueReason = "pvp"
     elseif S.Knows("devouringPlague") ~= true then
         plagueReason = "unlearned"
     elseif plagueChip.win == nil then
@@ -838,7 +842,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         elseif S.Is("darkSacrifice", id) then S.Cast("darkSacrifice"); if live then Update(now) end
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
-        S.CooldownEvent(a1, a2, a3, a4)
+        if S.CooldownEvent(a1, a2, a3, a4) == false then return end
         Sweeps()
         if live then Update(now) end
     elseif event == "UNIT_HEALTH" and enabled then

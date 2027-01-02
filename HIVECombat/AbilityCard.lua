@@ -373,7 +373,7 @@ local function DefaultPick(class)
     elseif class == "WARLOCK" then
         local main = {}
         if S.Has("conflagrate") then main[#main + 1] = "conflagrate" end
-        if S.Knows("shadowburn") == true or S.Has("shadowburn") then main[#main + 1] = "shadowburn" end
+        if S.Knows("shadowburn") == true then main[#main + 1] = "shadowburn" end
         main[#main + 1] = "soulFire"
         if #main < 2 then main[#main + 1] = "deathCoil" end
         while #main > MAX_MAIN do main[#main] = nil end
@@ -588,6 +588,7 @@ end
 -- Mid-combat enable/disable defers handover until combat ends so stacked tiles never vanish, overlap, or show stale picks.
 -- Paladin's Unsealed Wrath twist tile stays independent so seal twisting never breaks.
 function AC.OwnsAnchor(anchorKey)
+    if not combatPick and not (ns.db and ns.db.abilityCardByClass) then return false end
     if not anchorKey or anchorKey == "@twist" or anchorKey == "abilityCardTile" then return false end
     local class = MyClass()
     if not AC.ReadyToStand(class) then return false end
@@ -627,11 +628,11 @@ local function BuildPriorityCard(parent)
     slot.hpCard, slot.hpF = slot, CARD_F
     slot.hpCell = K.Cell(slot)
 
-    local field = S.Field(slot, CARD_F, nil, S.CARD.TIME)
+    local field = S.Field(slot, CARD_F, nil, FACE.TIME)
     field:SetSize(CARD_W, CARD_F)
     field:ClearAllPoints()
     field:SetPoint("BOTTOM", slot, "BOTTOM", 0, 0)
-    field.hpCard, field.hpCardW, field.hpCardH = slot, CARD_W, CARD_F
+    field.hpCard, field.hpCardW, field.hpCardH, field.hpCardFace = slot, CARD_W, CARD_F, true
     if field.hpCell then
         K.Join(field.hpCell, field, nil)
         field.hpCell.ground:Hide()
@@ -640,7 +641,7 @@ local function BuildPriorityCard(parent)
         field.hpCell.dots[2]:Hide()
     end
     K.Crop(field.icon, CARD_W - 2, CARD_F - 2, S.CARD.ZOOM, S.CARD.MID)
-    if field.cooldown then ns.UI.CountdownFont(field.cooldown, S.CARD.TIME) end
+    if field.cooldown then ns.UI.CountdownFont(field.cooldown, FACE.TIME) end
     S.FieldCount(field)
     S.FieldRun(field, "run")
     S.FieldTime(field)
@@ -732,7 +733,7 @@ local function BuildSideSlot(parent)
     local K = Kit()
     local f = S.Field(parent, SIDE_W)
     f:SetSize(SIDE_W, SIDE_W)
-    f.hpCard, f.hpCardW, f.hpCardH = nil, SIDE_W, SIDE_W
+    f.hpCard, f.hpCardW, f.hpCardH, f.hpCardFace = nil, SIDE_W, SIDE_W, true
     f.icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
     S.FieldCount(f)
     S.FieldRun(f, "run")
@@ -805,7 +806,7 @@ local function EnsureAuraOverlay(slot, def)
                 b:SetAllPoints(c)
                 b:EnableMouse(false)
                 if def.timed then
-                    local obj = S.TimedStackFace(b, { size = SIDE_W, fillParent = true, foot = true, icon = def.icon, tone = "run" })
+                    local obj = S.TimedStackFace(b, { size = SIDE_W, fillParent = true, foot = true, keepFoot = true, icon = def.icon, tone = "run" })
                     if def.fallbackIcon and obj.icon and (not obj.icon.GetTexture or not obj.icon:GetTexture()) then
                         obj.icon:SetTexture(def.fallbackIcon)
                     end
@@ -819,7 +820,8 @@ local function EnsureAuraOverlay(slot, def)
                     ns.UI.IconVignette(b, icon, 1)
                     if Kit() then entry.dots = Kit().Corners(b) end
                     b:SetIcon(icon)
-                    local _, gate, took = S.NativeCount(b, b, { min = def.min or 2, max = def.max or 3 })
+                    b.hpCardW, b.hpCardFace = SIDE_W, true
+                    local _, gate, took = S.NativeCount(b, b, { min = def.min or 2, max = def.max or 3, plain = true, up = S.CARD.COUNT })
                     if not took then
                         if gate then gate:Hide() end
                         local count = b:CreateFontString(nil, "OVERLAY")
@@ -1559,7 +1561,11 @@ function AC.Refresh(now)
     S.Visible(tile, show)
     SyncUnlockSeal(unlocked and not S.inCombat)
     if show then
-        PaintBlock(liveBlock, class, now, unlocked and not S.inCombat)
+        if S.WithSnap then
+            S.WithSnap(PaintBlock, liveBlock, class, now, unlocked and not S.inCombat)
+        else
+            PaintBlock(liveBlock, class, now, unlocked and not S.inCombat)
+        end
     end
     Drive()
 end
@@ -1615,11 +1621,19 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
                     or (S.CooldownLeft("holyShield") or 0) > 1) then
                     hit = nil
                 end
-                if hit then S.Cast(hit); cdRev = cdRev + 1 end
+                if hit then
+                    if hit == "coldSnap" then
+                        S.ResetCooldown("coneOfCold")
+                        S.ResetCooldown("iceBarrier")
+                    elseif hit == "soulFire" and ns.Warlock and ns.Warlock.SyncSoulFireBase then
+                        ns.Warlock.SyncSoulFireBase()
+                    end
+                    S.Cast(hit); cdRev = cdRev + 1
+                end
             end
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
-        S.CooldownEvent(a1, a2, a3, a4)
+        if S.CooldownEvent(a1, a2, a3, a4) == false then return end
         cdRev = cdRev + 1
     elseif event == "PLAYER_TARGET_CHANGED" then
         execPhase = false

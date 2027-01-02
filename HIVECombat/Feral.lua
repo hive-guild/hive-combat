@@ -499,14 +499,15 @@ end
 local function UpdateDebuffs(on, cat)
     local set = Chosen()
     local enemy = (on and set ~= nil and S.inCombat and cat) and TargetEnemy() or nil
-    local anyArmed, anyBuilt, anyPending, failWhy = false, false, false, nil
+    local anyArmed, anyPvp, anyBuilt, anyPending, failWhy = false, false, false, false, nil
     for i = 1, #DEBUFF_DEFS do
         local def = DEBUFF_DEFS[i]
         local ch = debuffChips[def.key]
         local want = on and set ~= nil and set[def.key] == true and S.Knows(def.ranks) ~= false
         local liveReady = cat and enemy == true and S.Knows(def.ranks) == true
-        local showLive, winShown = ch.Apply(want, liveReady)
+        local showLive, winShown, pvpPaused = ch.Apply(want, liveReady)
         if showLive then anyArmed = true end
+        if pvpPaused then anyPvp = true end
         if ch.built then anyBuilt = true end
         if ch.pending then anyPending = true end
         if ch.failed and not failWhy then failWhy = ch.why end
@@ -517,6 +518,8 @@ local function UpdateDebuffs(on, cat)
             reason = (not on and "tileOff") or (set == nil and "option") or (not set[def.key] and "option") or "noSpell"
         elseif not S.inCombat then
             reason = "ooc"
+        elseif pvpPaused then
+            reason = "pvp"
         elseif not cat then
             reason = "tileHidden"
         elseif S.Knows(def.ranks) ~= true then
@@ -532,7 +535,8 @@ local function UpdateDebuffs(on, cat)
     end
     st.debuffWhy = anyBuilt and "built" or failWhy or (anyPending and "pending") or "none"
     if S.inCombat then
-        st.chipShow = (not on or not cat) and "tileHidden" or (set == nil and "option") or (anyArmed and "armed" or "noTarget")
+        st.chipShow = (not on or not cat) and "tileHidden" or (set == nil and "option")
+            or (anyArmed and "armed" or (anyPvp and "pvp" or "noTarget"))
         Say("chips", st.chipShow)
     end
 end
@@ -546,7 +550,7 @@ end
 
 -- An example's word, with Clearcasting's time on the Shred it makes free. d nil: takes that time away again.
 local function SayWord(t, d)
-    if d then Paint(t, d.state, d.palette, d.spell, true, true) end
+    if d then Paint(t, d.state, d.palette, d.spell, d.palette ~= "wait", true) end
     local at, left = S.CARD.ROW and t.card.hpMate or t.main, d and d.left
     if left or rawget(t, "hpLeft") then S.SetTime(at, left); S.SetRun(at, left and left / 15, "now") end
     t.hpLeft = left
@@ -649,7 +653,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if FL.TileOn() then
-            S.CooldownEvent(a1, a2, a3, a4)
+            if S.CooldownEvent(a1, a2, a3, a4) == false then return end
             if ns.ClassDisplaysEnabled() then Sweeps() end
         end
     elseif not ns.ClassDisplaysEnabled() then
@@ -770,11 +774,14 @@ local function Sample(parent)
     end, C.W, C.H, TileOn)
 end
 local Build = S.WordsOf(TileOn)
+local function Neither() return TileOn() and not S.Has("shiftingPower") and not S.Has("omenOfClarity") end
 S.Words("feral", {
     { usual = true, state = "SHIFT", palette = "twist", spell = "shiftingPower", when = Build("shiftingPower"), "Low on Energy with mana to spare. Use Shifting Power.",
         "Wenig Energie und genug Mana. Nutz Shifting Power." },
     { state = "SHRED", palette = "twist", spell = "shred", left = 12, when = Build("omenOfClarity"),
         "Clearcasting. This Shred is free.", "Freizaubern. Schreddern kostet jetzt nichts." },
+    { state = "WAIT", palette = "wait", spell = "shred", when = Neither,
+        "Nothing is due.", "Gerade ist nichts fällig." },
 }, TileOn)
 FL.Sample = Sample
 

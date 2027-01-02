@@ -331,17 +331,35 @@ local function EffectiveShankCap()
 end
 R.EffectiveShankCap = EffectiveShankCap
 
+local function FormatHandEnchants(h)
+    local ids, deadly = nil, false
+    for i = 1, h.n do
+        local eid = h.list[i] and h.list[i].id
+        if eid then
+            ids = ids and (ids .. "," .. tostring(eid)) or tostring(eid)
+            if DEADLY_ENCHANTS[eid] == true then deadly = true end
+        end
+    end
+    return ids or "-", deadly
+end
+
 local function ReadEnchants()
     if S.Locked() then return end
-    local fn = _G.GetWeaponEnchantInfo
-    if type(fn) ~= "function" then st.enchants, st.deadlyPoison = "noApi", false; return end
-    local ok, hasMH, _, _, mhID, hasOH, _, _, ohID = pcall(fn)
-    if not ok then st.enchants, st.deadlyPoison = "err", false; return end
-    local mhPlain = Plain(hasMH) and hasMH and Plain(mhID) and mhID or nil
-    local ohPlain = Plain(hasOH) and hasOH and Plain(ohID) and ohID or nil
-    st.enchants = (mhPlain and tostring(mhPlain) or "-") .. "/" .. (ohPlain and tostring(ohPlain) or "-")
-    st.deadlyPoison = (mhPlain ~= nil and DEADLY_ENCHANTS[mhPlain] == true)
-        or (ohPlain ~= nil and DEADLY_ENCHANTS[ohPlain] == true)
+    local ws = _G.Enum and _G.Enum.WeaponSlot
+    local item = _G.C_Item
+    if not (ws and ws.MainHand ~= nil and item and type(item.GetWeaponEnchantInfo) == "function") then
+        st.enchants, st.deadlyPoison = "noApi", false
+        return
+    end
+    local w = ns.ReadWeaponEnchants()
+    if not w or w.legacy then
+        st.enchants, st.deadlyPoison = "err", false
+        return
+    end
+    local mhText, mhDeadly = FormatHandEnchants(w.mh)
+    local ohText, ohDeadly = FormatHandEnchants(w.oh)
+    st.enchants = mhText .. "/" .. ohText
+    st.deadlyPoison = mhDeadly or ohDeadly
 end
 R.ReadEnchants = ReadEnchants
 
@@ -978,7 +996,7 @@ local CHIP_SAY_KEY = { slice = "chip:slice", poison = "chip:poison", rup = "chip
 
 local function ApplyOneChip(key, want, enemy, assaOn, combatOn, subOn)
     local ch = chips[key]
-    local showLive, winShown = ch.Apply(want, enemy == true)
+    local showLive, winShown, pvpPaused = ch.Apply(want, enemy == true)
     local reason
     if showLive then
         reason = "armed"
@@ -986,6 +1004,8 @@ local function ApplyOneChip(key, want, enemy, assaOn, combatOn, subOn)
         reason = ChipOffReason(key, assaOn, combatOn, subOn)
     elseif not S.inCombat then
         reason = "ooc"
+    elseif pvpPaused then
+        reason = "pvp"
     elseif ch.win == nil then
         reason = ch.pending and "fight" or (ch.failed and "failed" or "unbuilt")
     elseif not winShown then
@@ -1086,7 +1106,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
     end
     if event == "SPELL_UPDATE_COOLDOWN" then
         if not ns.ClassDisplaysEnabled() then return end
-        S.CooldownEvent(a1, a2, a3, a4)
+        if S.CooldownEvent(a1, a2, a3, a4) == false then return end
         Sweeps()
         return
     end

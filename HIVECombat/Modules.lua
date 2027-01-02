@@ -149,7 +149,7 @@ function M.Pause(def)
             or class == "WARRIOR" and db.warriorTauntCard ~= false
             or class == "DRUID" and db.bearGrowlCard ~= false
         if not (interrupt or taunt) then return L.MOD_PAUSED_PREFS end
-        if not ns.Specs.LinesIndependentWanted("miss") then return L.MOD_PAUSED_SPEC end
+        if not (ns.Specs and ns.Specs.LinesIndependentWanted("miss")) then return L.MOD_PAUSED_SPEC end
     elseif key == "gearTimers" and db.endgameProcs == "off" and not db.combatPotions and not db.fearWard then
         return L.MOD_PAUSED_PREFS
     elseif key == "procModule" and not db.enabled then
@@ -167,7 +167,8 @@ function M.Available(def)
     if def.key == "pullOpener" then return ns.PullOpener.Supported() == true end
     -- What can fail, not what is switched on: with every card off the entry has to stay, or nobody finds the way back.
     if def.key == "missCards" then
-        return ns.PlayerClass() == "PALADIN" and ns.Specs.Has("holyShield") == true or ns.Interrupts.Supported() == true
+        return (ns.PlayerClass() == "PALADIN" and ns.Specs ~= nil and ns.Specs.Has("holyShield") == true)
+            or (ns.Interrupts ~= nil and ns.Interrupts.Supported() == true)
     end
     return true
 end

@@ -16,12 +16,13 @@ Restart WoW once. One `/reload` sets up the combat log for damage cards. English
 
 ## What it shows
 
-- **Class tile:** your next step, like `TWIST`, `OP`, `WEAVE` or `HOLD FLAY`. Survival checks if a swing fits before Auto Shot.
-- **Multi-DoT:** an optional list of your other targets and the next DoT or bleed to expire on each one.
-- **Proc cards:** each hit on its own at your target, like both Windfury hits or a seal.
+- **Class tile:** your next step (`TWIST`, `OP`, `WEAVE`, `HOLD FLAY`). Optional **Ability Card** merges up to three main spells and six side timers for hybrids.
+- **Multi-DoT:** other targets and the next DoT or bleed to expire on each.
+- **Proc cards:** each hit on its own at your target, like Windfury or seals.
 - **Warnings:** missing buffs, wrong aura, wrong stance.
-- **Trinket Menu:** both trinkets on screen, with swap lists for every spec.
-- **Groups:** pull light, pre-cast timer, raid debuffs and a consumable bar.
+- **Trinket Menu & Loot:** both trinkets with per-spec swap lists, plus an optional **Loot** feed with vendor prices and tooltips.
+- **Groups:** pull light, pre-cast timer, raid debuffs and consumables.
+- **Setup & sounds:** **Layout → Share** exports one text line, **Everything OK?** checks tiles, combat log, nameplates and sounds, and **Custom Sounds** loads `.ogg`/`.mp3` files from `Interface\AddOns\HIVECombatSounds\`.
 
 Each part has its own switch. **Warnings Only** turns off the rest.
 

@@ -116,10 +116,16 @@ end
 -- Some lines, a catch from fishing among them, name the item without a link: "[Name]".
 local function Unlinked(text)
     local title = text:match("^%[(.-)%]$")
-    local instant = title and _G.C_Item and _G.C_Item.GetItemInfoInstant
-    if not instant then return end
-    local ok, id = pcall(instant, title)
-    if ok and Plain(id) and type(id) == "number" then return "item:" .. id, title end
+    local item = title and _G.C_Item
+    if not item then return end
+    if item.GetItemIDForItemInfo then
+        local ok, id = pcall(item.GetItemIDForItemInfo, title)
+        if ok and Plain(id) and type(id) == "number" and id > 0 then return "item:" .. id, title end
+    end
+    if item.GetItemInfo then
+        local ok, _, link = pcall(item.GetItemInfo, title)
+        if ok and Plain(link) and type(link) == "string" and link:find("item:%d+") then return link, title end
+    end
 end
 
 -- The player's own item in a loot line: its link, how many, whether it was handed over rather than looted, its name.
@@ -183,19 +189,30 @@ local function HandedOver()
     return false
 end
 
--- What the game knows of an item: its icon at once, the vendor's price as soon as the client has it (else nil).
+-- 0 is truthy in Lua, so treat non-positive file IDs and empty paths as missing.
+local function ValidIcon(v)
+    if not Plain(v) then return nil end
+    if type(v) == "number" then return v > 0 and v or nil end
+    if type(v) == "string" then return v ~= "" and v or nil end
+end
+
+-- What the game knows of an item: its icon at once, price and quality as soon as the client has them (else nil).
 local function ItemInfo(link, id)
     local item = _G.C_Item
-    local icon, price
+    local icon, price, quality
     if item and item.GetItemIconByID then
         local ok, v = pcall(item.GetItemIconByID, id)
-        if ok and Plain(v) then icon = v end
+        if ok then icon = ValidIcon(v) end
     end
     if item and item.GetItemInfo then
-        local ok, name, _, _, _, _, _, _, _, _, _, sell = pcall(item.GetItemInfo, link)
-        if ok and Plain(name) and name and Plain(sell) and type(sell) == "number" then price = sell end
+        local ok, name, _, q, _, _, _, _, _, _, tex, sell = pcall(item.GetItemInfo, link)
+        if ok and Plain(name) and name then
+            if not icon then icon = ValidIcon(tex) end
+            if Plain(q) and type(q) == "number" then quality = q end
+            if Plain(sell) and type(sell) == "number" then price = sell end
+        end
     end
-    return icon, price
+    return icon, price, quality
 end
 
 local function InBags(link)
@@ -232,12 +249,28 @@ local function BuildRow(box)
     end
     f.d = {}   -- what stands in it: see Add
     f.name, f.count, f.value = Word("LEFT"), Word("LEFT"), Word("RIGHT")
+    f.fields = { f.name, f.count, f.value }
     f.name:SetPoint("LEFT", f, "LEFT", TEXT_X, 0)
     f.count:SetPoint("LEFT", f.name, "RIGHT", COUNT_GAP, 0)
     f.value:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
     UI.Tint(f.count, TOK.dim)
     return f
 end
+
+local function FieldWidth(fs)
+    local w = math.ceil(UI.TextWidth(fs))
+    return w > 0 and w + 2 or 0
+end
+
+local function PlaceRow(box, row, at)
+    row:ClearAllPoints()
+    row:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 1, 1 + at * ROW)
+    row.d.at = at
+    return at + 1
+end
+
+local st = { items = 0, coins = 0, other = 0, handed = 0, secret = 0, unlocked = false }
+LF.state = st
 
 local function PaintRow(f)
     local d = f.d
@@ -249,8 +282,10 @@ local function PaintRow(f)
     local size = house and TEXT or TEXT + 1
     local free = d.price == 0 and not d.coins
     local bare = Ground() < BARE
-    for _, fs in ipairs({ f.name, f.count, f.value }) do
-        ns.SetFont(fs, free and fs == f.value and size - 1 or size, bare and "OUTLINE" or "", font)
+    local flags = bare and "OUTLINE" or ""
+    for i = 1, 3 do
+        local fs = f.fields[i]
+        ns.SetFont(fs, free and fs == f.value and size - 1 or size, flags, font)
         UI.Shadow(fs, not bare)
         fs:SetShadowColor(0, 0, 0, SHADOW)
     end
@@ -269,11 +304,7 @@ local function PaintRow(f)
     -- The count and the value always stand in full, a long name gives way.
     f.name:SetWidth(0)
     f.name:SetText(d.title)
-    local function Width(fs)
-        local w = math.ceil(UI.TextWidth(fs))
-        return w > 0 and w + 2 or 0
-    end
-    local value, count, name = Width(f.value), Width(f.count), Width(f.name)
+    local value, count, name = FieldWidth(f.value), FieldWidth(f.count), FieldWidth(f.name)
     local room = W - 2 - TEXT_X - PAD - (value > 0 and value + GAP or 0) - (count > 0 and count + COUNT_GAP or 0)
     f.name:SetWidth(math.max(1, name > 0 and math.min(name, room) or room))
 end
@@ -295,16 +326,10 @@ local function NewBoard(parent, point)
     function board:Layout()
         local n = #self.rows
         local at = 0
-        local function Put(row)
-            row:ClearAllPoints()
-            row:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 1, 1 + at * ROW)
-            row.d.at = at
-            at = at + 1
-        end
-        for i = 1, n do if self.rows[i].d.coins then Put(self.rows[i]) end end
-        for i = n, 1, -1 do if not self.rows[i].d.coins then Put(self.rows[i]) end end
+        for i = 1, n do if self.rows[i].d.coins then at = PlaceRow(box, self.rows[i], at) end end
+        for i = n, 1, -1 do if not self.rows[i].d.coins then at = PlaceRow(box, self.rows[i], at) end end
         box:SetHeight(math.max(1, n) * ROW + 2)
-        box:SetShown(n > 0)
+        box:SetShown(n > 0 and not (self.live and st.unlocked))
     end
 
     function board:Drop(row)
@@ -379,12 +404,24 @@ anchor.AutoPlace = function(x, y)
     return x, y
 end
 
-local st = { items = 0, coins = 0, other = 0, handed = 0, secret = 0, unlocked = false }
-LF.state = st
 local live, token, hovered = nil, 0, nil
 
+-- Keep loot rows above enemy nameplates while letting LiftAnchorStrata elevate them for unlock/preview.
+local function AnchorHost()
+    local holder = S.AnchorFrame(anchor)
+    local cur = holder.GetFrameStrata and holder:GetFrameStrata()
+    if cur ~= "DIALOG" and cur ~= "TOOLTIP" and cur ~= "HIGH" then
+        holder:SetFrameStrata("HIGH")
+    end
+    return holder
+end
+
 local function Board()
-    if not live then live = NewBoard(S.AnchorFrame(anchor), "BOTTOM"); LF.board = live end
+    if not live then
+        live = NewBoard(AnchorHost(), "BOTTOM")
+        live.live = true
+        LF.board = live
+    end
     return live
 end
 
@@ -467,6 +504,7 @@ end
 -- The game's own pop-ups for items and coins (AlertFrames.lua). The one for a legendary stays.
 local POPUPS = { "SHOW_LOOT_TOAST", "SHOW_LOOT_TOAST_UPGRADE", "LOOT_ITEM_ROLL_WON" }
 local silenced, hidden = {}, {}
+local hooked = setmetatable({}, { __mode = "k" })
 
 -- The feeds of other addons. Only their frame is hidden, their settings are never touched.
 local function OtherFeeds()
@@ -481,36 +519,76 @@ local function OtherFeeds()
     return theirs, _G.NaowhForeverLootFeed
 end
 
+local function CanHide(frame)
+    if type(frame) ~= "table" or type(frame.Hide) ~= "function" or type(frame.IsShown) ~= "function" then
+        return false
+    end
+    if type(frame.IsProtected) == "function" then
+        local ok, prot = pcall(frame.IsProtected, frame)
+        if not ok or not Plain(prot) or prot == true then return false end
+    end
+    return true
+end
+
+local function HookFeed(frame)
+    if hooked[frame] or not CanHide(frame) or type(frame.Show) ~= "function" then return end
+    if type(_G.hooksecurefunc) ~= "function" then return end
+    local ok = pcall(_G.hooksecurefunc, frame, "Show", function(self)
+        if On() and Db().lootFeedAlone ~= false and CanHide(self) then
+            hidden[self] = true
+            self:Hide()
+        end
+    end)
+    if ok then hooked[frame] = true end
+end
+
 local function HideFeed(frame)
-    if type(frame) == "table" and frame.IsShown and frame:IsShown() then
+    if not CanHide(frame) then return end
+    HookFeed(frame)
+    if frame:IsShown() then
         frame:Hide()
         hidden[frame] = true
     end
 end
 
 local function Alone()
-    if S.Locked() then return end   -- nothing is registered or taken out in a fight; its end reads the settings anew
     local alert = _G.AlertFrame
+    local locked = S.Locked()
     if On() and Db().lootFeedAlone ~= false then
-        for _, event in ipairs(POPUPS) do
-            if alert and alert:IsEventRegistered(event) then
-                alert:UnregisterEvent(event)
-                silenced[event] = true
+        -- Blizzard's AlertFrame registration stays strictly OOC; non-protected addon feeds can hide in combat.
+        if not locked then
+            for _, event in ipairs(POPUPS) do
+                if alert and alert:IsEventRegistered(event) then
+                    alert:UnregisterEvent(event)
+                    silenced[event] = true
+                end
             end
         end
         local one, two = OtherFeeds()
         HideFeed(one)
         HideFeed(two)
-    else
-        for event in pairs(silenced) do alert:RegisterEvent(event) end
-        for frame in pairs(hidden) do frame:Show() end
+    elseif not locked then
+        if alert then
+            for event in pairs(silenced) do alert:RegisterEvent(event) end
+        end
+        for frame in pairs(hidden) do
+            if CanHide(frame) and type(frame.Show) == "function" then frame:Show() end
+        end
         silenced, hidden = {}, {}
     end
+end
+
+local pendingQuality = {}
+local PENDING_TTL, PENDING_MAX = 10, 24
+
+local function ClearPendingQuality()
+    for k in pairs(pendingQuality) do pendingQuality[k] = nil end
 end
 
 local function OnItem(text)
     local link, count, pushed, title = LF.ReadItem(text)
     if not link then st.other = st.other + 1; return end
+    Alone()   -- only after confirming our own loot line, skipping foreign raid loot
     if pushed and HandedOver() then st.handed = st.handed + 1; return end
     local id = tonumber(link:match("item:(%d+)"))
     if not (id and title) then st.other = st.other + 1; return end
@@ -520,41 +598,93 @@ local function OnItem(text)
         quality = ok and Plain(q) and type(q) == "number" and q or nil
     end
     st.items = st.items + 1
-    if (quality or 1) < (tonumber(Db().lootFeedQuality) or 0) then return end
-    local icon, price = ItemInfo(link, id)
-    if not price and _G.C_Item and _G.C_Item.RequestLoadItemDataByID then pcall(_G.C_Item.RequestLoadItemDataByID, id) end
+    local icon, price, infoQuality = ItemInfo(link, id)
+    if not quality then quality = infoQuality end
+    local minQ = tonumber(Db().lootFeedQuality) or 0
+    if quality == nil and minQ > 0 then
+        local now = ns.Now()
+        local pendingCount = 0
+        for pid, entry in pairs(pendingQuality) do
+            if now - entry.at > PENDING_TTL then pendingQuality[pid] = nil
+            else pendingCount = pendingCount + 1 end
+        end
+        local existing = pendingQuality[id]
+        if existing then
+            existing.qty = existing.qty + count
+            existing.at = now
+        elseif pendingCount < PENDING_MAX then
+            pendingQuality[id] = { key = id .. title, title = title, qty = count, link = link, id = id, at = now }
+        end
+        if _G.C_Item and _G.C_Item.RequestLoadItemDataByID then
+            pcall(_G.C_Item.RequestLoadItemDataByID, id)
+        end
+        return
+    end
+    if (quality or 1) < minQ then return end
+    if (not price or not icon or not quality) and _G.C_Item and _G.C_Item.RequestLoadItemDataByID then
+        pcall(_G.C_Item.RequestLoadItemDataByID, id)
+    end
     Show({ key = id .. title, title = title, qty = count, price = price, quality = quality or 1,
-        texture = icon, link = link, id = id })
+        qualityKnown = quality ~= nil, texture = icon, link = link, id = id })
 end
 
 local function OnCoins(text)
     local copper = LF.ReadCoins(text)
     if copper <= 0 then return end
+    Alone()
     st.coins = st.coins + 1
     if Db().lootFeedCoins == false then return end
     Show({ key = "coins", coins = true, title = L.LOOT_COINS, qty = copper, price = 1, texture = COIN_ICON })
 end
 
-function m.OnEvent(_, event, arg)
+function m.OnEvent(_, event, arg, arg2)
     if not On() then return end
     if event == "CHAT_MSG_LOOT" or event == "CHAT_MSG_MONEY" then
         if not Plain(arg) then st.secret = st.secret + 1; return end
-        Alone()   -- a feed switched on since then
         if event == "CHAT_MSG_LOOT" then OnItem(arg) else OnCoins(arg) end
     elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
         local types = _G.Enum and _G.Enum.PlayerInteractionType
         for _, name in ipairs(types and HANDOVER or {}) do
             if types[name] == arg then quietUntil = ns.Now() + QUIET end
         end
-    elseif live then
-        for _, row in ipairs(live.rows) do
-            if event == "BAG_UPDATE_DELAYED" then
-                if row.d.price == 0 then PaintRow(row) end
-            elseif row.d.id ~= nil and row.d.id == arg and not row.d.price then
-                local icon, price = ItemInfo(row.d.link, row.d.id)
-                row.d.texture, row.d.price = icon or row.d.texture, price
-                PaintRow(row)
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+        local id = Plain(arg) and type(arg) == "number" and arg or nil
+        if not id then return end
+        local okLoad = not (Plain(arg2) and arg2 == false)
+        local pend = pendingQuality[id]
+        if pend then
+            pendingQuality[id] = nil
+            if okLoad and ns.Now() - pend.at <= PENDING_TTL then
+                local icon, price, quality = ItemInfo(pend.link, id)
+                if not quality and _G.C_Item and _G.C_Item.GetItemQualityByID then
+                    local ok, q = pcall(_G.C_Item.GetItemQualityByID, pend.link)
+                    if ok and Plain(q) and type(q) == "number" then quality = q end
+                end
+                if quality ~= nil and quality >= (tonumber(Db().lootFeedQuality) or 0) then
+                    Show({ key = pend.key, title = pend.title, qty = pend.qty, price = price, quality = quality,
+                        qualityKnown = true, texture = icon, link = pend.link, id = id })
+                end
             end
+        end
+        if live then
+            for _, row in ipairs(live.rows) do
+                if row.d.id ~= nil and row.d.id == id
+                    and (not row.d.price or not row.d.texture or not row.d.qualityKnown) then
+                    local icon, price, quality = ItemInfo(row.d.link, row.d.id)
+                    if not quality and _G.C_Item and _G.C_Item.GetItemQualityByID then
+                        local ok, q = pcall(_G.C_Item.GetItemQualityByID, row.d.link)
+                        if ok and Plain(q) and type(q) == "number" then quality = q end
+                    end
+                    row.d.texture = icon or row.d.texture
+                    if price ~= nil then row.d.price = price end
+                    if quality ~= nil then row.d.quality, row.d.qualityKnown = quality, true end
+                    PaintRow(row)
+                end
+            end
+        end
+    elseif event == "BAG_UPDATE_DELAYED" and live then
+        for _, row in ipairs(live.rows) do
+            if row.d.price == 0 then PaintRow(row) end
         end
     end
 end
@@ -588,14 +718,17 @@ end
 local sample
 local function Refresh()
     if st.unlocked and On() then
-        sample = sample or NewBoard(S.AnchorFrame(anchor), "BOTTOM")
+        sample = sample or NewBoard(AnchorHost(), "BOTTOM")
         FillSample(sample, 1)
     elseif sample then
         sample:Clear()
     end
+    if not On() then ClearPendingQuality() end
     if not live then return end
     if not On() then
+        local was = hovered
         token, hovered = token + 1, nil
+        if was and GameTooltip and GameTooltip:IsOwned(was) then GameTooltip:Hide() end
         live:Clear()
     else
         live:Paint()
@@ -620,6 +753,7 @@ function m.OnProfile()
     Alone()
 end
 function m.OnOptionCombat() Refresh() end
+function m.OnCombat(_, entering) if not entering then Alone() end end
 
 function m.State()
     if not Db().lootFeed then return false, "option:lootFeed" end

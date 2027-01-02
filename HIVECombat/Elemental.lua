@@ -976,6 +976,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
             if not (st.lmUntil and st.lmUntil > now) then S.Cast("chainLightning") end
             return
         end
+        if S.Is("fireNova", id) then S.Cast("fireNova"); return end
         if S.Is("manaTideTotem", id) then S.Cast("manaTideTotem"); return end
     elseif event == "PLAYER_DEAD" then
         st.lmUntil = nil
@@ -984,7 +985,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         return
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if TileOn() then
-            S.CooldownEvent(a1, a2, a3, a4)
+            if S.CooldownEvent(a1, a2, a3, a4) == false then return end
             if tile and st.shown then S.CardSpell(tile.main) end
         end
     elseif event == "PLAYER_TARGET_CHANGED" then

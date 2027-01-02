@@ -8,7 +8,7 @@
 -- WK.Controls) before anything is touched. A setup of another class brings what all classes share. The settings of before
 -- are kept, so that one click takes everything back.
 local _, ns = ...
-if ns.legacyPresent then return end
+if ns.legacyPresent or not ns.Specs then return end
 local L, Plain = ns.L, ns.Plain
 
 local Share = {}
@@ -254,9 +254,9 @@ local function Told(docks, class)
 end
 
 -- The third: what differs from its default and is not told (a sound file, a row that hides).
-local function Collect()
+local function Collect(rules, hidden)
     local db, set, lists, kept, class = ns.db, {}, {}, {}, ns.PlayerClass()
-    local rules, hidden = Share.Rules()
+    if not rules then rules, hidden = Share.Rules() end
     for key, rule in pairs(rules) do
         local v = db[key]
         if type(v) == "number" then v = math.floor(v * 1000 + 0.5) / 1000 end
@@ -264,15 +264,15 @@ local function Collect()
             if rule.ok(v) then set[key] = v else kept[#kept + 1] = key end
         end
     end
-    for key in pairs(hidden) do if db[key] ~= ns.DEFAULTS[key] then kept[#kept + 1] = key end end
+    for key in pairs(hidden or {}) do if db[key] ~= ns.DEFAULTS[key] then kept[#kept + 1] = key end end
     for _, name in ipairs(TABLES) do lists[name] = Clean(Part(name, db[name], class), 0) end
     lists.anchorDocks = Told(lists.anchorDocks, class)
     return set, lists, kept
 end
 
 -- The same settings give the same words, in whatever order the client goes through them (the encoder's order is its own).
-local function Stamp()
-    local set, lists = Collect()
+local function Stamp(rules, hidden)
+    local set, lists = Collect(rules, hidden)
     local out, docked = {}, Docked(lists.anchorDocks)
     -- Keep the signature of a setup taken before the tile resize.
     ns.ResizeTilePlaces(set, "export")
@@ -386,7 +386,7 @@ local function Entries(name, list, class)
 end
 
 -- What a code's content changes here and now, each value held against the rules.
-local function Fit(data)
+local function Fit(data, rules)
     local db, class = ns.db, ns.PlayerClass()
     local setup = { data = data, class = data.c, own = data.c == class, set = {}, lists = {}, count = 0 }
     if setup.own then
@@ -400,7 +400,8 @@ local function Fit(data)
     local untold = {}
     for _, key in ipairs(type(data.k) == "table" and data.k or {}) do if type(key) == "string" then untold[key] = true end end
     -- Another class's leaves alone what is docked here.
-    local rules, docked = Share.Rules(), Docked(setup.own and setup.lists.anchorDocks or not setup.own and db.anchorDocks)
+    rules = rules or Share.Rules()
+    local docked = Docked(setup.own and setup.lists.anchorDocks or not setup.own and db.anchorDocks)
     for key, rule in pairs(rules) do
         if setup.own or rule.common and not docked[Frame(key)] and Seen(Frame(key), data.c) then
             local v = data.s[key]
@@ -455,6 +456,7 @@ end
 -- What only counts with something the setup switches on, such as the sound of its interrupts, comes in a second look (Share.Take)
 -- and is counted here with the settings as they are then.
 local function CountRest(setup)
+    if setup.count == 0 then return setup end
     local db, after = ns.db, {}
     for key, v in pairs(db) do after[key] = v end
     for key, v in pairs(setup.set) do after[key] = v end
@@ -510,10 +512,10 @@ local function Moved(kept)
 end
 
 -- All a setup of this class can change, as it stands now. old: what an earlier one kept instead, whatever class is played.
-local function Keep(old)
+local function Keep(old, rules)
     local db, class = ns.db, old and old.class or ns.PlayerClass()
     local kept = { class = class, set = {}, lists = {} }
-    for key in pairs(old and old.set or (Share.Rules())) do kept.set[key] = db[key] end
+    for key in pairs(old and old.set or rules or (Share.Rules())) do kept.set[key] = db[key] end
     for _, name in ipairs(TABLES) do kept.lists[name] = Clean(Part(name, db[name], class), 0) or false end
     return kept
 end
@@ -523,12 +525,21 @@ end
 function Share.Take(setup)
     if InCombatLockdown() or not setup then return false end
     local db, kept, class = ns.db, ns.db.setupBackup, ns.PlayerClass()
-    if not (type(kept) == "table" and kept.class == class and kept.after == Stamp() and not next(Moved(kept))) then kept = Keep() end
+    local rules, hidden = Share.Rules()
+    if not (type(kept) == "table" and kept.class == class and kept.after == Stamp(rules, hidden) and not next(Moved(kept))) then
+        kept = Keep(nil, rules)
+    end
     Put(setup.set, setup.lists, class, kept)
     -- What only counts with something the setup has just switched on, such as the sound of its interrupts.
-    local rest = Fit(setup.data)
-    if rest.count > 0 then Put(rest.set, rest.lists, class, kept) end
-    kept.after = Stamp()
+    if setup.count > 0 then
+        rules, hidden = Share.Rules()
+        local rest = Fit(setup.data, rules)
+        if rest.count > 0 then
+            Put(rest.set, rest.lists, class, kept)
+            rules, hidden = Share.Rules()
+        end
+    end
+    kept.after = Stamp(rules, hidden)
     Others(kept)
     db.setupBackup = kept
     Share.last = ("%s:%d"):format(setup.class, setup.count)

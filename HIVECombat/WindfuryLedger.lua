@@ -51,6 +51,10 @@ local SEALS = { [20424] = true, [25713] = true, [20418] = true }
 -- Named when it is put on as well as when it ticks; Sunder Armor, which rarely hits.
 local QUIET = { [412613] = 1, [412609] = 1, [11597] = 1 }
 
+local PALADIN_HOLY_CAST = { 10333, 24239, 10314 }
+local CONS_TICKS = { [1280345] = true, [1280346] = true, [1280347] = true, [1280348] = true, [1280349] = true }
+local SPELL_MISS = { SPELL_MISSED_MISS = true, SPELL_MISSED_RESIST = true, SPELL_MISSED_IMMUNE = true }
+
 local kinds, kindByName, asked = {}, nil, nil
 local KIND_BY_ID = {}
 do
@@ -216,17 +220,37 @@ function WL.Cast(now, id)
     if On() then Frame(now).cast[id] = true end
 end
 
--- A paladin's Rotcleaver can hit several plates on both sides of the totem strike,
--- then cleave again off that strike. The order of names cannot tell those rows apart.
--- Keep the paired physical result, even if a later cleave has no target result.
+local function IsPaladinHolyCast(id)
+    for i = 1, #PALADIN_HOLY_CAST do
+        if id == PALADIN_HOLY_CAST[i] then return true end
+    end
+    local name = Name(id)
+    if not name then return false end
+    for i = 1, #PALADIN_HOLY_CAST do
+        if Name(PALADIN_HOLY_CAST[i]) == name then return true end
+    end
+    return false
+end
+
+-- A paladin's Rotcleaver or multi-target Consecration can produce many non-physical
+-- lines on both sides of the totem strike, swamping the general solver.
+-- Keep the single paired physical result when no competing physical source or melee miss exists.
 local function PaladinTotem(mine, window)
     if not ns.sealClass or not mine.totem then return end
-    local physical, miss, cleave, hammer, command, landed, looseAt
-    local misses, loose = 0, 0
+    local physical, miss, cleave, consecration, hammer, command, landed, looseAt
+    local misses, loose, otherMiss, badMiss, foreignCast = 0, 0, false, false, false
     for i, f in ipairs(window) do
         if f.at - mine.at > K.LEAD or f.weapon or (f.totem and f ~= mine) then return end
         for _, token in ipairs(f.names) do
             if token.kind and token.kind.school == 1 then return end
+            if token.kind and token.kind.cast and not IsPaladinHolyCast(token.id) then foreignCast = true end
+            if CONS_TICKS[token.id] then consecration = true end
+        end
+        for id in pairs(f.cast) do
+            if id ~= 20424 and id ~= 1306622 and not IsPaladinHolyCast(id) then
+                local k = Kind(id)
+                if k and (k.school == 1 or k.cast) then foreignCast = true end
+            end
         end
         if f.has[1306622] or f.cast[1306622] then cleave = true end
         if f.cast[24239] or f.cast[24274] or f.cast[24275] then hammer = f.at end
@@ -236,10 +260,16 @@ local function PaladinTotem(mine, window)
                 if physical or f.at < mine.at then return end
                 physical = { f = i, from = j, n = 1 }
             elseif line.miss then
-                if f.at < mine.at or line.miss ~= "SPELL_MISSED_DODGE" then return end
-                misses = misses + 1
-                miss = miss or { f = i, from = j, n = 1 }
-                if miss.f ~= i then return end
+                if f.at < mine.at then return end
+                if line.miss == "SPELL_MISSED_DODGE" then
+                    misses = misses + 1
+                    miss = miss or { f = i, from = j, n = 1 }
+                    if miss.f ~= i then return end
+                elseif SPELL_MISS[line.miss] then
+                    otherMiss = true
+                else
+                    badMiss = true
+                end
             elseif line.school == 2 and command and not miss then
                 landed = true
             elseif not line.school and f.at >= mine.at then
@@ -248,10 +278,11 @@ local function PaladinTotem(mine, window)
         end
     end
     if physical then
-        if cleave and not miss then return physical end
+        if cleave and not miss and not otherMiss and not badMiss then return physical end
+        if consecration and not miss and not badMiss and not foreignCast then return physical end
         return
     end
-    if not miss then return end
+    if not miss or otherMiss or badMiss then return end
     local at = window[miss.f].at
     -- Both Command and the totem were dodged. Swapping the two identical
     -- outcomes makes no difference to the card.

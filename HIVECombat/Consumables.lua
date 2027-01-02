@@ -253,6 +253,8 @@ local EVENTS = {
     PLAYER_DEAD = true,
 }
 
+local needItemInfo = {}
+
 local m = S.Module({
     key = "consumables",
     classes = nil,
@@ -275,7 +277,11 @@ local m = S.Module({
     events = EVENTS,
     WantsEvent = function(_, event)
         if event == "BAG_UPDATE_DELAYED" and CS.listOpen then return true end
-        return ns.db ~= nil and ns.db.consumables == true and not ns.WarningsOnly()
+        local on = ns.db ~= nil and ns.db.consumables == true and not ns.WarningsOnly()
+        if event == "GET_ITEM_INFO_RECEIVED" then
+            return (on or CS.listOpen == true) and next(needItemInfo) ~= nil
+        end
+        return on
     end,
 })
 CS.module = m
@@ -414,26 +420,66 @@ local st = {
     unknownSpellApi = nil,
     unknownInstantApi = nil,
     unknownSubEnum = nil,
+    needItemInfo = needItemInfo,
+    pendingItemInfoEvent = false,
+    nativeFmt = nil,
+    nativeFmtApi = nil,
 }
 CS.state = st
 
+local function MigrateLegacyCharKey(key, name, realm, fromUnit)
+    local db = ns.db
+    local slots = db and type(db.consumableSlots) == "table" and db.consumableSlots
+    if not slots or slots[key] ~= nil then return end
+    if realm == "Realm" then return end
+    local old = name .. "-Realm"
+    if slots[old] ~= nil then
+        slots[key] = slots[old]
+        slots[old] = nil
+        return
+    end
+    if realm == "Forever" then return end
+    old = name .. "-Forever"
+    if slots[old] ~= nil then
+        slots[key] = slots[old]
+        slots[old] = nil
+        return
+    end
+    if fromUnit and type(_G.GetRealmName) == "function" then
+        local okR, r = pcall(_G.GetRealmName)
+        if okR and Str(r) and r ~= "" and r ~= realm then
+            old = name .. "-" .. r
+            if slots[old] ~= nil then
+                slots[key] = slots[old]
+                slots[old] = nil
+            end
+        end
+    end
+end
+
 ---@return string
 local function CharKey()
-    local okN, name = pcall(_G.UnitName, "player")
-    local okR, realm = pcall(_G.GetRealmName)
-    local n = "Player"
-    if okN and Str(name) then
-        if name ~= "" then n = name end
+    local n, r, fromUnit = "Player", nil, false
+    if type(_G.UnitName) == "function" then
+        local okN, name, sub = pcall(_G.UnitName, "player")
+        if okN and Str(name) and name ~= "" and name ~= "Unknown" then
+            n = name
+            if Str(sub) and sub ~= "" then r, fromUnit = sub, true end
+        end
     end
-    local r = "Realm"
-    if okR and Str(realm) then
-        if realm ~= "" then r = realm end
+    if not r and type(_G.GetRealmName) == "function" then
+        local okR, realm = pcall(_G.GetRealmName)
+        if okR and Str(realm) and realm ~= "" then r = realm end
     end
+    r = r or "Forever"
+    local key
     if st.charName == n and st.charRealm == r and st.charKey then
-        return st.charKey
+        key = st.charKey
+    else
+        key = n .. "-" .. r
+        st.charName, st.charRealm, st.charKey = n, r, key
     end
-    local key = n .. "-" .. r
-    st.charName, st.charRealm, st.charKey = n, r, key
+    MigrateLegacyCharKey(key, n, r, fromUnit)
     return key
 end
 CS.CharKey = CharKey
@@ -1277,8 +1323,31 @@ local function ReadItemNameAndIcon(itemID, deferRequest)
         local ok, tex = pcall(_G.GetItemIcon, itemID)
         if ok and (Num(tex) or Str(tex)) and tex ~= "" then icon = tex end
     end
-    if not name and not deferRequest and cItem and type(cItem.RequestLoadItemDataByID) == "function" then
-        pcall(cItem.RequestLoadItemDataByID, itemID)
+    if name then
+        if needItemInfo[itemID] then
+            needItemInfo[itemID] = nil
+            if next(needItemInfo) == nil then
+                if S.Locked() then
+                    st.pendingItemInfoEvent = true
+                elseif S.registered and S.registered.GET_ITEM_INFO_RECEIVED and S.RegisterWanted then
+                    S.RegisterWanted()
+                end
+            end
+        end
+    else
+        local had = next(needItemInfo) ~= nil
+        needItemInfo[itemID] = true
+        if not had then
+            if S.Locked() then
+                S._evDirty = true
+                st.pendingItemInfoEvent = true
+            elseif S.RegisterWanted then
+                S.RegisterWanted()
+            end
+        end
+        if not deferRequest and cItem and type(cItem.RequestLoadItemDataByID) == "function" then
+            pcall(cItem.RequestLoadItemDataByID, itemID)
+        end
     end
     return name, icon or C.ICON_FALLBACK
 end
@@ -1778,7 +1847,17 @@ end
 function CS.ClearSlots(specKey)
     local target = specKey or ActiveSpec()
     local active = ActiveSpec()
-    if target == active then st.learnPending = nil end
+    if target == active then
+        st.learnPending = nil
+        if next(needItemInfo) ~= nil then
+            for k in pairs(needItemInfo) do needItemInfo[k] = nil end
+            if S.Locked() then
+                st.pendingItemInfoEvent = true
+            elseif S.registered and S.registered.GET_ITEM_INFO_RECEIVED and S.RegisterWanted then
+                S.RegisterWanted()
+            end
+        end
+    end
     local list = WriteSlotTable(target, false)
     local removedIds
     if list and #list > 0 then
@@ -1933,111 +2012,8 @@ local function SlotIsWeapon(invSlot, useCache)
     return res
 end
 
-local function EmptyHand()
-    return {
-        temp = false, tempMs = 0, tempId = nil,
-        tempNoId = false, tempNoIdMs = 0,
-        imbue = false, imbueMs = 0, imbueId = nil,
-        imbueNoId = false, imbueNoIdMs = 0,
-        any = false, anyMs = 0, anyId = nil,
-        byId = {},
-    }
-end
-
-local function ResetHand(h)
-    h.temp, h.tempMs, h.tempId = false, 0, nil
-    h.tempNoId, h.tempNoIdMs = false, 0
-    h.imbue, h.imbueMs, h.imbueId = false, 0, nil
-    h.imbueNoId, h.imbueNoIdMs = false, 0
-    h.any, h.anyMs, h.anyId = false, 0, nil
-    if h.byId then
-        for k in pairs(h.byId) do h.byId[k] = nil end
-    else
-        h.byId = {}
-    end
-end
-
-local function ReadSlotEnchant(slotEnum, out)
-    local item = _G.C_Item
-    if not (slotEnum and item and type(item.GetWeaponEnchantInfo) == "function") then return false end
-    local ok, list = pcall(item.GetWeaponEnchantInfo, slotEnum)
-    if not (ok and Plain(list) and type(list) == "table") then return false end
-    local et = _G.Enum and _G.Enum.ItemEnchantType
-    local permType = et and et.Permanent
-    local tempType = et and et.Temporary
-    local imbueType = et and et.Imbue
-    ResetHand(out)
-    for _, e in pairs(list) do
-        if not (Plain(e) and type(e) == "table" and Plain(e.hasEnchant)) then return false end
-        if e.hasEnchant == true then
-            if e.enchantType ~= nil and not Plain(e.enchantType) then return false end
-            if not (permType and e.enchantType == permType) then
-                local ms = Num(e.timeLeft) and e.timeLeft or 0
-                local eid = (Num(e.enchantID) and e.enchantID > 0) and e.enchantID or nil
-                if eid and (out.byId[eid] == nil or ms > out.byId[eid]) then
-                    out.byId[eid] = ms
-                end
-                if not out.any or ms > out.anyMs then
-                    out.any, out.anyMs, out.anyId = true, ms, eid
-                end
-                if imbueType and e.enchantType == imbueType then
-                    if not out.imbue or ms > out.imbueMs then
-                        out.imbue, out.imbueMs, out.imbueId = true, ms, eid
-                    end
-                    if not eid and (not out.imbueNoId or ms > out.imbueNoIdMs) then
-                        out.imbueNoId, out.imbueNoIdMs = true, ms
-                    end
-                elseif not tempType or e.enchantType == tempType or e.enchantType == nil then
-                    if not out.temp or ms > out.tempMs then
-                        out.temp, out.tempMs, out.tempId = true, ms, eid
-                    end
-                    if not eid and (not out.tempNoId or ms > out.tempNoIdMs) then
-                        out.tempNoId, out.tempNoIdMs = true, ms
-                    end
-                end
-            end
-        end
-    end
-    return true
-end
-
-local enchantBuf = { mh = EmptyHand(), oh = EmptyHand(), legacy = false }
-local function ReadWeaponEnchants()
-    local ws = _G.Enum and _G.Enum.WeaponSlot
-    if ws and ws.MainHand and _G.C_Item and type(_G.C_Item.GetWeaponEnchantInfo) == "function" then
-        if ReadSlotEnchant(ws.MainHand, enchantBuf.mh) then
-            ResetHand(enchantBuf.oh)
-            if ws.OffHand then
-                if not ReadSlotEnchant(ws.OffHand, enchantBuf.oh) then return nil end
-            end
-            enchantBuf.legacy = false
-            return enchantBuf
-        end
-    end
-    local fn = _G.GetWeaponEnchantInfo
-    if type(fn) ~= "function" then return nil end
-    local ok, hasMH, mhExp, _, mhId, hasOH, ohExp, _, ohId = pcall(fn)
-    if not ok or not (Plain(hasMH) and Plain(hasOH)) then return nil end
-    local mh = Bool(hasMH) and hasMH or false
-    local oh = Bool(hasOH) and hasOH or false
-    ResetHand(enchantBuf.mh)
-    ResetHand(enchantBuf.oh)
-    if mh then
-        local ms = (Num(mhExp) and mhExp > 0) and mhExp or 0
-        local eid = (Num(mhId) and mhId > 0) and mhId or nil
-        if eid then enchantBuf.mh.byId[eid] = ms end
-        enchantBuf.mh.any, enchantBuf.mh.anyMs, enchantBuf.mh.anyId = true, ms, eid
-        enchantBuf.mh.temp, enchantBuf.mh.tempMs, enchantBuf.mh.tempId = true, ms, eid
-    end
-    if oh then
-        local ms = (Num(ohExp) and ohExp > 0) and ohExp or 0
-        local eid = (Num(ohId) and ohId > 0) and ohId or nil
-        if eid then enchantBuf.oh.byId[eid] = ms end
-        enchantBuf.oh.any, enchantBuf.oh.anyMs, enchantBuf.oh.anyId = true, ms, eid
-        enchantBuf.oh.temp, enchantBuf.oh.tempMs, enchantBuf.oh.tempId = true, ms, eid
-    end
-    enchantBuf.legacy = true
-    return enchantBuf
+local function CopyKind(k)
+    return { has = k.has, ms = k.ms, id = k.id, noId = k.noId, noIdMs = k.noIdMs }
 end
 
 local function CopyHand(h)
@@ -2046,11 +2022,9 @@ local function CopyHand(h)
         for k, v in pairs(h.byId) do byId[k] = v end
     end
     return {
-        temp = h.temp, tempMs = h.tempMs, tempId = h.tempId,
-        tempNoId = h.tempNoId, tempNoIdMs = h.tempNoIdMs,
-        imbue = h.imbue, imbueMs = h.imbueMs, imbueId = h.imbueId,
-        imbueNoId = h.imbueNoId, imbueNoIdMs = h.imbueNoIdMs,
-        any = h.any, anyMs = h.anyMs, anyId = h.anyId,
+        has = h.has, ms = h.ms, id = h.id,
+        temp = CopyKind(h.temp),
+        imbue = CopyKind(h.imbue),
         byId = byId,
     }
 end
@@ -2764,7 +2738,7 @@ local function BuildSlotFrame(parent, idx)
             canBeWeapon = canBeWeapon,
             extended = false,
             auras = ScanPlayerAurasOOC(true, true),
-            wpn = CopyWeaponSnapshot(ReadWeaponEnchants()),
+            wpn = CopyWeaponSnapshot(ns.ReadWeaponEnchants()),
         }
     end)
     HookOrSet(btn, "PostClick", function(self, button)
@@ -2829,27 +2803,108 @@ local function BuildDropButton(parent)
     return b
 end
 
+-- Compact in-combat duration formatter without spaces ("45s", "4:30", "41m", "2h") so 36 px icons never clip.
+local function NativeDurationFormatter()
+    local su = _G.C_StringUtil
+    if st.nativeFmtApi == su and st.nativeFmt ~= nil then return st.nativeFmt or nil end
+    st.nativeFmtApi, st.nativeFmt = su, false
+    if not su then return nil end
+    local enum = _G.Enum
+    if type(su.CreateNumericRuleFormatter) == "function" then
+        local ok, fmt = pcall(su.CreateNumericRuleFormatter)
+        local rounding = enum and enum.NumericRuleFormatRounding
+        local up = rounding and rounding.Up or 1
+        local down = rounding and rounding.Down or 2
+        local nearest = rounding and rounding.Nearest or 0
+        if ok and fmt and type(fmt.SetBreakpoints) == "function" then
+            local okSet = pcall(fmt.SetBreakpoints, fmt, {
+                { threshold = 0, step = 1, rounding = up, format = "%ds" },
+                {
+                    threshold = 60,
+                    components = {
+                        { div = 60, step = 1, rounding = down },
+                        { mod = 60, step = 1, rounding = down },
+                    },
+                    format = "%d:%02d",
+                },
+                {
+                    threshold = 300,
+                    components = { { div = 60, step = 1, rounding = up } },
+                    format = "%dm",
+                },
+                {
+                    threshold = 5400,
+                    components = { { div = 3600, step = 1, rounding = nearest } },
+                    format = "%dh",
+                },
+            })
+            if okSet then
+                st.nativeFmt = fmt
+                return fmt
+            end
+        end
+    end
+    if type(su.CreateSecondsFormatter) == "function" and enum
+        and enum.SecondsFormatterAbbreviation and enum.SecondsFormatterInterval
+        and enum.SecondsFormatterRounding and enum.SecondsFormatterIntervalWhitespace then
+        local ok, fmt = pcall(function()
+            local f = su.CreateSecondsFormatter()
+            f:SetDefaultAbbreviation(enum.SecondsFormatterAbbreviation.OneLetter)
+            f:SetRounding(enum.SecondsFormatterRounding.Truncate)
+            f:SetCanRoundUpLastUnit(true)
+            f:SetMinInterval(enum.SecondsFormatterInterval.Seconds)
+            f:SetDesiredUnitCount(1)
+            f:SetStripIntervalWhitespace(enum.SecondsFormatterIntervalWhitespace.StripIgnoreLocale)
+            local util = _G.C_CurveUtil
+            if util and util.CreateCurve and enum.LuaCurveType then
+                local curve = util.CreateCurve()
+                curve:SetType(enum.LuaCurveType.Step)
+                curve:AddPoint(0, enum.SecondsFormatterInterval.Seconds)
+                curve:AddPoint(91, enum.SecondsFormatterInterval.Minutes)
+                curve:AddPoint(5401, enum.SecondsFormatterInterval.Hours)
+                curve:AddPoint(129601, enum.SecondsFormatterInterval.Days)
+                f:SetMaxIntervalCurve(curve)
+            end
+            return f
+        end)
+        if ok and fmt then st.nativeFmt = fmt end
+    end
+    return st.nativeFmt or nil
+end
+
 -- Blizzard evaluates the threshold directly on the protected duration.
 local function NativeTextOptions(warnAt)
+    local opts = {}
+    local fmt = NativeDurationFormatter()
+    if fmt then opts.textFormatter = fmt end
     local util, enum = _G.C_CurveUtil, _G.Enum
-    if not (warnAt and util and util.CreateColorCurve and enum and enum.LuaCurveType
-        and enum.DurationTextBindingProperty and _G.CreateColor) then return {} end
-    local ok, curve = pcall(function()
-        local c = util.CreateColorCurve()
-        local amber, white = ns.UI.SIGNAL.amber.text, ns.UI.COLOR.white
-        c:SetType(enum.LuaCurveType.Step)
-        c:AddPoint(0, _G.CreateColor(amber[1], amber[2], amber[3], 1))
-        c:AddPoint(warnAt + 0.001, _G.CreateColor(white[1], white[2], white[3], 1))
-        return c
-    end)
-    if not ok then return {} end
-    return { textColor = { curve = curve, property = enum.DurationTextBindingProperty.RemainingDuration } }
+    if warnAt and util and util.CreateColorCurve and enum and enum.LuaCurveType
+        and enum.DurationTextBindingProperty and _G.CreateColor then
+        local ok, curve = pcall(function()
+            local c = util.CreateColorCurve()
+            local amber, white = ns.UI.SIGNAL.amber.text, ns.UI.COLOR.white
+            c:SetType(enum.LuaCurveType.Step)
+            c:AddPoint(0, _G.CreateColor(amber[1], amber[2], amber[3], 1))
+            c:AddPoint(warnAt + 0.001, _G.CreateColor(white[1], white[2], white[3], 1))
+            return c
+        end)
+        if ok and curve then
+            opts.textColor = { curve = curve, property = enum.DurationTextBindingProperty.RemainingDuration }
+        end
+    end
+    return opts
 end
 
 local function BindNativeDuration(b, foot, timeFs, options)
     if timeFs and b.SetDurationText then
         local ok, result = pcall(b.SetDurationText, b, timeFs, options)
-        if options.textColor and (not ok or result == false) then pcall(b.SetDurationText, b, timeFs, {}) end
+        if options.textColor and (not ok or result == false) then
+            local plain = options.textFormatter and { textFormatter = options.textFormatter } or {}
+            ok, result = pcall(b.SetDurationText, b, timeFs, plain)
+        end
+        if options.textFormatter and (not ok or result == false) then
+            pcall(b.SetDurationText, b, timeFs, {})
+        end
     end
     if foot and b.SetDurationBar then
         local dir = _G.Enum and _G.Enum.StatusBarTimerDirection and _G.Enum.StatusBarTimerDirection.RemainingTime
@@ -3858,6 +3913,16 @@ do
             retryAt = (not ok or retry or not effect) and ns.Now() + 1 or nil
             -- One request covers both a missing name and a missing effect.
             if first and (retry or needsName) and _G.C_Item and _G.C_Item.RequestLoadItemDataByID then
+                local had = next(needItemInfo) ~= nil
+                needItemInfo[id] = true
+                if not had then
+                    if S.Locked() then
+                        S._evDirty = true
+                        st.pendingItemInfoEvent = true
+                    elseif S.RegisterWanted then
+                        S.RegisterWanted()
+                    end
+                end
                 pcall(_G.C_Item.RequestLoadItemDataByID, id)
             end
         end
@@ -4897,8 +4962,8 @@ local function EvalHandWeapon(h, meta, legacy)
     local wantId = meta and meta.enchant or nil
     if wantId then
         if h.byId and h.byId[wantId] ~= nil then return true, h.byId[wantId] end
-        if h.temp and h.tempId == wantId then return true, h.tempMs or 0 end
-        if h.imbue and h.imbueId == wantId then return true, h.imbueMs or 0 end
+        if h.temp.has and h.temp.id == wantId then return true, h.temp.ms or 0 end
+        if h.imbue.has and h.imbue.id == wantId then return true, h.imbue.ms or 0 end
     end
     local wantType = (meta and meta.enchantType) or "temp"
     if not legacy then
@@ -4906,23 +4971,23 @@ local function EvalHandWeapon(h, meta, legacy)
             if wantId then
                 -- Known Imbue ID (e.g. Mage Scroll of Imbue or learned imbue): never let a different
                 -- known Imbue such as Shaman Windfury mask it once the tracked item expires.
-                if h.imbueNoId then return true, h.imbueNoIdMs or 0 end
+                if h.imbue.noId then return true, h.imbue.noIdMs or 0 end
                 return false, 0
             end
-            return h.imbue == true, h.imbueMs or 0
+            return h.imbue.has == true, h.imbue.ms or 0
         end
         if wantId then
             -- Known Temporary ID (e.g. Shadow/Frost Oil, Wizard Oil, Sharpening Stone): never let a
             -- different known Temporary enchant mask the tracked item once it expires.
-            if h.tempNoId then return true, h.tempNoIdMs or 0 end
+            if h.temp.noId then return true, h.temp.noIdMs or 0 end
             return false, 0
         end
-        return h.temp == true, h.tempMs or 0
+        return h.temp.has == true, h.temp.ms or 0
     end
-    if wantId and h.anyId then
+    if wantId and h.id then
         return false, 0
     end
-    return h.any == true, h.anyMs or 0
+    return h.has == true, h.ms or 0
 end
 
 local function WeaponWarnLimit(meta, warnSec)
@@ -4940,7 +5005,7 @@ end
 -- Read both weapons at click time, before the next bag event or HUD tick.
 function ux.NextWeaponHand(id, meta, button)
     if (BagCount(id) or 0) == 0 then return end
-    local wpn = ReadWeaponEnchants()
+    local wpn = ns.ReadWeaponEnchants()
     if not wpn then return end
     local limit = WeaponWarnLimit(meta, WarnSecs()) * 1000
     local mh = HandPriority(16, wpn.mh, meta, wpn.legacy, limit)
@@ -4953,8 +5018,8 @@ local function EvalHandExactId(h, meta)
     local wantId = meta and meta.enchant or nil
     if not (h and wantId) then return false, 0 end
     if h.byId and h.byId[wantId] ~= nil then return true, h.byId[wantId] end
-    if h.temp and h.tempId == wantId then return true, h.tempMs or 0 end
-    if h.imbue and h.imbueId == wantId then return true, h.imbueMs or 0 end
+    if h.temp.has and h.temp.id == wantId then return true, h.temp.ms or 0 end
+    if h.imbue.has and h.imbue.id == wantId then return true, h.imbue.ms or 0 end
     return false, 0
 end
 
@@ -5245,7 +5310,7 @@ UpdateAll = function(fromTick)
         if kind == "weapon" then
             if not hasWeapon then
                 hasWeapon = true
-                ctx.wpn = ReadWeaponEnchants()
+                ctx.wpn = ns.ReadWeaponEnchants()
             end
         elseif combatTick then
             -- In-combat secret buff slots are driven natively by Blizzard AuraContainers;
@@ -5307,11 +5372,11 @@ end
 -- OOC Self-Learning for custom/unlisted items (strictly player-owned auras or weapon enchants)
 -- ---------------------------------------------------------------------------------------------
 local function HandDiff(cur, prev)
-    if cur.temp and (not prev.temp or cur.tempId ~= prev.tempId or (cur.tempMs or 0) > (prev.tempMs or 0) + 5000) then
-        return "temp", cur.tempId, cur.tempMs or 0
+    if cur.temp.has and (not prev.temp.has or cur.temp.id ~= prev.temp.id or (cur.temp.ms or 0) > (prev.temp.ms or 0) + 5000) then
+        return "temp", cur.temp.id, cur.temp.ms or 0
     end
-    if cur.imbue and (not prev.imbue or cur.imbueId ~= prev.imbueId or (cur.imbueMs or 0) > (prev.imbueMs or 0) + 5000) then
-        return "imbue", cur.imbueId, cur.imbueMs or 0
+    if cur.imbue.has and (not prev.imbue.has or cur.imbue.id ~= prev.imbue.id or (cur.imbue.ms or 0) > (prev.imbue.ms or 0) + 5000) then
+        return "imbue", cur.imbue.id, cur.imbue.ms or 0
     end
     return nil, nil, 0
 end
@@ -5324,7 +5389,7 @@ local function TryLearnFromPending()
 
     -- 1. Check if a new Temporary or Imbue weapon enchant appeared on MH or OH (separated by enchantType).
     if pend.canBeWeapon ~= false then
-        local wNow = ReadWeaponEnchants()
+        local wNow = ns.ReadWeaponEnchants()
         if wNow and pend.wpn then
             local etype, eid, ms = HandDiff(wNow.mh, pend.wpn.mh)
             if not etype then etype, eid, ms = HandDiff(wNow.oh, pend.wpn.oh) end
@@ -5491,6 +5556,39 @@ function m.OnEvent(_, event, a1, _, a3)
         return
     end
     if event == "BAG_UPDATE_DELAYED" and CS.listOpen then NotifyList() end
+    if event == "GET_ITEM_INFO_RECEIVED" then
+        if not (Enabled() or CS.listOpen) then return end
+        if Num(a1) then
+            st.unknownCache[a1] = nil
+            local hadNeed = needItemInfo[a1] ~= nil
+            needItemInfo[a1] = nil
+            if not S.Locked() then
+                if Enabled() and HasSlotId(a1) then
+                    st.shortCache[a1] = nil
+                    st.missWordCache[a1] = nil
+                    st.idSetCache[a1] = nil
+                    st.idSetCache[-a1] = nil
+                    st.idKeyCache[a1] = nil
+                    st.idKeyCache[-a1] = nil
+                    RebuildBar()
+                    UpdateAll()
+                    NotifyList()
+                elseif CS.listOpen and (hadNeed or ItemStillReferenced(a1)) then
+                    st.shortCache[a1] = nil
+                    st.missWordCache[a1] = nil
+                    NotifyList()
+                elseif Enabled() and ItemStillReferenced(a1) then
+                    NotifyList()
+                end
+                if hadNeed and next(needItemInfo) == nil and S.registered and S.registered.GET_ITEM_INFO_RECEIVED and S.RegisterWanted then
+                    S.RegisterWanted()
+                end
+            elseif hadNeed and next(needItemInfo) == nil then
+                st.pendingItemInfoEvent = true
+            end
+        end
+        return
+    end
     if not Enabled() then return end
     if event == "CURSOR_CHANGED" then
         CheckCursorItem()
@@ -5502,25 +5600,6 @@ function m.OnEvent(_, event, a1, _, a3)
             st.wpnSlotCache[16], st.wpnSlotCache[17] = nil, nil
             if st.learnPending then TryLearnFromPending() end
             UpdateAll()
-        end
-    elseif event == "GET_ITEM_INFO_RECEIVED" then
-        if Num(a1) then
-            st.unknownCache[a1] = nil
-            if not S.Locked() then
-                if HasSlotId(a1) then
-                    st.shortCache[a1] = nil
-                    st.missWordCache[a1] = nil
-                    st.idSetCache[a1] = nil
-                    st.idSetCache[-a1] = nil
-                    st.idKeyCache[a1] = nil
-                    st.idKeyCache[-a1] = nil
-                    RebuildBar()
-                    UpdateAll()
-                    NotifyList()
-                elseif ItemStillReferenced(a1) then
-                    NotifyList()
-                end
-            end
         end
     elseif event == "ZONE_CHANGED_NEW_AREA" then
         for k in pairs(st.soundFired) do st.soundFired[k] = nil end
@@ -5558,6 +5637,10 @@ function m.OnCombat(_, entering)
         if not entering then
             ux.ReleaseQuickBindKeyboard()
             if st.pendingSpecSync then SyncSpec(false) end
+            if st.pendingItemInfoEvent then
+                st.pendingItemInfoEvent = false
+                if S.RegisterWanted then S.RegisterWanted() end
+            end
             NotifyList()
         else
             if st.quickBind then ux.SetQuickBind(false, false) end
@@ -5572,6 +5655,10 @@ function m.OnCombat(_, entering)
         st.retryCount = 0
         if st.pendingSpecSync then SyncSpec(false) end
         if st.pendingRebuild then RebuildBar() end
+        if st.pendingItemInfoEvent then
+            st.pendingItemInfoEvent = false
+            if S.RegisterWanted then S.RegisterWanted() end
+        end
         PlaceWarnHost()
         UpdateAll()
         NotifyList()
@@ -5703,21 +5790,21 @@ function m.Check(_, add)
         builtN, failN, TF(st.aurasClosed), st.retryCount, lrnN, TF(st.pendingRebuild)
     ))
     if wpnN > 0 then
-        local w = ReadWeaponEnchants()
+        local w = ns.ReadWeaponEnchants()
         if not w then
             add("wpn=unread")
         else
             local function fmtHand(h)
                 if w.legacy then
-                    return h.any and ("a" .. tostring(h.anyId or "*")) or "-"
+                    return h.has and ("a" .. tostring(h.id or "*")) or "-"
                 end
                 local p = {}
-                if h.temp then p[#p + 1] = "t" .. tostring(h.tempId or "*") end
-                if h.imbue then p[#p + 1] = "i" .. tostring(h.imbueId or "*") end
+                if h.temp.has then p[#p + 1] = "t" .. tostring(h.temp.id or "*") end
+                if h.imbue.has then p[#p + 1] = "i" .. tostring(h.imbue.id or "*") end
                 return #p > 0 and table.concat(p, ",") or "-"
             end
             local tag = "mh:" .. fmtHand(w.mh)
-            if w.oh.any or w.oh.temp or w.oh.imbue then tag = tag .. " oh:" .. fmtHand(w.oh) end
+            if w.oh.has or w.oh.temp.has or w.oh.imbue.has then tag = tag .. " oh:" .. fmtHand(w.oh) end
             if w.legacy then tag = tag .. "/leg" end
             add("wpn=" .. tag)
         end

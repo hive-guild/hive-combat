@@ -836,13 +836,21 @@ local function ScanBags(force)
     local idFn = (cont and cont.GetContainerItemID) or _G.GetContainerItemID
     local getEquipLoc = (_G.C_Item and _G.C_Item.GetItemInventoryTypeByID)
     local invTrinket = _G.Enum and _G.Enum.InventoryType and _G.Enum.InventoryType.IndexTrinketType or 12
+    local hasIdFn = type(idFn) == "function"
+    local hasInfoFn = type(infoFn) == "function"
 
     if type(numSlotsFn) == "function" then
         for bag = 0, 4 do
             local okN, n = pcall(numSlotsFn, bag)
             if okN and Num(n) and n > 0 then
                 for slot = 1, n do
-                    local itemID, locked, info = BagSlot(infoFn, idFn, bag, slot)
+                    local itemID, locked, info
+                    if hasIdFn then
+                        local okID, id = pcall(idFn, bag, slot)
+                        if okID and Num(id) and id > 0 then itemID = id end
+                    else
+                        itemID, locked, info = BagSlot(infoFn, nil, bag, slot)
+                    end
                     if itemID then
                         local isTrinket = false
                         local invKnown = false
@@ -860,6 +868,11 @@ local function ScanBags(force)
                         if isTrinket or not invKnown then
                             name, q2, ic2, loc = ItemInfo(itemID)
                             if not isTrinket and loc == "INVTYPE_TRINKET" then isTrinket = true end
+                        end
+                        if isTrinket and hasIdFn and hasInfoFn then
+                            local infoID
+                            infoID, locked, info = BagSlot(infoFn, nil, bag, slot)
+                            if infoID ~= itemID then isTrinket = false end
                         end
                         if isTrinket then
                             local cdS, cdD = ItemCooldown(itemID, bag, slot)
@@ -1705,10 +1718,12 @@ function aq.Evaluate()
                         local entry
                         if id ~= curID then
                             -- Both lists share one inventory pass. Missing items
-                            -- are common when sets are stored in the bank.
+                            -- are common when sets are stored in the bank; trust
+                            -- BAG_UPDATE_DELAYED for newly arriving items and only
+                            -- rescan when a cached bag slot moved.
                             scanned = scanned or st.bagDirty
                             entry = BagMatch(id)
-                            if not scanned and (not entry or not ConfirmBagSlot(entry)) then
+                            if not scanned and entry and not ConfirmBagSlot(entry) then
                                 entry = BagMatch(id, true)
                                 scanned = true
                             end
@@ -3443,13 +3458,32 @@ local function SyncDriver()
     end
 end
 
+local function CooldownsUnchanged()
+    if st.flyoutOpen or st.learnWatch or st.unlocked or not st.cdSnapReady then return false end
+    local now = Now()
+    local l13, l14 = st.live[13], st.live[14]
+    if (l13 and l13.endAt <= now + 0.02) or (l14 and l14.endAt <= now + 0.02) then return false end
+    local id13, id14 = EquippedID(13), EquippedID(14)
+    if id13 ~= st.cdId13 or id14 ~= st.cdId14 then return false end
+    local s13, d13 = InventoryCooldown(13)
+    if s13 ~= st.cdS13 or d13 ~= st.cdD13 then return false end
+    local s14, d14 = InventoryCooldown(14)
+    if s14 ~= st.cdS14 or d14 ~= st.cdD14 then return false end
+    return true
+end
+
 function ux.UpdateSlots()
     if not (ui.dock and ui.slots and (st.active or st.unlocked)) then return end
     local now = Now()
     for _, slot in ipairs(C.SLOTS) do
         local info = ReadSlotState(slot, now)
         PaintSlot(ui.slots[slot], slot, info)
+        if not st.unlocked then
+            if slot == 13 then st.cdId13, st.cdS13, st.cdD13 = info.itemID, info.cdStart, info.cdDur
+            else st.cdId14, st.cdS14, st.cdD14 = info.itemID, info.cdStart, info.cdDur end
+        end
     end
+    st.cdSnapReady = not st.unlocked
     SyncDriver()
     if st.flyoutOpen then fly.Refresh() end
 end
@@ -3462,6 +3496,7 @@ local function StopTicker()
     if st.ticker and st.ticker.Cancel then pcall(st.ticker.Cancel, st.ticker) end
     st.ticker = nil
     st.live[13], st.live[14] = nil, nil
+    st.cdSnapReady = false
     ui.cache[13], ui.cache[14] = {}, {}
     st.driverAcc, st.aqWatchAcc = 0, 0
     if ui.driver and ui.driver:IsShown() then ui.driver:Hide() end
@@ -3693,10 +3728,16 @@ function m.OnEvent(_, ev, arg1, _, arg3)
             ux.UpdateSlots()
             NotifyList()
         end
-    elseif ev == "BAG_UPDATE_COOLDOWN" or ev == "SPELL_UPDATE_COOLDOWN" then
-        -- Keep shared cooldowns (e.g. Will of the Forsaken -> Insignia, shared 20s trinket CDs) in sync.
+    elseif ev == "BAG_UPDATE_COOLDOWN" then
         ux.UpdateSlots()
         if not S.inCombat then aq.Evaluate() end
+    elseif ev == "SPELL_UPDATE_COOLDOWN" then
+        -- Keep shared cooldowns (e.g. Will of the Forsaken -> Insignia, shared 20s trinket CDs) in sync,
+        -- while skipping repaints and queue checks when neither equipped trinket's ID or cooldown changed.
+        if not CooldownsUnchanged() then
+            ux.UpdateSlots()
+            if not S.inCombat then aq.Evaluate() end
+        end
     elseif ev == "UNIT_SPELLCAST_SUCCEEDED" and arg1 == "player" then
         local matched = false
         if Num(arg3) and arg3 > 0 then

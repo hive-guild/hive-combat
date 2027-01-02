@@ -1190,7 +1190,7 @@ local function OnEvent(m, event, ...)
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         local active = m.shown or (S.inCombat and TileOn(m) and Profile(m))
         if active or Profile(m) then
-            S.CooldownEvent(...)
+            if S.CooldownEvent(...) == false then return end
             if active then
                 Sweeps(m)
                 Refresh(m, true)
@@ -1455,7 +1455,8 @@ local TANK_CHOICES = { { "auto", L.TANK_AUTO }, { "on", L.TANK_ON }, { "off", L.
 
 -- What stands as the options say (the stage refreshes the preview as one changes), on the player's own page what is learned
 -- as well; all of it with the tile off.
-local function WarriorOwn() return Profile(warrior) end
+local function WarriorOwn() return S.Active(warrior) and Profile(warrior) end
+local function BearOwn() return S.Active(bear) and (IsBear() or TK.BearWanted() == true) end
 local WARRIOR_SHOWS, BEAR_SHOWS = {}, { taunt = true }
 local function WarriorShows()
     local db, shows, own = Db(), WARRIOR_SHOWS, WarriorOwn()
@@ -1466,8 +1467,10 @@ local function WarriorShows()
     shows.revenge = db.warriorRevenge ~= false and not (own and S.Knows("revenge") == false)
     return shows
 end
--- Every druid's page is that of the own bear: a bear is one by its form alone.
-local function BearShows() BEAR_SHOWS.lacerate = S.Has("lacerate"); return BEAR_SHOWS end
+local function BearShows()
+    BEAR_SHOWS.lacerate = not BearOwn() or S.Has("lacerate")
+    return BEAR_SHOWS
+end
 
 S.Page({
     key = "warriorTanking", group = "warrior", name = L.PAGE_WARRIOR_TANKING, module = warrior, order = 10, icon = S.SPEC_ICON.warriorTank,
@@ -1499,7 +1502,7 @@ S.Page({
         if ns.TankCDs and ns.TankCDs.BuildOptions then ns.TankCDs.BuildOptions(page, kit, "DRUID") end
         if ns.Plates and ns.Plates.BuildThreatOptions then ns.Plates.BuildThreatOptions(page, kit, "DRUID") end
     end,
-    sample = Sample(bear.def, BEAR_SAMPLE, BearShows, function() return true end),
+    sample = Sample(bear.def, BEAR_SAMPLE, BearShows, BearOwn),
 })
 
 local function WithBlock() return WarriorShows().block end

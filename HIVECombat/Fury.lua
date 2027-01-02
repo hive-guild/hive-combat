@@ -18,6 +18,7 @@
 local _, ns = ...
 if ns.legacyPresent then return end
 local S = ns.Specs
+if not S then return end
 local Plain, L = ns.Plain, ns.L
 local X = ns.ExtraAttacks
 
@@ -1115,7 +1116,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         if not (RecklessOn() or acRS or st.charges > 0) then return end
         OnSwing(a1, a2, now)
     elseif event == "SPELL_UPDATE_COOLDOWN" then
-        S.CooldownEvent(a1, a2, a3, a4)
+        if S.CooldownEvent(a1, a2, a3, a4) == false then return end
         if tile then
             S.CardSpell(tile.cue)
             if tile.rsSweep then S.Sweep(tile.rsField.cooldown, "recklessSwings") end

@@ -1397,8 +1397,8 @@ local function PaintFrost(t, enemy)
         or (not S.Has("iceBarrier") and "noTalent:iceBarrier") or (not barrierReady and "barrier:cd") or "ooc"
     st.snapWhy = snapOn and "ready" or (not S.Has("coldSnap") and "noTalent")
         or (db.mageColdSnap == false and "option") or (not S.inCombat and "ooc")
-        or (not cocCooling and (S.Ready("coneOfCold") == "cooling" and "coc:soon" or "coc:ready"))
         or (S.Ready("coldSnap") == "cooling" and "snap:cd")
+        or (not cocCooling and (S.Ready("coneOfCold") == "cooling" and "coc:soon" or "coc:ready"))
         or (S.Usable("coldSnap") == false and "snap:oom") or "snap:cd?"
     Say("lance", st.lanceWhy)
     Say("cone", st.coneArm)
@@ -1435,7 +1435,7 @@ local function UpdateScorch(preEnemy, hasPreEnemy)
     if want and S.inCombat and S.Knows("scorch") == true then
         enemy = hasPreEnemy and preEnemy or TargetEnemy()
     end
-    local showLive, winShown = scorchChip.Apply(want, S.Knows("scorch") == true and enemy == true)
+    local showLive, winShown, pvpPaused = scorchChip.Apply(want, S.Knows("scorch") == true and enemy == true)
     st.scorchWhy = scorchChip.why
     st.scorchArmed = showLive
     local reason
@@ -1448,6 +1448,8 @@ local function UpdateScorch(preEnemy, hasPreEnemy)
         else reason = "tileOff" end
     elseif not S.inCombat then
         reason = "ooc"
+    elseif pvpPaused then
+        reason = "pvp"
     elseif S.Knows("scorch") ~= true then
         reason = "noSpell:scorch"
     elseif scorchChip.win == nil then
@@ -1904,6 +1906,8 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         end
         if S.Is("coldSnap", id) then
             S.Cast("coldSnap")
+            S.ResetCooldown("coneOfCold")
+            S.ResetCooldown("iceBarrier")
             Sweeps()
             if live then Update(now) end
             return
@@ -1912,7 +1916,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         RefreshTargetAuras(tiles)
         if live then Update(now) end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
-        S.CooldownEvent(a1, a2, a3, a4)
+        if S.CooldownEvent(a1, a2, a3, a4) == false then return end
         Sweeps()
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_DEAD" then
         st.pomActive = false

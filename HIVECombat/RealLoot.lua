@@ -302,19 +302,56 @@ local function RealIcon(fromTick)
     return st.icon or ICON_FALLBACK
 end
 
----@return string
-local function RefreshCharKey()
-    local nameFn = _G.UnitName
-    local okN, name = false, nil
-    if type(nameFn) == "function" then okN, name = pcall(nameFn, "player") end
-    if not (okN and Plain(name) and type(name) == "string" and name ~= "" and name ~= "Unknown") then
-        return st.charKey or "Player-Forever"
+local function MigrateLegacyTable(tbl, key, name, realm, fromUnit)
+    if type(tbl) ~= "table" or tbl[key] ~= nil then return end
+    if realm == "Forever" or realm == "Realm" then return end
+    local old = name .. "-Forever"
+    if tbl[old] ~= nil then
+        tbl[key] = tbl[old]
+        tbl[old] = nil
+        return
     end
-    local realm
+    old = name .. "-Realm"
+    if tbl[old] ~= nil then
+        tbl[key] = tbl[old]
+        tbl[old] = nil
+        return
+    end
     local normFn = _G.GetNormalizedRealmName
     if type(normFn) == "function" then
         local okR, r = pcall(normFn)
-        if okR and Plain(r) and type(r) == "string" and r ~= "" then realm = r end
+        if okR and Plain(r) and type(r) == "string" and r ~= "" and r ~= realm then
+            old = name .. "-" .. r
+            if tbl[old] ~= nil then
+                tbl[key] = tbl[old]
+                tbl[old] = nil
+                return
+            end
+        end
+    end
+    if fromUnit and type(_G.GetRealmName) == "function" then
+        local okR, r = pcall(_G.GetRealmName)
+        if okR and Plain(r) and type(r) == "string" and r ~= "" and r ~= realm then
+            old = name .. "-" .. r
+            if tbl[old] ~= nil then
+                tbl[key] = tbl[old]
+                tbl[old] = nil
+            end
+        end
+    end
+end
+
+---@return string
+local function RefreshCharKey()
+    local nameFn = _G.UnitName
+    local okN, name, sub = false, nil, nil
+    if type(nameFn) == "function" then okN, name, sub = pcall(nameFn, "player") end
+    if not (okN and Plain(name) and type(name) == "string" and name ~= "" and name ~= "Unknown") then
+        return st.charKey or "Player-Forever"
+    end
+    local realm, fromUnit
+    if Plain(sub) and type(sub) == "string" and sub ~= "" then
+        realm, fromUnit = sub, true
     end
     if not realm then
         local realmFn = _G.GetRealmName
@@ -323,8 +360,22 @@ local function RefreshCharKey()
             if okR and Plain(r) and type(r) == "string" and r ~= "" then realm = r end
         end
     end
-    st.charKey = name .. "-" .. (realm or "Forever")
-    return st.charKey
+    if not realm then
+        local normFn = _G.GetNormalizedRealmName
+        if type(normFn) == "function" then
+            local okR, r = pcall(normFn)
+            if okR and Plain(r) and type(r) == "string" and r ~= "" then realm = r end
+        end
+    end
+    realm = realm or "Forever"
+    local key = name .. "-" .. realm
+    st.charKey = key
+    local db = ns.db
+    if db then
+        MigrateLegacyTable(db.realDaily, key, name, realm, fromUnit)
+        MigrateLegacyTable(db.realPending, key, name, realm, fromUnit)
+    end
+    return key
 end
 
 ---@return string
@@ -332,6 +383,7 @@ local function CharKey()
     if st.charKey and InCombat() then return st.charKey end
     return RefreshCharKey()
 end
+RL.CharKey = CharKey
 
 -- ---------------------------------------------------------------------------------------------
 -- Per-character daily lockout and safe auto-learn persistence (HIVECombatDB.realDaily/realLearned)
@@ -794,18 +846,21 @@ SyncAnchorSize = function()
     local w = (st.card and type(st.card._w) == "number" and st.card._w > 0) and st.card._w or DEFAULT_W
     local changed = anchor.w ~= w
     anchor.w = w
+    if S.Locked() then
+        if changed or st.anchorScaleRatio ~= ratio or st.anchorW ~= w then
+            st.pendingSync = true
+            if changed then st.pendingDock = true end
+        end
+        return
+    end
+    local needDock = changed or st.pendingDock == true
+    st.pendingSync, st.pendingDock = false, false
     if anchor.frame and (st.anchorScaleRatio ~= ratio or st.anchorW ~= w) then
         st.anchorScaleRatio, st.anchorW = ratio, w
         anchor.frame:SetSize(math.floor(w * ratio + 0.5), math.floor(CARD_H * ratio + 0.5))
     end
-    if changed and ns.db and type(ns.db.anchorDocks) == "table" then
-        local docks = ns.db.anchorDocks
-        local own = docks.realLoot
-        if type(own) == "table" and type(own.target) == "string" then
-            ns.UI.Unlock.PropagateDocks(own.target)
-        else
-            ns.UI.Unlock.PropagateDocks("realLoot")
-        end
+    if needDock and ns.db and type(ns.db.anchorDocks) == "table" and next(ns.db.anchorDocks) then
+        ns.UI.Unlock.ReflowDocks()
     end
 end
 
@@ -1590,6 +1645,12 @@ function m.OnOptionCombat()
     if SyncEnabled() and st.card then
         ApplyScale()
         RenderCard()
+    end
+end
+
+function m.OnCombat(_, entering)
+    if not entering and st.pendingSync then
+        SyncAnchorSize()
     end
 end
 

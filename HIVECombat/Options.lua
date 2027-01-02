@@ -1734,7 +1734,8 @@ local function Bind(key, atTarget, panel)
         if (key == "globalScale" or key == "scale" or key == "twistScale" or key == "gearProcScale"
             or key == "tankCdScale" or key == "warningScale" or key == "bannerScale"
             or key == "combatTimerScale" or key == "combatTimerStyle" or key == "combatTimerTenths"
-            or key == "consumableScale" or key == "trinketScale" or key == "rdBarScale" or key == "pullScale" or key == "realScale" or key == "lootFeedScale") then
+            or key == "consumableScale" or key == "trinketScale" or key == "rdBarScale" or key == "pullScale"
+            or key == "realScale" or key == "lootFeedScale" or key == "dotScale") then
             if ns.PlaceAnchor then pcall(ns.PlaceAnchor) end
             ns.UI.Unlock.ReflowDocks()
             if ns.unlocked then pcall(ns.UI.Unlock.RefreshToolbar) end
@@ -2179,8 +2180,10 @@ function WK.SamplePlate(parent, label, fraction)
     function plate:Fit()
         local w, inset = ns.PlateSize()
         self:SetSize(w, WIN.PLATE_H)
+        ground:ClearAllPoints()
         ground:SetPoint("TOPLEFT", inset, 0)
         ground:SetPoint("BOTTOMRIGHT", -inset, 0)
+        health:ClearAllPoints()
         health:SetPoint("TOPLEFT", inset + 1, -1)
         health:SetPoint("BOTTOMLEFT", inset + 1, 1)
         health:SetWidth(math.floor((w - 2 * inset) * (fraction or 0.62) + 0.5))
@@ -3523,7 +3526,7 @@ end
 function WK.Controls()
     local out = {}
     for index, def in ipairs(PAGES) do
-        if PageShown(def) then
+        if PageShown(def) and def.key ~= "share" then
             for _, item in ipairs(rawget(WK.EnsurePage(index, true), "searchItems") or {}) do
                 local key = rawget(item.row, "setting")
                 if type(key) == "string" and (item.toggle or item.range or item.choices or item.entries or item.sound or item.font)
@@ -3688,8 +3691,16 @@ function WK.LogFact()
     local key, active = WK.LogStatus()
     local pending = WK.LogPending()
     local reload = pending and L.LOGCOLORS_RELOAD or nil
-    if active and ns.LogGaps(ns.db) then return "note", L.STATUS_LOG_GAPS, reload, WK.Reload end
     if active then
+        local okD, whyD
+        if ns.DigitsWhy then okD, whyD = pcall(ns.DigitsWhy) end
+        if not (okD and whyD == "locale") and ns.LocaleLinesWhy then okD, whyD = pcall(ns.LocaleLinesWhy) end
+        local locale = _G.GetLocale and _G.GetLocale()
+        local checkedLocale = locale == "deDE" or locale == "esES" or locale == "esMX"
+        if okD and whyD == "locale" and (not checkedLocale or _G.TEXT_MODE_A_STRING_1 ~= nil) then
+            return "note", L.STATUS_LOG_LOCALE, reload, WK.Reload
+        end
+        if ns.LogGaps(ns.db) then return "note", L.STATUS_LOG_GAPS, reload, WK.Reload end
         local text, last = L.LOG_STATUS_OK, ns.LastCard()
         if pending then text = text .. " " .. L.STATUS_LOG_PENDING
         elseif last then
@@ -6383,6 +6394,10 @@ end
 
 -- Opens the settings window directly on the read-only Class guide (/hc guide, Intro, AddOns panel).
 function ns.ShowClassGuide()
+    if not ns.Specs then
+        if ns.Print and L.RESTART_AFTER_UPDATE then ns.Print(L.RESTART_AFTER_UPDATE) end
+        return false
+    end
     if not (winCtx.window and winCtx.window:IsShown()) then
         ns.ToggleOptions("guide")
         return winCtx.guideView ~= nil and winCtx.guideView:IsShown()
@@ -6430,6 +6445,10 @@ local function AddSpecPages()
 end
 
 function ns.ToggleOptions(destination)
+    if not ns.Specs then
+        if ns.Print and L.RESTART_AFTER_UPDATE then ns.Print(L.RESTART_AFTER_UPDATE) end
+        return
+    end
     winCtx.returnFromPlacement = nil
     if ns.unlocked and not CombatLocked() then
         ns.SetUnlocked(false)

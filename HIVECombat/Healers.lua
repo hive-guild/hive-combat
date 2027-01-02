@@ -30,7 +30,7 @@ local C = {
     RIPTIDE_CD = 8,
     RIPTIDE_DUR = 15,
     TIDE_CD = 300,
-    GROWTH_CD = 10,
+    GROWTH_CD = 6,
     SWIFTMEND_CD = 15,
     INNERVATE_CD = 360,
     MENDING_CD = 10,
@@ -1031,8 +1031,7 @@ function m.OnEvent(_, event, a1, a2, a3, a4)
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if display and H.SpecOn() then
-            S.CooldownEvent(a1, a2, a3, a4)
-            Sweeps()
+            if S.CooldownEvent(a1, a2, a3, a4) ~= false then Sweeps() end
         end
         if st.vigilShock then ResolveVigilShock(ns.Now(), false, a1, a2, a4) end
     elseif display and event == "UPDATE_SHAPESHIFT_FORM" then
@@ -1187,45 +1186,46 @@ end
 -- What stands at the card's sides meanwhile (Companions, Paint): beside: a spell at its left, rests: it is not ready; time: the
 -- buff that runs at its right. A buff that is the card's own word stands at no side.
 local function Beside(d, beside, rests, time) d.sample, d.beside, d.rests, d.sideTime = true, beside, rests, time; return d end
-local function Own() return SpecOn() end
-local Build = S.WordsOf(Own)
-local function NoVigil() return SpecOn() and not S.Has("lightsVigil") end
+local function OwnFor(key) return function() return Mine(key) end end
+local ownPal, ownSha, ownDru, ownPri = OwnFor("healPaladin"), OwnFor("healShaman"), OwnFor("healDruid"), OwnFor("healPriest")
+local BuildPal, BuildSha, BuildDru, BuildPri = S.WordsOf(ownPal), S.WordsOf(ownSha), S.WordsOf(ownDru), S.WordsOf(ownPri)
+local function NoVigil() return Mine("healPaladin") and not S.Has("lightsVigil") end
 S.Words("healPaladin", {
-    Beside({ state = "VIGIL", palette = "twist", spell = "lightsVigil", lit = true, glow = true, when = Build("lightsVigil"),
+    Beside({ state = "VIGIL", palette = "twist", spell = "lightsVigil", lit = true, glow = true, when = BuildPal("lightsVigil"),
         "Light's Vigil first.", "Erst Wacht des Lichts." }, "holyShock", false, 8),
     Beside({ usual = true, state = "SHOCK", palette = "twist", spell = "holyShock", lit = true, glow = true, timer = 22.4, dur = C.VIGIL_DUR, tone = "now",
-        when = Build("lightsVigil"), "Then Holy Shock while Light's Vigil is running. The number shows how long.",
+        when = BuildPal("lightsVigil"), "Then Holy Shock while Light's Vigil is running. The number shows how long.",
         "Dann Heiliger Schock, solange Wacht des Lichts läuft. Die Zahl zeigt, wie lange noch." }, "lightsVigil", true, 8),
-    Beside({ state = "SHOCK", palette = "wait", spell = "holyShock", lit = true, when = Build("lightsVigil"), "Holy Shock is ready, but Light's Vigil isn't.",
+    Beside({ state = "SHOCK", palette = "wait", spell = "holyShock", lit = true, when = BuildPal("lightsVigil"), "Holy Shock is ready, but Light's Vigil isn't.",
         "Heiliger Schock ist bereit, Wacht des Lichts aber nicht." }, "lightsVigil", true),
     Beside({ state = "SHOCK", palette = "wait", spell = "holyShock", lit = true, when = NoVigil, "Holy Shock is ready.", "Heiliger Schock ist bereit." }),
     Beside({ state = "HOLY LIGHT", palette = "swing", spell = C.HOLY_LIGHT, lit = true, glow = true, timer = 8, dur = 15,
-        when = Build("infusionOfLight"), "Infusion of Light is up for your Holy Light.",
+        when = BuildPal("infusionOfLight"), "Infusion of Light is up for your Holy Light.",
         "Lichtinfusion ist bereit für dein Heiliges Licht." }, "holyShock", true),
-}, Own)
+}, ownPal)
 S.Words("healShaman", {
     Beside({ state = "CH +50%", palette = "swing", spell = "chainHeal", lit = true, glow = true, timer = 9, dur = C.RIPTIDE_DUR, tone = "run", tide = true,
-        when = Build("riptide"), "Chain Heal still lands on your Riptide target in time.", "Kettenheilung trifft dein Springflut-Ziel noch rechtzeitig." }, "riptide"),
+        when = BuildSha("riptide"), "Chain Heal still lands on your Riptide target in time.", "Kettenheilung trifft dein Springflut-Ziel noch rechtzeitig." }, "riptide"),
     Beside({ state = "RIPTIDE", palette = "wait", spell = "riptide", lit = true, timer = 1.6, dur = C.RIPTIDE_DUR, tone = "run", tide = true,
-        when = Build("riptide"), "Riptide is still running, but Chain Heal would land too late.", "Springflut läuft noch, aber Kettenheilung käme zu spät." }),
-    Beside({ usual = true, state = "MANA TIDE", palette = "twist", spell = "manaTideTotem", lit = true, glow = true, when = Build("manaTideTotem"),
+        when = BuildSha("riptide"), "Riptide is still running, but Chain Heal would land too late.", "Springflut läuft noch, aber Kettenheilung käme zu spät." }),
+    Beside({ usual = true, state = "MANA TIDE", palette = "twist", spell = "manaTideTotem", lit = true, glow = true, when = BuildSha("manaTideTotem"),
         "You're low on mana and Mana Tide is ready.",
         "Dein Mana ist knapp, und Manaflut ist bereit." }, nil, nil, 11),
-}, Own)
+}, ownSha)
 S.Words("healDruid", {
     Beside({ state = "FREE CAST", palette = "swing", spell = "clearcastingBuff", lit = true, glow = true, timer = 12, dur = 15,
-        when = Build("omenOfClarity"), "Clearcasting. Your next heal costs no mana.",
+        when = BuildDru("omenOfClarity"), "Clearcasting. Your next heal costs no mana.",
         "Freizaubern. Deine nächste Heilung kostet kein Mana." }),
     Beside({ usual = true, state = "INNERVATE", palette = "twist", spell = "innervate", lit = true, glow = true, "You're low on mana and Innervate is ready.",
         "Dein Mana ist knapp, und Anregen ist bereit." }, "wildGrowth", false, 12),
-}, Own)
+}, ownDru)
 S.Words("healPriest", {
-    Beside({ usual = true, state = "INNER FOCUS", palette = "twist", spell = "innerFocus", lit = true, glow = true, when = Build("innerFocus"),
+    Beside({ usual = true, state = "INNER FOCUS", palette = "twist", spell = "innerFocus", lit = true, glow = true, when = BuildPri("innerFocus"),
         "You're low on mana and Inner Focus is ready.",
         "Dein Mana ist knapp, und Innerer Fokus ist bereit." }, "penance", false, 9),
     Beside({ state = "PI +20%", palette = "swing", spell = "powerInfusion", lit = true, glow = true, timer = 9, dur = 15, tone = "run",
-        when = Build("powerInfusion"), "Power Infusion is on you. The number shows how long.", "Seele der Macht liegt auf dir. Die Zahl zeigt, wie lange noch." }),
-}, Own)
+        when = BuildPri("powerInfusion"), "Power Infusion is on you. The number shows how long.", "Seele der Macht liegt auf dir. Die Zahl zeigt, wie lange noch." }),
+}, ownPri)
 
 S.Page({
     key = "healPaladin", group = "paladin", name = L.HEAL_PAL_PAGE, module = m, order = 35, icon = S.SPEC_ICON.healPaladin,
